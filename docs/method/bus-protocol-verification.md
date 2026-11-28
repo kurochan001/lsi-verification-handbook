@@ -29,7 +29,7 @@ APB、AHB、AXI、AXI4-Stream、VCIなどのバスの検証を、プロトコル
 | ストリーム | パケットの境界、有効バイト、逆圧 | [ready/valid](../../examples/local-stream/README.md)、[AXI4-Stream](../../examples/local-axis/README.md) |
 | ブリッジ | プロトコルの変換、待ちとエラーの伝え方 | [AHB／AXI-Lite→APB](../../examples/local-bus-bridge/README.md)、[非同期APBブリッジ](../../examples/local-cdc-bridge/README.md) |
 | 幅の変換 | 分割と結合、ストローブ、エラーのまとめ方 | [AXI4-Liteの幅変換](../../examples/local-width-converter/README.md) |
-| インターコネクト | デコード、仲裁、経路の保持、応答の戻し先 | [2マスター×2ターゲット](../../examples/local-interconnect/README.md)、[パケットスイッチ](../../examples/local-packet-switch/README.md) |
+| インターコネクト | デコード、仲裁、経路の保持、応答の戻し先 | [2マスター×2ターゲット](../../examples/local-interconnect/README.md)、[パケットスイッチ](../../examples/local-packet-switch/README.md)、[2×2メッシュNoC](../../examples/local-noc-mesh/README.md) |
 | 順序の入替え | ID別の順序の保持、並べ直し | [AXI応答順序](../../examples/local-axi-reorder/README.md)、[UVMの未完了要求](../../examples/local-uvm-outstanding/README.md) |
 | アドレスマップ | デコード、別名、未割当 | [アドレスマップ](../../examples/local-address-map/README.md) |
 | 性質の証明 | 保持・件数・デッドロックのなさ | [AHB／AXIのフォーマル](../../examples/local-bus-formal/README.md)、[AXI4のフォーマル](../../examples/local-axi4-formal/README.md) |
@@ -120,7 +120,8 @@ flowchart TD
 | ready/valid（一般） | [ready/valid](../../examples/local-stream/README.md)、[クレジット通信](../../examples/local-credit-link/README.md) | 逆圧、クレジットによる流量制御 |
 | 簡易バス | [アドレスマップ](../../examples/local-address-map/README.md) | デコード、未割当、別名、バイトストローブ、エラー時に副作用が残らないこと |
 | VCI | [VCI・SoCLib](../../examples/local-vci-soclib/README.md) | コマンドと応答のパケット、待ち中の保持。SystemCのサイクル精度のモデル |
-| ブリッジ | [AHB／AXI-Lite→APB](../../examples/local-bus-bridge/README.md)、[非同期APBブリッジ](../../examples/local-cdc-bridge/README.md)、[幅変換](../../examples/local-width-converter/README.md) | 変換、待ちとエラーの伝達、クロックの乗換え、64ビットから32ビット |
+| ブリッジ | [AHB／AXI-Lite→APB](../../examples/local-bus-bridge/README.md)、[非同期APBブリッジ](../../examples/local-cdc-bridge/README.md)、[幅変換](../../examples/local-width-converter/README.md)、[JTAG→APB](../../examples/local-jtag-apb/README.md) | 変換、待ちとエラーの伝達、クロックの乗換え、64ビットから32ビット。JTAG→APBはスキャンで設定した要求と、次のスキャンでの応答の読戻し |
+| メモリーマップの周辺 | [mtime・mtimecmp](../../examples/local-clint/README.md)、[64ビットカウンター](../../examples/local-counter-snapshot/README.md) | 32ビットのバスから64ビットのレジスタを読み書きするときの上下の一貫性、境界に合わない番地のエラー |
 | フォーマル | [AHB／AXIのフォーマル](../../examples/local-bus-formal/README.md)、[AXI4のフォーマル](../../examples/local-axi4-formal/README.md) | 制御の性質の証明、データの有界検査、到達 |
 | UVM | [UVMとRAL](../../examples/local-uvm/README.md)、[未完了要求と順不同応答](../../examples/local-uvm-outstanding/README.md) | agent、スコアボード、IDごとの対応 |
 

@@ -542,6 +542,11 @@ flowchart TD
 | LR／SC・AMO | 予約つきロードと条件つきストア（Load-Reserved／Store-Conditional）、読みと書きを不可分に行うメモリ操作（Atomic Memory Operation）。予約が無効になる条件と、SCが誤って成功しないことを確認する。[実行例](../examples/local-riscv-atomic/README.md) |
 | リネーム／フリーリスト／ROB | 論理レジスタを物理レジスタへ対応付ける表／空いている物理レジスタの一覧／命令を退出の順に保持するリオーダーバッファ（Reorder Buffer）。各物理レジスタがちょうど1か所に属するという保存則を確認する。[実行例](../examples/local-rename-rob/README.md) |
 | 丸めモード／例外フラグ（浮動小数点） | 正確な結果を表現できる値へ丸める向き／不正な演算・オーバーフロー・アンダーフロー・不正確を示すフラグ。丸めの中間点、subnormal、NaN、ゼロの符号で誤りが出やすい。[実行例](../examples/local-fp-adder/README.md) |
+| mtime／mtimecmp／MTIP | RISC-Vの機械モードの64ビットの時刻と比較値／`mtime >= mtimecmp`（符号なし）の間だけ保留される機械タイマー割り込み。32ビットのバスでは上下2回のアクセスになり、読出しの引き裂きと更新途中の値に注意する。[実行例](../examples/local-clint/README.md) |
+| CLINT／ACLINT（MTIMER・MSWI） | 機械タイマーとソフトウェア割り込み（MSIP）のレジスタを持つメモリーマップの回路。ACLINTはMTIMERとMSWIを別の装置に分け、SiFive CLINTの配置と互換に定めている。リセット後のMTIMECMPは不定 |
+| spurious割り込み（不要な割り込み） | 発生させるつもりのない割り込み。回路の誤りだけでなく、ソフトウェアの更新手順の途中の値でも起きる。手順そのものを刺激に入れて確かめる。[割り込みの検証手順](method/interrupt-verification.md) |
+| 請求（claim）／完了（complete） | 割り込みコントローラーから処理する割り込みのIDを受け取る読出し／処理の終わりを知らせる書込み。請求と同じサイクルの再発火、範囲外・サービス中でないIDの完了を確かめる。[実行例](../examples/local-plic/README.md) |
+| リトマス試験（SB） | 小さなプログラムの、許される結果の集合を調べる試験。SB（store buffering）は2つのhartがそれぞれストアの後に相手の番地を読み、両方が0を読めるかを調べる。RVWMOでは許され、`fence w,r`以上で禁止される。[実行例](../examples/local-rvwmo-litmus/README.md) |
 
 参照：[プロセッサの検証手順](method/processor-verification.md)、[演算回路の検証手順](method/arithmetic-datapath-verification.md)。
 
@@ -552,6 +557,9 @@ flowchart TD
 | 用語 | 意味・検証で確認すること |
 | --- | --- |
 | CAN（調停／ビットスタッフ／エラー状態） | 複数のノードが1本のバスを共有する通信方式。IDのビットごとの競合で送信権を決め、同じ値が続くと逆の値を1ビット挟む。誤りの数でerror passive・bus-offへ移る。バスのビット列・誤りの知らせ方・カウンターを照合する。[実行例](../examples/local-can/README.md) |
+| CAN FD（BRS／スタッフ数） | データ部を最大64バイトにし、BRSで高速のビットレートへ切り替えるCAN。ISO CAN FDは16バイトまでCRC17、それより長いとCRC21を使い、動的スタッフの数をGray符号とパリティでCRCに含め、CRCフィールドへ固定スタッフを入れる。[実行例](../examples/local-canfd/README.md) |
+| LIN（ブレーク／保護ID／classic・enhanced） | コマンダーのヘッダーに1台が応答する1線のバス。13ビット以上のドミナントのブレーク、同期0x55、6ビットのIDと2ビットのパリティ、データとチェックサム。classicはデータだけ、enhancedは保護IDも足し、桁上がりを足し戻して反転する。[実行例](../examples/local-lin/README.md) |
+| NRZI／ビットスタッフィング（USB） | 0で線路の状態を反転し、1で保つ符号／1が6個続いたら0を挟む規則。SYNCの最後の1も数える。受信側はスタッフの違反、CRCの剰余、EOPの長さを個別に検査する。[実行例](../examples/local-usb-linecode/README.md) |
 | 8b/10b符号／ランニングディスパリティ／コンマ | 8ビットを10ビットに符号化して0と1の数をそろえる方式／それまでに送った0と1の差／ワードの境界を見つける特別なビット列。全符号と両ディスパリティの全数、復号器が受理する符号の範囲を確かめる。[実行例](../examples/local-linecode-8b10b/README.md) |
 | PRBS／自己同期スクランブラー | 疑似ランダムなビット列／送るデータ自身で状態を進め、受信側が種なしで同期する攪拌の方式。同期の獲得、再同期、誤りの拡大、全0の状態、並列版と1ビット版の一致を確かめる。[実行例](../examples/local-scrambler-prbs/README.md) |
 | CORDIC／ガードビット | シフトと加減算の反復で回転や角度を求める方式／丸めの誤差を抑えるために内部で足す下位のビット。許容誤差の上限を反復回数と幅から導き、整数モデルとのビット一致と分けて判定する。[実行例](../examples/local-cordic/README.md) |

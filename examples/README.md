@@ -45,6 +45,7 @@
 | [アドレスマップ](local-address-map/README.md) | RAM・タイマー・GPIOのデコード、別名、未割当、バイトストローブ、IRQ集約 | Icarus |
 | [AHB／AXIの方式別検査](local-bus-validation/README.md) | プロトコルチェッカー、SVA、クロス、X・リセット、性能、lint・コードカバレッジ | Icarus＋Verilator |
 | [VCIとSoCLibのCABA RAM](local-vci-soclib/README.md) | 32／64ビット、部分書込み、パケット、待ち中保持、ID、エラー、途中リセット、原版の不具合再現 | C++17＋SystemC 2.3.4 |
+| [JTAG→APB](local-jtag-apb/README.md) | 教材用TAPのスキャンからAPBのSETUP・ACCESSを起こし、待ち・エラーの保持と解除を次のスキャンで読み戻す。IDCODE・BYPASSを含む（命令の割当ては教材独自） | Icarus |
 
 ## FIFO・通信・仲裁
 
@@ -62,6 +63,9 @@
 | [トークンバケットの流量制限](local-rate-limiter/README.md) | どの開始時刻・どの長さの区間でも通過数が導いた上限を超えないことを非有界に証明し、全区間を数えるシミュレーションと照合。通さなすぎる誤りは上限では見えない | Icarus＋フォーマル |
 | [CRC・ACK・再送リンク](local-retry-link/README.md) | フレーム／ACKの消失・破損、再送と重複排除、配送結果が確定しない再送上限、待ち・両端リセット | Icarus |
 | [CAN 2.0Aのコントローラー](local-can/README.md) | 周波数の違うクロックの3ノード。ビットスタッフ、CRC-15、ACK、調停と再送、5種類のエラーとエラーフレーム、エラーカウンターとerror passive／bus-off、再同期 | Icarus |
+| [CAN FDの送信ビット列](local-canfd/README.md) | Classical CANとFD、DLCとデータ長、CRC15／17／21、動的・固定スタッフとスタッフ数、BRSによる速度切替、送信中のリセット | Icarus |
+| [LINの応答ノード](local-lin/README.md) | ブレーク（11ビットのしきい値）、同期、保護IDのパリティ、classic・enhancedのチェックサム、応答スペース、バイト間のすき間、ビット誤りでの解放、誤りの後の受け直し | Icarus |
+| [USBフルスピードの線路符号](local-usb-linecode/README.md) | NRZI、6個の1の後のスタッフ、CRC5・CRC16、EOP、PIDの反転検査、受信誤りの個別判定 | Icarus |
 | [8b/10b符号](local-linecode-8b10b/README.md) | 全文字×両ディスパリティと全1,024符号の全数、連続長、コンマ検出とワード整列、符号違反とディスパリティ違反。復号(符号化(x))＝x と逆向きの証明 | Icarus＋フォーマル |
 | [スクランブラーとPRBS](local-scrambler-prbs/README.md) | PRBSの生成器と種なしで同期する検査器、自己同期スクランブラー。同期の獲得と再同期、誤りの計数と拡大、全0のロックアップ、1ビット版と並列版の等価性の証明 | Icarus＋フォーマル |
 | [クレジット方式のフロー制御](local-credit-link/README.md) | 2仮想チャネルの受付・送信・クレジット返却、保持、リセット | Icarus |
@@ -78,6 +82,10 @@
 | [APB＋タイマー＋ウォッチドッグ](local-apb-timer/README.md) | バス完了と満了・kick・clearの競合、IRQマスク、リセット要求 | Icarus |
 | [優先度付き割り込み](local-priority-irq/README.md) | 優先順位・同順位、claim／complete、イベントとの競合 | Icarus |
 | [64ビットカウンター](local-counter-snapshot/README.md) | 32ビットAPBからの一貫した読出し、スナップショット、桁上がり、一括反映 | Icarus |
+| [PLIC風の割り込みコントローラー](local-plic/README.md) | 優先順位としきい値（等号を含まない）、同順位、請求と完了、請求と同じサイクルの再発火、無効な完了 | Icarus |
+| [mtime・mtimecmp（CLINT互換の配置）](local-clint/README.md) | 32ビットAPBからの64ビットの読み書き、桁上がり、符号なしの比較と等号、引き裂かれた読出しと読み直し、mtimecmpの2回と3回の更新手順、2^64の折返し | Icarus |
+| [RTC](local-rtc/README.md) | 秒とサブカウンター、アラームとW1Cの競合、巻き戻さないスリュー補正、2段同期のキャプチャ | Icarus |
+| [ハードウェアセマフォ](local-hw-semaphore/README.md) | 獲得と解放の競合、8ビットで飽和するカウントフェンス、割り込みの受付窓と上限 | Icarus |
 
 ## DMA・メモリ・順序制御
 
@@ -101,6 +109,9 @@ RAM・ECC・MBIST・キャッシュ・DRAM・FIFOの観点は、[メモリの検
 | [ストアバッファとFENCE](local-store-buffer/README.md) | ストアの受理と可視性、自分の最新ストアからの転送、リトマス試験の結果集合、FENCEで禁止する結果 | Icarus＋Python |
 | [2クライアントのキャッシュコヒーレンシ](local-cache-coherence/README.md) | MSIを簡略化した回路の無効化・dirtyデータの受渡し・追出しを、キャッシュのないメモリモデルと照合 | Icarus |
 | [AXI4の応答順序入れ替え](local-axi-reorder/README.md) | 異なるID間の応答入れ替え、同じID内の順序、B／Rの保持 | Icarus |
+| [IOMMU風のアドレス変換](local-iommu/README.md) | TLBのヒットとウォーク、書込み権限のフォールト、表の更新による無効化（同じエッジの補充にも勝つ）、ウォーク中の要求の保持 | Icarus |
+| [シリアルフラッシュ制御](local-flash-ctrl/README.md) | 書込み許可、1→0だけの書込み、区画と全体の消去、ビジーの待ちと上限、XIPの読出し。命令の番号は教材独自 | Icarus |
+| [SBリトマスとフェンス](local-rvwmo-litmus/README.md) | 2 hartのストアバッファで両方0を読む結果が、フェンス（`fence w,r`相当）で禁止されることのk帰納法の証明と、フェンスなしでの到達 | Icarus＋フォーマル |
 
 ## CDC・クロック・リセット・低電力
 
@@ -117,6 +128,7 @@ RAM・ECC・MBIST・キャッシュ・DRAM・FIFOの観点は、[メモリの検
 | [CDCハンドシェイク](local-cdc-handshake/README.md) | 複数ビットの4相req/ack、パルス同期、リセットの非同期アサート・同期デアサート | Icarus |
 | [クロック停止とリセット](local-clock-reset/README.md) | 処理の排出・停止・再開、停止中のリセット、同期解除 | Icarus |
 | [クロックゲート・切替・奇数分周](local-clock-gating/README.md) | 実エッジ時刻から短いパルス・余分なエッジを検出し、奇数分周のデューティを確認 | Icarus＋Python |
+| [グリッチのないクロック切替と分周比の更新](local-clock-switch/README.md) | 凍結の窓、両系統がLowでの切替、idle中だけの受付、安全な窓での分周比の反映を、消費したエッジ数で厳密に照合 | Icarus |
 | [PLLのロック待ち・停止検出・復帰](local-pll-recovery/README.md) | 独立した常時動作クロックによる監視、短いロック通知、ロック喪失、クロック停止、2段同期解除 | Icarus |
 | [PLL出力の周期・パルス幅・ジッター](local-pll-clock-quality/README.md) | 実エッジ時刻の測定、High・Low最小幅、周期誤差、TIE、隣接周期の差、ロック中の異常検出 | Icarus |
 | [低電力制御](local-power/README.md) | 排出・隔離・状態保持・復帰のRTL動作モデル（UPF実行は対象外） | Icarus |
@@ -134,6 +146,7 @@ DFTの題材は、[スキャン・ATPG・MBIST・LBIST・JTAGの検証手順](..
 | --- | --- | --- |
 | [C++参照モデルとFIR](local-cpp-reference/README.md) | 3タップFIR、8／12ビット、丸め・飽和、入力受付、提示時刻、待ち・リセット、参照モデルへの故障注入 | Verilator＋C++17 |
 | [固定小数点DSP](local-dsp/README.md) | 2タップFIRの符号、丸め、上下限、飽和、履歴 | Icarus |
+| [パイプライン乗算器](local-mul-pipe/README.md) | 部分積の分割と段数、有効ビットの遅延、隙間と連続の入力、積の履歴との比較と、出力が常にSTAGES前の積であることのk帰納法の証明 | Icarus＋フォーマル |
 | [CORDIC](local-cordic/README.md) | 回転とベクタリング。整数モデルとのビット一致と、導出した上限つきの許容誤差の2段。16ビット角度の全数、反復ごとの残差、ゲイン補正、象限の折返し | Icarus |
 | [CICデシメーター](local-cic-decimator/README.md) | ビット成長、途中の段の折返し、デシメーションの位相を、移動和で書いた厳密な整数モデルと照合。幅を1ビット削る誤りの見え方の違い | Icarus |
 | [IIRフィルター（biquad）](local-iir-biquad/README.md) | 係数の量子化、飽和と折返しによる発振、丸め方ごとのリミットサイクル。ビット一致と、上限を式で導いた周波数応答の許容誤差を分けて判定 | Icarus |
@@ -186,6 +199,7 @@ DFTの題材は、[スキャン・ATPG・MBIST・LBIST・JTAGの検証手順](..
 | [CPU付きネットワークSoC](local-network-soc/README.md) | ROM起動、CPUの返信・チェックサム・FCS生成、共有RAM、AHB-Lite／APB／AXI4 DMA、所有権とIRQ、エラー・再起動 | Icarus |
 | [パケットスイッチ](local-packet-switch/README.md) | パケット単位の経路・占有・仲裁・解放 | Icarus |
 | [クレジット方式のリンク](local-credit-link/README.md) | 仮想チャネル、送信許可、クレジット返却、停止と回復 | Icarus |
+| [2×2メッシュNoC](local-noc-mesh/README.md) | XYルーティング（東・北）、入力FIFOの深さ1／2、出口の停止と保持、ラウンドロビン、受理したパケットの1回だけの配信と排出期限 | Icarus |
 | [CRC・ACK・再送リンク](local-retry-link/README.md) | 教材固有の再送と重複排除、消失・破損・再送上限 | Icarus |
 | [パケットCRC](local-packet-crc/README.md) | CRC-8の独立モデル・既知ベクトル。Ethernet FCSのCRC-32と区別 | Icarus |
 | [AXI4-Stream](local-axis/README.md)／[Stream DMA](local-stream-dma/README.md) | パケット終端、有効バイト、待ち、メモリとの転送 | Icarus |
@@ -224,6 +238,7 @@ DFTの題材は、[スキャン・ATPG・MBIST・LBIST・JTAGの検証手順](..
 | 検証例 | 主な検証内容 | 主なツール |
 | --- | --- | --- |
 | [E2E通信保護](local-e2e-guard/README.md) | CRC-8/SAE-J1850、Data ID、番号・重複・欠落・折返し、出力待ち、初期化 | Icarus |
+| [CAN FDの送信](local-canfd/README.md)／[LINの応答ノード](local-lin/README.md) | 車載バスのデータリンク層。CRCとスタッフ、BRS。ブレーク、保護ID、チェックサムの種類、ビット誤り | Icarus |
 | [小規模ECU](local-automotive-ecu/README.md) | 通信保護RTLの実接続、窓付きウォッチドッグ、指令の更新期限、範囲、取消・出力抑止、許可付き復帰 | Icarus |
 | [ロックステップ監視](local-lockstep-monitor/README.md)／[ECCメモリ](local-ecc-memory/README.md) | 不一致の封じ込め、再同期、訂正・検出、スクラブ | Icarus |
 | [モーションI/O](local-motion-io/README.md)／[閉ループ制御](local-motion-control/README.md) | センサー、固定小数点演算、PWM、停止・再開 | Icarus |
@@ -268,7 +283,7 @@ python3 tools/run_regression.py --example local-pll-recovery --example local-adc
 
 退出の単位での比較、ハザードの網羅、例外の精密さ、まだ例がない項目は、[プロセッサの検証手順](../docs/method/processor-verification.md)にまとめています。
 
-RISC-Vの命令・保護機構、プロセッサを構成する回路、ソフトウェアから動かすSoCの18例です。
+RISC-Vの命令・保護機構、プロセッサを構成する回路と割り込みの発生源、ソフトウェアから動かすSoCの23例です。割り込みの経路全体の観点は[割り込みの検証手順](../docs/method/interrupt-verification.md)にあります。
 
 | 検証例 | 主な検証内容 | 主なツール |
 | --- | --- | --- |
@@ -290,6 +305,11 @@ RISC-Vの命令・保護機構、プロセッサを構成する回路、ソフ�
 | [リネーム表・フリーリスト・ROB](local-rename-rob/README.md) | 物理レジスタの保存則を帰納法で証明（ROB 4エントリー）、フラッシュと例外からの復元、枯渇時の停止、リークと二重解放の検出 | Icarus＋フォーマル |
 | [浮動小数点の加算器](local-fp-adder/README.md) | 5つの丸めモード・例外フラグ・subnormal・NaN。8ビットの形式は全入力の全数とフォーマル、binary32は有理数のモデルと境界値・ランダム | Icarus＋フォーマル |
 | [多サイクル除算器](local-divider/README.md) | 0除算・オーバーフロー・剰余の符号・短い経路の境目・取消しの優先順位、32ビットのシミュレーションと4・8ビットの全入力の証明、補助不変条件と帰納法の深さ | Icarus＋フォーマル |
+| [パイプライン乗算器](local-mul-pipe/README.md) | 8×8ビットの積が2／3段で出ること、有効ビットとデータの段の一致、k帰納法の証明 | Icarus＋フォーマル |
+| [mtime・mtimecmp](local-clint/README.md) | 機械タイマー割り込みの発生源。32ビットでの64ビットの読み書きと更新手順、符号なしの比較 | Icarus |
+| [PLIC風の割り込みコントローラー](local-plic/README.md) | 外部割り込みの優先順位、請求と完了 | Icarus |
+| [SBリトマスとフェンス](local-rvwmo-litmus/README.md) | フェンスで禁止する結果の証明と、フェンスなしの到達 | Icarus＋フォーマル |
+| [IOMMU風のアドレス変換](local-iommu/README.md) | DMA側の変換、TLBの無効化と権限 | Icarus |
 
 ## 静的タイミング解析
 
@@ -411,17 +431,17 @@ lint・等価性検証・ゲートレベルシミュレーション・STAの分�
 | [NVDLA](reference-nvdla/README.md) | AIアクセラレーターのトレース、入力・重み・レジスター・割り込み、出力メモリー比較 | `nvdlav1`を読解し、I/O修正をC++単体8条件で確認。RTL・演算Cモデルは未実行 |
 | [Caliptra](reference-caliptra/README.md) | 暗号・鍵管理IP、SHA-512の期待ベクトル・予測器・比較器、zeroizeと機能カバレッジ | 固定ソース・接続・商用VIPを含む依存を確認。RTL・UVM・セキュリティ評価は未実施 |
 
-13件は上流を読む参照例で、下記の226登録項目・192ルートジョブへ加算しません。手動演習では、OpenTitanの計画メタデータ、PicoRV32の限定したプログラムのRTL実行、LiteDRAMの6テストのMigenシミュレーションを扱います。NVDLAはI/O修正のC++単体8条件も確認しています。上流フルDVの成功やカバレッジ収束へ読み替えません。
+13件は上流を読む参照例で、下記の228登録項目・194ルートジョブへ加算しません。手動演習では、OpenTitanの計画メタデータ、PicoRV32の限定したプログラムのRTL実行、LiteDRAMの6テストのMigenシミュレーションを扱います。NVDLAはI/O修正のC++単体8条件も確認しています。上流フルDVの成功やカバレッジ収束へ読み替えません。
 
 ## 集計と実行記録
 
-実行数や過去の確認結果を調べる場合は、各例の実行記録と[PROVENANCE.md](../PROVENANCE.md)を参照してください。共通シミュレーションランナーの計画は112例・238構成、各検証例が出力するJUnit件数の合計はsmoke 2151件／nightly 2685件です。フォーマル・UVMなどの別ランナー、親の集約判定、ランナー自身のセルフテストは別集計です。
+実行数や過去の確認結果を調べる場合は、各例の実行記録と[PROVENANCE.md](../PROVENANCE.md)を参照してください。共通シミュレーションランナーの計画は114例・242構成、各検証例が出力するJUnit件数の合計はsmoke 2151件／nightly 2685件です。フォーマル・UVMなどの別ランナー、親の集約判定、ランナー自身のセルフテストは別集計です。
 
 [関連例の集約手順](../README.md#まとめて実行する手順)は親の判定と子の個別結果を持ちます。同じ実行を重複して件数へ加えないようにします。
 
 [全例の統合ランナー](../tools/REGRESSION.md)は、記載構成の行列と集約の親子関係を登録表から読み込みます。UVM移行例はpassive・activeの両モードを別々に起動し、選択した範囲と判定を記録します。
 
-現在の統合計画は、226登録項目・192ルートジョブです。nightly対応の個別例に加え、集約8本、フォーマル27例、固定計画の共通lint・STAを含みます。[登録表](../tools/regressions.json)の種別で数えると、`formal`は子タスク1行を含めて28行、`aggregate`は共通lintの2行を含めて10行です。従来のSBY証明例の計画は23構成・182タスクです。MCYが各候補に対して実行する等価性証明は別集計です。
+現在の統合計画は、228登録項目・194ルートジョブです。nightly対応の個別例に加え、集約8本、フォーマル27例、固定計画の共通lint・STAを含みます。[登録表](../tools/regressions.json)の種別で数えると、`formal`は子タスク1行を含めて28行、`aggregate`は共通lintの2行を含めて10行です。従来のSBY証明例の計画は23構成・182タスクです。MCYが各候補に対して実行する等価性証明は別集計です。
 
 共通シミュレーションランナーとは別に数える例と、共通ランナーの件数のうち最近加えた例の内訳を下表に示します。JUnit件数は各例が出力する件数です。
 
@@ -451,6 +471,7 @@ lint・等価性検証・ゲートレベルシミュレーション・STAの分�
 | [電源の立上りとパワーオンリセット](local-por-sequence/README.md) | 57 | 65 | 独自（証跡は探索用の共通処理） |
 | [I2Cのオープンドレイン](local-i2c-open-drain/README.md) | 72 | 84 | 独自（証跡は探索用の共通処理） |
 | [割り込み・メモリ順序・通信などの12例](local-domain-expansion/README.md) | 168 | 216 | 子12例・各2構成の合計。親には別に12判定 |
+| [mtime・mtimecmp](local-clint/README.md)・[LIN](local-lin/README.md)の2例の合計 | 28 | 36 | 共通シミュレーションランナー（上の内数）。各例14／18 |
 | [ΔΣ変調器とCIC](local-sigma-delta/README.md) | 38 | 42 | 共通シミュレーションランナー（上の内数）。実行の後のSNRの判定8件を含む |
 | [E2E通信保護](local-e2e-guard/README.md) | 24 | 28 | 独自 |
 | [小規模ECU](local-automotive-ecu/README.md) | 30 | 34 | 独自 |
@@ -492,7 +513,7 @@ lint・等価性検証・ゲートレベルシミュレーション・STAの分�
 
 RAMを使う発展4例には、[まとめて回帰する入口](local-memory-common/README.md)も用意しています。
 
-共通lintの対象は251 RTLファイル・252モジュール・599構成です。2026-11-21に加えた通信・信号処理の12例の41構成と、アナログ・ミックスドシグナルの2例の8構成、セキュリティ・機能安全の5例の11構成、SoC・再利用・試作の9例の32構成、F-5の2例の5構成は警告0件です。2026-11-21に加えたテストベンチの技法の9例の17構成は警告0件です。2026-11-21に加えたプロセッサ関連の20構成は、JTAG TAPを含む4構成に既存の既知の警告が1件ずつ出るほかは警告0件です。2026-11-20の[レビューで追加した教材](../PROVENANCE.md#review-additions-20261120)のRTL 28構成、RAMの発展4例の22構成、PLL・ADC・PWMの6構成は警告0件です。RAMのポート比較の27構成、非同期画像パイプラインの21構成は警告0件です。従来の画像処理の17構成に続き、ネットワークIP・SoCの15構成も警告0件です。TMR・FDIRの14構成と、モーション制御の12構成も警告0件です。C++・SPICEの4構成と、車載向けの新4構成も警告0件です。既存の487件（未解決439件・限定した除外48件）の指摘は維持し、差分なしの成功と警告0件を区別します。
+共通lintの対象は253 RTLファイル・254モジュール・603構成です。2026-11-29に加えた[mtime・mtimecmp](local-clint/README.md)と[LIN](local-lin/README.md)の4構成は警告0件です。2026-11-23に加えた12例の29構成も警告0件です。2026-11-21に加えた通信・信号処理の12例の41構成と、アナログ・ミックスドシグナルの2例の8構成、セキュリティ・機能安全の5例の11構成、SoC・再利用・試作の9例の32構成、F-5の2例の5構成は警告0件です。2026-11-21に加えたテストベンチの技法の9例の17構成は警告0件です。2026-11-21に加えたプロセッサ関連の20構成は、JTAG TAPを含む4構成に既存の既知の警告が1件ずつ出るほかは警告0件です。2026-11-20の[レビューで追加した教材](../PROVENANCE.md#review-additions-20261120)のRTL 28構成、RAMの発展4例の22構成、PLL・ADC・PWMの6構成は警告0件です。RAMのポート比較の27構成、非同期画像パイプラインの21構成は警告0件です。従来の画像処理の17構成に続き、ネットワークIP・SoCの15構成も警告0件です。TMR・FDIRの14構成と、モーション制御の12構成も警告0件です。C++・SPICEの4構成と、車載向けの新4構成も警告0件です。既存の487件（未解決439件・限定した除外48件）の指摘は維持し、差分なしの成功と警告0件を区別します。
 
 各例の既定計画には正常動作・変異・診断があり、予定した反例や未到達の識別も成功と判定します。証明は各例のモデルと仮定の範囲、BMCは設定された深さまでの確認です。個別結果・親判定・lint・セルフテストを分けた実行数、設定、残る制限は[最新のレビューと確認記録](../PROVENANCE.md#verification-gaps-20261107)を参照してください。
 

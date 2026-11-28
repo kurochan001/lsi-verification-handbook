@@ -18,12 +18,12 @@ flowchart TD
 | --- | --- | --- |
 | 転送の基礎 | [FIFO](../../examples/local-fifo/README.md)／[ready/valid](../../examples/local-stream/README.md) | 順序、空／満杯、待ち中の保持 |
 | パケット境界 | [AXI4-Stream](../../examples/local-axis/README.md)／[CRC](../../examples/local-packet-crc/README.md) | TLAST／TKEEP、終端、計算対象、既知ベクトル |
-| 経路と流れ制御 | [パケットスイッチ](../../examples/local-packet-switch/README.md)／[クレジットリンク](../../examples/local-credit-link/README.md) | パケット単位の占有、仮想チャネル、クレジット返却 |
+| 経路と流れ制御 | [パケットスイッチ](../../examples/local-packet-switch/README.md)／[クレジットリンク](../../examples/local-credit-link/README.md)／[2×2メッシュNoC](../../examples/local-noc-mesh/README.md) | パケット単位の占有、仮想チャネル、クレジット返却、XYルーティングと出口の停止、受理したパケットの排出期限 |
 | 再送 | [CRC・ACK・再送リンク](../../examples/local-retry-link/README.md) | 消失、重複、タイムアウト、配送結果が確定しない場合 |
 | 外部ネットワーク | [Ethernet／ARP／UDP単体IP](../../examples/local-network-echo/README.md) | FCS、階層ごとの長さとチェックサム、対象外の破棄 |
 | ソフトウェア結合 | [ネットワークSoC](../../examples/local-network-soc/README.md)／[Stream DMA](../../examples/local-stream-dma/README.md)／[DMA所有権](../../examples/local-dma-ownership/README.md) | RAMへの可視化、RX／TX完了、IRQと返却、CPUでの応答生成 |
 
-既存のパケットCRC例はCRC-8、再送リンクは教材固有のCRC-8・連番・ACKです。Ethernet FCSのCRC-32や、TCP・特定の標準再送プロトコルへ読み替えません。スイッチとクレジットの例もNoCの要素技術で、NoC全体のデッドロック自由性や到達性を証明する例ではありません。
+既存のパケットCRC例はCRC-8、再送リンクは教材固有のCRC-8・連番・ACKです。Ethernet FCSのCRC-32や、TCP・特定の標準再送プロトコルへ読み替えません。スイッチとクレジットの例もNoCの要素技術で、NoC全体のデッドロック自由性や到達性を証明する例ではありません。2×2メッシュの例は東・北だけの一方向のリンクで、受理したパケットが期限内に1回届くことをシミュレーションで確かめます。任意の網のデッドロック自由性は証明していません。
 
 ## 2. フレームを要求へ分解する
 

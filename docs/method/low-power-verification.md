@@ -115,6 +115,7 @@ Xの検査は、Xを入れた箇所からしか始まりません。変異「X�
 | 排出・保存・隔離・停止・復帰の順序 | [低電力制御](../../examples/local-power/README.md) | 1領域。隔離値0。保持の有無。実クロックは止めない |
 | 複数電源領域 | [電源意図の表とX注入](../../examples/local-power-domains/README.md) | 常時動作側と2つの停止領域。隔離・保持・復帰順序のRTL動作モデル |
 | クロックゲート・切替・奇数分周 | [出力エッジの検査](../../examples/local-clock-gating/README.md) | 短いパルスと余分なエッジを検出 |
+| クロックの切替と分周比の更新 | [グリッチのない切替](../../examples/local-clock-switch/README.md) | 凍結の窓、両方がLowでの切替、安全な窓だけでの分周比の反映。電圧の変更（DVFSの電圧側）は扱わない |
 | 活動率からの電力見積り | [VCDとOpenSTA](../../examples/local-power-estimate/README.md) | 架空のライブラリを使い、クロックゲートの効果を比較 |
 | クロックの停止と再開、リセットとの重なり | [クロック停止とリセット](../../examples/local-clock-reset/README.md) | 同じクロック源の2領域 |
 | 供給クロックのロック待ちと停止の検出 | [PLLの復帰](../../examples/local-pll-recovery/README.md)、[PLL出力の測定](../../examples/local-pll-clock-quality/README.md) | デジタルの監視回路。PLLそのものは動作モデル |

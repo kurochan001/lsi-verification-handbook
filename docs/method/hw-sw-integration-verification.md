@@ -132,7 +132,9 @@ flowchart LR
 | C++の参照モデル | [C++参照モデル](../../examples/local-cpp-reference/README.md) | ストリーミングFIR |
 | シミュレーターの差 | [IcarusとVerilatorの比較](../../examples/local-differential/README.md) | 同じ入力の2つの実行 |
 | ROMから起動するSoC | [画像処理SoC](../../examples/local-image-soc/README.md)、[ネットワークSoC](../../examples/local-network-soc/README.md) | CPU・3種類のバス・DMA・割り込みハンドラー |
-| 割り込みの結合 | [APBと割り込み](../../examples/local-apb-irq/README.md)、[優先度付き割り込み](../../examples/local-priority-irq/README.md) | 要因・許可・クリア、claimとcomplete |
+| 割り込みの結合 | [APBと割り込み](../../examples/local-apb-irq/README.md)、[優先度付き割り込み](../../examples/local-priority-irq/README.md)、[PLIC風](../../examples/local-plic/README.md)、[mtime・mtimecmp](../../examples/local-clint/README.md) | 要因・許可・クリア、claimとcomplete。32ビットのドライバーの更新手順で不要な割り込みが立つか。観点は[割り込みの検証手順](interrupt-verification.md) |
+| 共有資源の排他 | [ハードウェアセマフォ](../../examples/local-hw-semaphore/README.md) | 獲得と解放の競合、カウントフェンス、割り込みの受付窓 |
+| デバッグポートからのバス操作 | [JTAG→APB](../../examples/local-jtag-apb/README.md) | スキャンで設定した転送と、次のスキャンでの応答・誤りの読戻し |
 | DMA | [DMA](../../examples/local-dma/README.md)、[リング式DMA](../../examples/local-descriptor-dma/README.md)、[DMA所有権](../../examples/local-dma-ownership/README.md)、[Stream DMA](../../examples/local-stream-dma/README.md) | 単体の結合から所有権まで |
 | SystemCのモデル | [VCI・SoCLib](../../examples/local-vci-soclib/README.md) | サイクル精度のモデル |
 

@@ -23,9 +23,10 @@
 | 命令の実行とパイプライン | レジスタ・PC・メモリの変化、転送、ストール、フラッシュ | [コアとISSの比較](../../examples/local-riscv-iss/README.md)、[ロード・ストア](../../examples/local-load-store/README.md) |
 | 分岐予測 | 予測が結果を変えないこと、予測外れからの復帰、性能カウンター | [分岐予測器](../../examples/local-branch-predictor/README.md) |
 | 例外と割り込み | 原因・戻り番地・退避するCSR、取消す命令、MRET | [例外・割り込み](../../examples/local-riscv-traps/README.md) |
-| 保護とアドレス変換 | PMPの判定、ページテーブルウォーク、TLBと無効化 | [PMP判定](../../examples/local-riscv-pmp/README.md)、[Sv32ウォーク](../../examples/local-sv32/README.md)、[TLB](../../examples/local-tlb/README.md) |
-| メモリの順序 | ストアバッファの可視性、FENCE、キャッシュの一貫性 | [ストアバッファ](../../examples/local-store-buffer/README.md)、[キャッシュコヒーレンシ](../../examples/local-cache-coherence/README.md) |
-| 演算器 | 多サイクル演算の開始・完了・取消し | [多サイクル除算器](../../examples/local-divider/README.md) |
+| 割り込みの発生源とコントローラー | mtime・mtimecmpの比較と32ビットでの更新手順、優先順位・請求・完了 | [mtime・mtimecmp](../../examples/local-clint/README.md)、[PLIC風のコントローラー](../../examples/local-plic/README.md)、[割り込みの検証手順](interrupt-verification.md) |
+| 保護とアドレス変換 | PMPの判定、ページテーブルウォーク、TLBと無効化 | [PMP判定](../../examples/local-riscv-pmp/README.md)、[Sv32ウォーク](../../examples/local-sv32/README.md)、[TLB](../../examples/local-tlb/README.md)、DMA側の変換は[IOMMU風の変換](../../examples/local-iommu/README.md) |
+| メモリの順序 | ストアバッファの可視性、FENCE、キャッシュの一貫性 | [ストアバッファ](../../examples/local-store-buffer/README.md)、[SBリトマスとフェンス](../../examples/local-rvwmo-litmus/README.md)、[キャッシュコヒーレンシ](../../examples/local-cache-coherence/README.md) |
+| 演算器 | 多サイクル演算の開始・完了・取消し、パイプラインの段数 | [多サイクル除算器](../../examples/local-divider/README.md)、[パイプライン乗算器](../../examples/local-mul-pipe/README.md) |
 | SoCへの組込み | ROMからの起動、バス、割り込みハンドラー | [画像処理SoC](../../examples/local-image-soc/README.md)、[ネットワークSoC](../../examples/local-network-soc/README.md) |
 | 冗長化 | 2コアの比較と安全状態 | [ロックステップ監視](../../examples/local-lockstep-monitor/README.md) |
 
@@ -136,9 +137,11 @@ ISSとの比較で見つからない変異もあります。結果を変えな�
 | 例外と割り込み | [例外・割り込み](../../examples/local-riscv-traps/README.md) | 機械モードの同期例外4種類と外部割り込み1本 |
 | PMP | [PMP判定](../../examples/local-riscv-pmp/README.md) | 4エントリーの判定回路の単体。コアへの統合は[下の表](#2026-11-21に加えた例とまだ例がない項目)の特権モードの例 |
 | ページング | [Sv32ウォーク](../../examples/local-sv32/README.md)、[TLB](../../examples/local-tlb/README.md) | ウォーカーとTLBの単体・結合。コアへは未統合 |
-| メモリの順序 | [ストアバッファ](../../examples/local-store-buffer/README.md) | 2 hartのリトマス試験。命令は実行しない |
+| メモリの順序 | [ストアバッファ](../../examples/local-store-buffer/README.md)、[SBリトマスとフェンス](../../examples/local-rvwmo-litmus/README.md) | 2 hartのリトマス試験。命令は実行しない。後者はフェンスで禁止する結果をk帰納法で証明 |
 | キャッシュ | [キャッシュコヒーレンシ](../../examples/local-cache-coherence/README.md)、[キャッシュとDMA](../../examples/local-cache-dma/README.md) | 2クライアントの一貫性、DMAとの見え方 |
-| 除算器 | [多サイクル除算器](../../examples/local-divider/README.md) | 32ビットはシミュレーション、4・8ビットはフォーマル |
+| 除算器・乗算器 | [多サイクル除算器](../../examples/local-divider/README.md)、[パイプライン乗算器](../../examples/local-mul-pipe/README.md) | 除算器は32ビットをシミュレーション、4・8ビットをフォーマル。乗算器は8×8ビットの積と段数をk帰納法で証明。どちらもM拡張の命令としてコアへは組み込んでいない |
+| 割り込みの発生源 | [mtime・mtimecmp](../../examples/local-clint/README.md)、[PLIC風のコントローラー](../../examples/local-plic/README.md) | 32ビットのバスからの64ビットの読み書き、比較の等号と符号なし、更新手順による不要な割り込み。請求・完了と同順位。コアへは未接続 |
+| DMAのアドレス変換 | [IOMMU風の変換](../../examples/local-iommu/README.md) | TLBのヒット・ウォーク・権限・無効化。実際のIOMMUの仕様には対応しない |
 | SoCでの実行 | [画像処理SoC](../../examples/local-image-soc/README.md)、[ネットワークSoC](../../examples/local-network-soc/README.md) | ROMのプログラム、割り込みハンドラー。SoC用ISSとの逐次比較はしない |
 
 公開プロジェクトの検証環境は、次の参照例で読めます。どれも上流のフルの検証は実行していません。
@@ -161,7 +164,8 @@ ISSとの比較で見つからない変異もあります。結果を変えな�
 | アトミック命令 | [LR／SCとAMO](../../examples/local-riscv-atomic/README.md)、予約の無効化、リトマス試験 | 実行例あり。操作ポートを持つ回路で、コアへは未統合 |
 | アウトオブオーダーの資源管理 | [リネーム表・フリーリスト・ROB](../../examples/local-rename-rob/README.md)の保存則 | 実行例あり。証明はROB 4エントリーまで。発行キューとロード・ストアキューは未着手 |
 | 浮動小数点 | [加算器](../../examples/local-fp-adder/README.md)の丸めモード、例外フラグ、subnormal、NaN | 実行例あり。乗除算・FMA・変換は未着手。[CVFPUの参照例](../../examples/reference-cvfpu-uvm/README.md)は読解のみ |
-| 圧縮命令・M拡張・飛び先の予測 | 16ビット命令の境界、乗除算の命令、BTBと戻り番地スタック | 未着手 |
+| 割り込みの発生源（2026-11-23・11-29） | [PLIC風](../../examples/local-plic/README.md)の請求と完了、[mtime・mtimecmp](../../examples/local-clint/README.md)の比較と更新手順 | 実行例あり。コアの`mip`へは接続していない。CLIC・AIA・複数コンテキストは未着手 |
+| 圧縮命令・M拡張・飛び先の予測 | 16ビット命令の境界、乗除算の命令、BTBと戻り番地スタック | 未着手。乗算器の単体は[パイプライン乗算器](../../examples/local-mul-pipe/README.md)にあるが、命令としては扱わない |
 
 ## 8. 製品で追加する確認
 

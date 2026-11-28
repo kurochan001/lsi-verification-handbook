@@ -35,4 +35,15 @@ UVM_FATAL : 0
         self.assertFalse(P.evaluate(c,dict(error=None,returncode=1),'CHECK_FAIL OTHER\n')[0])
     def test_wrong_library_version_rejected(self):
         self.assertFalse(P.evaluate(self.case,self.execution,self.log.replace('2020.3.2','2020.3.1'))[0])
+class SetupTests(unittest.TestCase):
+    """The pinned archive check rejects a wrong file and says what arrived, without the network."""
+    def test_wrong_archive_is_rejected_with_its_hash_size_and_kind(self):
+        import subprocess,tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            wrong=Path(tmp)/'page.gz';wrong.write_bytes(b'<!DOCTYPE html><html>challenge</html>')
+            r=subprocess.run([sys.executable,str(Path(P.__file__).parent/'setup_uvm.py'),'--archive',str(wrong),'--out',str(Path(tmp)/'uvm')],capture_output=True,text=True,timeout=60)
+            self.assertNotEqual(r.returncode,0)
+            self.assertIn('archive SHA256 mismatch',r.stderr)
+            self.assertIn('37 bytes, starts as html',r.stderr)
+            self.assertFalse((Path(tmp)/'uvm').exists())
 if __name__=='__main__':unittest.main()

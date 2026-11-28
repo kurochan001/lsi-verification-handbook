@@ -102,7 +102,8 @@ RAMのマクロを使う設計では、最初にマクロの契約を表にし�
 | 非同期FIFO | [非同期FIFO](../../examples/local-async-fifo/README.md)、[同期RAM型非同期FIFO](../../examples/local-sync-ram-fifo/README.md) | クロック比・位相、同期読出しRAM |
 | 画像のバッファ | [ダブルバッファ](../../examples/local-video-double-buffer/README.md)、[ラインバッファ](../../examples/local-conv-window/README.md) | 別クロックの描画と表示、端と角 |
 | メモリの順序 | [同一番地の競合](../../examples/local-memory-order/README.md)、[ストアバッファ](../../examples/local-store-buffer/README.md) | 複数マスター、可視性 |
-| アドレス変換 | [TLB](../../examples/local-tlb/README.md) | 連想記憶としてのTLB |
+| アドレス変換 | [TLB](../../examples/local-tlb/README.md)、[IOMMU風の変換](../../examples/local-iommu/README.md) | 連想記憶としてのTLB。DMA側の変換と、表の更新による無効化 |
+| シリアルフラッシュ | [フラッシュ制御](../../examples/local-flash-ctrl/README.md) | 書込み許可、1→0の書込み、消去の区画、ビジーの待ち、XIP。16バイトの教材用モデルで、命令の番号は独自 |
 
 公開プロジェクトでは、[HPDcacheの参照例](../../examples/reference-hpdcache/README.md)と[LiteDRAMの参照例](../../examples/reference-litedram/README.md)が入口です。
 

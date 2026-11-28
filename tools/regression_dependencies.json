@@ -204,6 +204,11 @@
     "examples/local-cic-decimator/run.py",
     "examples/local-cic-decimator/tb/cic_tb.sv",
     "examples/local-cic-decimator/tests/test_example.py",
+    "examples/local-clint/requirements.json",
+    "examples/local-clint/rtl/clint.sv",
+    "examples/local-clint/run.py",
+    "examples/local-clint/tb/clint_tb.sv",
+    "examples/local-clint/tests/test_example.py",
     "examples/local-clock-gating/model.py",
     "examples/local-clock-gating/requirements.json",
     "examples/local-clock-gating/rtl/clock_gate.sv",
@@ -614,6 +619,11 @@
     "examples/local-liberty-vs-spice/requirements.json",
     "examples/local-liberty-vs-spice/run.py",
     "examples/local-liberty-vs-spice/tests/test_example.py",
+    "examples/local-lin/requirements.json",
+    "examples/local-lin/rtl/lin_responder.sv",
+    "examples/local-lin/run.py",
+    "examples/local-lin/tb/lin_tb.sv",
+    "examples/local-lin/tests/test_example.py",
     "examples/local-linecode-8b10b/formal.py",
     "examples/local-linecode-8b10b/linecode_formal.sv",
     "examples/local-linecode-8b10b/model.py",
@@ -1445,6 +1455,7 @@
       "local-cdc-handshake",
       "local-cdc-structural",
       "local-cic-decimator",
+      "local-clint",
       "local-clock-gating",
       "local-clock-reset",
       "local-clock-switch",
@@ -1496,6 +1507,7 @@
       "local-latency-insensitive-compare",
       "local-lbist",
       "local-lec-netlist",
+      "local-lin",
       "local-linecode-8b10b",
       "local-liveness",
       "local-lockstep-monitor",
@@ -1743,6 +1755,9 @@
       "local-irq-cdc"
     ],
     "local-cic-decimator": [
+      "local-common"
+    ],
+    "local-clint": [
       "local-common"
     ],
     "local-clock-gating": [
@@ -2022,6 +2037,9 @@
       "local-exploration-common",
       "local-gate-timing",
       "local-sta"
+    ],
+    "local-lin": [
+      "local-common"
     ],
     "local-linecode-8b10b": [
       "local-common",

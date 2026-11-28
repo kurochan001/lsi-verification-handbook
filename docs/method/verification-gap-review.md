@@ -118,10 +118,17 @@
 
 | 領域ID | 追加例 | 確認する内容と範囲 |
 | --- | --- | --- |
-| SCOPE-SYSTEM-SW / SECURITY | PLIC、IOMMU、セマフォ | 割り込みの請求・完了、変換キャッシュと無効化、所有権と通知 |
-| SCOPE-PROTOCOL-DATA | 乗算器、RVWMOのSBパターン、NoC | パイプライン遅延、フェンス前後の順序、東・北方向のパケット転送と停止 |
-| SCOPE-PROTOCOL-DATA / FAULT-RECOVERY | CAN FD、USB、フラッシュ、JTAG–APB | ビット列と誤り、書込み許可とビジー境界、模擬APBの待ち・エラー |
-| SCOPE-POWER / CDC-RDC | クロック切替、RTC | デジタルの切替・分周、同期後の時刻キャプチャ。実セルの遅延やメタステーブルは適用範囲外 |
+| SCOPE-SYSTEM-SW / SECURITY | [PLIC](../../examples/local-plic/README.md)、[IOMMU](../../examples/local-iommu/README.md)、[セマフォ](../../examples/local-hw-semaphore/README.md) | 割り込みの請求・完了、変換キャッシュと無効化、所有権と通知 |
+| SCOPE-PROTOCOL-DATA | [乗算器](../../examples/local-mul-pipe/README.md)、[RVWMOのSBパターン](../../examples/local-rvwmo-litmus/README.md)、[NoC](../../examples/local-noc-mesh/README.md) | パイプライン遅延、フェンス前後の順序、東・北方向のパケット転送と停止 |
+| SCOPE-PROTOCOL-DATA / FAULT-RECOVERY | [CAN FD](../../examples/local-canfd/README.md)、[USB](../../examples/local-usb-linecode/README.md)、[フラッシュ](../../examples/local-flash-ctrl/README.md)、[JTAG–APB](../../examples/local-jtag-apb/README.md) | ビット列と誤り、書込み許可とビジー境界、模擬APBの待ち・エラー |
+| SCOPE-POWER / CDC-RDC | [クロック切替](../../examples/local-clock-switch/README.md)、[RTC](../../examples/local-rtc/README.md) | デジタルの切替・分周、同期後の時刻キャプチャ。実セルの遅延やメタステーブルは適用範囲外 |
+
+2026-11-29には、割り込みの経路と車載バスを補う次の例と手順書を追加しました。
+
+| 領域ID | 追加例 | 確認する内容と範囲 |
+| --- | --- | --- |
+| SCOPE-SYSTEM-SW | [mtime・mtimecmp](../../examples/local-clint/README.md)、[割り込みの検証手順](interrupt-verification.md) | 32ビットのバスからの64ビットの読み書き、符号なしの比較と等号、更新手順による不要な割り込み。コアへの配送、CLIC・AIAは対象外 |
+| SCOPE-PROTOCOL-DATA / FAULT-RECOVERY | [LINの応答ノード](../../examples/local-lin/README.md) | ブレークの長さの境界、保護IDのパリティ、classic・enhancedのチェックサム、ビット誤りでの解放と受け直し。物理層、ボーレートの補正、ISO 17987への適合は対象外 |
 
 セキュリティ・機能安全を補う次の例も追加しました。
 

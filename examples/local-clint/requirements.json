@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "revision": 1,
+  "requirements": [
+    {
+      "id": "CLINT-TIME",
+      "goals": [
+        "time/tick",
+        "time/carry",
+        "time/write",
+        "time/write-wins",
+        "time/wrap"
+      ]
+    },
+    {
+      "id": "CLINT-COMPARE",
+      "goals": [
+        "cmp/equal",
+        "cmp/unsigned",
+        "cmp/immediate",
+        "cmp/clear"
+      ]
+    },
+    {
+      "id": "CLINT-SOFTWARE-SEQUENCE",
+      "goals": [
+        "seq/naive-spurious",
+        "seq/safe",
+        "read/torn",
+        "read/retry"
+      ]
+    },
+    {
+      "id": "CLINT-MSIP",
+      "goals": [
+        "swi/set-clear",
+        "swi/upper-zero"
+      ]
+    },
+    {
+      "id": "CLINT-BUS",
+      "goals": [
+        "bus/unmapped",
+        "bus/misaligned",
+        "bus/hart-range"
+      ]
+    },
+    {
+      "id": "CLINT-RESET",
+      "goals": [
+        "reset/values"
+      ]
+    }
+  ]
+}

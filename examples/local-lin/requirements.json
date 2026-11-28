@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "revision": 1,
+  "requirements": [
+    {
+      "id": "LIN-BREAK",
+      "goals": [
+        "break/min",
+        "break/short-ignored",
+        "break/restart"
+      ]
+    },
+    {
+      "id": "LIN-HEADER",
+      "goals": [
+        "hdr/valid",
+        "hdr/sync",
+        "hdr/parity",
+        "hdr/other"
+      ]
+    },
+    {
+      "id": "LIN-CHECKSUM",
+      "goals": [
+        "csum/enhanced",
+        "csum/classic-diag",
+        "csum/classic-lin13",
+        "csum/carry",
+        "csum/error"
+      ]
+    },
+    {
+      "id": "LIN-RESPONSE",
+      "goals": [
+        "resp/publish",
+        "resp/subscribe",
+        "resp/len8",
+        "resp/interbyte",
+        "resp/framing",
+        "resp/bit-error"
+      ]
+    },
+    {
+      "id": "LIN-RESET",
+      "goals": [
+        "reset/recovery"
+      ]
+    }
+  ]
+}

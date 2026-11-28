@@ -39,6 +39,7 @@
     "examples/local-cdc-structural/rtl/cdc_reconvergence.sv",
     "examples/local-cdc-structural/rtl/cdc_reset_release.sv",
     "examples/local-cic-decimator/rtl/cic_decimator.sv",
+    "examples/local-clint/rtl/clint.sv",
     "examples/local-clock-gating/rtl/clock_gate.sv",
     "examples/local-clock-gating/rtl/clock_switch.sv",
     "examples/local-clock-gating/rtl/odd_divider.sv",
@@ -104,6 +105,7 @@
     "examples/local-lbist/rtl/lbist.sv",
     "examples/local-lbist/rtl/lbist_logic.sv",
     "examples/local-lec-netlist/rtl/event_meter.sv",
+    "examples/local-lin/rtl/lin_responder.sv",
     "examples/local-linecode-8b10b/rtl/comma_align.sv",
     "examples/local-linecode-8b10b/rtl/dec_8b10b.sv",
     "examples/local-linecode-8b10b/rtl/dec_8b10b_comb.sv",
@@ -7040,6 +7042,50 @@
         "WIN": 16,
         "KMAX": 3
       }
+    },
+    {
+      "id": "local-clint/clint/HARTS=1",
+      "file": "examples/local-clint/rtl/clint.sv",
+      "top": "clint",
+      "sources": [
+        "examples/local-clint/rtl/clint.sv"
+      ],
+      "parameters": {
+        "HARTS": 1
+      }
+    },
+    {
+      "id": "local-clint/clint/HARTS=2",
+      "file": "examples/local-clint/rtl/clint.sv",
+      "top": "clint",
+      "sources": [
+        "examples/local-clint/rtl/clint.sv"
+      ],
+      "parameters": {
+        "HARTS": 2
+      }
+    },
+    {
+      "id": "local-lin/lin_responder/OS=8",
+      "file": "examples/local-lin/rtl/lin_responder.sv",
+      "top": "lin_responder",
+      "sources": [
+        "examples/local-lin/rtl/lin_responder.sv"
+      ],
+      "parameters": {
+        "OS": 8
+      }
+    },
+    {
+      "id": "local-lin/lin_responder/OS=16",
+      "file": "examples/local-lin/rtl/lin_responder.sv",
+      "top": "lin_responder",
+      "sources": [
+        "examples/local-lin/rtl/lin_responder.sv"
+      ],
+      "parameters": {
+        "OS": 16
+      }
     }
   ],
   "examples": {
@@ -9502,6 +9548,22 @@
       "scope": "workflow",
       "targets": [],
       "reason": "子の回帰を起動し、実行証跡を照合する。"
+    },
+    "local-clint": {
+      "scope": "dut",
+      "targets": [
+        "local-clint/clint/HARTS=1",
+        "local-clint/clint/HARTS=2"
+      ],
+      "reason": "各RTLモジュールを検証例のパラメーターで検査する。"
+    },
+    "local-lin": {
+      "scope": "dut",
+      "targets": [
+        "local-lin/lin_responder/OS=8",
+        "local-lin/lin_responder/OS=16"
+      ],
+      "reason": "各RTLモジュールを検証例のパラメーターで検査する。"
     }
   },
   "blackbox_sources": {

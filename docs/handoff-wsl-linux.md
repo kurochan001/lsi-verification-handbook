@@ -238,6 +238,8 @@ kirimasimだけが失敗するなら、同じ例をIcarusでも実行します�
 
 `d22ce24`のNightlyは、形式証明のテストがPATH上の`yosys`を見つけられず、3回失敗しました（`42418277397`・`42529177368`・`42737039795`）。修正した`db8e657`では、定期実行のNightly（`42923645700`）が合格しています。Kirimasim latestの定期実行は、2026-11-11までの4回とも合格しました（最新は`42927683689`、kirimasim `7de185f776a1`）。[記録](../PROVENANCE.md#nightly-formal-fix-20261110)があります。
 
+2026-11-27と11-28のNightlyは、環境の準備で失敗しました。11-28のKirimasim latestのログでは、公式UVMのアーカイブの取得結果が固定したSHA-256と一致していません（[記録](../PROVENANCE.md#review-interrupt-lin-20261129)）。取得元から正しいアーカイブが得られない間は、手元で取得したアーカイブを`setup_environment.py --uvm-archive`で渡します。
+
 今の状態は次で確認します。
 
 ```sh

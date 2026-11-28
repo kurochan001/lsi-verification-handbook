@@ -3379,6 +3379,32 @@
         "local-jtag-apb": "local-jtag-apb",
         "local-hw-semaphore": "local-hw-semaphore"
       }
+    },
+    {
+      "id": "local-clint",
+      "script": "examples/local-clint/run.py",
+      "kind": "simulation",
+      "profile": true,
+      "options": [
+        "timeout"
+      ],
+      "tools": [
+        "iverilog",
+        "vvp"
+      ]
+    },
+    {
+      "id": "local-lin",
+      "script": "examples/local-lin/run.py",
+      "kind": "simulation",
+      "profile": true,
+      "options": [
+        "timeout"
+      ],
+      "tools": [
+        "iverilog",
+        "vvp"
+      ]
     }
   ]
 }

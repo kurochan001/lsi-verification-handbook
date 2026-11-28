@@ -2927,3 +2927,45 @@ pushした`cf45659`のAffectedでは、回帰の191ジョブがLinuxですべて
 - Icarus Verilogで各例2構成。smokeは子144実行・構成別のカバレッジ24判定、nightlyは子192実行・同24判定。各プロファイルで、12例×2構成×4種類の変異を検出しました。親は子ごとの終了状態、JUnit、seed、プロファイル、カバレッジ、ソースハッシュを確認します。
 - SBY、Yosys、Z3で、乗算器の積が指定段数後に現れることと、両hartがフェンスを実行したSB試験で両方が0を読めないことを証明しました。coverによる到達と、対応する誤実装での反例を別々に確認しました。
 - Verilator 5.052の共通lintに15 RTLファイル、15モジュール、29構成を追加しました。新規構成はすべて警告0件です。既存の警告台帳はそのまま引き継いでいます。
+
+<a id="review-interrupt-lin-20261129"></a>
+
+## 12例の組込みの修正、割り込みとLINの追加、UVM取得の診断（2026-11-29）
+
+リポジトリをレビューし、見つけた問題を直しました。あわせて、割り込みの経路と車載バスを補う2例と手順書を追加しました。作業はUbuntu 24.04（x86-64、2論理CPU）で、Python 3.13.18、Node.js 22、GCC 13、固定コミットから構築したIcarus 14系（`ca6b8d3`）・Verilator 5.052・OpenSTA・SystemCを使いました。
+
+### レビューで直したもの
+
+- **2026-11-23の12例が案内から辿れなかった**：12例は[集約の入口](examples/local-domain-expansion/README.md)からしかリンクされておらず、[検証例一覧](examples/README.md)の分野別の表、ルートのREADMEの分野表、各分野の手順書、[共通ランナー](examples/local-common/README.md)の一覧のどれにも載っていませんでした。12例を該当する分野の表と、[プロセッサ](docs/method/processor-verification.md)・[バスプロトコル](docs/method/bus-protocol-verification.md)・[オートモーティブ](docs/method/automotive-verification.md)・[メモリ](docs/method/memory-verification.md)・[低電力](docs/method/low-power-verification.md)・[非同期](docs/method/asynchronous-verification.md)・[ネットワーク](docs/method/network-verification.md)・[ハードウェアとソフトウェアの結合](docs/method/hw-sw-integration-verification.md)の手順書へ加えました。[検証領域の抜けの点検](docs/method/verification-gap-review.md)の表にも、例へのリンクを付けました。プロセッサの手順書の「まだ例がない項目」は、乗算器と割り込みの発生源の現状に合わせました。
+- **JTAG→APBの命令の割当て**：[JTAG→APBの例](examples/local-jtag-apb/README.md)は、全ビット1（2ビットの`3`）をAPBアクセスに、`2`をBYPASSに割り当てています。IEEE 1149.1は全ビット1をBYPASSにすると定めています。RTLは変えず、教材独自の割当てであることと、規格どおりの割当ては[JTAG TAPの例](examples/local-jtag-tap/README.md)にあることをREADMEに書きました。
+- **フラッシュのコマンドの番号**：[フラッシュ制御の例](examples/local-flash-ctrl/README.md)の番号は教材独自ですが、`D8`（多くのシリアルNORでは64KBのブロック消去）を全消去、`C7`（同じくチップ全体の消去）を障害解除に使っています。実デバイスの番号と取り違えやすいので、代表的なデータシートの番号を並べて注意を書きました。
+- **SBリトマスのフェンスの種類**：[SBリトマスの例](examples/local-rvwmo-litmus/README.md)のフェンスが、RISC-Vの`fence w,r`（または`fence rw,rw`）に当たることと、`fence.tso`ではこの結果を禁止しないことを書きました。
+- **USBの線路と剰余の表記**：[USBの例](examples/local-usb-linecode/README.md)の`J=01`が`{D−, D+}`の順であること、受信側で照合する`0x06`・`0xb001`が、USB 2.0仕様の剰余`01100b`・`1000000000001101b`をビットの逆順に並べた値であることを書きました。
+
+CAN FDの例のCRC17・CRC21の多項式・初期値・固定スタッフの数、DLCとデータ長の対応、USBのPID・CRCの多項式は、公開資料の値と照合して誤りはありませんでした。
+
+### CIの失敗の原因（未解決）
+
+`df6d3e9`のNightlyは2026-11-26に合格し、11-27と11-28は環境の準備で失敗していました。GitHub ActionsのログからはKirimasim latestの11-28の実行で、`examples/local-uvm/setup_uvm.py`が`download SHA256 mismatch`で止まっていることが分かります。Accelleraの公式アーカイブの取得結果が、固定したSHA-256と一致しなくなっています。Nightlyの`setup_environment.py`も同じ取得を含みます。Nightlyの成果物は、この作業環境からは取得できず（配布元のホストへ接続できない）、どの検査が失敗したかは確認できていません（未確認）。
+
+配布元が中身を変えたのか、取得が別の内容（HTMLのページなど）を返したのかを切り分けられるよう、照合に失敗したときに受け取った内容のSHA-256・バイト数・先頭の形式（gzipかHTMLか）とHTTPの状態を表示するようにしました。あわせて、事前に取得したアーカイブを`setup_uvm.py --archive`、`setup_environment.py --uvm-archive`で渡せるようにしました。照合は同じです。固定したハッシュは変えていません。配布元の変更なら、内容を確かめてから固定値を更新する判断が要ります。
+
+Kirimasim latestの不合格（163／164）は、既知の[CORDICの内部エラー](docs/case-study-kirimasim/README.md#cordicgenerateの中の定数の分岐kirimasimの144)だけです。11-27の実行ではUVMの確認がこれまでと同じ`src/base/uvm_policy.svh:51`で止まっており、UVM対応は進んでいません。
+
+### 追加したもの
+
+- [割り込みの検証手順](docs/method/interrupt-verification.md)：発生源・保留と消去・許可・選択・CPUの受付・ソフトウェアの完了に分け、既存の割り込みの例を段階と競合ごとに対応付けました。まだ例がない項目（CLIC・AIA・MSI・遅延の実測など）も挙げています。
+- [mtime・mtimecmp](examples/local-clint/README.md)：SiFive CLINT互換の配置で、32ビットのAPBから64ビットのレジスタを読み書きする回路。符号なしの比較と等号、引き裂かれた読出しと読み直し、mtimecmpの2回と3回の更新手順（2回の手順だけで不要な割り込みが立つ）、2^64での折返しを、独立したPythonのモデルと毎クロック照合します。2構成、6要求・19目標、変異4種類。
+- [LINの応答ノード](examples/local-lin/README.md)：ブレーク（11ビットのしきい値）、同期、保護IDのパリティ、classic・enhancedのチェックサム、応答スペース、バイト間のすき間、ビット誤りでの解放、誤りの後の受け直しを、ビット時間単位のプロトコルモデルと照合します。2構成、5要求・19目標、変異4種類。保護IDは公開されている値（ID 0x00〜0x03、0x3C、0x3D）と一致することをセルフテストで確かめました。LINの規格（ISO 17987）の本文とは照合していません。
+- [用語集](docs/glossary.md)に8項目（mtime・mtimecmp、CLINT・ACLINT、spurious割り込み、請求と完了、SBリトマス、CAN FD、LIN、USBのNRZI）、[FAQ](docs/faq.md)に41節（Q184〜Q186）を加えました。
+
+### 確認
+
+- 新しい2例：smoke（各12実行）とnightly（各16実行）が単独と統合ランナーの両方で合格し、各構成19/19目標、変異は各8/8を検出。セルフテストはmtime・mtimecmpが8件、LINが9件。
+- 12例の集約（smoke）と、READMEを直した例のセルフテスト（SBリトマスと乗算器はYoWASP版SBY・Yosys・Z3でフォーマルを含む）が合格。
+- 共通lint：606判定が合格。既存599構成は台帳と差分なし（Linuxで構築したVerilator 5.052でも同じ指摘）。新しい4構成は警告0件で台帳へ追加。
+- `check_tb_races.py`は205テストベンチで候補0件。文書検査は620判定が合格。
+- 全セルフテスト：219グループ・2,513件のうち212グループが合格。不合格の7グループ（I2Cのオープンドレイン、LibertyとSPICE、パワーオンリセット、PWMとSPICE、SAR型ADC、SPICE協調、SPICEの回帰）は、どれも`lsi-ngspice-config`がないことによるものです。ngspiceの取得元（SourceForge）へこの作業環境から接続できないため、構築できませんでした。この7グループの入力は今回変えていません。
+
+公式UVM（Accellera）とngspiceの取得元へはこの作業環境から接続できないため、UVMの例と全例のnightlyは手元で実行していません。AffectedとNightlyで確かめます（Nightlyは上のUVMの取得が直るまで止まります）。
+

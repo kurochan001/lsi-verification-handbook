@@ -65,8 +65,19 @@ AEC-Q100の役割は[Renesasの適格性評価の説明](https://www.renesas.com
 | 演算・記憶の故障 | 比較、訂正・検出、封じ込め、再同期・スクラブ | [ロックステップ](../../examples/local-lockstep-monitor/README.md)、[ECCメモリ](../../examples/local-ecc-memory/README.md) |
 | センサーとアクチュエータ | 取得、演算期限、PWM、異常停止と再開 | [モーションI/O](../../examples/local-motion-io/README.md)、[閉ループ制御](../../examples/local-motion-control/README.md) |
 | 電源・アナログ接続 | 電圧応答、変換、時刻と初期化 | [RC回路とSPICE](../../examples/local-spice-cosim/README.md) |
+| 車載バスのデータリンク層 | フレーム形式、スタッフ、CRC・チェックサム、ビットレートの切替、ヘッダーと応答、ビット誤り | [CAN 2.0A](../../examples/local-can/README.md)、[CAN FDの送信](../../examples/local-canfd/README.md)、[LINの応答ノード](../../examples/local-lin/README.md) |
 
-CAN／CAN FD、LIN、車載Ethernetは、フレーム形式・仲裁・時間・エラー処理が異なります。教材の48ビット保護フレームは通信コントローラーより後を扱い、これらのバス規格への適合を検査するものではありません。CAN 2.0Aのフレーム・調停・エラー処理そのものは、[CANコントローラーの例](../../examples/local-can/README.md)が3ノードで扱います。こちらも規格への適合の検査ではなく、CAN FDと物理層は対象外です。既存の[Ethernet例](../../examples/local-network-echo/README.md)も、車載Ethernet・TSNの実装とは区別します。
+CAN／CAN FD、LIN、車載Ethernetは、フレーム形式・仲裁・時間・エラー処理が異なります。教材の48ビット保護フレームは通信コントローラーより後を扱い、これらのバス規格への適合を検査するものではありません。バスそのものの例も、規格への適合の検査ではありません。
+
+| 例 | 扱う範囲 | 扱わない範囲 |
+| --- | --- | --- |
+| [CAN 2.0A](../../examples/local-can/README.md) | 3ノードのフレーム・調停・エラー処理、エラーカウンター、再同期 | CAN FD、物理層 |
+| [CAN FD](../../examples/local-canfd/README.md) | 1台の送信器のビット列。FDのDLC、CRC17・CRC21、スタッフ数、固定スタッフ、BRSによる速度切替 | 仲裁、ACKの観測、再送、物理層の遅延 |
+| [LIN](../../examples/local-lin/README.md) | 応答ノード。ブレークの検出、同期、保護IDのパリティ、classic・enhancedのチェックサム、応答スペース、ビット誤りでの解放 | 物理層、ボーレートの補正、応答時間の上限、スケジュール表、スリープとウェイクアップ |
+
+既存の[Ethernet例](../../examples/local-network-echo/README.md)も、車載Ethernet・TSNの実装とは区別します。
+
+LINは、コマンダーがヘッダーを送り、IDで決まる1台が応答する方式です。検証では、ヘッダーとして受けてはいけないドミナントの長さ（データ0x00は最長9ビット）と、受けなければならない長さ（ブレーク）の境界、IDごとに決まるチェックサムの種類（診断フレームはclassic）、ノードが送るビットをバスから読み返して誤りで止まることを、それぞれ要求にします。誤りの後に、次のブレークで受け直せることも確かめます。
 
 ## 2. 通信の保護を判定へ落とす
 

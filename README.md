@@ -83,6 +83,7 @@ LSIの仕様から検証を計画し、刺激・観測・期待値の比較・�
 | 目的 | 入口 |
 | --- | --- |
 | バスプロトコルを検証する | [共通の観点とプロトコルごとの対応表](docs/method/bus-protocol-verification.md)／[未対応の機能の一覧](docs/method/bus-protocol-verification.md#実行例が扱っていない機能) |
+| 割り込みを検証する | [発生源から請求・完了・CPUの受付までの手順](docs/method/interrupt-verification.md)／[PLIC風のコントローラー](examples/local-plic/README.md)／[mtime・mtimecmpと32ビットでの更新手順](examples/local-clint/README.md)／[優先度付き割り込み](examples/local-priority-irq/README.md)／[APB＋割り込み](examples/local-apb-irq/README.md) |
 | 非同期境界を検証する | [非同期検証の手順](docs/method/asynchronous-verification.md)／[ネットリストからの構造解析](examples/local-cdc-structural/README.md)／[リコンバージェンス](docs/method/asynchronous-verification.md#reconvergence)／[非同期FIFO](docs/method/asynchronous-verification.md#async-fifo) |
 | メモリとその周辺を検証する | [機能検証と製造故障の検査の分け方](docs/method/memory-verification.md)／[ECCメモリ](examples/local-ecc-memory/README.md)／[MBIST](examples/local-mbist/README.md)／[予備の行・列による修復](examples/local-memory-repair/README.md) |
 | 演算回路を検証する | [ビット一致・許容誤差・統計の使い分け](docs/method/arithmetic-datapath-verification.md)／[固定小数点FIR](examples/local-dsp/README.md)／[除算器](examples/local-divider/README.md)／[浮動小数点の加算器](examples/local-fp-adder/README.md) |
@@ -90,7 +91,7 @@ LSIの仕様から検証を計画し、刺激・観測・期待値の比較・�
 | 合成後の回路とタイミングを確かめる | [lint・等価性・ゲートレベル・STAの分担](docs/method/gate-level-and-timing-verification.md)／[合成後ネットリスト](examples/local-gate-sim/README.md)／[SDFの遅延つき](examples/local-gate-timing/README.md)／[OpenSTA](examples/local-sta/README.md)／[RTLとネットリストの等価性](examples/local-lec-netlist/README.md)／[モード・コーナー別のSTA](examples/local-sta-modes/README.md) |
 | DFT・製造テストの回路を検証する | [DFTの手順](docs/method/dft-verification.md)／[スキャン・ATPG](examples/local-scan-atpg/README.md)／[LBISTの実行例](examples/local-lbist/README.md)／[遷移故障と実速度の捕捉](examples/local-transition-fault/README.md) |
 | 低電力設計を検証する | [検証手順とUPFを実行できない範囲](docs/method/low-power-verification.md)／[排出・隔離・保持・復帰](examples/local-power/README.md)／[複数の電源領域とX注入](examples/local-power-domains/README.md)／[クロックゲート・切替・奇数分周](examples/local-clock-gating/README.md)／[活動率からの電力見積り](examples/local-power-estimate/README.md) |
-| プロセッサを検証する | [検証手順](docs/method/processor-verification.md)／[コアとISSの比較](examples/local-riscv-iss/README.md)／[例外・割り込み](examples/local-riscv-traps/README.md)／[退出のフォーマル検査](examples/local-riscv-formal/README.md)／[公開の試験プログラムとの照合](examples/local-riscv-official-tests/README.md)／[特権モードとPMP](examples/local-riscv-priv/README.md)／[デバッグ](examples/local-riscv-debug/README.md) |
+| プロセッサを検証する | [検証手順](docs/method/processor-verification.md)／[コアとISSの比較](examples/local-riscv-iss/README.md)／[例外・割り込み](examples/local-riscv-traps/README.md)／[退出のフォーマル検査](examples/local-riscv-formal/README.md)／[公開の試験プログラムとの照合](examples/local-riscv-official-tests/README.md)／[特権モードとPMP](examples/local-riscv-priv/README.md)／[デバッグ](examples/local-riscv-debug/README.md)／[SBリトマスとフェンス](examples/local-rvwmo-litmus/README.md)／[パイプライン乗算器](examples/local-mul-pipe/README.md) |
 | セキュリティを検証する | [資産と脅威のモデルからの展開](docs/method/security-verification.md)／[アクセス保護](examples/local-access-control/README.md)／[ライフサイクル](examples/local-secure-lifecycle/README.md)／[定時間の証明](examples/local-constant-time/README.md)／[故障に強い状態機械](examples/local-fsm-hardening/README.md)／[鍵の情報の流れ](examples/local-secret-flow/README.md)／[故障注入キャンペーン](examples/local-fault-campaign/README.md)／[乱数源の健全性試験](examples/local-trng-health/README.md)／[AES-128](examples/local-aes/README.md)／[セキュアブート](examples/local-secure-boot/README.md) |
 | PLL・ADC・PWMの制御を検証する | [PLLのロック待ちと復帰](examples/local-pll-recovery/README.md)／[PLL出力の周期・パルス幅・ジッター](examples/local-pll-clock-quality/README.md)／[ADCの取り込みと変換](examples/local-adc-conversion/README.md)／[PWMからのADC起動](examples/local-pwm-adc/README.md) |
 | SPICEとRTLを協調して動かす | [接続・時刻・誤差の手順](docs/method/spice-cosimulation.md)／[RC電圧制御](examples/local-spice-cosim/README.md)／[PWM・RCとADCの取り込み時刻](examples/local-pwm-spice/README.md)／[SAR型ADCの実数モデル](examples/local-rnm-sar-adc/README.md)／[SPICEの回帰の自動判定](examples/local-spice-regression/README.md)／[LibertyとSPICE](examples/local-liberty-vs-spice/README.md)／[パワーオンリセット](examples/local-por-sequence/README.md)／[I2Cのオープンドレイン](examples/local-i2c-open-drain/README.md)／[ΔΣ変調器](examples/local-sigma-delta/README.md) |
@@ -106,7 +107,7 @@ LSIの仕様から検証を計画し、刺激・観測・期待値の比較・�
 | 再利用できるSVAを書く | [プロパティ集と3試験](examples/local-sva-patterns/README.md) |
 | データの欠落・重複やレジスタ・リセットを証明する | [1データ追跡](examples/local-formal-data-integrity/README.md)／[レジスタの性質の生成](examples/local-register-formal/README.md)／[リセット後の値の確定](examples/local-reset-x-formal/README.md) |
 | 時間のかかるカウンターの試験を短くする | [幅の縮小・ロード・forceの比較](examples/local-long-counter/README.md) |
-| 通信の符号とフレームを検証する | [CAN 2.0A](examples/local-can/README.md)／[8b/10b符号](examples/local-linecode-8b10b/README.md)／[スクランブラーとPRBS](examples/local-scrambler-prbs/README.md)／[AXI4の残りの機能](examples/local-axi4-full/README.md)／[I2S](examples/local-i2s-audio/README.md)／[センサーの受信パケット層](examples/local-sensor-packet/README.md)／[Wishbone→APBブリッジ](examples/local-wishbone-apb/README.md) |
+| 通信の符号とフレームを検証する | [CAN 2.0A](examples/local-can/README.md)／[CAN FD](examples/local-canfd/README.md)／[LIN](examples/local-lin/README.md)／[USBの線路符号](examples/local-usb-linecode/README.md)／[8b/10b符号](examples/local-linecode-8b10b/README.md)／[スクランブラーとPRBS](examples/local-scrambler-prbs/README.md)／[AXI4の残りの機能](examples/local-axi4-full/README.md)／[I2S](examples/local-i2s-audio/README.md)／[センサーの受信パケット層](examples/local-sensor-packet/README.md)／[Wishbone→APBブリッジ](examples/local-wishbone-apb/README.md) |
 | 信号処理の回路を許容誤差や統計で判定する | [CORDIC](examples/local-cordic/README.md)／[CICデシメーター](examples/local-cic-decimator/README.md)／[IIRフィルター](examples/local-iir-biquad/README.md)／[誤り訂正と誤り率](examples/local-fec-ber/README.md)／[固定小数点のFFT](examples/local-fft/README.md) |
 | 別クロックの画像処理を非同期FIFOでつなぐ | [カラーキー・YCbCr→RGB・アルファ合成・表示の実行例](examples/local-video-async/README.md) — 画素とSOF/EOLの対応、prefill、供給速度、表示underflowと復帰 |
 | RAMのポート構成とアドレス単位を検証する | [Single port・1R1W・True dual portの実行例](examples/local-ram-ports/README.md)／[Word・Byteアドレスの不具合検出](examples/local-ram-ports/README.md#word-byte) |
@@ -258,9 +259,11 @@ flowchart TD
 | 学びたいこと | 入口となる資料・例 | 見るポイント |
 | --- | --- | --- |
 | 一つのIPで検証全体を実践する | [総合演習](docs/method/verification-capstone.md)／[仕様変更の実行例](examples/local-spec-change/README.md) | 要求・項目・判定・到達・版・変更の影響・完了または保留の判断 |
+| 割り込みの経路を検証する | [割り込みの検証手順](docs/method/interrupt-verification.md)／[PLIC風](examples/local-plic/README.md)／[mtime・mtimecmp](examples/local-clint/README.md) | 保留と消去の競合、同順位としきい値、請求と完了、32ビットでの64ビットの読み書き、ドライバーの更新手順による不要な割り込み |
 | 非同期転送と再収束を検証する | [非同期検証の手順](docs/method/asynchronous-verification.md)／[IRQ・CDC](examples/local-irq-cdc/README.md)／[非同期FIFO](examples/local-async-fifo/README.md) | 経路ごとの到着差、早期受理・欠落・重複、Grayポインター、同期遅延付きfull／empty、リセット・復帰 |
 | DFTの実行と故障検出を学ぶ | [DFTの手順](docs/method/dft-verification.md)／[LBIST](examples/local-lbist/README.md)／[スキャン・ATPG](examples/local-scan-atpg/README.md) | パターン生成、署名圧縮、故障の分類、エイリアシング、テストモードと復帰 |
 | RAMの構成とWord／Byte変換を検証する | [RAMのポート比較](examples/local-ram-ports/README.md) | 32／64ビット、Byte enable、範囲・整列、同期読み出し、衝突、同じ経路の読み戻しの限界 |
+| 車載バスのデータリンク層を検証する | [オートモーティブの手順](docs/method/automotive-verification.md)／[CAN FD](examples/local-canfd/README.md)／[LIN](examples/local-lin/README.md) | スタッフとCRC、速度切替、ブレークの長さの境界、保護ID、チェックサムの種類、ビット誤りでの解放 |
 | 制御演算と時間関係を結合して確認する | [ロボティクスの手順](docs/method/robotics-verification.md)／[単体I/O](examples/local-motion-io/README.md)／[閉ループ制御](examples/local-motion-control/README.md) | 相補PWM、Gray復号、PIの飽和、プラントとの追従、演算期限・取消、停止と再開 |
 | 冗長化・故障の封じ込め・復旧を検証する | [航空宇宙の手順](docs/method/aerospace-verification.md)／[TMR](examples/local-tmr/README.md)／[FDIR](examples/local-fdir/README.md) | 故障モデル、単一故障と保証外、異常とcommitの競合、ackと復帰の区別、全メモリ再走査 |
 | ネットワーク・パケット処理を検証する | [検証手順](docs/method/network-verification.md)／[Ethernet・ARP・UDP IP](examples/local-network-echo/README.md)／[CPU付きNIC](examples/local-network-soc/README.md) | 停止できないRX、全フレーム破棄、FCS・チェックサム、DMA所有権とIRQ、CPUの返信生成 |
@@ -320,25 +323,26 @@ AIは、要求の整理、テスト・アサーション案の作成、未達や
 | --- | --- |
 | <a id="バスレジスタアドレス"></a>[バス・レジスタ・アドレス](examples/README.md#バスレジスタアドレス) | APB・AHB・AXI・VCI、幅変換、アドレスマップ、SoCLibモデル、AXI4のWRAP・狭い転送・排他アクセス |
 | [バスプロトコル](docs/method/bus-protocol-verification.md) | 受理と完了、待ち中の保持、未完了・ID・順序、バースト、エラー応答、プロトコルごとの対応と未対応 |
-| <a id="fifo通信仲裁"></a>[FIFO・通信・仲裁](examples/README.md#fifo通信仲裁) | FIFO、ready/valid、UART・SPI・I²C、CAN、8b/10b符号、スクランブラー・PRBS、再送・パケットスイッチ |
-| <a id="割り込みタイマー周辺機能の結合"></a>[割り込み・タイマー・周辺機能の結合](examples/README.md#割り込みタイマー周辺機能の結合) | 割り込み、タイマー、ウォッチドッグ、周辺回路の接続 |
-| <a id="dmaメモリ順序制御"></a>[DMA・メモリ・順序制御](examples/README.md#dmaメモリ順序制御) | DMA、DRAM、キャッシュ、コヒーレンシ、可視性と順序、連結リストのバッファ管理 |
+| <a id="fifo通信仲裁"></a>[FIFO・通信・仲裁](examples/README.md#fifo通信仲裁) | FIFO、ready/valid、UART・SPI・I²C、CAN・CAN FD・LIN、USBの線路符号、8b/10b符号、スクランブラー・PRBS、再送・パケットスイッチ |
+| <a id="割り込みタイマー周辺機能の結合"></a>[割り込み・タイマー・周辺機能の結合](examples/README.md#割り込みタイマー周辺機能の結合) | 割り込み、PLIC風のコントローラー、mtime・mtimecmp、タイマー、ウォッチドッグ、RTC、セマフォ、周辺回路の接続 |
+| [割り込み](docs/method/interrupt-verification.md) | 発生源の形、保留と消去、許可とマスク、優先順位と請求・完了、CPUの受付、ドライバーの更新手順、つなぎ目の競合 |
+| <a id="dmaメモリ順序制御"></a>[DMA・メモリ・順序制御](examples/README.md#dmaメモリ順序制御) | DMA、DRAM、キャッシュ、コヒーレンシ、可視性と順序、フェンスのリトマス試験、IOMMU風の変換、シリアルフラッシュ、連結リストのバッファ管理 |
 | [メモリ](docs/method/memory-verification.md) | RAMのポートと衝突、Byte enable、ECCとスクラブ、MBIST、キャッシュ、DRAM、FIFO。機能検証と製造故障の検査の区別 |
 | [非同期検証（CDC/RDC）](docs/method/asynchronous-verification.md) | 同期構造、リコンバージェンス、複数ビット・パルス転送、非同期FIFO、リセット交差、遅延注入と物理制約 |
 | [DFT・製造テスト](docs/method/dft-verification.md) | 内部スキャン・ATPG、MBIST、LBISTのPRPG・MISRとエイリアシング、JTAG、テストモードと復帰 |
-| <a id="cdcクロックリセット低電力"></a>[CDC・クロック・リセット・低電力](examples/README.md#cdcクロックリセット低電力) | 非同期転送、クロック停止、リセット、隔離・保持・復帰 |
+| <a id="cdcクロックリセット低電力"></a>[CDC・クロック・リセット・低電力](examples/README.md#cdcクロックリセット低電力) | 非同期転送、クロック停止・切替、リセット、隔離・保持・復帰 |
 | [低電力設計](docs/method/low-power-verification.md) | 電源状態表、隔離・保持・レベルシフター、起動と停止の順序、クロックゲーティング、wake-up、活動率からの電力見積り、UPFを実行できない範囲 |
 | [セキュリティ](docs/method/security-verification.md) | 資産と脅威のモデル、アクセス制御、ライフサイクル、定時間、情報の流れ、故障攻撃への対策、鍵の消去 |
 | <a id="演算故障注入保護性能dft"></a>[演算・故障注入・保護・性能・DFT](examples/README.md#演算故障注入保護性能dft) | DSP、CORDIC、CIC、IIR、誤り訂正と誤り率、SHA-256、AES、ECC、アクセス保護、故障に強い状態機械、鍵の情報の流れ、乱数源の健全性試験、セキュアブート、故障注入キャンペーン、OTP、MBIST、JTAG・スキャン、合成できる自己判定テストベンチ、トレースバッファ |
 | [演算データパス](docs/method/arithmetic-datapath-verification.md) | ビット一致・許容誤差・統計的な判定、固定小数点の丸めと飽和、全数・境界・ランダム・フォーマル、整数・有理数のモデル |
 | <a id="ai用回路"></a>[AI用回路](examples/README.md#ai用回路) | シストリックアレイ、再量子化、活性化、畳み込み、Top-K、GEMM |
-| <a id="ネットワークパケット処理"></a>[ネットワーク・パケット処理](examples/README.md#ネットワークパケット処理) | Ethernet FCS、ARP、IPv4／UDP、NIC・DMA、スイッチ・クレジット・再送、トークンバケット |
+| <a id="ネットワークパケット処理"></a>[ネットワーク・パケット処理](examples/README.md#ネットワークパケット処理) | Ethernet FCS、ARP、IPv4／UDP、NIC・DMA、スイッチ・クレジット・再送、2×2メッシュNoC、トークンバケット |
 | <a id="航空宇宙高信頼システム"></a>[航空宇宙・高信頼システム](examples/README.md#航空宇宙高信頼システム) | TMR、ECC・スクラブ、故障注入、FDIR、期限監視、保守と復帰 |
 | <a id="ロボティクスモーション制御"></a>[ロボティクス・モーション制御](examples/README.md#ロボティクスモーション制御) | PWM、直交エンコーダ、固定小数点PI、閉ループ、期限・進捗監視 |
-| <a id="オートモーティブ"></a>[オートモーティブ](examples/README.md#オートモーティブ) | E2E通信保護、窓付きウォッチドッグ、指令の更新期限、出力抑止、故障保持と復帰 |
+| <a id="オートモーティブ"></a>[オートモーティブ](examples/README.md#オートモーティブ) | E2E通信保護、CAN FD・LINのデータリンク層、窓付きウォッチドッグ、指令の更新期限、出力抑止、故障保持と復帰 |
 | <a id="アナログデジタル協調"></a>[アナログ・デジタル協調](examples/README.md#アナログデジタル協調) | ngspiceで解く線形RC回路、理想ADC／DAC、RTL電圧制御、時刻同期、解析解との比較、実数モデルの妥当性確認、SPICEの回帰とコーナー・モンテカルロ、Libertyの値の出所、パワーオンリセット、I2Cのオープンドレイン、ΔΣ変調器 |
 | <a id="画像処理"></a>[画像処理](examples/README.md#画像処理) | ラインメモリ、3×3窓、Sobelフィルター、CPU付き画像処理SoC、有理比の縮小・拡大 |
-| <a id="プロセッサ"></a>[プロセッサ](examples/README.md#プロセッサ) | RISC-V、ISS比較、退出のフォーマル検査、公開の試験プログラム、特権・デバッグ、LR／SC、リネーム・ROB、デコーダ、PMP・Sv32・TLB、除算器、浮動小数点の加算器 |
+| <a id="プロセッサ"></a>[プロセッサ](examples/README.md#プロセッサ) | RISC-V、ISS比較、退出のフォーマル検査、公開の試験プログラム、特権・デバッグ、LR／SC、リネーム・ROB、デコーダ、PMP・Sv32・TLB、除算器・乗算器、浮動小数点の加算器、割り込みの発生源（PLIC風・mtime）、フェンスのリトマス試験 |
 | [プロセッサの検証手順](docs/method/processor-verification.md) | 退出の単位での比較、命令列とハザード、例外・割り込みの精密さ、特権と保護、メモリ順序、デバッグ、性能カウンター |
 | <a id="静的タイミング解析"></a>[静的タイミング解析](examples/README.md#静的タイミング解析) | OpenSTA、setup／hold、制約の欠落・経路消失 |
 | [ゲートレベルとタイミング](docs/method/gate-level-and-timing-verification.md) | lint・合成・等価性・ゲートレベルシミュレーション・STA・制約の検証の分担、Xの楽観と悲観、初期値、スキャン挿入後の等価性、モード・コーナー別のSTA |
@@ -450,7 +454,7 @@ FIFO例は既定で`artifacts/fifo-local-日時/`へ結果を保存します。�
 | [解析・収束・結合・UVMの7例](examples/local-workflow-regression/README.md) | 幅変換、アクセス保護、ECCメモリ、クロック・リセット、操作列縮小、刺激調整、UVM |
 | [UVMランダム化・仕様生成・反例再現の7例](examples/local-soc-regression/README.md) | UVMランダム、SystemRDL、反例再現、優先順位付きIRQ、リングDMA、クレジット通信、キャッシュ |
 | [RAL接続・順序制御・DMAなどの7例](examples/local-extension-regression/README.md) | 生成RAL、AXI応答順序、DMA所有権、Stream DMA、CRC、カウンター、MBIST |
-| [割り込み・メモリ順序・通信などの12例](examples/local-domain-expansion/README.md) | 各例のRTLを独立した期待値と照合し、24構成で変異検出とカバレッジを確認 |
+| [割り込み・メモリ順序・通信などの12例](examples/local-domain-expansion/README.md) | PLIC、パイプライン乗算器、SBリトマス、IOMMU、フラッシュ、RTC、クロック切替、CAN FD、USB、NoC、JTAG–APB、セマフォ。24構成で変異検出とカバレッジを確認 |
 | [セキュリティ・性能・CDCなどの6例](examples/local-gap-regression/README.md) | セキュリティ、性能モニター、CDCハンドシェイク、JTAG、アドレスマップ、ロックステップ |
 | [AI用回路の6例](examples/local-ai-regression/README.md) | シストリックアレイ、再量子化、活性化関数、ラインバッファ、Top-K、FP16／MXFP8／MXFP4 |
 
@@ -490,13 +494,13 @@ SystemVerilogの言語規格を仕様書として、要求の抽出、既存テ�
 2. **ツールの汎用化**：[項目表と実行結果の照合](docs/method/verification-plan-automation.md)を起点に、要求の抽出・照合案の提案・承認・統合も、規格の節構成やkirimasim-testsの配置から切り離していきます。既存の照合キットと新しい実績照合ツールは、対象と役割を分けて扱います。
 3. **実際の開発案件での試行**：小規模なIP（レジスタブロックと1つのバスインターフェース）で検証手順を一通り実施し、要求の抽出漏れ、要求とテストの対応付け案の採用率、検出した不具合、仕様上の課題、故障注入時の検出率、工数を評価します。
 4. **テンプレートの実案件への適用**：検証領域の適用範囲、サインオフ、[不具合票](docs/templates/verification-issue.md)、[AIへの依頼・採否](docs/templates/ai-verification-request.md)の雛形を、実際の担当・構成・証跡へ対応付けて見直します。手順書の台帳例と記録の雛形は運用案であり、現行の照合キットが対応済みの汎用形式ではありません。
-5. **kirimasimでのUVM例の実行**：今の[kirimasimでの実行](docs/case-study-kirimasim/results.md)は、UVMを使わない例が対象です。現在の自動選択計画は137例・164構成です（`python3 tools/run_kirimasim_examples.py --list`で確認できます）。過去の記録は80例・107構成の実測で、その後に加えた例の結果は毎日の実行で確かめています。kirimasimがUVMに対応したら、[この進め方](docs/case-study-kirimasim/README.md#kirimasimがuvmに対応したら)でUVMの例も実行します。2026-11-07時点では、Linuxのビルドは固定版のUVMの解析が通り、その次のloweringで未実装の連想配列のために止まります。macOSのビルドは解析で止まります（[#110](https://github.com/kurochan001/kirimasim/issues/110)）。今の状況は、[毎日の実行](tools/CI.md#kirimasimの最新版)のSummaryで確認できます。
+5. **kirimasimでのUVM例の実行**：今の[kirimasimでの実行](docs/case-study-kirimasim/results.md)は、UVMを使わない例が対象です。現在の自動選択計画は139例・166構成です（`python3 tools/run_kirimasim_examples.py --list`で確認できます）。過去の記録は80例・107構成の実測で、その後に加えた例の結果は毎日の実行で確かめています。kirimasimがUVMに対応したら、[この進め方](docs/case-study-kirimasim/README.md#kirimasimがuvmに対応したら)でUVMの例も実行します。2026-11-07時点では、Linuxのビルドは固定版のUVMの解析が通り、その次のloweringで未実装の連想配列のために止まります。macOSのビルドは解析で止まります（[#110](https://github.com/kurochan001/kirimasim/issues/110)）。今の状況は、[毎日の実行](tools/CI.md#kirimasimの最新版)のSummaryで確認できます。
 
 ### 注意
 
 各例は教材として対象を限定しています。例えば、AXIの例で規格全体への適合、論理CDCモデルで物理的なメタスタビリティ、架空LibertyのSTAで実チップのタイミングを確認したとは扱いません。製品へ適用する際は、仕様・構成と必要な解析・試験を追加して判断します。
 
-- RTLの書き方は、Icarus・Verilator・Yosysで同じソースを読めることを優先しています。多くのRTLは`reg`と`always @(posedge ...)`で書き、`always_ff`は一部だけです。RTLには遅延がないので、`` `timescale``はテストベンチには必ず書き、RTLでは一部（251ファイル中27）にしか書いていません。`` `default_nettype none``も使わず、暗黙のネットはVerilatorのlintで確認します。製品のコーディング規約の見本ではありません。
+- RTLの書き方は、Icarus・Verilator・Yosysで同じソースを読めることを優先しています。多くのRTLは`reg`と`always @(posedge ...)`で書き、`always_ff`は一部だけです。RTLには遅延がないので、`` `timescale``はテストベンチには必ず書き、RTLでは一部（253ファイル中27）にしか書いていません。`` `default_nettype none``も使わず、暗黙のネットはVerilatorのlintで確認します。製品のコーディング規約の見本ではありません。
 - 規格や仕様書の本文は、このリポジトリに入れません。要求は自分の言葉で整理し、出典の版・節・段落を明記します。
 - 機密の仕様書を扱う場合は、AIを使える環境と範囲を先に決めます。
 - AIによるレビューは、人の承認ではありません。台帳と報告に、担当者と方法を明記します。

@@ -55,7 +55,7 @@ python3.13 tools/setup_environment.py --profile full \
 
 `--ngspice-home`で導入済みの固定版を再利用します。省略時は新しい出力先の`ngspice/install/`へ構築し、診断のPATHへ追加します。全例実行の際は、その`bin`も`--tool-bin`へ渡してください。
 
-`full`の出力は、`python/`がシミュレーション・文書用、`formal/`がフォーマル用、`uvm/1800.2-2020.3.2/`が公式UVMです。UVMは既存の[準備ツール](../examples/local-uvm/setup_uvm.py)でアーカイブのSHA-256を確認し、診断時にも[`uvm-source-sha256.json`](uvm-source-sha256.json)で全ソース・LICENSE・NOTICEを照合します。変更・欠落・追加されたソースは失敗です。
+`full`の出力は、`python/`がシミュレーション・文書用、`formal/`がフォーマル用、`uvm/1800.2-2020.3.2/`が公式UVMです。UVMは既存の[準備ツール](../examples/local-uvm/setup_uvm.py)でアーカイブのSHA-256を確認し、診断時にも[`uvm-source-sha256.json`](uvm-source-sha256.json)で全ソース・LICENSE・NOTICEを照合します。変更・欠落・追加されたソースは失敗です。Accellera側の配布が取得できない、または別の内容を返す場合は、ブラウザーなどで取得したアーカイブを`--uvm-archive`で渡せます。その場合もSHA-256の照合は必須です。照合に失敗したときは、受け取った内容のハッシュ・バイト数・先頭の形式（gzipかHTMLか）を表示するので、配布元の変更か、取得の失敗かを切り分けられます。
 
 準備にはpip・npm・公式UVM・OSS CAD Suiteの取得先への通信が必要です。`npm ci --ignore-scripts`はロックファイルに従い、文書用の`tools/docs/node_modules/`へ配置します。同じ作業ツリーで準備と文書検査を同時実行しないでください。
 
