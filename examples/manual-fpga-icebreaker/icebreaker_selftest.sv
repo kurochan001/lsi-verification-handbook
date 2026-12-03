@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Board adapter for the existing self-test; BTN_N and the main LEDs are active low.
+// Board adapter for examples/local-synth-testbench; BTN_N and the main LEDs are active low.
 module icebreaker_selftest #(parameter MUTATION = 0) (
     input wire CLK, BTN_N,
     output wire LEDR_N, LEDG_N

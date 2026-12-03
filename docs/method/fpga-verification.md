@@ -2,7 +2,7 @@
 
 FPGAでも、仕様から要求を抽出し、刺激・観測・期待値・カバレッジ・証跡を対応付ける基本はLSIと同じです。ただし、FPGAそのものを製品として出荷する場合は、RTLの合格だけでなく、選んだデバイス、配置配線、制約、コンフィギュレーション、ボードとの接続を含めて完了を判断します。ASICの試作用FPGAでは、試作で置き換えた回路と製品との差も管理します。
 
-この資料は検証計画の作り方です。[iCEBreakerでの手動演習](../../examples/manual-fpga-icebreaker/README.md)では、既存のALU自己判定回路をFPGA用トップへ接続し、正常系と意図的な誤実装をRTL・FPGA向け合成ネットリスト・LEDで区別する手順を示します。新規の演習は未実行です。
+この資料は検証計画の作り方です。[iCEBreakerでの手動演習](../../examples/manual-fpga-icebreaker/README.md)では、既存のALU自己判定回路をFPGA用トップへ接続し、正常系と意図的な誤実装をRTL・FPGA向け合成ネットリスト・LEDで区別する手順を示します。実機を除く工程は専用CIで自動判定し、実行結果はActionsに記録します。実機は未確認です。
 
 ## 1. ASICとFPGAで異なる点
 
@@ -69,7 +69,7 @@ RAMをリセットするRTLにすると、想定したBRAMでなくFFに実装�
 
 | 教材 | FPGAへの対応 |
 | --- | --- |
-| [iCEBreakerの手動演習](../../examples/manual-fpga-icebreaker/README.md) | 12 MHzのボード、リセット同期化、自己判定、ピン制約、FPGA向け合成・配置配線、LEDでの負例確認 |
+| [iCEBreakerの実装・実機演習](../../examples/manual-fpga-icebreaker/README.md) | 12 MHzのボード、リセット同期化、自己判定、ピン制約、FPGA向け合成・配置配線、LEDでの負例確認 |
 | [合成できる自己判定テストベンチ](../../examples/local-synth-testbench/README.md) | LFSR・MISR、期待署名、変異検出と観測の限界 |
 | [RAMのポート構成](../../examples/local-ram-ports/README.md) | BRAM推論の前提となる同期アクセス・衝突の仕様 |
 | [非同期画像パイプライン](../../examples/local-video-async/README.md) | 異なるクロックの映像データと非同期FIFO |

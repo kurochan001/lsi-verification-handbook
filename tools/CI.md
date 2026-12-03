@@ -8,8 +8,10 @@ GitHub Actionsに、変更時の[Quality](../.github/workflows/quality.yml)と�
 | Affected verification | push、pull request、手動 | [差分選択](AFFECTED.md#ciの比較基準)した例のsmokeと履歴監査。pushは同じブランチで最後に成功した実行からの差分を見る。不明な依存・共通入力変更は全例へ戻す。回路を1件以上選んだときは、全例のセルフテスト（skipなし）も実行する。文書のみは回路0件と記録 |
 | Nightly verification | 毎日UTC 18:23（日本時間翌03:23）、手動 | 全文書、skipなしの全セルフテスト、全例のnightly、全フォーマル・STA・lint、保存結果の履歴照合 |
 | Kirimasim latest | 毎日UTC 19:07（日本時間翌04:07）、mainへのpush（例と実行ツールの変更）、手動 | [kirimasim](https://github.com/kurochan001/kirimasim)の`main`の最新コミットで、[Icarus向け139例・166構成](../docs/case-study-kirimasim/README.md)のsmokeを実行 |
+| FPGA verification | mainへのpush、PR、毎日UTC 18:43（日本時間翌03:43）、手動 | [iCEBreakerの専用回帰](../examples/manual-fpga-icebreaker/README.md)。固定版OSS CAD Suite、2回路×2配置配線seed、26判定。実機書込みは行わない |
 
 スケジュールはmainのワークフローを使います。GitHub側の混雑等で開始が遅れる場合があり、時刻どおりの開始を保証する仕組みではありません。2026-11-01から11-06までのNightlyは、予定の約3時間50分から6時間40分後に作成されました。`--profile nightly`というランナー引数自体には、定期起動の機能はありません。
+
 
 ## 実行環境
 
@@ -62,6 +64,7 @@ gh workflow run kirimasim.yml --ref main -f commit=<kirimasimの40桁のコミ�
 GitHubのActions画面でワークフローとmainを選び、Run workflowから実行できます。GitHub CLIを使う場合は次のとおりです。
 
 ```sh
+gh workflow run fpga.yml --ref main
 gh workflow run quality.yml --ref main
 gh workflow run nightly.yml --ref main
 gh workflow run affected.yml --ref main

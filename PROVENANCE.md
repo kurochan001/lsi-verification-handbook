@@ -22,6 +22,8 @@ flowchart TD
 
 ## このリポジトリでの追記・改訂
 
+- 2026-12-03に[FPGA専用CI](.github/workflows/fpga.yml)と[`run_fpga.py`](tools/run_fpga.py)を追加しました。既存の固定版OSS CAD Suiteの配布物を検証し、正常・変異のRTLとマップ後機能、誤実装の検出、2seedずつの配置配線、ビットストリームと証跡を自動判定します。依存関係台帳にもボード用ソースと既存自己判定回路への依存を追加しました。実機は未確認で、統合回帰やlintの件数は変更していません。新しい自動化の合否はActionsの実行履歴で確認します。
+
 - 2026-12-03に[FPGAの検証手順](docs/method/fpga-verification.md)と[iCEBreakerでの手動演習](examples/manual-fpga-icebreaker/README.md)を新規作成しました。既存のALU自己判定回路を再利用し、ボード用トップ、ピン・クロック制約、ボードピンからの判定用テストベンチ、正常・変異のFPGA向け実装と実機確認の手順を加えました。iCEBreakerの公式ボード資料、IceStormのピン情報、nextpnrの公式資料を参照し、ピン番号と期待署名を確認しました。新規RTLのシミュレーション、合成、配置配線、ビットストリーム生成、実機試験は未実行です。既存の回帰・lintの集計とは分けています。
 
 - `docs/method/spec-to-verification-method.md`は、下表のファイルを派生元として維持します。`3142ad7`で、製品開発の設計・検証・製造上の確認項目を14節に追加しました。

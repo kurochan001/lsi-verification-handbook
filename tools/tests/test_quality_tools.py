@@ -280,7 +280,7 @@ class EnvironmentTests(unittest.TestCase):
 class WorkflowTests(unittest.TestCase):
     def test_ci_runs_real_gates_and_keeps_failure_evidence(self):
         import yaml
-        for name in ('quality','nightly','affected','kirimasim'):
+        for name in ('quality','nightly','affected','kirimasim','fpga'):
             workflow=yaml.load((ROOT/f'.github/workflows/{name}.yml').read_text(),Loader=yaml.BaseLoader)
             self.assertEqual(workflow['permissions'],{'contents':'read','actions':'read'} if name=='affected' else {'contents':'read'})
             for job in workflow['jobs'].values():
@@ -293,6 +293,13 @@ class WorkflowTests(unittest.TestCase):
                     if 'uses' in step:self.assertRegex(step['uses'],r'^[^@]+@[a-f0-9]{40}$')
                     if step.get('uses','').startswith('actions/upload-artifact@'):uploads.append(step)
                 self.assertTrue(uploads);self.assertTrue(all(s['if']=='always()' for s in uploads))
+        fpga=yaml.load((ROOT/'.github/workflows/fpga.yml').read_text(),Loader=yaml.BaseLoader)
+        self.assertEqual(set(fpga['on']),{'push','pull_request','schedule','workflow_dispatch'})
+        self.assertEqual(fpga['on']['push']['branches'],['main'])
+        fpga_commands='\n'.join(s.get('run','') for s in fpga['jobs']['icebreaker']['steps'])
+        self.assertIn('tools/setup_oss_cad.py',fpga_commands)
+        self.assertIn('tools/run_fpga.py',fpga_commands)
+        self.assertNotIn('iceprog',fpga_commands)
         quality=yaml.load((ROOT/'.github/workflows/quality.yml').read_text(),Loader=yaml.BaseLoader)
         nightly=yaml.load((ROOT/'.github/workflows/nightly.yml').read_text(),Loader=yaml.BaseLoader)
         self.assertIn('push',quality['on']);self.assertIn('pull_request',quality['on'])

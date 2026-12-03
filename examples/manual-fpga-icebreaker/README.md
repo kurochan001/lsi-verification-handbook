@@ -1,10 +1,33 @@
 # FPGAの実装と実機検証：iCEBreakerでALUの自己判定を行う
 
-FPGAを対象に、RTLの機能確認から、実際のデバイス向け合成、配置配線、ビットストリーム生成、ボード上の判定までをつなぐ手動演習です。[FPGAの検証手順](../../docs/method/fpga-verification.md)と併せて読みます。
+FPGAを対象に、RTLの機能確認から、実際のデバイス向け合成、配置配線、ビットストリーム生成、ボード上の判定までをつなぐ演習です。実機以外の工程は専用CIで自動化します。[FPGAの検証手順](../../docs/method/fpga-verification.md)と併せて読みます。
 
 既存の[合成できる自己判定テストベンチ](../local-synth-testbench/README.md)を再利用します。64個の刺激をLFSRで生成し、ALUの応答をMISRで署名へ圧縮します。ボード用のトップではボタンのリセットとLEDを接続します。FPGAそのものを製品とする場合の検証と、ASIC試作での検証の両方へ応用できる最小の構成です。
 
-**確認範囲（2026-12-03）**：ボードの公開資料・ピン番号・既存のRTLのインターフェースを確認し、正常時の期待署名0xdca2と最後の応答を入れる前の0xe65cを計算しました。新規RTL・テストベンチのシミュレーション、合成、配置配線、ビットストリーム生成、実機の書込み・動作は未実行です。以下は実行手順と期待結果であり、測定済みの結果ではありません。
+**初版の確認範囲（2026-12-03）**：ボードの公開資料・ピン番号・既存のRTLのインターフェースを確認し、正常時の期待署名0xdca2と最後の応答を入れる前の0xe65cを計算しました。新規RTL・テストベンチのシミュレーション、合成、配置配線、ビットストリーム生成、実機の書込み・動作は未実行です。以下の値は期待値です。自動化後の実際の合否・測定値は[FPGA verificationの実行履歴](https://github.com/kurochan001/lsi-verification-method/actions/workflows/fpga.yml)で確認します。実機は未確認です。
+
+## 自動実行（FPGA実機不要）
+
+既存の[固定版OSS CAD Suite](../../tools/ENVIRONMENT.md#oss-cad-suiteの固定版)（2026-10-31）を再利用します。GitHub Actionsではmainへのpush、PR、毎日日本時間03:43の予定、手動実行で[専用ワークフロー](../../.github/workflows/fpga.yml)を起動します。実機への書込みは行いません。
+
+```sh
+python3.13 tools/setup_oss_cad.py --out artifacts/toolchains/oss
+python3.13 tools/run_fpga.py --oss-home artifacts/toolchains/oss/oss-cad-suite \
+  --out artifacts/fpga-auto
+```
+
+導入済みの固定版を使う場合は1行目を省略できます。出力先は毎回新規に作ります。
+
+| 自動判定 | 構成・合格条件 |
+| --- | --- |
+| RTLとマップ後機能シミュレーション | 正常と変異7でそれぞれ緑・赤の期待表示、リセット、再開、完了の保持を照合 |
+| 検出力 | 変異7へ正常の期待値を与え、予定したLED不一致で非0終了することをRTLとマップ後で確認 |
+| FPGA向け合成 | 2構成の合成・構造チェックが成功しネットリストが生成される |
+| 配置配線 | 2構成×seed 1・17。JSONでCLKの12 MHz制約・達成周波数、LC使用と資源上限を照合 |
+| ビットストリーム | 4構成でicepackが成功し、空でないファイルを生成。SHA-256を記録 |
+| 証跡 | 固定ツール版と実行前後の内容、入力ハッシュ、26件の予定と完了、JSON・JUnitを照合 |
+
+失敗・時間切れ・結果欠落を成功扱いしません。ActionsのArtifactsにはログ、合成・配置配線レポート、ネットリスト、4個のビットストリーム（生成できたもの）、summary.json、manifest.json、junit.xmlを14日間保存します。専用CIの成功とボードでの実測・全物理タイミングのサインオフは別です。
 
 ## 対象とファイル
 
@@ -149,4 +172,4 @@ iceprog artifacts/fpga-icebreaker/mutation-7/design.bin
 - 16ビット署名にはエイリアシングがあります。正常の緑LEDをすべてのALU入力・FPGA資源・タイミング・ボード機能の網羅と読み替えません。
 - BRAM、DSP、PLL、外部メモリ、高速I/O、再構成の復旧などは本演習の対象外です。製品では対象のプリミティブとボード仕様に合わせて項目を追加します。
 
-この例はボード専用の手動演習です。既存の[共通回帰](../../tools/REGRESSION.md)・共通lint・kirimasimの自動選択へは登録せず、登録件数・実行済み件数を増やしていません。ボード用ソースは共通のDUT用rtlディレクトリとは別に置いています。FPGAの実装ツールの役割とコマンド形式は[nextpnrの公式資料](https://github.com/YosysHQ/nextpnr)と[iCE40の制約形式](https://github.com/YosysHQ/nextpnr/blob/main/docs/ice40.md)を参照しています。
+この例はボード専用の独立した自動回帰と手動実機演習です。既存の[共通回帰](../../tools/REGRESSION.md)・共通lint・kirimasimの自動選択へは登録せず、登録件数・実行済み件数を増やしていません。ボード用ソースは共通のDUT用rtlディレクトリとは別に置いています。FPGAの実装ツールの役割とコマンド形式は[nextpnrの公式資料](https://github.com/YosysHQ/nextpnr)と[iCE40の制約形式](https://github.com/YosysHQ/nextpnr/blob/main/docs/ice40.md)を参照しています。

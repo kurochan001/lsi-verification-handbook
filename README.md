@@ -2,6 +2,7 @@
 [![Quality](https://github.com/kurochan001/lsi-verification-method/actions/workflows/quality.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-method/actions/workflows/quality.yml)
 [![Nightly](https://github.com/kurochan001/lsi-verification-method/actions/workflows/nightly.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-method/actions/workflows/nightly.yml)
 [![Kirimasim latest](https://github.com/kurochan001/lsi-verification-method/actions/workflows/kirimasim.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-method/actions/workflows/kirimasim.yml)
+[![FPGA verification](https://github.com/kurochan001/lsi-verification-method/actions/workflows/fpga.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-method/actions/workflows/fpga.yml)
 [![RTL: SystemVerilog](https://img.shields.io/badge/RTL-SystemVerilog-8A2BE2)](examples/README.md)
 [![Python: 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue)](#準備と実行)
 [![Verification: SVA / UVM / Formal](https://img.shields.io/badge/Verification-SVA%20%2F%20UVM%20%2F%20Formal-2e7d32)](#検証の進め方)
@@ -101,7 +102,7 @@ LSIの仕様から検証を計画し、刺激・観測・期待値の比較・�
 | 目的 | 入口 |
 | --- | --- |
 | 複数未完了・順不同応答をUVMで検証する | [ID・token・reset取消しの実行例](examples/local-uvm-outstanding/README.md) |
-| FPGAを製品・試作として検証する | [FPGAの検証手順](docs/method/fpga-verification.md)／[iCEBreakerの合成・配置配線・実機検証の手動演習](examples/manual-fpga-icebreaker/README.md) |
+| FPGAを製品・試作として検証する | [FPGAの検証手順](docs/method/fpga-verification.md)／[iCEBreakerの合成・配置配線・実機検証（CI対応）](examples/manual-fpga-icebreaker/README.md) |
 | 試作・実機で見つけた不具合を回帰にする | [試作と実機評価の手順](docs/method/prototyping-and-post-silicon.md)／[合成できる自己判定テストベンチ](examples/local-synth-testbench/README.md)／[トレースバッファ](examples/local-trace-buffer/README.md) |
 | UVMで応答側・レジスタ・階層化を扱う | [応答側のagentとコールバック](examples/local-uvm-reactive/README.md)／[組込みレジスタシーケンス](examples/local-uvm-reg-sequences/README.md)／[sequenceの階層化とlock・grab](examples/local-uvm-layering/README.md) |
 | Cの参照モデルをDPIでつなぐ | [DPI-Cとファイル経由の2方式](examples/local-dpi-model/README.md) |
@@ -337,7 +338,7 @@ AIは、要求の整理、テスト・アサーション案の作成、未達や
 | [セキュリティ](docs/method/security-verification.md) | 資産と脅威のモデル、アクセス制御、ライフサイクル、定時間、情報の流れ、故障攻撃への対策、鍵の消去 |
 | <a id="演算故障注入保護性能dft"></a>[演算・故障注入・保護・性能・DFT](examples/README.md#演算故障注入保護性能dft) | DSP、CORDIC、CIC、IIR、誤り訂正と誤り率、SHA-256、AES、ECC、アクセス保護、故障に強い状態機械、鍵の情報の流れ、乱数源の健全性試験、セキュアブート、故障注入キャンペーン、OTP、MBIST、JTAG・スキャン、合成できる自己判定テストベンチ、トレースバッファ |
 | [演算データパス](docs/method/arithmetic-datapath-verification.md) | ビット一致・許容誤差・統計的な判定、固定小数点の丸めと飽和、全数・境界・ランダム・フォーマル、整数・有理数のモデル |
-| [FPGAの実装と実機検証](examples/manual-fpga-icebreaker/README.md) | iCEBreaker、ALU自己判定、ピン・クロック制約、FPGA向け合成・配置配線、LEDでの正常・変異の区別（手動演習、未実行） |
+| [FPGAの実装と実機検証](examples/manual-fpga-icebreaker/README.md) | iCEBreaker、ALU自己判定、ピン・クロック制約、FPGA向け合成・配置配線、LEDでの正常・変異の区別（専用CI、実機は手動・未確認） |
 | <a id="ai用回路"></a>[AI用回路](examples/README.md#ai用回路) | シストリックアレイ、再量子化、活性化、畳み込み、Top-K、GEMM |
 | <a id="ネットワークパケット処理"></a>[ネットワーク・パケット処理](examples/README.md#ネットワークパケット処理) | Ethernet FCS、ARP、IPv4／UDP、NIC・DMA、スイッチ・クレジット・再送、2×2メッシュNoC、トークンバケット |
 | <a id="航空宇宙高信頼システム"></a>[航空宇宙・高信頼システム](examples/README.md#航空宇宙高信頼システム) | TMR、ECC・スクラブ、故障注入、FDIR、期限監視、保守と復帰 |

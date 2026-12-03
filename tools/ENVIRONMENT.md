@@ -100,6 +100,8 @@ python3 tools/setup_oss_cad.py --check artifacts/toolchains/oss/oss-cad-suite
 
 例と全体ランナーには`--oss-home`を渡します。このbinを通常のPATHの先頭へ追加すると、既存例に必要なIcarus・Verilatorの版を置き換えるため避けてください。ツール本体と各ライセンスは出力先だけに保存し、リポジトリへ再配布しません。macOS arm64版には`live`用のsuproveがないため、本例は[正確な有限状態変換とPDR](../examples/local-liveness/README.md#証明方式)を使います。
 
+[FPGA専用回帰](../examples/manual-fpga-icebreaker/README.md)では同じ固定配布物のIcarus、Yosys、nextpnr-ice40、icepackを利用します。[専用ランナー](run_fpga.py)のプロセス内だけでOSS CAD SuiteのbinをPATHへ追加し、実行の前後で配布物の内容を照合します。共通回帰のツール版は置き換えません。
+
 ## SystemCとSoCLibの例
 
 [SoCLibを使うVCI例](../examples/local-vci-soclib/README.md)は、Accellera公式の[SystemC 2.3.4](https://github.com/accellera-official/systemc/tree/5fc1469339775b54b1fcc2020ac744a58be5b50e)を使います。`build_native.py --profile full`は固定コミットからC++17・POSIXスレッド・静的ライブラリーとして構築し、`install/include/`、`install/lib/libsystemc.a`、`install/bin/lsi-systemc-config`へ配置します。`--tool-bin .../install/bin`を診断・全例実行へ渡してください。`smoke`環境の構築には含めません。

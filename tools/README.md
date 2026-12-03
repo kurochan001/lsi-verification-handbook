@@ -11,6 +11,7 @@
 | [`run_selftests.py`](run_selftests.py) | [グループ別セルフテスト](QUALITY.md#セルフテスト)。未実行・空・skip・失敗を拒否し、JSON・JUnitを保存する。 |
 | [`verification_plan.py`](verification_plan.py) | [検証項目表と実行証跡の照合](../docs/method/verification-plan-automation.md)。出典・要求・項目・構成・実績・版を確認する。 |
 | [`check_tb_races.py`](check_tb_races.py) | テストベンチの実行順の競合を探す。クロック同期ブロックがブロッキング代入した信号を、同じエッジで別の場所が読む形をテキスト検索で見つける。全数は保証しない。`tools/tests`の中で毎回実行する。 |
+| [`run_fpga.py`](run_fpga.py) | [FPGA専用回帰](../examples/manual-fpga-icebreaker/README.md)。固定版OSS CAD SuiteでRTL・マップ後機能・負例・合成・配置配線・ビットストリームを自動判定。 |
 | [`run_regression.py`](run_regression.py) | [全検証例の統合実行](REGRESSION.md)。構成行列、依存確認、並列数、時間上限、JUnitとソースの照合を管理する。 |
 | [`select_regression.py`](select_regression.py) | [変更箇所からの検証例の選択](AFFECTED.md)。Gitの差分と[`regression_dependencies.json`](regression_dependencies.json)から、実行する例を保守的に選ぶ。台帳にない入力があれば全例へ広げる。 |
 | [`run_kirimasim_examples.py`](run_kirimasim_examples.py) | [kirimasimでの実行と実測記録](../docs/case-study-kirimasim/README.md)。Icarus向けの既存計画・判定を使い、Icarusだけで動く例を選択して実行する。`--list`は、選択する例と構成数を表示するだけで、何も実行しない。実コマンド・版・ハッシュ・異常終了を記録する。 |

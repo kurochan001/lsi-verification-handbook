@@ -1422,7 +1422,10 @@
     "examples/local-wishbone-apb/tb/wb_apb_tb.sv",
     "examples/local-wishbone-apb/tests/test_example.py",
     "examples/local-workflow-regression/run.py",
-    "examples/local-workflow-regression/tests/test_runner.py"
+    "examples/local-workflow-regression/tests/test_runner.py",
+    "examples/manual-fpga-icebreaker/board_tb.sv",
+    "examples/manual-fpga-icebreaker/icebreaker.pcf",
+    "examples/manual-fpga-icebreaker/icebreaker_selftest.sv"
   ],
   "dependencies": {
     "@local-lint-targets": [
@@ -2554,6 +2557,9 @@
       "local-failure-reduction",
       "local-uvm",
       "local-width-converter"
+    ],
+    "manual-fpga-icebreaker": [
+      "local-synth-testbench"
     ]
   },
   "policy": "reviewed folder ownership, literal cross-example references, registry children and shared DUT catalogue; unknown changes run all"
