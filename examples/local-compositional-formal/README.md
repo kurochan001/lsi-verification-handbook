@@ -1,40 +1,42 @@
-# 仮定・保証と証明の依存関係を確認する
+# Checking assume–guarantee contracts and proof dependencies
 
-要求を保持する送信側と、要求の先頭でデータを保存する受信側を、配線でつなぎます。受信側の結果が受理時のデータに対して正しいためには、送信側が待ち中のvalid・dataを保持し、配線がそれを崩さない必要があります。この契約を、送信側・配線・受信側の個別証明へ分け、仮定と保証の対応を台帳で照合する教材です。
+[日本語](README.ja.md)
 
-## 1. 回路の契約
+Wire the sender, which holds its request, to the receiver, which captures the data at the start of the request. For the receiver's result to be correct relative to the data at acceptance, the sender must hold the pending valid and data, and the wiring must not corrupt them. This teaching material divides this contract into individual proofs for the sender, wiring, and receiver, and cross-checks the assumption-guarantee correspondence in a ledger.
 
-データは8ビットです。送信側は空き、または前要求の受理時に新しい`issue/value`を取り込み、validを提示した後はreadyまで保持します。受信側はvalidを最初に見たエッジでデータを保存し、次のエッジでreadyを提示して受理します。結果は保存値XOR `0xA5`です。同期リセットは未完了要求を取り消します。
+## 1. Circuit contract
 
-| 証明ID | 対象と保証 | 入力の仮定 |
+The data is 8 bits. The sender captures a new `issue/value` when idle or when the preceding request is accepted. After asserting valid, it holds the request until ready. The receiver saves the data on the first edge it sees valid, and presents ready on the next edge to accept. The result is the saved value XOR `0xA5`. Synchronous reset cancels incomplete requests.
+
+| Proof ID | Target and guarantee | Input assumptions |
 | --- | --- | --- |
-| producer | 実際の送信側が待ち中にvalid・dataを保持する（`ag_source_hold`） | 初回リセット。ready等は任意。 |
-| connection | 配線だけを対象に、受信側の入口でも保持が成り立つ（`ag_sink_hold`）。両ブロックのRTLは含まない。 | 初回リセットと、送信側の出口の`ag_source_hold`。 |
-| consumer | 実際の受信側で受理とdoneが対応し、結果が受理値XOR `0xA5`になる | 初回リセットと、受信側の入口の`ag_sink_hold`。 |
-| integration | 送信側・配線・受信側の実装を結合し、結果を直接証明する | 初回リセットのみ。契約をassumeしない。 |
+| producer | The actual transmitter holds valid and data while waiting (`ag_source_hold`) | Initial reset. ready, etc. are optional.  |
+| connection | Focusing only on wiring, holding also holds at the receiver's input (`ag_sink_hold`). Neither block's RTL is included.  | Initial reset and the source-side exit `ag_source_hold`.  |
+| consumer | At the actual receiver, acceptance and done correspond, and the result becomes the accepted value XOR `0xA5`. | Initial reset and the receiver-side entry `ag_sink_hold`.  |
+| integration | Combine the transmitter-side, wiring, and receiver-side implementations, and prove the result directly. | Initial reset only. Do not assume the contract.  |
 
 ```mermaid
 flowchart LR
-  accTitle: 保持契約の受け渡しと独立した検算
-  accDescr: producerが送信側出口の保持を保証し、connectionがそれを仮定して受信側入口の保持を保証し、consumerがそれを仮定して結果を保証する。integrationは他の証明を使わない直接証明で、合成の結果を検算する。
-  P["producer<br/>ag_source_holdを保証"] -- "ag_source_hold" --> C["connection<br/>ag_sink_holdを保証"]
-  C -- "ag_sink_hold" --> A["consumer<br/>結果を保証"]
-  I["integration<br/>結合実装の直接証明"] -. "検算" .-> A
+  accTitle: Independent cross-checking of the handoff of the hold contract.
+  accDescr: The producer guarantees that its output stays stable. The connection assumes that guarantee and in turn guarantees stability at the receiver input. The consumer uses that guarantee to prove its result. The integration task directly proves the combined implementation without relying on the other proofs. It independently checks the compositional result.
+  P["producer<br/>Guarantees ag_source_hold"] -- "ag_source_hold" --> C["connection<br/>Guarantees ag_sink_hold"]
+  C -- "ag_sink_hold" --> A["consumer<br/>Guarantees the result"]
+  I["integration<br/>Direct proof of the integrated implementation"] -. "Verification" .-> A
 ```
 
-[依存台帳](plan.json)の`contracts`は、どの仮定をどの証明の保証で解消するかを記録します。consumerはconnectionへ、connectionはproducerへ依存します。producerはreadyを任意にして証明するので、受信側の振る舞いを仮定しません。依存は一方向で、循環しません。したがって、3証明とも成立すれば、実装を結合した場合の`ap_done`・`ap_result`が導かれます。
+`contracts` in [Dependency registry](plan.json) records which proof guarantees discharge which assumptions. consumer depends on connection, and connection depends on producer. The proof leaves ready unconstrained, so it makes no assumption about how the receiver behaves. Dependencies are unidirectional and do not form cycles. Therefore, if all three proofs hold, `ap_done` and `ap_result` are derived for the combined implementation.
 
-integrationは**他の3証明から導いた結果ではありません**。同じ性質を結合実装に対して別に証明する独立した検算で、台帳の依存にも含めません。この小回路では全体を直接証明できるので検算に使えます。証明分割による高速化や、任意の契約を自動導出するアルゴリズムを示すものではありません。
+Integration is **It is not a result derived from the other three proofs**. This independent cross-check proves the same property directly on the combined implementation. It is not listed as a dependency in the ledger. This small circuit can be directly proven as a whole, so it can be used for cross-checking. It does not demonstrate speedup through proof partitioning or algorithms that automatically derive arbitrary contracts.
 
-## 2. 仮定と保証を一つの文から作る
+## 2. Derive the assumption and guarantee from one statement
 
-保持契約の文は`contract_formal.sv`に、送信側出口の`ag_source_hold`と受信側入口の`ag_sink_hold`の2つだけです。書かれたままの形では、前者がproducerの保証（assert）、後者がconsumerの仮定（assume）です。connectionの証明では`formal_tasks.py`の`prepare`がYosysの`chformal`で同じ2文の役割を入れ替え、前者を仮定、後者を保証にします。
+`contract_formal.sv` contains just two hold-contract statements: `ag_source_hold` at the producer output and `ag_sink_hold` at the consumer input. In their written form, the former is the producer's guarantee (assert), and the latter is the consumer's assumption (assume). In the connection proof, `formal_tasks.py`'s `prepare` uses Yosys's `chformal` to swap the roles of the same two statements, making the former an assumption and the latter a guarantee.
 
-仮定だけを強めるとconnectionの証明が失敗し、文を弱めると配線・送信側のvalid変異を検出できなくなって失敗します。文を役割別に分けて書き直すと、コンパイル結果の`src`が一致しないため台帳の照合で拒否します。
+Strengthening only the assumption causes the connection proof to fail, and weakening the statement makes it unable to detect wiring and sender-side valid mutations, causing failure. Rewriting the statements separately by role results in a mismatch in the compiled `src`, so it is rejected during ledger cross-checking.
 
-## 3. 実行
+## 3. Run the example
 
-[固定版のYoWASP・SBY・Z3](../local-formal-common/README.md)を準備し、そのPythonを使います。
+Prepare [Fixed versions of YoWASP, SBY, and Z3](../local-formal-common/README.md) and use its Python.
 
 ```sh
 . artifacts/toolchains/formal-venv/bin/activate
@@ -44,40 +46,40 @@ python3 examples/local-compositional-formal/run.py \
 python3 -m unittest discover -s examples/local-compositional-formal/tests -v
 ```
 
-プロファイルにかかわらず、内部の18フォーマルタスクと親の16判定を実行します。`--timeout`は各タスク、`--child-timeout`は内部の証明ランナー全体の上限です。境界は8ステップで、通常の4保証は帰納法完了を要求します。BMCやcoverと区別します。
+Regardless of profile, execute the 18 internal formal tasks and the 16 parent checks. `--timeout` is the limit for each task, and `--child-timeout` is the overall limit for the internal proof runner. The bound is 8 steps, and the 4 normal guarantees require induction completion. Distinguish from BMC and cover.
 
-内部の`formal_tasks.py`は登録済みの子入口です。`--suite formal`や全例実行では親から一度だけ起動し、依存判定も必ず行います。内部の部分タスクだけの成功を、最終の依存台帳の完了には使いません。
+The internal `formal_tasks.py` is a registered child entry point. `--suite formal` and full example execution are launched only once from the parent, and dependency checks are always performed. Do not use the success of only the internal subtasks to complete the final dependency ledger.
 
-## 4. 診断と保存物
+## 4. Diagnostics and artifacts
 
-18タスクの内訳は次のとおりです。
+The breakdown of the 18 tasks is as follows.
 
-| 種類 | 件数 | 内容 |
+| Type | Count | Description |
 | --- | --- | --- |
-| 通常の証明 | 4 | producer、connection、consumer、integration |
-| 到達確認 | 4 | 各証明と同じ構成・同じ仮定のcover。動作、待ち、保持の前件、0以外の値 |
-| 変異 | 6 | 送信側のdata・valid、受信側、配線のdata・valid、結合実装 |
-| 仮定を外した反例 | 2 | consumerの`ap_result`、connectionの`ag_sink_hold` |
-| 常時リセットの診断 | 2 | 証明と到達不能 |
+| Normal proofs | 4 | producer, connection, consumer, integration |
+| Reachability checks | 4 | Cover with the same configuration and assumptions as each proof. Antecedents for operation, wait, and hold; non-zero values |
+| Mutation | 6 | Sender data and valid, receiver, wiring data and valid, combined implementation |
+| Counterexamples with assumptions removed | 2 | consumer's `ap_result`, connection's `ag_sink_hold` |
+| Permanent reset diagnosis | 2 | Proof and unreachability |
 
-常時リセットのproveはPASSになりますが、正常動作のcoverは未到達です。この診断のPASSを通常の保証へ流用しません。
+With permanent reset, prove reports PASS, while normal-operation covers remain unreached. Do not reuse the pass result of this diagnosis for standard guarantees.
 
-親の16判定は、内部タスクの成功、正常な依存照合と、14診断です。
+The parent's 16 judgments consist of internal task success, normal dependency cross-checking, and 14 diagnoses.
 
-| 診断 | 拒否の理由 |
+| Diagnosis | Reason for rejection |
 | --- | --- |
-| 証明欠落・重複 | 予定した証明の結果がそろわない |
-| 失敗・BMCだけの結果 | 帰納法で完了した証明ではない |
-| 古いソース・ソース一覧の不足 | 現行ソースと異なる、またはコンパイル対象を含まない |
-| 循環依存・孤立した証明 | 依存が閉じていない |
-| プロパティ一覧の改変、常時リセット証明の付け替え | コンパイル結果のassert・assume・coverが計画と異なる |
-| パラメータの改変 | ROLE等が計画と異なる、MUTATION・LOCK_RESETが0でない、ASSUME_HOLDが1でない |
-| 仮定の未解消 | `contracts`にも初回リセットにも当たらない仮定が残る |
-| 契約のない依存 | `requires`の辺が`contracts`と一致しない |
-| 仮定と保証が別の文 | 同じプロパティ名のコンパイル結果の`src`が異なる |
+| Missing or duplicate proofs | Scheduled proof results do not match |
+| Failure or BMC-only results | Proofs not completed by induction |
+| Outdated source or insufficient source list | Differs from current source or does not include compilation targets |
+| Circular dependencies or isolated proofs | Dependencies are not closed |
+| Modification of the property list, replacement of the permanent reset proof | The assert, assume, and cover results from compilation differ from the plan |
+| Modification of parameters | ROLE and others differ from the plan, MUTATION and LOCK_RESET are not 0, ASSUME_HOLD is not 1 |
+| Unresolved assumptions | Assumptions remain that do not apply to `contracts` or the initial reset |
+| Dependencies without contracts | The edges of `requires` do not match `contracts` |
+| Assumptions and guarantees are separate statements | Compilation results of properties with the same name have different `src` |
 
-各診断は拒否されるだけでなく、予定した理由で拒否される必要があります。依存checkerは、証明の成立を自分で確かめる証明器でも、改ざん検知の仕組みでもありません。実際の証明結果とコンパイル結果を照合します。仮定の妥当性は証明で、仕様に対する契約の適切さはレビューで確認します。
+Each diagnostic must be rejected, and rejected for the intended reason A dependency checker is neither a prover that verifies proof validity on its own nor a tamper-detection mechanism Cross-check actual proof results against compilation results Assumption validity is confirmed by proof, and contract appropriateness against the specification is confirmed by review
 
-`tasks/`にSBY設定・コンパイル後のプロパティ一覧・ログ・反例と到達トレース、親に依存順序と各診断のJSON・JUnitを保存します。18タスクと16判定は別集計で、すべてを独立した証明数へ足しません。
+Save SBY settings, post-compilation property lists, logs, counterexamples and reachability traces in `tasks/`; save dependency order and JSON/JUnit for each diagnostic in the parent Report the 18 task runs and 16 check results separately. Adding the two counts would overstate the number of independent proofs.
 
-モデルは単一クロック・2値・同期リセットです。初回以降のリセットも任意ですが、物理タイミング・CDC/RDC・4値動作や、無期限に待たせる相手との最終完了は証明していません。[証明の分割](../../docs/method/formal-verification.md#43-assume-guaranteeの仮定と保証の依存関係を確認する)と併せて使います。
+The model uses a single clock, two-state values, and synchronous reset. Resets after the initial one can also occur arbitrarily. The proof does not cover physical timing, CDC/RDC, four-state operation, or eventual completion when a peer can stall indefinitely. Used together with [Proof partitioning](../../docs/method/formal-verification.md#43-check-dependencies-between-assumptions-and-guarantees).

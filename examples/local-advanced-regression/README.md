@@ -1,44 +1,46 @@
-# パケット・ソフトウェア・数値演算・完了性の7例
+# Seven packet, software, numerical, and completion verification examples
 
-既存の結合例から、データの意味と検証環境の使い方を広げるローカル教材です。次の7例をまとめて実行します。
+[日本語](README.ja.md)
 
-- [AXI4-Stream](../local-axis/README.md)：パケット境界、有効バイト、停止、途中パケットの破棄。
-- [Cドライバ](../local-c-driver/README.md)：コンパイルしたCから実DMA RTLへアクセスし、起動・状態監視・IRQ・復旧を確認。
-- [同一領域の読書き競合](../local-memory-order/README.md)：実際の取込み時点に従う参照メモリで複数マスターを照合。
-- [固定小数点DSP](../local-dsp/README.md)：符号、丸め、上下限、飽和、履歴、出力待ち。
-- [cocotb](../local-cocotb/README.md)：Pythonの刺激・位相モニター・レジスタモデルで既存APBを検証。
-- [シミュレータ差分](../local-differential/README.md)：IcarusとVerilatorの仕様照合・有効観測列の比較。
-- [完了期限の証明](../local-progress/README.md)：受信側の進行条件を明記した証明と、その条件を外した反例。
+This is a local tutorial that extends the meaning of data and the use of the verification environment from existing integration examples. Executes the following seven examples together.
 
-## 7例の実行範囲と集計階層
+- [AXI4-Stream](../local-axis/README.md): Packet boundaries, valid bytes, backpressure, and mid-packet drops.
+- [C driver](../local-c-driver/README.md): Accesses the actual DMA RTL from compiled C code, and verifies startup, status monitoring, IRQ, and recovery.
+- [Read-write conflicts in the same address region](../local-memory-order/README.md): Cross-checks multiple masters using a reference memory that follows the actual capture timing.
+- [Fixed-point DSP](../local-dsp/README.md): Sign, rounding, upper/lower limits, saturation, history, and output waiting.
+- [cocotb](../local-cocotb/README.md): Verifies existing APB using Python-based stimulus, phase monitors, and a register model.
+- [Simulator differences](../local-differential/README.md): Specification matching between Icarus and Verilator and comparison of valid observation sequences.
+- [Completion deadline proof](../local-progress/README.md): Proof specifying the receiver's progress conditions, and a counterexample with those conditions removed.
 
-simulationは6例、formalは完了期限1例を選び、親は各子リグレッションの結果を集約します。
+## Execution scope and aggregation hierarchy for the 7 cases
+
+simulation selects 6 cases, formal selects 1 completion deadline proof, and the parent aggregates the results of each child regression.
 
 ```mermaid
 flowchart TD
-  accTitle: 7例の実行範囲と集計階層
-  accDescr: simulationは6例、formalは完了期限1例を選び、親は各子リグレッションの結果を集約します。
-  P["local-advanced-regression"] --> S["simulation：6例"]
-  P --> F["formal：完了期限の証明"]
-  S --> C["共通シミュレーション：Stream・DSP・競合"]
-  S --> H["ホスト：C・cocotb・差分"]
-  C --> E["子の詳細JUnit・ログ・波形"]
+  accTitle: Execution scope and aggregation hierarchy for the 7 cases
+  accDescr: simulation selects 6 cases, formal selects 1 completion deadline proof, and the parent aggregates the results of each child regression.
+  P["local-advanced-regression"] --> S["simulation: 6 cases"]
+  P --> F["formal: completion deadline proof"]
+  S --> C["Common simulation: Stream, DSP, and contention"]
+  S --> H["Host: C, cocotb, and difference"]
+  C --> E["Child details: JUnit, log, and waveform"]
   H --> E
   F --> E
-  E --> G["親は子リグレッション7件の合否判定"]
+  E --> G["The parent determines pass/fail for 7 child regressions"]
 ```
 
-集約側の合否判定と子の件数を合算しません。段階を一部選択した場合、未選択の例は合格扱いにしません。
+Count the aggregate verdict separately from the child results. When some steps are selected, unselected examples are not treated as passed
 
-| 直下の子の区分 | smoke JUnit | nightly JUnit |
+| Classification of direct children | smoke JUnit | nightly JUnit |
 | --- | --- | --- |
-| 共通シミュレーション3例 | 35件 | 45件 |
-| ホスト3例 | 37件 | 51件 |
-| 完了期限のフォーマル | 16件 | 16件 |
+| Three common simulation examples | 35 tests | 45 tests |
+| 3 host examples | 37 tests | 51 tests |
+| Formal verification of the completion deadline | 16 tests | 16 tests |
 
-## 準備と実行
+## Setup and execution
 
-POSIX、Python 3.10以上、Icarus、Verilator、C／C++コンパイラー、makeを使います。cocotbは[専用仮想環境](../local-cocotb/README.md)、フォーマルは[既存の仮想環境](../local-formal-common/README.md)を用意します。既存環境を上書きせず再利用できます。
+Uses POSIX, Python 3.10 or later, Icarus, Verilator, C/C++ compiler, and make. cocotb uses [Dedicated virtual environment](../local-cocotb/README.md), and formal uses [Existing virtual environment](../local-formal-common/README.md). Can be reused without overwriting the existing environment.
 
 ```sh
 python3 examples/local-advanced-regression/run.py \
@@ -47,7 +49,7 @@ python3 examples/local-advanced-regression/run.py \
   --out artifacts/advanced-all
 ```
 
-`--formal-python`の子では、そのPythonのbinディレクトリを子プロセスのPATHへ追加します。親の環境は変更しません。ツールやパッケージを自動インストールせず、不在は失敗にします。
+Under `--formal-python`, append its Python bin directory to the child process's PATH. Does not modify the parent environment. Does not automatically install tools or packages; missing ones cause failure.
 
 ```sh
 python3 examples/local-advanced-regression/run.py --stage simulation --profile nightly \
@@ -56,24 +58,24 @@ python3 examples/local-advanced-regression/run.py --stage formal \
   --formal-python /tmp/lsi-bus-formal-venv/bin/python
 ```
 
-既定stageはall、simulationは6例、formalは完了期限の1例です。`--profile`と`--seed`はシミュレーションへ渡します。`--python`で通常の子、`--cocotb-python`と`--formal-python`で専用環境を選択し、省略時は親と同じPythonを使います。詳細な構成・タスク選択は各例のCLIを直接使ってください。
+The default stage is all. The simulation stage runs six examples, and the formal stage runs the completion-deadline example. Pass `--profile` and `--seed` to the simulation. Select the default child with `--python`, and the dedicated environment with `--cocotb-python` and `--formal-python`; if omitted, use the same Python as the parent. For detailed configuration and task selection, use the CLI of each example directly.
 
-`--timeout`（別名`--child-timeout`）は子リグレッション全体の上限（既定1800秒）、`--formal-timeout`は各SBYタスクの上限（300秒）です。既存の`--out`は上書きしません。
+`--timeout` (alias `--child-timeout`) is the upper limit for the entire child regression (default 1800 seconds), and `--formal-timeout` is the upper limit for each SBY task (300 seconds). An existing directory specified by `--out` will not be overwritten.
 
-## 判定と集計
+## Judgment and aggregation
 
-親は各子の終了0、summaryの成功、予定数と結果数の一致を確認します。親の7件は子リグレッションの集約時の合否判定です。子の個別JUnit、cocotbが出力するJUnit、2バックエンドの実行を同じ試験の追加件数として二重集計しません。
+The parent checks each child's exit code 0, summary success, and consistency between the scheduled count and the result count. The parent's 7 items are the pass/fail judgments during aggregation of the child regression. The individual JUnit files for children, the JUnit files output by cocotb, and the execution of two backends are not double-counted as additional test cases for the same test.
 
-シミュレーション6例の子JUnitはsmoke 72／nightly 96件、完了期限のフォーマルは16件です。このうち[共通シミュレーションランナー](../local-common/README.md)の3例は35／45件、[ホストランナー](../local-host-common/README.md)の3例は37／51件です。元のリグレッションとは別計画・別の出力先へ保存します。
+The child JUnit files for the six simulations contain 72 smoke and 96 nightly cases, and the formal completion deadline cases total 16. Of these, the three examples for [Shared simulation runner](../local-common/README.md) total 35/45 cases, and the three examples for [Host runner](../local-host-common/README.md) total 37/51 cases. They are saved in a separate plan and output destination from the original regression.
 
-ネガティブテストには、RTL変異、Cコードの誤り、期待値の誤り、異なるバックエンド設定、進行条件の欠如があります。検出件数を一律のRTL変異検出率として扱いません。各例の注入先と必要な検出ラベルを確認してください。
+Negative tests include RTL mutations, C code errors, expected value errors, different backend settings, and missing progress conditions. The number of detections is not treated as a uniform RTL mutation detection rate. Check the injection targets and required detection labels for each example.
 
-2026-10-27に全7例のリグレッションと6例のnightlyが成功しました。全ローカルのセルフテストは既存143＋追加47＝190件です。比較対象のソースハッシュ、正常カバレッジ、波形・反例・ログ・ツール版を子ごとに保存しています。
+On 2026-10-27, all 7 regression examples and 6 nightly runs succeeded. The total local self-tests are 190 cases, consisting of 143 existing plus 47 added. For each child, the source hash of the comparison target, normal coverage, waveforms, counterexamples, logs, and tool versions are saved.
 
 ```sh
 python3 -m unittest discover -s examples/local-advanced-regression/tests -v
 ```
 
-親ランナーの確認4件は、子の成功フラグで結果欠落や失敗を隠せないこと、実行環境不在、出力先保護を確認します。各例の実行範囲は個別READMEを参照してください。
+Four checks exercise the parent runner: a success flag from a child must not hide missing results or failure, and the runner must handle a missing execution environment and protect existing output. Refer to each individual README for the execution scope of each example.
 
-一覧形式の子結果は、空でない一意のチェックIDも要求します。IDの欠落・重複、不正な結果要素を成功にしません。
+The list-style child results also require non-empty unique check IDs. Missing or duplicate IDs and invalid result elements are not treated as success.

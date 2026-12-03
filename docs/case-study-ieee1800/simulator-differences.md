@@ -1,6 +1,8 @@
 # Where Icarus Verilog 13.0 and Verilator 5.052 differ from the standard
 
-This is an archived case study from kirimasim-tests. Results and tool versions refer to the dates recorded below. Paths, commands and CI descriptions refer to the upstream repository; see the [required files and restoration layout](../../tools/README.md#動作確認する場所と依存ファイル).
+[日本語](simulator-differences.ja.md)
+
+This is an archived case study from kirimasim-tests. Results and tool versions refer to the dates recorded below. Paths, commands and CI descriptions refer to the upstream repository; see the [required files and restoration layout](../../tools/README.md#working-directory-and-dependencies).
 
 The expected outputs of the suite follow IEEE 1800-2023 and are checked with
 Icarus Verilog 13.0 and Verilator 5.052 (see "Where the expected outputs come
@@ -569,7 +571,7 @@ missing header constants and Verilator's two-state values are left out, as above
 | 8.7 | Accepts a constructor declared `virtual function new()`. | `ch8/test_illegal_virtual_constructor` |
 | 12.5 | Accepts two default items in one case statement. | `ch12/test_illegal_case_two_default_items` |
 | 13.4.3 | Accepts a call, in a constant expression, of a function declared in a generate block. | `ch13/test_illegal_constant_function_in_generate_block` |
-| 22.2、22.7 | Accepts a `` `timescale `` directive whose precision is on the next line. | `ch22/test_illegal_directive_split_across_lines` |
+| 22.2, 22.7 | Accepts a `` `timescale `` directive whose precision is on the next line. | `ch22/test_illegal_directive_split_across_lines` |
 | 22.14 | Accepts a `` `begin_keywords `` version specifier that it does not recognize, with a warning only. | `ch22/test_illegal_begin_keywords_unknown_version` |
 | 23.3.2.4 | Accepts .* twice in one port list. | `ch23/test_illegal_wildcard_port_connection_twice` |
 | 23.10.2.2 | Accepts a parameter assigned twice by name in one parameter value assignment. | `ch23/test_illegal_named_parameter_assigned_twice` |

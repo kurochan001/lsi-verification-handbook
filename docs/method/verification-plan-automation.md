@@ -1,65 +1,67 @@
-# 検証項目表と実行証跡を機械的に照合する
+# Automatically matching verification plan items to execution evidence
 
-[仕様書から検証項目を作る実例](spec-to-test-items-walkthrough.md)で作った対応を、実行結果へ結び付ける手順です。項目を作っただけ、テストが終了しただけ、古い版が合格しただけの状態を、現在の検証完了と混同しないために使います。
+[日本語](verification-plan-automation.ja.md)
 
-[割り込みの実行例](../../examples/local-plan-traceability/README.md)と、標準ライブラリだけで動く[`tools/verification_plan.py`](../../tools/verification_plan.py)を追加しています。ケーススタディ由来の照合キットとは独立し、このリポジトリ単独で実行できます。
+This procedure connects the mappings made in [Worked example: deriving verification items from a specification](spec-to-test-items-walkthrough.md) to actual run results. Use it to distinguish current verification completion from merely creating an item, ending a test, or passing an older revision.
 
-## 1. 自動照合とレビューを分担する
+The repository includes [Interrupt example](../../examples/local-plan-traceability/README.md) and [`tools/verification_plan.py`](../../tools/verification_plan.py), which needs only the standard library. The tool runs in this repository independently of the matching kit from the case study.
 
-| 対象 | 自動で確認すること | レビューすること |
+## 1. Assign automated checks and human reviews
+
+| Target | Automated checks | Human review |
 | --- | --- | --- |
-| 出典・要求 | 出典ファイル・anchorの存在、ソースの版、要求IDの一意性 | 原文の解釈、要求抽出の抜け、仕様課題の解決 |
-| 項目表 | 未対応要求、不明なID、構成とテストの対応 | 刺激・期待値・観測時点、選定した条件と残リスク |
-| 実績 | 予定テストの欠落・重複、合否・完了・正の比較件数 | 比較が要求を検査すること、正規化アダプタの意味 |
-| 確認目標 | 必須checker・goalの回数、構成別の不足 | checker・goalの検出力と計測条件 |
-| 証跡の版 | 計画、仕様・RTL・検証環境、元のログ等のハッシュ | 証跡の採用判断、レビュー・承認と例外の記録 |
+| Sources and requirements | Source file and anchor exist, source revision matches, and requirement IDs are unique | Interpretation of the original text, completeness of requirement extraction, and resolution of specification questions |
+| Verification items | Unmapped requirements, unknown IDs, and mappings between configurations and tests | Stimulus, expected results, observation time, selected conditions, and residual risk |
+| Run results | Missing or duplicate planned tests, pass/fail status, completion, and a positive number of comparisons | Whether the comparison checks the requirement and how the normalization adapter interprets the source |
+| Verification targets | Counts for mandatory checkers and goals, and shortfalls by configuration | Detection capability of checkers and goals, and the conditions under which they are measured |
+| Evidence revision | Hashes of the plan, specification, RTL, verification environment, and source logs | Decision to accept evidence and documentation of reviews, approvals, and exceptions |
 
-IDやカウンターがあるだけでは、適切な検証項目にはなりません。レビューで妥当性を確認した対応とアダプタを前提として、機械的に検査できる不整合を取り除きます。
+An ID and a counter alone do not make a sound verification item. Review the mappings and adapters for correctness, then use automated checks to eliminate mechanically detectable inconsistencies.
 
-## 2. 計画の形式
+## 2. Plan format
 
-実際の形式は[計画JSON](../../examples/local-plan-traceability/plan.json)を参照してください。`schema_version`は1です。
+See [Plan JSON](../../examples/local-plan-traceability/plan.json) for the actual format. `schema_version` is 1.
 
-- `id`：対象計画の識別子。
-- `sources`：仕様・RTL・checker・アダプタなど、実績の有効性を左右するファイル。`--root`からの相対パスで、ルート外の参照は拒否する。
-- `requirements`：要求IDと、出典の`source`・`anchor`。
-- `tests`：実行単位のIDと、対象の`configuration`。
-- `items`：項目ID、要求、使うテスト、構成、必須checker・goal、必要ヒット数`min_hits`。
+- `id` identifies the plan.
+- `sources` lists files that affect the validity of the results, such as specifications, RTL, checkers, and adapters. Paths are relative to `--root`. References outside that root are rejected.
+- `requirements` associates each requirement ID with its `source` and `anchor`.
+- `tests` identifies each execution unit and its target `configuration`.
+- `items` records the item ID, requirement, tests, configurations, mandatory checkers and goals, and required hit counts in `min_hits`.
 
-出典のanchorは本文内の識別文字列の存在を調べるものです。仕様全体の意味を解析する機能ではありません。任意の行番号だけへ依存せず、出典の版と識別子を記録します。
+A source anchor check looks for an identifying string in the text. It does not analyze the meaning of the entire specification. Record the source revision and identifier so references do not depend on an arbitrary line number alone.
 
-各要求には少なくとも一つの項目、各項目には実行単位と判定・目標を対応付けます。同じ項目を複数構成で要求する場合は、構成を列挙し、そのすべてへテストを割り当てます。
+Assign at least one item to each requirement, and an execution unit, verdict, and goal to each item. If an item must pass in multiple configurations, enumerate them and assign a test to each one.
 
-## 3. 既存環境の結果を正規化する
+## 3. Normalize results from an existing environment
 
 ```mermaid
 flowchart TD
-  accTitle: 計画・既存環境・正規化アダプタの役割
-  accDescr: レビューした計画と、既存環境の元のログ・DB・合否を使う。アダプタが構成別の実績へ変換し、汎用ツールが対応と版を照合する。
-  P["レビューした要求・項目表"] --> C["汎用の照合ツール"]
-  T["既存のテスト環境"] --> E["元の結果・ログ・DB"] --> A["レビューしたアダプタ"]
-  A --> N["テスト・構成・比較・checker・goalの実績"] --> C
-  E -. "元の証跡のハッシュ" .-> C
-  C --> R["項目別の合否・不足<br/>整合性エラー"]
+  accTitle: Roles of the plan, existing environment, and normalization adapter
+  accDescr: Use the reviewed plan and the original logs, databases, and verdicts from the existing environment. The adapter converts these into per-configuration results. A general-purpose tool then checks the mappings and revisions.
+  P["Reviewed requirements and verification items"] --> C["General-purpose reconciliation tool"]
+  T["Existing test environment"] --> E["Original results, logs, and databases"] --> A["Reviewed adapter"]
+  A --> N["Actual tests, configurations, comparisons, checkers, and goals"] --> C
+  E -. "Hashes of original evidence" .-> C
+  C --> R["Item verdicts and shortfalls<br/>Integrity errors"]
 ```
 
-証跡JSONには、次を記録します。
+The evidence JSON contains the following fields.
 
-- 計画の`plan_id`とファイルの`plan_sha256`。
-- `sources`と同じ集合の`source_sha256`。
-- 元の実行証跡ファイル群の`artifacts`。パスは証跡JSONからの相対パス、または実行環境の絶対パス。
-- テストごとのID・構成・`status`・`complete`・正の`comparisons`。
-- そのテストで確認した`checkers`と`goals`の非負整数カウンター。
+- The plan's `plan_id` and the file's `plan_sha256`.
+- `source_sha256` with exactly the same set of entries as `sources`.
+- `artifacts` for the original run evidence files. Paths can be relative to the evidence JSON or absolute within the execution environment.
+- For each test, its ID, configuration, `status`, `complete`, and a positive `comparisons` count.
+- Nonnegative integer counters for the `checkers` and `goals` recorded by that test.
 
-アダプタは終了コードだけをコピーせず、予定ケース、比較・完了数、checkerの有効化、実際の観測・DB、変異や診断の分類を、元の環境の契約に従って検査します。生成予定値や、失敗した実行の到達で必須目標を埋めません。
+The adapter checks planned cases, comparison and completion counts, checker enablement, actual observations and database records, and mutant and diagnostic classifications against the original environment's contract. An exit code alone is insufficient. Mandatory goals cannot be credited from planned stimulus values or from a failed run that happened to reach them.
 
-割り込み例では、成功したnative SVA実行と、状態更新の前件・結果、IRQのマスク中／許可中のcoverを使います。アダプタの`checkers`はその確認回数であり、シミュレータ内部のassert評価回数ではありません。環境が違う場合は、その環境で「判定を完了した」と言える根拠へ置き換えます。
+The interrupt example uses a successful native SVA run and covers for the state-update antecedents and results and for IRQ in masked and enabled states. The adapter's `checkers` field counts these checks. It does not measure internal assertion evaluations by the simulator. For another environment, identify evidence that establishes completion of each check in that environment.
 
-## 4. 合格と未達を判定する
+## 4. Determine passed and unmet items
 
-正常終了した同じ構成のテストで、その項目の必須checkerがすべて確認されている場合だけ、そのテストのcheckerとgoalの回数を集計します。checker確認のあるテストAと、checker未実行でgoalへ到達したテストBを持ち寄って合格にはしません。別ポート・別構成の実績を持ち寄って不足を補いません。必要回数が1を超える場合も、仕様上その回数でよい理由を計画へ残します。
+Count a test's checker and goal hits for an item only when the test completed normally in the same configuration and every mandatory checker for that item ran. A checker verified in test A cannot be combined with a goal reached in test B if the checker never ran in B. Evidence from a different port or configuration cannot fill a gap. If an item requires more than one hit, document in the plan why that count meets the specification.
 
-未対応要求、予定実行の欠落・重複、比較0件、失敗・未完了、checker・goal不足、異なる構成、古いソース・ログ等は終了コード1になります。整合性エラーがあれば、項目を成功として表示しません。項目の対応を変更した場合は、その計画の版に対して再評価します。
+Exit code 1 indicates an unmapped requirement, a missing or duplicate planned run, zero comparisons, failure or incomplete execution, insufficient checker or goal hits, a configuration mismatch, or stale sources or logs. An integrity error prevents an item from being reported as passed. If an item's mapping changes, reevaluate against that revision of the plan.
 
 ```sh
 python3 tools/verification_plan.py \
@@ -67,14 +69,14 @@ python3 tools/verification_plan.py \
   --evidence artifacts/plan-demo/evidence.json --out artifacts/plan-check
 ```
 
-出力は`report.json`と`junit.xml`です。全体の整合性判定と項目別の判定を持ちます。既存の出力先は上書きしません。元のRTL試験の合格と、対応・版の照合の合格は別の判定です。
+The outputs are `report.json` and `junit.xml`. They include an overall integrity verdict and a verdict for each item. The tool preserves existing output. The RTL test verdict and the verdict on mappings and revisions are separate.
 
-## 5. 仕様変更時に試す
+## 5. Try a specification change
 
-例えばイベントとクリアの優先順位を変更するなら、仕様、要求、期待値、SVA、目標、変異の検出条件への影響を確認します。古い証跡を渡すと、計画またはソースのハッシュ不一致として拒否されます。新しい要求を追加して項目を作り忘れた場合も、未対応要求として拒否します。
+For example, changing event-versus-clear priority can affect the specification, requirements, expected results, SVA, coverage goals, and the conditions that detect a mutant. Supplying old evidence causes rejection because the plan or source hash no longer matches. Adding a requirement without creating an item is also rejected as an unmapped requirement.
 
-ハッシュを新しく書き直すだけで、再検証や再承認の代わりにはしません。このツールは改ざんに対する署名・認証の仕組みでも、人の承認を証明する仕組みでもありません。アダプタ、元の実行、対応表をレビューし、[サインオフ記録](../templates/signoff-record.md)へ判断を残します。
+Updating hash strings alone does not replace reverification or renewed approval. The tool does not provide signatures or tamper authentication and does not establish that a person approved the results. Review the adapter, original run, and mapping table, then record the decision in [Sign-off record](../templates/signoff-record.md).
 
-[全例の統合実行](../../tools/REGRESSION.md)で同じ計画を再実行し、[クロスモデル](../templates/interaction-coverage-plan.md)と[項目作成シート](../templates/spec-to-test-items.md)へ不足と変更の影響を戻せます。
+Use [Running all examples together](../../tools/REGRESSION.md) to rerun the same plan and feed any gaps and change impacts back into [Cross-coverage model](../templates/interaction-coverage-plan.md) and [Verification item worksheet](../templates/spec-to-test-items.md).
 
-機械可読な計画を実行結果へ結び付ける運用の参考として、[OpenTitanのtestplanner](https://opentitan.org/book/util/dvsim/doc/testplanner.html)も参照できます。本書のJSON形式と割り込みアダプタは、この教材向けに作成しています。
+[OpenTitan testplanner](https://opentitan.org/book/util/dvsim/doc/testplanner.html) provides another example of linking a machine-readable plan to execution results. The JSON format and interrupt adapter described here were created for this exercise.

@@ -1,138 +1,140 @@
-# メモリの検証
+# Verifying memories
 
-RAMとその周りの回路の検証を、ポートと衝突、Byte enable、ECCとスクラブ、MBIST、キャッシュ、DRAM、FIFOへ分けて整理します。入口は[RAMのポート構成の例](../../examples/local-ram-ports/README.md)と、[RAMを使う4つの発展教材](../../examples/local-memory-common/README.md)です。
+[日本語](memory-verification.ja.md)
 
-メモリの検証には、目的の違う2つがあります。この資料の全体で、この2つを分けて扱います。
+Organize verification of the RAM and surrounding circuits into port and collision, byte enable, ECC and scrub, MBIST, cache, DRAM, and FIFO. The entry points are [Example of RAM port configuration](../../examples/local-ram-ports/README.md) and [Four advanced RAM exercises](../../examples/local-memory-common/README.md).
 
-| | 機能検証 | 製造故障の検査 |
+Memory verification has two distinct purposes. This document treats these two separately throughout.
+
+| | Functional verification | Manufacturing fault inspection |
 | --- | --- | --- |
-| 問い | 設計が仕様どおりか | 作った1個1個のチップのメモリセルが壊れていないか |
-| 対象 | メモリを使う論理、制御、インターフェース | メモリセル、デコーダー、読み書きの回路の物理的な欠陥 |
-| 誤りのモデル | 設計の誤り（番地の計算、同時アクセスの扱い、初期化） | 故障モデル（縮退、遷移、結合、アドレスデコーダーの故障） |
-| 手段 | シミュレーション、フォーマル、参照モデルとの比較 | MBIST、マーチ試験、修復、ECCによる運用中の訂正 |
-| 指標 | 要求とカバレッジの到達 | 故障モデルに対する検出率 |
-| このリポジトリの例 | RAMのポート、ECCの回路、キャッシュ、FIFO | [MBIST](../../examples/local-mbist/README.md)（MBISTの制御回路の機能検証と、デジタルな故障の注入） |
+| Questions | Whether the design conforms to the specification | Do the memory cells on each manufactured chip work? |
+| Target | Logic, control, and interfaces that use memory | Physical defects in memory cells, decoders, and read/write circuits |
+| Error models | Design errors (address calculation, handling of concurrent access, initialization) | Fault models (stuck-at, transition, coupling, and address-decoder faults) |
+| Method | Simulation, formal verification, and comparison with reference models | MBIST, March tests, repair, and runtime correction by ECC |
+| Metric | Requirements and coverage reachability | Detection rate against fault models |
+| Examples in this repository | RAM ports, ECC circuits, caches, and FIFOs | [MBIST](../../examples/local-mbist/README.md) (functional verification of the MBIST control circuit and injection of digital faults) |
 
-MBISTの回路そのものは論理回路なので、機能検証の対象です。MBISTが「メモリの故障を検出できるか」は、故障モデルを注入して確かめます。この2つを同じ合格数にまとめません。
+The MBIST circuit itself is a logic circuit and is therefore subject to functional verification. Whether MBIST can detect memory faults is verified by injecting fault models. These two are not combined into the same pass count.
 
-## 1. 最初に対象境界を決める
+## 1. Define the verification boundary
 
-| 対象 | 主な確認事項 | このリポジトリの入口 |
+| Target | What to check | Where to start in this repository |
 | --- | --- | --- |
-| RAMのポート | 単一ポート、1R1W、真のデュアルポート。同じ番地への同時アクセス | [RAMのポート構成](../../examples/local-ram-ports/README.md) |
-| 番地の単位 | WordアドレスとByteアドレスの変換、ベース番地 | 同上 |
-| 部分書込み | Byte enable、ECCつきでのRead-Modify-Write | [ECC付き部分書込み](../../examples/local-ecc-rmw/README.md) |
-| 整列していないアクセス | 分割、エンディアン | [非整列アクセス](../../examples/local-unaligned-memory/README.md) |
-| 誤りの訂正 | 符号化、1ビットの訂正、2ビットの検出、スクラブ | [ECC](../../examples/local-ecc/README.md)、[ECCメモリ](../../examples/local-ecc-memory/README.md) |
-| 自己試験 | マーチ試験の順序、故障の検出、結果の報告 | [MBIST](../../examples/local-mbist/README.md) |
-| キャッシュ | ヒットとミス、書戻し、無効化、一貫性 | [キャッシュとDMA](../../examples/local-cache-dma/README.md)、[キャッシュコヒーレンシ](../../examples/local-cache-coherence/README.md) |
-| DRAMの制御 | コマンドの間隔、行の管理、リフレッシュ | [DRAMコマンド制御](../../examples/local-dram/README.md) |
-| FIFO | 満杯と空、同時の読み書き、非同期、同期読出しRAMの遅れ | [FIFO](../../examples/local-fifo/README.md)、[非同期FIFO](../../examples/local-async-fifo/README.md)、[同期RAM型非同期FIFO](../../examples/local-sync-ram-fifo/README.md) |
-| 複数の利用者 | 同じ番地への複数マスターのアクセスの順序 | [同一番地の競合](../../examples/local-memory-order/README.md) |
+| RAM ports | Single-port, 1R1W, true dual-port. Concurrent access to the same address | [RAM port configurations](../../examples/local-ram-ports/README.md) |
+| Address unit | Conversion between word and byte addresses, base address | As above |
+| Partial write | Byte enable, Read-Modify-Write with ECC | [Partial writes with ECC](../../examples/local-ecc-rmw/README.md) |
+| Unaligned access | Splitting, endianness | [Unaligned accesses](../../examples/local-unaligned-memory/README.md) |
+| Error correction | Encoding, single-bit correction, double-bit detection, and scrubbing | [ECC](../../examples/local-ecc/README.md), [ECC memory](../../examples/local-ecc-memory/README.md) |
+| Self-test | March test order, fault detection, result reporting | [MBIST](../../examples/local-mbist/README.md) |
+| Cache | Hits and misses, write-back, invalidation, consistency | [Cache and DMA](../../examples/local-cache-dma/README.md), [Cache coherence](../../examples/local-cache-coherence/README.md) |
+| DRAM control | Command spacing, row management, and refresh | [DRAM command control](../../examples/local-dram/README.md) |
+| FIFO | Full and empty states, simultaneous read/write, asynchronous, synchronous read RAM latency | [FIFO](../../examples/local-fifo/README.md), [Asynchronous FIFO](../../examples/local-async-fifo/README.md), [An asynchronous FIFO with synchronous RAM](../../examples/local-sync-ram-fifo/README.md) |
+| Multiple users | Order of access by multiple masters to the same address | [Contention at the same address](../../examples/local-memory-order/README.md) |
 
-RAMのマクロを使う設計では、最初にマクロの契約を表にします：読出しの遅れ（同期・非同期）、同じ番地の同時読み書きの結果（古い値・新しい値・不定）、2つのポートが同じ番地へ書いたときの結果、Byte enableの有無、初期値、クロックの関係。RTLの動作モデルとマクロの契約が違えば、RTLの検証の結果は実装へ引き継げません。
+For a RAM macro, first tabulate its contract. Include read latency and synchronous or asynchronous operation, read-during-write behavior at the same address (old, new or undefined data), the result of both ports writing one address, byte enables, initial values and clock relationships. If the RTL behavioral model and the macro contract differ, the RTL verification results cannot be carried over to the implementation.
 
-## 2. 要求へ分解する
+## 2. Break down the requirements
 
-| 要求の領域 | 要求の例 | 確認方法 |
+| Requirement area | Example requirement | How to verify |
 | --- | --- | --- |
-| 読み書き | 書いた値が読める。書いていない番地は変わらない | 参照モデル（辞書）との比較。全番地の最終状態の照合 |
-| 番地の境界 | 先頭と末尾、深さが2のべき乗でないときの範囲外 | 境界の番地の固定の試験 |
-| 同じ番地の同時読み書き | 決めた方針（古い値・新しい値・不定として使わない）どおり | 方針ごとの構成と、同じサイクルの読み書き |
-| 2つのポートの同時書込み | 拒否する、優先を決める、または起こさないことを保証する | 衝突の試験と、上位の回路が起こさないことのアサーション |
-| Byte enable | 有効なバイトだけが変わる。全0は何も書かない | バイトごとのパターン |
-| 読出しの遅れ | 同期読出しのデータは次のサイクル。その間の番地の変化の扱い | 連続した読出し、読出し中の書込み |
-| 初期化 | 読む前に書く、または初期化の完了を待つ | 未初期化の読出しのXの検査 |
-| ECC | 1ビットは訂正して通知。2ビットは検出して訂正しない。検査ビットの誤りも同じ | 全位置の1ビット、選んだ2ビットの組 |
-| スクラブ | 訂正した値を書き戻す。機能のアクセスと競合しない | スクラブ中の読み書き、訂正後の再読出し |
-| MBIST | 決めた順序で全番地を読み書きする。故障を検出して位置を報告する。終了後に通常動作へ戻す | 順序の観測、故障の注入、終了後のアクセス |
-| キャッシュ | 読んだ値は、その時点の最新の値。書戻しで古い値を上書きしない | 見える値の参照モデル、追出しと無効化の組合せ |
-| FIFO | 欠落・重複・順序。満杯で書かない、空で読まない | スコアボード、フォーマル |
+| Read and write | The written value can be read. Unwritten addresses remain unchanged. | Comparison with the reference model (dictionary). Cross-checking the final state of all addresses. |
+| Address boundaries. | First and last addresses, and out-of-range addresses when the depth is not a power of two | Directed tests at boundary addresses |
+| Simultaneous read and write to the same address | In accordance with the chosen policy (use old value, new value, or do not use as undefined) | Configuration per policy, and read/write within the same cycle |
+| Simultaneous writes from two ports | Guarantee rejection, priority resolution, or non-occurrence | Test collisions and assert that the higher-level circuit prevents them |
+| Byte enable | Only valid bytes change. An all-zero mask writes nothing | Byte-by-byte patterns |
+| Read delay | Synchronous read data is in the next cycle. Handling address changes in between | Continuous reads, writes during reads |
+| Initialization | Write before reading, or wait for initialization to complete | Checking X in uninitialized reads |
+| ECC | Correct and notify for a single-bit error. Detect but do not correct for a two-bit error. The same applies to errors in check bits. | Single-bit errors at all positions, and selected two-bit error pairs. |
+| Scrubbing | Write back the corrected value. Do not conflict with functional accesses. | Read/write during scrubbing, and re-read after correction. |
+| MBIST | Read and write all addresses in the determined order. Detect faults and report their locations. Return to normal operation after completion. | Observation of order, injection of faults, and access after completion. |
+| Cache | The read value is the most recent value at that point in time. Do not overwrite older values with write-backs. | Reference model of visible values, and combinations of eviction and invalidation. |
+| FIFO | Missing entries, duplicates, and order. Do not write when full, do not read when empty | Scoreboard, formal |
 
-## 3. 重点にするクロス
+## 3. Priority coverage crosses
 
-| クロス | 見つかる誤り |
+| Cross | Errors the test detects |
 | --- | --- |
-| ポートAの操作 × ポートBの操作 × 番地の一致 | 同時アクセスの扱いの誤り |
-| 読出しの直後 × 同じ番地への書込み | 同期読出しの遅れの間の値の取り違え |
-| Byte enableのパターン × ECC | 部分書込みでの検査ビットの更新漏れ |
-| ECCの誤りの位置（データ・検査ビット）× 読出しの経路（機能・スクラブ） | 片方の経路だけの訂正 |
-| 訂正 × 同時の書込み | 訂正した古い値による新しい値の上書き |
-| MBISTの実行 × 機能のアクセス × リセット | 試験中のアクセス、試験の中断後の状態 |
-| FIFOの満杯・空 × 同時の読み書き | 境界での1件の欠落・重複 |
-| 番地の単位（Word・Byte）× ベース番地 | 単位の取り違え、ずれた番地 |
+| Port A operation × Port B operation × address match | Incorrect handling of simultaneous access |
+| Read immediately followed by write to the same address | Value mismatch during the delay of synchronous read |
+| Byte enable pattern × ECC | Omission of update of check bits in partial writes |
+| ECC error location (data/check bits) × read path (functional/scrub) | Correction on only one path |
+| Correction × simultaneous write | Overwriting a new value with an old corrected value |
+| MBIST execution × functional access × reset | Access during test, state after test interruption |
+| FIFO full/empty × simultaneous read/write | One miss/duplicate at the boundary |
+| Address unit (Word/Byte) × base address | Unit mismatch, shifted address |
 
-## 4. 独立した期待値を用意する
+## 4. Derive expected results independently
 
-- **番地から値への辞書**：RTLの配列の添字や遅れの段数を写さず、「最後に書いた値」を辞書で持ちます。読出しの遅れは、読出しを要求した時刻の辞書の値を取っておき、応答の時刻に比べます。
-- **同時アクセスの方針**：方針を表で持ち、構成ごとに期待値を切り替えます。「不定」の方針では、値を比べず、上位がその値を使っていないことを検査します。
-- **ECC**：符号の定義（検査行列）から符号語を作る実装と、RTLとは別に、全1ビット誤り・全2ビット誤りを全数で確かめる実装を使います。
-- **マーチ試験**：アルゴリズムの記法（各要素の番地の向きと操作）から、期待するアクセス列を生成し、RTLのアクセス列と比べます。
-- **キャッシュ**：キャッシュを持たない参照モデル（常に最新の値を返す）と比べます。ただし、仕様として古い値が見える場面（無効化の前のDMAの書込みなど）は、その仕様を期待値に入れます。
+- **Address-to-value dictionary** stores the last value written at each address. It uses neither the RTL's array indices nor its pipeline stage count. Read delay: record the dictionary value at the time the read was requested, and compare it at the response time.
+- **Concurrent access policy**: Store the policy in a table, switching expected values per configuration. **Concurrent access policy** Under the "undefined" policy, do not compare values; verify that the upper layer does not use that value.
+- **ECC**: one independent implementation generates codewords from the parity-check matrix. Another exhaustively checks every single-bit and double-bit error independently of the RTL.
+- **March test**: Generate the expected access sequence from the algorithm notation (direction of addresses for each element and operations), and compare it with the RTL access sequence.
+- **Cache**: Compare with a cache-less reference model (which always returns the latest value). However, for scenarios where old values are visible as per specification (such as DMA writes before invalidation), include that specification in the expected values.
 
-メモリの中身は、最後に全番地を読んで照合します。途中の読出しだけでは、読まなかった番地への誤った書込みが見つかりません。
+The memory contents are verified by reading all addresses at the end. Intermediate reads alone cannot detect incorrect writes to addresses that were not read.
 
-## 5. 検出力を確かめる
+## 5. Assess fault detection
 
-機能検証の変異と、製造故障のモデルを分けます。
+Separate functional verification mutations from manufacturing fault models.
 
-| 種類 | 例 | 検出する検査 |
+| Type | Example | Check that detects the fault |
 | --- | --- | --- |
-| 設計の変異 | 番地を1ビットずらす、Byte enableを無視する、同時読み書きの方針を変える | 参照モデルとの比較、最終状態の照合 |
-| 設計の変異 | ECCの検査ビットを更新しない、訂正した値を書き戻さない | 部分書込みの後の読出し、スクラブ後の再読出し |
-| 故障モデル（MBISTの検出力） | セルの縮退、遷移できないセル、隣のセルとの結合、番地の取り違え | MBISTの不合格の報告と位置 |
-| 故障モデル（ECCの検出力） | 1ビット・2ビットの反転、同じ語への複数回の反転 | 訂正と検出の通知、3ビット以上は保証外として診断に分ける |
+| Design mutation | Shift address by 1 bit, ignore byte enable, change concurrent read/write policy | Comparison with reference model, matching of final state |
+| Design mutation | Do not update ECC check bits, do not write back corrected values | Read after partial write, re-read after scrub |
+| Fault model (MBIST detection capability) | Stuck-at cells, cells unable to change state, coupling between neighboring cells, and incorrect address decoding | MBIST failure report and location |
+| Fault model (ECC detection capability) | Single-bit and double-bit flips, and repeated flips in the same word | Check correction and detection notifications. Record faults affecting three or more bits separately as diagnostics outside the guaranteed behavior. |
 
-故障モデルに対する検出率は、対象の故障の集合と分母を書きます。「March C−で全故障を検出」とは書かず、「注入したN種類の故障モデルのうちM種類」と書きます。
+For the detection rate against the fault model, specify the set of target faults and the denominator. Do not write "March C− detects all faults"; instead, write "M out of N injected fault model types".
 
-## 6. 既存の実行例との対応
+## 6. Related runnable examples
 
-| 項目 | 実行例 | 範囲 |
+| Item | Runnable example | Scope |
 | --- | --- | --- |
-| ポートと番地 | [RAMのポート構成](../../examples/local-ram-ports/README.md) | 共通クロックのRTLの機能モデル。独立クロックの衝突の窓は対象外 |
-| 部分書込みとECC | [ECC付き部分書込み](../../examples/local-ecc-rmw/README.md) | Read-Modify-Write |
-| 整列していないアクセス | [非整列アクセス](../../examples/local-unaligned-memory/README.md) | 分割とエンディアン |
-| ECCの符号 | [ECC](../../examples/local-ecc/README.md) | 組合せ回路。記憶は含まない |
-| ECCメモリとスクラブ | [ECCメモリ](../../examples/local-ecc-memory/README.md) | 動作モデル。実マクロの特性は対象外 |
-| MBIST | [MBIST](../../examples/local-mbist/README.md) | March C−。デジタルな故障の注入 |
-| メモリの修復 | [予備の行・列とヒューズ](../../examples/local-memory-repair/README.md) | 割当、修復不能の判定、ヒューズの再読込み、修復後の再試験 |
-| キャッシュ | [キャッシュとDMA](../../examples/local-cache-dma/README.md)、[キャッシュコヒーレンシ](../../examples/local-cache-coherence/README.md) | 見える値、2クライアントの一貫性 |
-| DRAM | [DRAMコマンド制御](../../examples/local-dram/README.md) | サイクル単位の教材用の間隔。PHYは対象外 |
-| FIFO | [FIFO](../../examples/local-fifo/README.md)、[FIFOのフォーマル](../../examples/local-fifo-formal/README.md)、[FIFOの等価性](../../examples/local-equivalence/README.md) | ランダム、証明、実装の比較 |
-| 非同期FIFO | [非同期FIFO](../../examples/local-async-fifo/README.md)、[同期RAM型非同期FIFO](../../examples/local-sync-ram-fifo/README.md) | クロック比・位相、同期読出しRAM |
-| 画像のバッファ | [ダブルバッファ](../../examples/local-video-double-buffer/README.md)、[ラインバッファ](../../examples/local-conv-window/README.md) | 別クロックの描画と表示、端と角 |
-| メモリの順序 | [同一番地の競合](../../examples/local-memory-order/README.md)、[ストアバッファ](../../examples/local-store-buffer/README.md) | 複数マスター、可視性 |
-| アドレス変換 | [TLB](../../examples/local-tlb/README.md)、[IOMMU風の変換](../../examples/local-iommu/README.md) | 連想記憶としてのTLB。DMA側の変換と、表の更新による無効化 |
-| シリアルフラッシュ | [フラッシュ制御](../../examples/local-flash-ctrl/README.md) | 書込み許可、1→0の書込み、消去の区画、ビジーの待ち、XIP。16バイトの教材用モデルで、命令の番号は独自 |
+| Ports and addresses | [RAM port configurations](../../examples/local-ram-ports/README.md) | Functional model of the RTL with a common clock. Collision windows for independent clocks are out of scope |
+| Partial writes and ECC | [Partial writes with ECC](../../examples/local-ecc-rmw/README.md) | Read-Modify-Write |
+| Unaligned access | [Unaligned accesses](../../examples/local-unaligned-memory/README.md) | Splitting and endianness |
+| ECC sign | [ECC](../../examples/local-ecc/README.md) | Combinational logic. Excludes memory |
+| ECC memory and scrubbing | [ECC memory](../../examples/local-ecc-memory/README.md) | Behavioral model. Characteristics of real macros are out of scope |
+| MBIST | [MBIST](../../examples/local-mbist/README.md) | March C−. Injection of digital faults |
+| Memory repair | [Spare rows and columns and fuses](../../examples/local-memory-repair/README.md) | Allocation, determination of irreparability, fuse re-reading, and re-testing after repair |
+| Cache | [Cache and DMA](../../examples/local-cache-dma/README.md), [Cache coherence](../../examples/local-cache-coherence/README.md) | Visible values, consistency between two clients |
+| DRAM | [DRAM command control](../../examples/local-dram/README.md) | Cycle-level intervals for instructional material PHY is out of scope |
+| FIFO | [FIFO](../../examples/local-fifo/README.md), [Formal verification of FIFO](../../examples/local-fifo-formal/README.md), [FIFO equivalence](../../examples/local-equivalence/README.md) | Random, proof, and implementation comparison |
+| Asynchronous FIFO | [Asynchronous FIFO](../../examples/local-async-fifo/README.md), [An asynchronous FIFO with synchronous RAM](../../examples/local-sync-ram-fifo/README.md) | Clock ratio and phase, synchronous read RAM |
+| Image buffer | [Double buffer](../../examples/local-video-double-buffer/README.md), [Line buffer](../../examples/local-conv-window/README.md) | Drawing and display on a separate clock, edges and corners |
+| Memory ordering | [Contention at the same address](../../examples/local-memory-order/README.md), [Store buffer](../../examples/local-store-buffer/README.md) | Multiple masters, visibility |
+| Address translation | [TLB](../../examples/local-tlb/README.md), [IOMMU-like translation](../../examples/local-iommu/README.md) | TLB as associative memory. DMA-side translation and invalidation by table updates. |
+| Serial flash. | [Flash control](../../examples/local-flash-ctrl/README.md) | Write permission, 1-to-0 writes, erase sectors, busy wait, XIP. A 16-byte teaching model with unique instruction numbers. |
 
-公開プロジェクトでは、[HPDcacheの参照例](../../examples/reference-hpdcache/README.md)と[LiteDRAMの参照例](../../examples/reference-litedram/README.md)が入口です。
+In open-source projects, [HPDcache reference example](../../examples/reference-hpdcache/README.md) and [LiteDRAM reference example](../../examples/reference-litedram/README.md) are the entry points.
 
-### まだ例がない項目
+### Items without examples
 
-| 項目 | 内容 | 状態 |
+| Item | Description | State |
 | --- | --- | --- |
-| データの完全性のフォーマル証明 | 任意の1データを追跡して、欠落・重複・順序・内容を非有界に証明 | 未着手 |
-| バッファ管理 | 連結リスト型の複数キューとフリーリストの保存則 | [実行例あり](../../examples/local-buffer-manager/README.md)。非有界の証明は4バッファだけ |
-| 一度だけ書ける記憶 | 書込み後のロック、多数決、書込み中の電源断 | [実行例あり](../../examples/local-otp-fuse/README.md)。書込みのパルスは全か無か |
-| 独立クロックのデュアルポート | 2つのクロックでの同じ番地のアクセスの窓 | 未着手 |
-| DRAMの初期化とバースト | 初期化の順序、モードレジスタ、バースト、追加の間隔の制約 | 未着手 |
+| Formal proof of data integrity | Trace any single data item to prove unbounded absence of loss, duplication, order violations, and content corruption | Not started |
+| Buffer management | Invariants of multiple linked-list queues and free list | [Runnable example available](../../examples/local-buffer-manager/README.md). Unbounded proof covers only four buffers |
+| Memory writable only once | Lock after write, majority voting, power loss during write | [Runnable example available](../../examples/local-otp-fuse/README.md). Write pulses are all-or-nothing |
+| Dual-port with independent clocks | Window of access to the same address across two clocks | Not started |
+| DRAM initialization and burst | Constraints on initialization sequence, mode registers, burst, and additional intervals | Not started |
 
-## 7. 製品で追加する確認
+## 7. Additional checks for a production implementation
 
-| 追加する確認 | 内容 |
+| Additional checks | Description |
 | --- | --- |
-| マクロのモデルとの整合 | メモリコンパイラーが出すシミュレーションモデルでの実行。RTLの動作モデルとの契約の差 |
-| MBISTの挿入後 | 挿入したMBISTと機能の経路の等価性、試験モードの切替え、実速度の試験 |
-| 故障の検出率 | 対象の故障モデルとアルゴリズムの対応。修復の割当ての検証 |
-| ソフトエラー | 故障率、スクラブの周期、複数ビットの反転、インターリーブ |
-| タイミングと電源 | マクロのセットアップ・ホールド、電源の投入順、保持モード |
-| 性能 | 帯域、遅れ、キャッシュのヒット率（実際の負荷で） |
-| DRAMのインターフェース | PHY、トレーニング、信号の品質、規格（JEDEC）への適合 |
+| Consistency with the macro model | Execution in the simulation model generated by the memory compiler Discrepancy in the contract with the RTL behavioral model |
+| After MBIST insertion | Equivalence of the functional path after MBIST insertion, test-mode switching, and at-speed testing |
+| Fault detection rate | Correspondence between the target fault model and the algorithm Verification of repair allocation |
+| Soft errors | Failure rate, scrubbing period, multi-bit upsets, and interleaving |
+| Timing and power supply | Macro setup/hold times, power-on sequence, and retention mode |
+| Performance | Bandwidth, latency, and cache hit rate (under actual load) |
+| DRAM interface | PHY, training, signal quality, and compliance with the standard (JEDEC) |
 
-## 8. 参考にした一次資料
+## 8. Primary sources
 
-- [Microchip AN1229](https://ww1.microchip.com/downloads/en/AppNotes/01229B.pdf)：マーチ試験（March C−）の記法と手順。
-- A. J. van de Goor, *Testing Semiconductor Memories: Theory and Practice*：メモリの故障モデルとマーチ試験の体系。書籍のため、内容は引用していません。
-- JEDECのDRAMの規格（JESD79の系列）：コマンドと間隔の定義。[DRAMの例](../../examples/local-dram/README.md)は教材用の値で、規格の値は使っていません。
-- [LiteDRAM](https://github.com/enjoy-digital/litedram)と[HPDcache](https://github.com/openhwgroup/cv-hpdcache)：公開されているDRAMコントローラーとキャッシュ。
-- [DFTの検証](dft-verification.md)：故障モデルと検出率の分け方。
+- [Microchip AN1229](https://ww1.microchip.com/downloads/en/AppNotes/01229B.pdf): Notation and procedure for March tests (March C−).
+- A. J. van de Goor, Testing Semiconductor Memories: Theory and Practice: Memory fault models and the March test taxonomy. Since it is a book, the content is not quoted.
+- JEDEC DRAM standard (JESD79 series): Definition of commands and intervals. [DRAM example](../../examples/local-dram/README.md) is a value chosen for this exercise. The exercise does not use the value from the standard.
+- [LiteDRAM](https://github.com/enjoy-digital/litedram) and [HPDcache](https://github.com/openhwgroup/cv-hpdcache): A publicly available DRAM controller and cache.
+- [DFT verification](dft-verification.md): How to distinguish fault models and their detection rates.

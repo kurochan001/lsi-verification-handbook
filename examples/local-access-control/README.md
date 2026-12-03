@@ -1,45 +1,47 @@
-# APBのアクセス保護と設定ロックを検証する
+# APB access protection and configuration locks
 
-新規の教材用APBレジスタを使い、許可された操作の成功と、拒否された操作のエラー・無副作用を対で確認します。APB4の信号のうちPPROTを使い、PSTRBは省略した32ビット全幅アクセスです。
+[日本語](README.ja.md)
 
-## アクセス判定と状態更新
+Using a new educational APB register, verify in pairs the success of permitted operations and the error and side-effect-free nature of rejected operations. The example uses the APB4 protection signal PPROT. Transfers cover the full 32-bit word and omit PSTRB.
 
-PPROTの許可判定と設定ロックを通過した操作だけが、保護レジスタを更新します。
+## Access judgment and state update
+
+Only operations that pass the PPROT permission judgment and setting lock update the protected register.
 
 ```mermaid
 flowchart TD
-  accTitle: アクセス判定と状態更新
-  accDescr: PPROTの許可判定と設定ロックを通過した操作だけが、保護レジスタを更新します。
-  A["APB要求：番地・PPROT・読書き"] --> B{"アクセスを許可？"}
-  B -- "いいえ" --> E["エラー応答・書込み無副作用"]
-  B -- "はい" --> C{"設定書込みかつロック中？"}
-  C -- "はい" --> E
-  C -- "いいえ" --> D["正常応答・対象操作を実行"]
+  accTitle: Access judgment and state update
+  accDescr: Only operations that pass the PPROT permission judgment and setting lock update the protected register.
+  A["APB request: address, PPROT, read/write"] --> B{"Is access permitted?"}
+  B -- "No" --> E["Error response and side-effect-free write"]
+  B -- "Yes" --> C{"Is it a configuration write and locked?"}
+  C -- "Yes" --> E
+  C -- "No" --> D["Normal response and target operation execution"]
 ```
 
-公開データは全属性でアクセス可能です。保護対象とロック自身の操作条件は、下記の番地・方針に従います。
+Public data is accessible with all attributes. The operation conditions for the protected target and the lock itself follow the addresses and policies below.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 属性による拒否 | 読出しは0、書込みは無副作用 | 応答と全状態 |
-| ロック後の設定書込み | 許可属性でも拒否 | ロックと設定値 |
-| リセット後 | ロックを解除して再設定可能 | 復帰後の読書き |
+| Rejection by attribute | Reads are zero, writes are side-effect-free | Response and all states |
+| Configuration write after lock | Rejection even with permitted attributes | Locks and configuration values |
+| After reset | Unlockable and reconfigurable | Read and write after resumption |
 
-## 番地と保護方針
+## Addresses and protection policy
 
-`0x00`は公開データ、`0x10`は保護された設定、`0x14`は1ビットの設定ロックです。全値はリセットで0になります。未定義番地はエラーです。
+`0x00` is public data, `0x10` is protected configuration, and `0x14` is a 1-bit configuration lock. All values become 0 upon reset. Undefined addresses are errors.
 
-[Arm APB仕様のPPROT](https://documentation-service.arm.com/static/60d5b617677cf7536a55c273)に従い、PPROT[0]を特権、[1]を非セキュア、[2]を命令アクセスの属性として受け取り、設定とロックは「特権・セキュア・データ」の操作だけを許可します。公開データは全属性で読書きできます。属性値は信頼された上位から渡される前提で、要求元の認証機構を実装した例ではありません。
+Following [PPROT of the Arm APB specification](https://documentation-service.arm.com/static/60d5b617677cf7536a55c273), PPROT[0] indicates privilege, PPROT[1] non-secure access, and PPROT[2] instruction access. Only privileged, secure data accesses may configure or lock the registers. Public data can be read and written with all attributes. Attribute values are assumed to be passed from a trusted upper layer; this is not an example implementing an authentication mechanism for the requestor.
 
-ロックへ1を書けば、次のリセットまで設定の書込みを拒否します。0の書込みでは解除せず、設定の許可された読出しは継続できます。拒否した読出しは0を返し、拒否した書込みは全状態を維持します。エラー判定、読出しマスク、状態更新をそれぞれ照合します。
+Writing 1 to the lock rejects configuration writes until the next reset. Writing 0 does not release the lock, and permitted reads of the configuration can continue. Rejected reads return 0, and rejected writes maintain all states. Cross-check error determination, read masks, and state updates.
 
-設定ロックの参考にした公開例は[OpenTitanのREGWEN](https://opentitan.org/book/util/reggen/)です。本例の番地、PPROTの組合せ、エラー応答方針は独自の教材仕様であり、OpenTitanのRTLを転載したものではありません。
+The public example used as a reference for configuration locking is [OpenTitan REGWEN](https://opentitan.org/book/util/reggen/). The example defines its own addresses, PPROT combinations, and error-response policy for teaching. It does not reproduce OpenTitan RTL.
 
-## 試験と実行
+## Tests and how to run them
 
-8通りのPPROT、許可と拒否の読書き、未定義番地（下位5ビットだけが既存レジスタと一致する`0x30`・`0x80`・`0x94`を含む）、ロック設定と解除試行、ロック後のリセットと再設定を含めます。APB待ち0／2の2構成で各14目標を要求します。状態は転送前後だけでなく各サイクルで比較し、SETUPや待ち中の早すぎる更新も検出します。
+It includes 8 PPROT variations, permitted and denied read/write operations, undefined addresses (including `0x30`, `0x80`, and `0x94` where only the lower 5 bits match existing registers), attempts to lock and unlock settings, and reset and reconfiguration after locking. Both APB configurations, with zero and two wait states respectively, require all 14 coverage goals. States are compared not only before and after transfers but also in each cycle, detecting premature updates during SETUP or wait states.
 
-`reset/reconfigure`は、ロックを1にした後のリセットに続く設定書込みだけで達成し、起動時のリセットでは数えません。4種類の変異は権限チェックの迂回、ロックの無視、拒否書込みの状態更新、禁止読出しの情報露出です。通常実行と変異検出のカバレッジは分けます。
+Credit `reset/reconfigure` only for a configuration write after a reset that followed setting the lock to 1. A power-on reset does not count. The four types of mutations are bypassing permission checks, ignoring locks, updating state on denied writes, and leaking information from prohibited reads. Coverage for normal execution and mutation detection is separated.
 
 ```sh
 python3 examples/local-access-control/run.py --out artifacts/access-control
@@ -47,4 +49,4 @@ python3 examples/local-access-control/run.py --profile nightly
 python3 -m unittest discover -s examples/local-access-control/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。smokeは40操作、nightlyは300操作×3 seedに固定シナリオを加えます。2構成合計JUnitは14／18件です。物理サイドチャネル、実デバイスへの故障攻撃、システム全体の情報非干渉を保証する検証ではありません。
+Use [Shared procedure](../local-common/README.md). Add directed scenarios to 40 random operations for smoke and 300 random operations for each of three seeds in nightly. The total JUnit count for the two configurations is 14/18. Physical side-channel resistance, resistance to fault attacks on a real device, and system-wide information noninterference are outside the scope of this verification.

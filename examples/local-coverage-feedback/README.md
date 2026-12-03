@@ -1,44 +1,46 @@
-# 観測したカバレッジから次の刺激を選ぶ
+# Choosing the next stimulus from observed coverage
 
-既存の[AXI4-Stream FIFO](../local-axis/README.md)を使い、固定分布のランダム刺激と、未達目標に応じて操作列を変える方式を比較します。必要な11目標は既存カタログをそのまま使います。
+[日本語](README.ja.md)
 
-## 未達目標を次の刺激へ戻す
+Using existing [AXI4-Stream FIFO](../local-axis/README.md), compare fixed-distribution random stimulus with a method that changes the operation sequence according to unmet targets. The required 11 targets use the existing catalog as-is.
 
-合格した実RTLの観測から未達を求め、比較基準を固定したまま次バッチの刺激だけを変更します。
+## Use uncovered targets to guide the next round of stimulus.
+
+Derive unmet targets from observations of the passing actual RTL, and change only the stimulus for the next batch while keeping the comparison criteria fixed.
 
 ```mermaid
 flowchart TD
-  accTitle: 未達目標を次の刺激へ戻す
-  accDescr: 合格した実RTLの観測から未達を求め、比較基準を固定したまま次バッチの刺激だけを変更します。
-  I["同じseed・初回128サイクル"] --> R["実RTLを実行・独立比較"]
-  R --> C["通常ケースの到達・未達を集計"]
-  C --> B{"同じサイクル予算が残る？"}
-  B -- "はい" --> A["未達に対応する次の操作を選択"] --> R
-  B -- "いいえ" --> E["固定分布方式と結果を比較"]
+  accTitle: Use uncovered targets to guide the next round of stimulus.
+  accDescr: Derive unmet targets from observations of the passing actual RTL, and change only the stimulus for the next batch while keeping the comparison criteria fixed.
+  I["Same seed, first 128 cycles."] --> R["Execute actual RTL and perform independent comparison."]
+  R --> C["Count targets hit and still unhit in normal runs."]
+  C --> B{"Is the same cycle budget remaining?"}
+  B -- "Yes" --> A["Select the next operation corresponding to the unmet target"] --> R
+  B -- "No" --> E["Compare with the fixed distribution method and results"]
 ```
 
-固定分布側の未達も比較結果として残します。両方式とも最終到達した実行記録から、一般的な性能優位は主張しません。
+Retain the unmet target of the fixed distribution method as part of the comparison results. Both methods eventually reached the targets in these runs. The records do not establish a general performance advantage for either method.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 固定分布方式 | 分布を維持して次のランダム列を生成 | 同じサイクル予算 |
-| フィードバック方式 | 未達に対応する操作を選ぶ | 選択履歴と実観測 |
-| どちらの方式も | データ・順序・保持の比較を継続 | 失敗実行は到達へ加算しない |
+| Fixed distribution method | Maintain the distribution and generate the next random sequence | Same cycle budget |
+| Feedback method | Select operations corresponding to unmet targets | Selection history and actual observations |
+| Both methods | Continue comparing data, order, and retention | Failed executions do not add to reachability |
 
-## 比較の進め方
+## How to proceed with comparisons
 
-1. 両方式で同じseedの最初の128サイクルを実行します。
-2. 合格した実RTL実行の`COVER`ログから、各方式の到達と未達を求めます。
-3. 固定分布の方式は次のランダム列へ進みます。フィードバック方式は未達のTKEEP、パケット長、停止、途中リセットに対応する操作を選び、残りをランダムデータで埋めます。
-4. 同じサイクル予算まで実行し、目標数、未達、経過時間と選択履歴を保存します。
+1. Execute the first 128 cycles with the same seed in both methods.
+2. Use the `COVER` logs from passing RTL runs to identify which coverage targets each method hit and which it missed.
+3. The fixed-distribution method proceeds to the next random sequence. The feedback method selects operations corresponding to unmet TKEEP, packet length, stop, and mid-packet reset, and fills the remainder with random data.
+4. Execute until the same cycle budget, and save the target count, unmet items, elapsed time, and selection history.
 
-ランダム方式もTKEEPが0のビート、キューにデータがある状態でのリセット、出力済み途中パケットのリセットを生成できます。出現確率は低めに固定してあり、比較結果はこの分布と教材回路についてのものです。フィードバック方式が常に速い、少ないseedで十分、といった一般的な性能保証はしません。初回から全目標に到達すれば追加の誘導は不要です。
+Random stimulus can also generate a beat with TKEEP = 0, reset while the queue holds data, or reset after part of a packet has already been sent. The occurrence probability is fixed to be low, and the comparison results are based on this distribution and the reference circuit. The feedback method does not provide general performance guarantees such as always being faster or requiring only a small number of seeds. If all targets are reached from the first attempt, additional guidance is unnecessary.
 
-両方式の予算は**実際にチェックしたRTLサイクル数**です。経過時間には初回のビルドが含まれるため、その値をそのまま速度比較には使いません。ビルドの実行時間は別の記録にも残します。smokeは各384サイクル、nightlyは各768サイクル×3 seedです。最終バッチの末尾で保留中の通信は次のバッチへ引き継がず、各バッチをリセットから始めます。全送信の排出を要求するスループット試験ではありません。
+Both methods measure their budget in **The actual number of RTL cycles checked**. Since the elapsed time includes the initial build, that value is not used directly for speed comparison. The build execution time is also recorded elsewhere. Smoke tests use 384 cycles each; nightly tests use 768 cycles × 3 seeds each. Pending communications at the end of the final batch are not carried over to the next batch; each batch starts from reset. This is not a throughput test that requires draining all transmissions.
 
-## 判定と実行
+## Judgment and execution
 
-終了コード、予定の比較数・転送数、VCDを確認します。失敗した実行の到達は加算しません。フィードバック方式は11目標すべての到達が必須で、固定分布側の未達は比較結果として保存します。到達数だけでなく、既存のデータ・順序・保持チェッカーも毎回有効です。4種類の変異の検出を別枠で実行し、その到達で不足を埋めません。
+Check the exit code, the planned number of comparisons and transfers, and the VCD. Do not add coverage for failed executions. The feedback method requires all 11 targets to be reached and saves unmet coverage on the fixed-distribution side as comparison results. The existing data, ordering, and hold checkers run every time, alongside the coverage hit counts. Detect the four types of mutations separately and do not use their hits to fill gaps.
 
 ```sh
 python3 examples/local-coverage-feedback/run.py --out artifacts/coverage-feedback
@@ -46,8 +48,8 @@ python3 examples/local-coverage-feedback/run.py --profile nightly --seed 42
 python3 -m unittest discover -s examples/local-coverage-feedback/tests -v
 ```
 
-Python 3.10以上とIcarusを使います。追加パッケージは不要です。`coverage.json`にバッチ前の未達、選択方式、実観測、予算と時間、`executions.json`に全実行を保存します。ログ、ベクトル、VCD、ビルド・ソースの版も残ります。JUnitはsmoke 8件、nightly 16件です。
+Use Python 3.10 or later and Icarus. No additional packages are required. Save pre-batch unmet coverage, selection method, actual observations, budget, and time to `coverage.json`; save all executions to `executions.json`. Logs, vectors, VCDs, and build source versions are also retained. JUnit has 8 smoke and 16 nightly tests.
 
-ここでいうカバレッジは手続き的な機能目標の集計です。SystemVerilogのcovergroup DBや、シミュレータ内部のコードカバレッジを使う誘導探索ではありません。分布を調整しても、独立した期待値の比較と完了条件は変更しません。
+Coverage here refers to the aggregation of procedural functional targets. This is not guided exploration using a SystemVerilog covergroup DB or simulator-internal code coverage. Adjusting the distribution does not change the independent expected-value comparison or completion criteria.
 
-2026-10-27のseed 17では初回8／11目標で、次バッチに残る3目標を誘導しました。nightlyのseed 18／19でも未達に応じた選択を確認しました。今回の最終到達は両方式とも11／11で、速度や予算削減の優位は主張しません。
+With seed 17 on 2026-10-27, the first batch hit eight of 11 goals. The next batch targeted the remaining three. For nightly seeds 18/19, we confirmed selection based on unmet targets. Both methods reached 11 of 11 goals in this run. The results establish no advantage in speed or verification budget.

@@ -1,39 +1,41 @@
-# Verilatorで機能カバレッジを実測する
+# Measuring functional coverage with Verilator
 
-[DRAM](../local-dram/README.md)・[SHA-256](../local-sha256/README.md)・[パケットスイッチ](../local-packet-switch/README.md)を、SystemVerilogの`covergroup`・`coverpoint`・`cross`で計測する例です。既存の`COVER`ログによる目標集計に加え、Verilatorのネイティブ`coverage.dat`を取得します。
+[日本語](README.ja.md)
 
-機能カバレッジは、仕様から選んだ条件・組合せへ到達したかを確認するために使います。既存の期待値比較も同時に実行し、結果の正しさと到達状況の両方を合格条件にします。コードの行・分岐・関数を実行した割合とは異なります。
+An example of measuring [DRAM](../local-dram/README.md), [SHA-256](../local-sha256/README.md), and [Packet switch](../local-packet-switch/README.md) using SystemVerilog's `covergroup`, `coverpoint`, and `cross`. In addition to the target aggregation from existing `COVER` logs, native `coverage.dat` from Verilator is obtained.
 
-## 観測と独立した照合
+Functional coverage is used to verify whether conditions and combinations selected from the specification have been reached. Existing expectation comparison is also executed simultaneously, and both the correctness of the results and the reachability status are set as pass criteria. It differs from the percentage of code lines, branches, and functions executed.
+
+## Cross-checking independent of observation
 
 ```mermaid
 flowchart LR
-  accTitle: ネイティブ機能カバレッジと独立した期待値の照合
-  accDescr: ベクトルでRTLを動かしてスコアボードで比較し、同じ観測期間のcovergroupを計測する。別に求めたbin別の期待ヒット数とDBを照合し、合格した通常ケースだけを採用する。
-  V["入力と期待結果のベクトル"] --> T["RTL・既存スコアボード"]
-  T --> C["端子の観測をcovergroupへsample"] --> D["coverage.dat"]
-  V --> R["独立したイベント集計"]
-  D --> J["bin集合・ヒット数・機能比較を照合"]
+  accTitle: Cross-checking of expectations independent of native functional coverage
+  accDescr: Run the RTL with vectors, compare with the scoreboard, and measure the covergroup for the same observation period. Cross-check the DB with separately computed expected hit counts per bin, and adopt only the normal cases that pass.
+  V["Input and expected-result vectors"] --> T["RTL and existing scoreboard"]
+  T --> C["Sample the pin observations into a covergroup"] --> D["coverage.dat"]
+  V --> R["Independent event aggregation"]
+  D --> J["Cross-check the bin set, hit counts, and functional comparison"]
   R --> J
 ```
 
-ラッパーから実際の端子をサンプリングします。既存テストベンチは立下り後1nsで入力の安定と期待値の比較を終えるため、その後の2ns時点で観測し、次の立上りでの受理前の値を数えます。リセット中は数えません。
+Sample the actual pins from the wrapper. Because the existing testbench completes input stabilization and expected-value comparison 1 ns after the falling edge, observe at the subsequent 2 ns point and count the values before acceptance on the next rising edge. Do not count during reset.
 
-| 対象 | coverpoint・cross | bin数／構成 |
+| Target | coverpoint, cross | Number of bins / configuration |
 | --- | --- | --- |
-| DRAM | バンク2、ACT／READ／WRITE／PREの4種、バンク×コマンド8、REF時の応答保持2、応答readyの2状態 | 18 |
-| SHA-256 | 要求受理時の長さ9区分、結果2種、readyの2状態、結果×readyの4組合せ | 17 |
-| スイッチ | 出力2、末尾の有無2、readyの2状態、出力×末尾×readyの8組合せ | 14 |
+| DRAM | Two banks, four command types (ACT, READ, WRITE, PRE), eight bank/command combinations, two response-hold cases during REF, and both response-ready states | 18 |
+| SHA-256 | 9 length categories at request acceptance, 2 result types, 2 states of ready, 4 combinations of result × ready | 17 |
+| Switch | 2 outputs, 2 with/without suffix, 2 states of ready, 8 combinations of output × suffix × ready | 14 |
 
-SHA-256の長さ区分は0、1〜54、55、56、57〜63、64、65〜118、119、120〜127です。受理した要求を数えるため、その後リセットで取り消す要求も入力の長さの計測に含みます。結果のカバレッジは、実際に`digest_valid`が立った期間にだけ数えます。
+SHA-256 length categories are 0, 1–54, 55, 56, 57–63, 64, 65–118, 119, 120–127. To count accepted requests, requests canceled by reset are also included in the input length measurement. Result coverage is counted only for the period during which `digest_valid` was asserted.
 
-応答とスイッチ出力は、提示中の各サイクルを数えます。待ちサイクルの重複ヒットを含むため、binカウンターの合計は完了トランザクション数ではありません。DRAMのREFはバンクと関係がないため、バンク×コマンドのcrossから分けています。
+Responses and switch outputs count each cycle while being presented. Because overlapping hits for wait cycles are included, the sum of bin counters is not the number of completed transactions. Since DRAM REF is independent of banks, it is separated from the bank×command cross.
 
-スイッチには、両出力の本体・末尾をそれぞれ待たせる固定刺激を追加してから既存のシナリオを実行します。全3例とも固定シナリオだけで必須binへ到達します。ランダム刺激だけで収束したことを示す結果ではありません。
+For the switch, fixed stimuli that delay the main body and tail of both outputs are added, and then existing scenarios are executed. All three examples reach mandatory bins using only fixed scenarios. This is not a result indicating convergence achieved solely with random stimuli.
 
-## 実行
+## Run the example
 
-Python 3.10以上、Verilator 5.052、C++20コンパイラーとmakeを使います。この例にはUVM・商用シミュレーター・ソルバーは不要です。[Verilatorの公式説明](https://verilator.org/guide/latest/simulating.html#covergroup-coverage)と[対応範囲](https://verilator.org/guide/latest/languages.html#coverage)に従い、`--coverage-user`で計測します。
+Uses Python 3.10 or later, Verilator 5.052, a C++20 compiler, and make. This example does not require UVM, commercial simulators, or solvers. Follow [Official Verilator documentation](https://verilator.org/guide/latest/simulating.html#covergroup-coverage) and [Scope](https://verilator.org/guide/latest/languages.html#coverage), and measure with `--coverage-user`.
 
 ```sh
 python3 examples/local-functional-coverage/run.py
@@ -42,22 +44,22 @@ python3 examples/local-functional-coverage/run.py --example sha256
 python3 -m unittest discover -s examples/local-functional-coverage/tests -v
 ```
 
-`--example`は`all`（既定）・`dram`・`sha256`・`packet-switch`、ほかに`--seed`・`--verilator`・`--jobs`・`--timeout`・`--build-timeout`・`--out`を指定できます。出力先が既にある場合は拒否します。各例の2構成を別々にビルドし、smokeは固定＋ランダム1 seed、nightlyは固定＋ランダム3 seedで実行します。通常実行の**一つひとつ**で全binのヒットを要求し、構成やseedの和集合で不足を埋めません。
+`--example` can specify `all` (default), `dram`, `sha256`, `packet-switch`, as well as `--seed`, `--verilator`, `--jobs`, `--timeout`, `--build-timeout`, and `--out`. Reject if the output destination already exists. Build both configurations of each example separately. Smoke runs the directed case and one random seed. Nightly runs the directed case and three random seeds. Require every bin to be hit in **One by one** of the normal runs. Coverage from other configurations or seeds cannot fill gaps in an individual run.
 
-コンパイル警告も失敗として扱います。既存3テストベンチのファイルハンドルの比較とSHA-256の長さ比較を明示的な幅に修正し、警告の一括抑止は加えていません。
+Treat compilation warnings as failures. We made the comparison widths explicit for file handles and SHA-256 lengths in the three existing testbenches, without blanket suppression of warnings.
 
-## 合格条件と計測の検出力
+## Pass conditions and measurement detection power
 
-ネイティブDBのbin名・個数・ソース・cross種別を固定計画と照合します。全binの存在とヒットに加え、ベクトルから独立して数えた**binごとの期待ヒット数との完全一致**を要求します。100%の表示だけでは合格にしません。
+Cross-check the native DB bin names, counts, sources, and cross types against the fixed plan. In addition to checking that every bin exists and is hit, require **Exact match with the expected hit count per bin** using counts derived independently from the vectors. Displaying 100% coverage is not sufficient for passing.
 
-各構成で、刺激を減らしたケースと、`sample()`を無効にしたケースも実行します。どちらもRTLの機能比較と完了検査は成功し、DBは期待する未達binを持ち、カバレッジ判定で拒否される必要があります。これらはカバレッジ環境の診断であり、RTLの変異検出率には加えません。診断ケースのヒットで通常ケースの未達を補いません。
+For each configuration, also execute cases with reduced stimulus and cases where `sample()` is disabled. For both controls, the RTL functional comparisons and completion checks must pass. The coverage database must show the expected unhit bins, and the coverage check must reject the run. These are diagnostics of the coverage environment and are not added to the RTL mutation detection rate. Hits from diagnostic cases do not compensate for uncovered bins in normal cases.
 
-クラッシュ・ビルド失敗・DB欠落・不正なbin集合・予定外のヒット数を、未達の検出成功に数えません。binの未生成、重複、別ソースのカウンター、cross属性の欠落、全binが正の値でも件数が違う場合の拒否をセルフテストに含めます。
+Crashes, build failures, missing databases, invalid bin sets, and unexpected hit counts are not counted as successful detection of uncovered bins. Self-tests include rejection for ungenerated bins, duplicate bins, counters from other sources, missing cross attributes, and cases where all bins have positive values but the counts differ.
 
-`manifest.json`、ツール版、ビルド・実行ログ、ベクトル、波形、各ケースの`coverage.dat`、期待値と実測値を含む`result.json`、`executions.json`、`summary.json`、`junit.xml`を保存します。JUnitは全3例でsmoke 36件／nightly 48件です。既存Icarus共通ランナー100例のJUnitとは別集計です。
+Save `manifest.json`, tool versions, build and execution logs, vectors, waveforms, `coverage.dat` for each case, `result.json` including expected and measured values, `executions.json`, `summary.json`, and `junit.xml`. JUnit has 36 smoke and 48 nightly cases across all 3 examples. This is a separate tally from the 100 existing Icarus common runner examples in JUnit.
 
-2026-10-31にVerilator 5.052で全6構成のsmoke／nightly、計測不足と無効化の診断、セルフテスト8件が成功しました。既存の[UVMの24 binを使う例](../local-uvm-random/README.md)も、両構成のsmoke（JUnit 17件）を再実行して成功しました。
+On 2026-10-31, with Verilator 5.052, all 6 configurations passed smoke and nightly tests, diagnostics for insufficient measurement and invalidation succeeded, and 8 self-tests passed. The existing [Example using 24 UVM bins](../local-uvm-random/README.md) also passed by re-executing the smoke tests (17 JUnit cases) for both configurations.
 
-## 確認範囲
+## Verification scope
 
-明示したbin集合を計測する教材です。既存の`COVER`目標すべてをcovergroupへ置き換えた例でも、共通ランナーの全100例にネイティブ計測を追加した結果でもありません。4値・X伝搬の確認はIcarusの既存実行で継続します。全SystemVerilog構文や商用DBとの互換性、UCISの相互運用、コードカバレッジや仕様全体の網羅を確認した結果とは区別します。計画の作り方は[機能カバレッジの手法](../../docs/method/functional-coverage.md)を参照してください。
+This is a teaching example that measures the explicitly specified bin set. This is neither an example where all existing `COVER` targets were replaced with covergroups nor one where native measurement was added to all 100 common runner examples. Existing Icarus runs continue to check four-state behavior and X propagation. Distinguish from results that have confirmed compatibility with all SystemVerilog syntax and commercial databases, UCIS interoperability, code coverage, and full specification coverage. For how to create the plan, refer to [Functional coverage methodology](../../docs/method/functional-coverage.md).

@@ -1,46 +1,48 @@
-# CRC・ACK・再送・重複排除を結合して検証する
+# Integrating CRC, ACK, retransmission, and duplicate suppression
 
-[パケットCRC](../local-packet-crc/README.md)に加え、誤ったデータの破棄、ACKの消失、再送、受信側での重複排除、再送上限を確認する例です。1件を送ってACKを待つstop-and-wait方式とシーケンス番号の考え方は、[RFC 916のRATP](https://www.rfc-editor.org/rfc/rfc916.html)を参照しました。フレーム形式・CRC・ACK符号・インターフェースは本教材独自の仕様で、RATPの実装ではありません。
+[日本語](README.ja.md)
 
-## ACKが消えても、データを重複配送しない
+In addition to [Packet CRC](../local-packet-crc/README.md), this example confirms discarded erroneous data, lost ACKs, retransmissions, duplicate elimination on the receiving side, and retransmission limits. The stop-and-wait method of sending one packet and waiting for an ACK, along with the concept of sequence numbers, were referenced in [RATP of RFC 916](https://www.rfc-editor.org/rfc/rfc916.html). The frame format, CRC, ACK encoding, and interface were defined for this example. It does not implement RATP.
+
+## Even if an ACK is lost, data is not delivered redundantly.
 
 ```mermaid
 sequenceDiagram
-  accTitle: ACK消失後の再送と重複排除
-  accDescr: 送信側はデータを送り、受信側は1回だけアプリケーションへ配送する。ACKが失われると同じシーケンス番号で再送し、受信側はデータを再配送せずACKだけ返す。
-  participant T as 送信側
-  participant R as 受信側
-  participant A as 受信アプリケーション
-  T->>R: seq 0・データ・CRC
-  R->>A: データを1回配送
-  R--xT: ACK 0が消失
-  Note over T: タイムアウト
-  T->>R: 同じseq 0・データ・CRCを再送
-  Note over R: 重複なので再配送しない
+  accTitle: Retransmission and duplicate elimination after ACK loss
+  accDescr: The transmitter sends data, and the receiver delivers it to the application only once. If an ACK is lost, the same sequence number is used for retransmission, and the receiver does not deliver the data again but returns only the ACK.
+  participant T as Transmitter
+  participant R as Receiver
+  participant A as Receiving application
+  T->>R: seq 0, data, CRC
+  R->>A: Deliver data once
+  R--xT: ACK 0 is lost
+  Note over T: Timeout
+  T->>R: Resend the same seq 0, data, CRC
+  Note over R: Duplicate frame. Do not deliver it a second time.
   R-->>T: ACK 0
 ```
 
-送信フレームは、1ビットのシーケンス番号・8ビットのデータ・8ビットCRCの計17ビットです。CRCは多項式`0x107`、MSB先行、初期値0・xorout 0で、シーケンス番号も保護します。Pythonの期待値は、RTLのLFSRとは別に多項式の剰余で求めます。古いACKの注入値もベクトルへ明示し、DUTの現在値から作りません。
+A transmitted frame consists of a 1-bit sequence number, 8-bit data, and an 8-bit CRC, totaling 17 bits. The CRC uses polynomial `0x107`, MSB-first, initial value 0, xorout 0, and also protects the sequence number. The Python expected value is calculated using polynomial remainder, separately from the RTL LFSR. Injection values for old ACKs are explicitly specified in the vector and are not derived from the DUT's current value.
 
-ACKはseq 0が`0011`、seq 1が`1100`の4ビット符号です。送信側は、有効な符号かつ現在の番号と一致するACKだけを受け付けます。成功時に番号を反転し、再送では番号とデータを保持します。
+ACKs use 4-bit encoding: seq 0 is `0011`, and seq 1 is `1100`. The transmitter accepts only ACKs with valid encoding that match the current sequence number. On success, the sequence number is inverted; on retransmission, the sequence number and data are retained.
 
-受信側は1件の出力バッファを持ちます。新しい番号なら空きがある場合にだけ受け取り、ACKを返します。保持中の出力が受け取られるのと同じサイクルに届いたフレームも、空きがあるものとして受け取ります（固定シナリオで確かめます）。直前のフレームの重複なら、データを再配送せずACKを返します。出力が待たされている間も、既に受け取ったフレームの重複にはACKできます。
+The receiver has one output buffer. For a new sequence number, accept the frame and return an ACK only if buffer space is available. It also accepts frames arriving in the same cycle as the held output is accepted, treating them as having space (verified in a fixed scenario). For a duplicate of the previous frame, return an ACK without delivering the payload a second time. While the output is being held, it can still ACK duplicates of already received frames.
 
-ACKは受信バッファへ受理した時点で返すため、送信成功後も受信アプリケーションへの出力が保留される場合があります。
+Since the ACK is returned upon acceptance into the receive buffer, output to the receiving application may be deferred even after successful transmission.
 
-送信要求・出力データ・完了通知は、それぞれvalid/readyで受け渡します。送信フレームは`wire_valid && wire_ready`で通信路へ渡した後にタイムアウトを数え始めます。通信路がフレームを受け取る前の待ちは、再送回数を消費しません。
+Transmission requests, output data, and completion notifications are transferred using valid/ready handshakes. After passing the transmission frame to the communication channel `wire_valid && wire_ready`, it begins counting the timeout. The wait before the communication channel receives the frame does not consume retry counts.
 
-## 再送上限と配送結果の曖昧さ
+## Ambiguity between the retry limit and delivery results
 
-初回送信に加えて`RETRIES`回まで再送します。上限に達するとエラーの完了通知と`failed=1`を返し、リセットまで新しい入力を受けません。
+Retries up to `RETRIES` times in addition to the initial transmission. Upon reaching the limit, it returns an error completion notification and `failed=1`, and does not accept new inputs until reset.
 
-エラーは「相手に届かなかった」という意味ではありません。データが届かなかった場合と、データは届いてACKだけがすべて消えた場合の、両方をテストします。後者では、受信アプリケーションへの配送は1回です。この状態で番号だけを進めて通信を続けず、送信側・受信側・通信路の状態をそろえてリセットします。
+An error does not mean that the data was not delivered to the other party. Tests both cases where data was not delivered and where data was delivered but the ACK was completely lost. In the latter case, delivery to the receiving application occurs only once. In this state, do not advance the sequence number to continue communication; instead, synchronize the states of the transmitter, receiver, and communication channel and perform a reset.
 
-リセットは保留中の送信・完了通知・受信バッファ・ACKを取り消します。リセットをまたいだアプリケーションの再実行を一意に識別するには、別途取引ID等の設計が必要です。
+Reset cancels pending transmissions, completion notifications, receive buffers, and ACKs. To uniquely identify application re-execution across resets, a separate design such as a transaction ID is required.
 
-## 実行と誤実装の検出
+## Running the example and detecting implementation faults
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Run the commands from the repository root with Python 3.10 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-retry-link/run.py
@@ -48,19 +50,19 @@ python3 examples/local-retry-link/run.py --profile nightly
 python3 -m unittest discover -s examples/local-retry-link/tests -v
 ```
 
-`timeout3`はTIMEOUT=3・RETRIES=2、`timeout5`は5・3です。固定シナリオだけで20目標に到達します。JUnitはsmoke 14件／nightly 18件で、[共通手順](../local-common/README.md)に加え、入力・配送・成功・失敗・再送の実測件数も照合します。
+`timeout3` is TIMEOUT=3, RETRIES=2; `timeout5` is 5, 3. Fixed scenarios alone reach 20 targets. JUnit has 14 smoke tests and 18 nightly tests, and in addition to [Shared procedure](../local-common/README.md), it cross-checks the actual counts of inputs, deliveries, successes, failures, and retries.
 
-| 変異 | 誤り | 検出ラベル |
+| Mutation | Fault | Detection label |
 | --- | --- | --- |
-| 1 | 再送時にシーケンス番号を反転する | `LINK_TX` |
-| 2 | 受信CRCの不一致を無視する | `LINK_RX` |
-| 3 | 重複フレームを新しいデータとして配送する | `LINK_RX` |
-| 4 | 異なるシーケンス番号のACKを受け付ける | `LINK_TX` |
+| 1 | Invert sequence numbers on retries | `LINK_TX` |
+| 2 | Ignore receive CRC mismatches | `LINK_RX` |
+| 3 | Deliver duplicate frames as new data | `LINK_RX` |
+| 4 | Accept ACKs with different sequence numbers | `LINK_TX` |
 
-`--demo-bug 1..4`では通常ケースも失敗します。セルフテスト7件には、全512メッセージのRTL CRC照合と全17ビット位置の単一誤り、ACK消失時の1回だけの配送、配送済み／未配送の両方の再送上限、通信路の長い待ちを含みます。
+`--demo-bug 1..4` also fails in the normal case. The seven self-tests include RTL CRC cross-checking for all 512 messages, single-bit errors at all 17 bit positions, one delivery when ACKs are lost, retransmission limits for both delivered and undelivered messages, and long channel delays.
 
-2026-11-07に、Python 3.14.7・Icarus Verilog 14.0開発版で両構成のsmoke／nightlyと7セルフテストが成功しました。Verilator 5.052で送受信回路の全構成・変異0〜4をlintしています。
+On 2026-11-07, smoke/nightly tests for both configurations and the seven self-tests passed with Python 3.14.7 and the Icarus Verilog 14.0 development version. Linted all configurations of the transmit/receive circuits and mutations 0 through 4 with Verilator 5.052.
 
-## 確認範囲
+## Verification scope
 
-単一クロック・1バイト単位の片方向データリンクです。通信路はフレームの消失・指定ビットの破損と、次サイクルに戻るACKの消失・破損をモデル化します。古いACKの注入は現在と反対の番号を使います。番号が一周するほど古いフレームの遅延・再順序化、片側だけのリセット、接続確立、PHY・シリアル化、複数未確認フレーム、暗号学的な認証は扱いません。任意の長さの通信障害に対する配送成功も保証しません。
+It is a single-clock, one-byte-unit, unidirectional data link. The channel models frame loss, corruption of specified bits, and loss/corruption of ACKs that return in the next cycle. Injection of old ACKs uses the opposite number from the current one. Does not handle frame delay/reordering older than one sequence number wraparound, one-sided reset, connection establishment, PHY/serialization, multiple unacknowledged frames, or cryptographic authentication. Does not guarantee delivery success for communication outages of any duration.

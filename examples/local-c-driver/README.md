@@ -1,46 +1,48 @@
-# CドライバとDMA RTLを結合検証する
+# Verifying a C driver and DMA RTL together
 
-C11でコンパイルしたドライバから、[既存DMA RTL](../local-dma/README.md)をAPBで設定・起動し、完了・割り込み・エラー・復旧を確認します。Cコードを説明だけで載せず、生成したオブジェクトをVerilatorの実行ファイルへリンクします。
+[日本語](README.ja.md)
 
-## CからRTLまでの実行経路
+Configure and start [Existing DMA RTL](../local-dma/README.md) via APB from the driver compiled with C11, and verify completion, interrupt, error, and recovery. Do not include C code as mere description; link the generated object file to the Verilator executable.
 
-ホストで実行するCのMMIOコールバックがAPB信号を駆動し、DMAのAXI要求をC++メモリモデルへ接続します。
+## Execution path from C to RTL
+
+The host-executed C MMIO callback drives APB signals and connects the DMA's AXI requests to the C++ memory model.
 
 ```mermaid
 flowchart LR
-  accTitle: CからRTLまでの実行経路
-  accDescr: ホストで実行するCのMMIOコールバックがAPB信号を駆動し、DMAのAXI要求をC++メモリモデルへ接続します。
-  C["Cドライバ"] --> H["read32・write32"] --> A["APB信号"] --> U["DMA RTL"]
-  U -->|"AXI4"| M["C++バイトメモリ"]
-  U --> S["状態・IRQを照合"]
+  accTitle: Execution path from C to RTL
+  accDescr: The host-executed C MMIO callback drives APB signals and connects the DMA's AXI requests to the C++ memory model.
+  C["C driver"] --> H["read32, write32"] --> A["APB signals"] --> U["DMA RTL"]
+  U -->|&quot,AXI4&quot,| M["C++ byte memory"]
+  U --> S["Cross-check status and IRQs"]
   M --> S
 ```
 
-CPU命令や割り込み例外を実行する構成ではありません。CオブジェクトをVerilatorの実行ファイルへリンクします。
+Not configured to execute CPU instructions or interrupt exceptions. Link C objects to the Verilator executable.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| submit・wait | ワード数を設定し、終了種別を区別 | APB操作・STATUS |
-| 待ち切れからの中断 | 発行済み要求を排出後に次のコピー | abort・再実行・全メモリ |
-| IRQのACK | pendingを確認してクリア | pendingとIRQ出力 |
+| submit and wait | Set word count and distinguish termination type | APB operations and STATUS |
+| Abort after timeout | Drain issued requests before copying the next one | abort, re-execution, and all memory |
+| IRQ ACK | Check and clear pending | Pending and IRQ output |
 
-## 構成と契約
+## Configuration and contract
 
-`dma_submit`は転送元・転送先のバイトアドレスと**ワード数**を設定します。`dma_wait`はSTATUSをポーリングし、正常・ハードウェアエラー・中断・ソフトウェアの待ち切れを区別します。max_pollは状態読出し回数で、実時間やクロック数ではありません。
+`dma_submit` sets the source and destination byte addresses and **Word count**. `dma_wait` polls STATUS and distinguishes between normal, hardware error, abort, and software timeout. max_poll is the number of state reads, not real time or clock counts.
 
-`dma_abort`はコマンドを出し、`dma_irq_enable`は出力をマスクし、`dma_ack_irq`はpendingを確認してクリアします。割り込み出力とpendingを照合してCのACK関数を呼びますが、CPUの割り込み例外に入る試験ではありません。
+`dma_abort` issues a command, `dma_irq_enable` masks the output, and `dma_ack_irq` checks and clears pending. Cross-check the interrupt output and pending to call the C ACK function, but this is not a test that enters a CPU interrupt exception.
 
-C++はMMIOを実際のAPBサイクルへ変換し、AXI要求を受ける8KiBの参照メモリを動かします。初期値は番地ごとのパターンです。要求番地、ID、境界、Wデータ・ストローブ・LAST、コピーしたワード数、終了後の全メモリを照合します。DUT内部の状態を読んで期待値を作りません。
+C++ converts MMIO to actual APB cycles and drives an 8 KiB reference memory that receives AXI requests. The initial values are patterns per address. Cross-check the request address, ID, boundary, W data/strobe/LAST, copied word count, and all memory after completion. Do not read the DUT internal state to create expected values.
 
-## 試験
+## Tests
 
-固定試験は通常コピー、転送元／先の4KiB境界、ゼロ長、非整列要求、Rエラー、IRQマスクとACKです。タイムアウト試験ではAR受付を止め、Cの待ち切れを確認してabortを出します。その後にAR受付を再開し、受付待ちだった要求を完了・排出してから、同じ回路で次のコピーを行います。リセットで成功状態へ置き換える復旧ではありません。
+The fixed tests cover normal copies, 4 KiB boundaries at the source and destination, zero length, misaligned requests, R errors, interrupt masking, and ACK. In the timeout test, AR acceptance is stopped, C-side timeout is confirmed, and an abort is issued. After that, AR acceptance is resumed, pending requests are completed and drained, and then the next copy is performed on the same circuit. This is not recovery by replacing the state with success via reset.
 
-ランダム試験はコピー長・番地・初期値と要求側の待ちを変えます。[要求カタログ](requirements.json)は3要求・8目標です。4種類のネガティブテストでは、**Cコード側**へ、ワード数の単位間違い、busyをdoneと読む誤り、IRQクリア先の誤り、エラーを成功として返す誤りを入れます。DMA RTLの4種類の変異とは別の計画です。
+The random test varies copy length, address, initial value, and requester-side waiting. [Requirements catalog](requirements.json) lists 3 requirements and 8 targets. In the four types of negative tests, **C code side** is subjected to errors such as wrong unit for word count, misreading busy as done, wrong IRQ clear destination, and returning an error as success. This is a separate plan from the four types of mutations in the DMA RTL.
 
-## 実行
+## Run the example
 
-POSIX、Python 3.10以上、C／C++コンパイラー、make、Verilatorを使います。Pythonの追加パッケージは不要です。
+Use POSIX, Python 3.10 or later, a C/C++ compiler, make, and Verilator. No additional Python packages are required.
 
 ```sh
 python3 examples/local-c-driver/run.py
@@ -48,8 +50,8 @@ python3 examples/local-c-driver/run.py --profile nightly
 python3 -m unittest discover -s examples/local-c-driver/tests -v
 ```
 
-構成は`host-c`。smokeは固定8シナリオ＋24コピー×1 seed、nightlyは固定8＋200×3 seedを通常実行します。固定のタイムアウト・中断・再開シナリオにはstartが2回あります。checksはシナリオ数、JUnitは7／9件です。
+The configuration is `host-c`. smoke runs 8 fixed scenarios plus 24 copies × 1 seed in a normal run; nightly runs 8 fixed plus 200 × 3 seeds in a normal run. The fixed timeout, abort, and resume scenarios have start twice. checks is the number of scenarios; JUnit has 7 or 9 items.
 
-[共通ホストランナー](../local-host-common/README.md)が、Cのコンパイルコマンド・オブジェクト、Verilatorビルド、入力、VCD、件数、要求カバーと結果を保存します。C単体APIのテストも含め、セルフテストは4件です。
+[Common host runner](../local-host-common/README.md) saves the C compilation command and object file, Verilator build, inputs, VCD, counts, requirement coverage, and results. Including tests of the C standalone API, there are 4 self-tests.
 
-CPU命令、OS、実MMIOのメモリ属性・バリア、キャッシュ整合性、割り込み例外の配送、実機ドライバの検証は含めません。ホスト上でCを実行してRTLへのアクセス手順を照合する例です。
+Does not include verification of CPU instructions, OS, real MMIO memory attributes and barriers, cache coherency, delivery of interrupts and exceptions, or real hardware drivers. An example of executing C on the host to cross-check the access procedure to the RTL.

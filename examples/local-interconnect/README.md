@@ -1,58 +1,60 @@
-# 2マスター×2ターゲットのAXI4結合検証
+# AXI4 integration with two masters and two targets
 
-新規インターコネクトに[既存AXI4 RAM](../local-axi4/README.md)を2個つなぎ、転送先と応答先、ID、競合、仲裁、バックプレッシャーを確認するローカル教材です。
+[日本語](README.ja.md)
 
-## 2要求元と2ターゲットの接続
+This is a local exercise that connects two [Existing AXI4 RAM](../local-axi4/README.md)s to a new interconnect and verifies transfer destinations, response destinations, IDs, conflicts, arbitration, and Backpressure.
 
-ターゲットと読書き方向ごとに所有者を保持し、最終応答を元の要求元へ戻します。
+## Connections between two requesters and two targets
+
+Maintains ownership per target and read/write direction, and returns the final response to the original requester.
 
 ```mermaid
 flowchart LR
-  accTitle: 2要求元と2ターゲットの接続
-  accDescr: ターゲットと読書き方向ごとに所有者を保持し、最終応答を元の要求元へ戻します。
-  M0["マスター0"] --> X["アドレスデコード・方向別仲裁"]
-  M1["マスター1"] --> X
+  accTitle: Connections between two requesters and two targets
+  accDescr: Maintains ownership per target and read/write direction, and returns the final response to the original requester.
+  M0["Master 0"] --> X["Address decoding and direction-based arbitration"]
+  M1["Master 1"] --> X
   X --> T0["RAM 0：0x0000〜0x1FFF"]
   X --> T1["RAM 1：0x2000〜0x3FFF"]
-  T0 --> R["所有者に従いB・Rを返却"]
+  T0 --> R["Returns B and R responses according to ownership"]
   T1 --> R
   R --> M0
   R --> M1
 ```
 
-同一領域の書込み同士・読書きは、この計画では生成時に拒否します。別のmemory-order例で扱います。
+Writes to the same region and read/write pairs are rejected at generation time in this plan. Handled in another memory-order example.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 同じIDの2要求元 | 所有者で区別して返却 | BID・RID・応答先 |
-| 同一ターゲット競合 | 完了後に相手を次の優先先へ | 方向別仲裁順 |
-| 未割当領域 | DECERRで規定の応答を返す | ビート数と完了 |
+| Two requesters with the same ID | Returned distinguished by owner | BID, RID, and response destination |
+| Same-target conflict | After one master completes, give the other master priority. | Arbitration order per direction |
+| Unassigned region | Return the defined response for DECERR. | Beat count and completion. |
 
-## 接続と制限
+## Connections and restrictions.
 
-マスター側の相対バイトアドレスは15ビットです。0x0000〜0x1FFFをRAM 0、0x2000〜0x3FFFをRAM 1へ割り当て、下位13ビットを各RAMへ渡します。0x4000〜0x7FFFは未割当でDECERRです。書込みは指定ビート数のWを受けてからBを返し、読出しは指定ビート数のRを返します。
+The master-side relative byte address is 15 bits. Assign 0x0000 to 0x1FFF to RAM 0 and 0x2000 to 0x3FFF to RAM 1, passing the lower 13 bits to each RAM. 0x4000 to 0x7FFF is unassigned and results in DECERR. For writes, return B after receiving W for the specified number of beats; for reads, return R for the specified number of beats.
 
-32ビット・整列INCR・1〜4ビート・2ビットIDのサブセットです。各マスターは書込み・読出しをそれぞれ1件まで未完了にできます。各ターゲットにも方向ごとに所有者を保持し、そのトランザクションが最終応答まで終わってから次へ移ります。WはAWで決めた所有者から受け付けます。WVALIDがAWより先でも、受付まで保持できます。
+It is a subset of 32-bit aligned INCR, 1 to 4 beats, and 2-bit ID. Each master can have up to one pending write and one pending read. Each target also maintains an owner per direction, and proceeds to the next only after the transaction completes up to the final response. W is accepted from the owner determined by AW. WVALID can be held even if it precedes AW, until acceptance.
 
-IDはターゲットへそのまま渡します。同じIDを使う2マスターも、ターゲットごとの所有者に従って応答を返すため区別できます。複数マスターのIDを拡張して、同じターゲットへ多数の要求を並行投入する構造ではありません。異なるターゲットや読書きの方向は並行して動けます。
+ID is passed through to the target as-is. Two masters using the same ID can be distinguished because responses are returned according to the per-target owner. The structure does not allow extending IDs of multiple masters to concurrently issue multiple requests to the same target. Different targets or read/write directions can operate concurrently.
 
-仲裁はターゲット・方向別のラウンドロビンです。応答が完了したマスターの相手を次の優先先にします。仲裁方式は本実装の仕様であり、AXIがこの方式を要求するという意味ではありません。
+Arbitration is round-robin per target and direction. When one master's response completes, give the other master priority next. The arbitration method is a specification of this implementation and does not mean that AXI requires this method.
 
-## 期待値と確認項目
+## Expected values and verification items
 
-Pythonは2個分のバイト参照メモリへ書込みストローブを適用し、読出し値・応答と完了件数を生成します。1ベクトルで最大2マスターを同時に動かし、AW／Wの開始時刻と応答待ちを変えます。
+Python applies write strobes to a byte-reference memory of two units and generates read values, responses, and completion counts. A single vector drives up to two masters simultaneously, varying the start times of AW/W and the response wait.
 
-SV側は、上流で受け付けた要求を独立した台帳に記録し、ターゲット側の実ポートで番地を照合します。公開したgrantトレースと台帳から仲裁順も確認し、BID／RID、RESP、各Rデータ・RLAST、B／R待ち中の保持を検査します。AW／ARの受付後は上流の番地・長さ・IDを別の値へ変え、インターコネクトが受付時の値を保持してターゲットへ渡すことも確認します。待ちループには600クロックの上限があります。
+The SystemVerilog side records accepted upstream requests independently and compares each address at the actual target port. Verify the arbitration order from the published grant trace and ledger, and inspect BID/RID, RESP, each R data and RLAST, and holds during B/R waits. After AW/AR acceptance, change the upstream address, length, and ID to different values, and also verify that the interconnect holds the values at the time of acceptance and passes them to the target. The wait loop has a limit of 600 clocks.
 
-同時に同じメモリ範囲へ書く、または同じ範囲を読みながら書く組合せは、マスター間の実行順に応じた期待値が別途必要です。この計画では生成時に拒否します。異なるマスター間のメモリ順序全体を検証した結果ではありません。
+Combinations of writing to the same memory range simultaneously, or reading and writing to the same range, require separate expected values corresponding to the execution order among masters. This plan rejects them at generation time. This is not the result of verifying the overall memory ordering among different masters.
 
-固定ケースは両ターゲットの読書き、同一ターゲットでの競合、読書きの並行、同じID、部分／ゼロストローブ、先行するW、応答待ち、未割当DECERR、RAMの4KiB境界違反によるSLVERRです。境界違反は不正要求を加えるネガティブテストです。
+Fixed cases include read/write to both targets, contention on the same target, concurrent read/write, same ID, partial/zero strobes, preceding W, response wait, unassigned DECERR, and SLVERR due to RAM 4KiB boundary violations. Boundary violations are negative tests that add invalid requests.
 
-公平性は、両方が待つ場合の次の選択と、有限の待ちを入れた刺激が完了することで確認します。無期限に応答を受けないマスターがいても他方の同一ターゲット転送が進む、という保証ではありません。
+Fairness is confirmed by the next selection when both are waiting, and by stimuli with finite waits completing. A master that refuses its response indefinitely can block the other master's transfers to the same target. The fairness guarantee excludes that case.
 
-[要求カタログ](requirements.json)は5要求・14目標。4種類の変異は、応答先の誤り、デコード先の入替え、固定優先への誤変更、Wデータの反転です。
+[Requirements catalog](requirements.json) has 5 requirements and 14 targets. The four types of mutations are: incorrect response destination, swapped decode destination, incorrect modification to fixed priority, and inversion of W data.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-interconnect/run.py
@@ -60,12 +62,12 @@ python3 examples/local-interconnect/run.py --profile nightly
 python3 -m unittest discover -s examples/local-interconnect/tests -v
 ```
 
-[共通手順](../local-common/README.md)を利用します。構成は`two-by-two`、smokeは48ペア×1 seed、nightlyは500×3 seed、固定11ペアは別枠です。JUnitは7／9件。リセットは初期化に使い、動作中リセットのリグレッションケースは含みません。
+Use [Shared procedure](../local-common/README.md). The configuration is `two-by-two`; smoke tests use 48 pairs × 1 seed; nightly tests use 500 × 3 seeds; the fixed 11 pairs are in a separate category. JUnit reports seven smoke cases and nine nightly cases. Reset is used for initialization and does not include regression cases for reset during operation.
 
-2026-11-21のレビューで見つかった試験の抜けを補いました。それまでのマスターは、受理された後に必ずvalidを下げ、未完了の間は次の要求を出さなかったので、`awready`・`arready`を下げる条件が検査されていませんでした。モニターに「自分の書込み・読出しが未完了の間、readyは0」の検査（`IC_READY`）を足し、IDが奇数の要求では、受理後も値を変えたvalidを応答まで出し続けます。目標`ready/write-busy`・`ready/read-busy`を加えました（12目標から14目標）。作業用の写しでreadyを常時1にする誤り、`rbusy`を見ない誤り、validが出ているときだけ受けてしまう誤りは、どれもsmokeの`IC_READY`で不合格になります。JUnitの件数とセルフテストの件数は変わりません。
+Filled in the test gaps found in the 2026-11-21 review. Previous masters always lowered valid after acceptance and did not issue the next request while incomplete, so the conditions for lowering `awready` and `arready` were not checked. The monitor now checks that the corresponding ready signal stays low while a master’s write or read is outstanding (`IC_READY`). For an odd request ID, the stimulus changes the request values after acceptance and keeps valid asserted until the response. Added `ready/write-busy` and `ready/read-busy` (from 12 goals to 14 goals). Errors such as always setting ready to 1 in the working copy, ignoring `rbusy`, and only accepting when valid is asserted all fail the smoke test `IC_READY`. The number of JUnit cases and self-test cases remains unchanged.
 
-全AXI4属性、Rのインターリーブ、アウトオブオーダー、排他アクセス、キャッシュ整合性、任意個数のマスター、フォーマル証明は対象外です。[Arm AXI仕様](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c)と[AMDの仲裁に関する説明](https://docs.amd.com/r/en-US/pg059-axi-interconnect/Transaction-Arbitration)を参照し、デコード・所有者管理・仲裁方針は教材用に作成しました。
+This example excludes full AXI4 attribute coverage, R-channel interleaving, out-of-order completion, exclusive accesses, cache coherency, an arbitrary number of masters, and formal proof. Refer to [Arm AXI specification](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c) and [AMD arbitration description](https://docs.amd.com/r/en-US/pg059-axi-interconnect/Transaction-Arbitration); decoding, ownership management, and arbitration policies were created for instructional purposes.
 
-## 同一領域の競合も検証する
+## Also verify conflicts within the same region.
 
-[別の読書き順序の例](../local-memory-order/README.md)は、このRTLをそのまま使い、同一領域の書込み同士・読書きも扱います。RAMの取込みエッジに従う独立スコアボードで、ターゲットと要求元のデータを照合します。このページの14目標・入力制約とは別の計画です。
+[Another example of read/write ordering](../local-memory-order/README.md) uses this RTL as-is and also handles writes to the same region and read/write interactions. Cross-checks target and requester data using an independent scoreboard that follows the RAM capture edge. This is a separate plan from the 14 objectives and input constraints on this page.

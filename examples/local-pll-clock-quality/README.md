@@ -1,39 +1,41 @@
-# PLL出力のパルス幅・周期・ジッターを測る
+# Measuring PLL output pulse width, period, and jitter
 
-PLLのクロックが進み、`LOCKED` がHighでも、短いパルスや周期のずれが生じることがあります。この実習では、テストベンチで生成したPLLクロックを既存の[ロック・停止監視回路](../local-pll-recovery/README.md)に接続し、そのクロックのエッジ時刻から別に合否を判定します。
+[日本語](README.ja.md)
 
-## 測定規則
+Even if the PLL clock advances and `LOCKED` is High, short pulses or period shifts may occur. In this exercise, a testbench-generated PLL clock drives the existing [Lock and stop monitoring circuit](../local-pll-recovery/README.md). An independent check uses the times of its clock edges to decide pass or fail.
 
-設定した測定区間の最初の立上りを基準時刻R₀とします。立上りをRᵢ、立下りをFᵢ、公称周期をPとすると、各指標は以下のとおりです。
+## Measurement rules
 
-- High幅はFᵢ − Rᵢ、Low幅はRᵢ₊₁ − Fᵢです。幅を別々に測ることで、周期一定のままHighかLowだけが短くなる場合を検出できます。
-- 周期pᵢはRᵢ − Rᵢ₋₁です。公称周期Pからの差が800ps以内であることを確認します。
-- TIE（Time Interval Error）はRᵢ − (R₀ + i × P)です。最初のエッジを起点に公称周期で進んだ理想時刻との差が1000ps以内であることを確認します。周波数ずれにより蓄積する誤差もこの判定に入ります。波形への周期の当てはめは行いません。
-- 隣接周期の差はpᵢ − pᵢ₋₁です。絶対値が1200ps以内であることを確認します。2つの周期が個別に許容内でも、差が大き過ぎる場合を検出します。
+The first rising edge within the set measurement interval is taken as the reference time R₀. If the rising edge is Rᵢ, the falling edge is Fᵢ, and the nominal period is P, each metric is as follows.
 
-2構成の公称周期は20ns／34ns、High・Lowの最小幅はそれぞれ8ns／13.5nsです。時間精度は1psで、等号を含めて合格とします。これらは教材上の数値です。
+- The High width is Fᵢ − Rᵢ, and the Low width is Rᵢ₊₁ − Fᵢ. By measuring the widths separately, it is possible to detect cases where the period remains constant but only the High or Low width becomes short.
+- The period pᵢ is Rᵢ − Rᵢ₋₁. Verify that the difference from the nominal period P is within 800 ps.
+- TIE (Time Interval Error) is Rᵢ − (R₀ + i × P). Verify that the difference from the ideal time advanced at the nominal period starting from the first edge is within 1000 ps. Errors accumulated due to frequency deviation are included in this judgment. Period fitting to the waveform is not performed.
+- The difference between adjacent periods is pᵢ − pᵢ₋₁. Verify that the absolute value is within 1200 ps. Detects cases where the difference is too large, even if the two periods are individually within tolerance.
 
-## 起動と測定区間
+The two configurations have nominal periods of 20 ns and 34 ns. The minimum width of either phase, high or low, is 8 ns in the first configuration and 13.5 ns in the second. Time precision is 1 ps. Values exactly on the limit pass. These are values from the instructional material.
 
-常時動作する10nsクロックでロックと停止を監視します。起動時は `LOCKED=0` とし、短いパルスを与えても下流がリセット中であることを確認します。十分な正常エッジを与えた後に測定区間を開始します。区間内は `LOCKED`、`clock_permit`、`work_reset_n` がHighで、停止通知がLowであることも点検します。
+## Startup and measurement interval
 
-測定器は刺激表のLow・Highの指定値を使わず、シミュレーション上の実際のエッジと `$time` を使います。区間の立上り・立下りと全刺激行数を照合し、途中で測定が途切れた結果を合格にしません。基準を置く最初の立上りより前のLow幅と周期は判定対象から外します。
+Monitors lock and stop using a 10 ns clock that operates continuously. At startup, set `LOCKED=0`, and verify that the downstream remains in reset even when a short pulse is applied. Start the measurement interval after providing sufficient normal edges. Within the interval, also verify that `LOCKED`, `clock_permit`, and `work_reset_n` are High and the stop notification is Low.
 
-## 自己判定と異常系
+The measurement instrument does not use the Low/High specified values in the stimulus table, but uses actual simulation edges and `$time`. Cross-check the interval's rising/falling edges and all stimulus rows; do not pass results where measurement was interrupted midway. The first rising edge establishes the reference. Low-pulse widths and periods before it are excluded.
 
-正常の固定試験は、High・Lowの最小幅、周期・TIE・隣接周期の差の上限ちょうどを通過します。seed付き試験では安全な範囲の立上りオフセットとパルス幅を変えます。次の5つは各構成で異なるチェッカーに到達します。
+## Self-judgment and error cases
 
-1. High幅だけを最小値より1ps短くします。判定は `PLL_SHORT_HIGH` です。
-2. Low幅だけを最小値より1ps短くします。判定は `PLL_SHORT_LOW` です。
-3. 公称周期より801ps長い周期を作ります。判定は `PLL_PERIOD` です。
-4. 周期を毎回250ps長くして位相をずらします。周期と隣接周期差の条件は通りますが、TIEが1250psで `PLL_TIE` になります。
-5. 公称周期+700psの直後に公称周期−700psを与えます。個々の周期は許容内で、隣接周期差1400psが `PLL_CYCLE_STEP` になります。
+The positive directed test passes at each exact limit, including the minimum high and low pulse widths and the upper bounds on period, TIE, and the difference between successive periods. In seed-based tests, vary the rising offset and pulse width within a safe range. The following five reach different checkers for each configuration.
 
-すべての異常系で、検出時点までロック・動作許可・下流のリセット解除を維持します。予定のラベルによる非ゼロ終了を要求し、ツールエラーや時間切れを検出成功として扱いません。
+1. Shorten only the High width by 1 ps below the minimum value. The judgment is `PLL_SHORT_HIGH`.
+2. Shorten only the Low width by 1 ps below the minimum value. The judgment is `PLL_SHORT_LOW`.
+3. Generate a period that is 801 ps longer than the nominal period. The judgment is `PLL_PERIOD`.
+4. Increase the period by 250 ps each time to shift the phase. The period and cycle-to-cycle checks pass. The 1250 ps time interval error trips `PLL_TIE`.
+5. Apply a period of nominal period + 700 ps immediately followed by a period of nominal period − 700 ps. Individual periods are within tolerance, but the adjacent period difference of 1400 ps becomes `PLL_CYCLE_STEP`.
 
-## 実行と出力
+In all error cases, maintain lock, operation enablement, and downstream reset deassertion until the detection point. Require a nonzero exit with the expected failure label. Tool errors and timeouts do not count as detections.
 
-リポジトリのルートから、Python 3・Icarus Verilog・vvpで実行できます。
+## Run instructions and output
+
+It can be executed from the repository root using Python 3, Icarus Verilog, and vvp.
 
 ```sh
 python3 examples/local-pll-clock-quality/run.py --out artifacts/pll-quality-smoke
@@ -41,14 +43,14 @@ python3 examples/local-pll-clock-quality/run.py --profile nightly --seed 42 --ou
 python3 examples/local-pll-clock-quality/run.py --configuration p20ns --demo-bug 4 --out artifacts/pll-tie-demo
 ```
 
-最後のコマンドは通常検証の入力にも異常を加えるため、終了コード1が期待結果です。smoke／nightlyのJUnitは16／20件です。各構成で[3要求・7観測目標](requirements.json)を確認します。[run.py](run.py)が回帰、[model.py](model.py)がクロック刺激、[pll_clock_quality_tb.sv](tb/pll_clock_quality_tb.sv)が計測・照合を行います。
+Since the last command also adds errors to normal verification inputs, an exit code of 1 is the expected result. The smoke/nightly JUnit reports contain 16/20 items. Verify [3 requirements, 7 observation targets](requirements.json) for each configuration. [run.py](run.py) performs regression, [model.py](model.py) provides clock stimulus, and [pll_clock_quality_tb.sv](tb/pll_clock_quality_tb.sv) performs measurement and cross-checking.
 
-ランナーとモデルのセルフテストは8件です。刺激のパルス幅から5つの量を別に計算し直し、正常な刺激がどの上限にもちょうど乗ること、各異常がねらった上限を超えること、測定区間の外の短いパルス、計画の名前とラベル、seedの再現、全構成の実行と証跡、`--demo-bug`の終了コードを確かめます。周期の異常（+801 ps）は次の周期との差も1202 psになり、テストベンチは先に調べる周期の違反として報告します。2026-11-21のレビューで、この例にセルフテストがないことが分かり、追加しました。
+There are 8 self-tests for the runner and the model. Recalculate five quantities from the stimulus pulse width to verify that normal stimuli exactly meet each upper limit, each anomaly exceeds the targeted upper limit, short pulses fall outside the measurement interval, planned names and labels are correct, seed reproducibility holds, all configurations are executed with evidence, and the exit code of `--demo-bug` is confirmed. A period anomaly (+801 ps) results in a 1202 ps difference with the next period, and the testbench reports it as a period violation first. The review on 2026-11-21 revealed that this example lacked self-tests, so they were added.
 
 ```sh
 python3 -m unittest discover -s examples/local-pll-clock-quality/tests
 ```
 
-`p20ns-boundaries/wave.vcd` には `pll_clk`、`measure`、`clock_permit`、`work_reset_n` が含まれます。波形の隣の `wave.vcd.edges.csv` には実測した時刻、High／Low幅、周期、TIE、隣接周期の差をps単位で残します。立上り行の `pulse_ps` は直前のLow幅、立下り行ではHigh幅を表します。測定対象外の周期・TIE・隣接周期差は0です。`p20ns-detect-phase-drift/simulation.log` では、しきい値超過時の値と各状態を確認できます。
+`p20ns-boundaries/wave.vcd` includes `pll_clk`, `measure`, `clock_permit`, and `work_reset_n`. Next to the waveform, `wave.vcd.edges.csv` records measured time, High/Low width, period, TIE, and adjacent period difference in ps. On a rising-edge row, `pulse_ps` is the duration of the preceding low phase. On a falling-edge row, it is the duration of the preceding high phase. Period, TIE, and adjacent period difference for unmeasured items are 0. In `p20ns-detect-phase-drift/simulation.log`, you can check the values at threshold exceedance and each state.
 
-クロック外乱はテストベンチで与えます。実PLLの位相ノイズ、RMSジッター、電気的なエッジ、実装後のタイミングや実機の測定は別の確認です。ツールの版と実行結果は[実行記録](../../PROVENANCE.md#pll-clock-quality)を参照してください。
+Clock disturbances are provided by the testbench. Phase noise, RMS jitter, electrical edges, post-implementation timing, and on-chip measurements of the actual PLL are separate verifications. Refer to [Run record](../../PROVENANCE.md#pll-clock-quality) for the tool version and execution results.

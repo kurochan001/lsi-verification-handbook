@@ -24,6 +24,8 @@ def documentation(name):
     p=Path(name)
     if p.suffix.lower() in IMAGES:return name.startswith('docs/') or '/docs/' in name
     if p.suffix.lower()!='.md':return False
+    # Runners consume the canonical specs and templates, never their Japanese translations.
+    if p.name.lower().endswith('.ja.md'):return True
     if name.startswith('docs/templates/'):return False
     return not name.startswith('examples/') or p.name.lower()=='readme.md' or '/upstream/docs/' in name
 

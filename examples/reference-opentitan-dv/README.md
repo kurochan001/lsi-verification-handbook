@@ -1,42 +1,46 @@
-# OpenTitanのDV環境の参照例
+# OpenTitan verification environment
 
-UART IPを入口に、検証計画、共通環境、RAL、比較、カバレッジ、実行設定を読む例です。[外部環境の比較](../../docs/method/open-source-dv-environments.md)も参照してください。ここは**読解と手動演習の参照例**で、統合nightlyでOpenTitanのIP／SoCをシミュレーションするランナーではありません。
+[日本語](README.ja.md)
 
-## 参照する版
+Example of reading the verification plan, common environment, RAL, comparison, coverage, and execution settings with the UART IP as the entry point. See also [External environment comparison](../../docs/method/open-source-dv-environments.md). This is **Reference example for reading and manual exercises** and is not a runner that simulates OpenTitan IP/SoC in the integrated nightly build.
 
-- リポジトリ：[lowRISC/opentitan](https://github.com/lowRISC/opentitan)
-- 固定コミット：[`0f8469f729ce8e84993c9987f90af3589172c79d`](https://github.com/lowRISC/opentitan/tree/0f8469f729ce8e84993c9987f90af3589172c79d)
-- 上流の案内：[DVの準備](https://opentitan.org/book/doc/getting_started/setup_dv.html)、[検証方法論](https://opentitan.org/book/doc/contributing/dv/methodology/index.html)
+## Reference revisions
 
-## UARTから共通基盤を読む
+- Repository: [lowRISC/opentitan](https://github.com/lowRISC/opentitan)
+- Fixed commit: [`0f8469f729ce8e84993c9987f90af3589172c79d`](https://github.com/lowRISC/opentitan/tree/0f8469f729ce8e84993c9987f90af3589172c79d)
+- Upstream guidance: [DV preparation](https://opentitan.org/book/doc/getting_started/setup_dv.html), [Verification methodology](https://opentitan.org/book/doc/contributing/dv/methodology/index.html)
 
-| 読む順序 | 固定版のファイル | 確認すること |
+## Read the common foundation from UART
+
+| Suggested reading order | Fixed version files | What it checks |
 | --- | --- | --- |
-| 1. 計画 | [uart_testplan.hjson](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/hw/ip/uart/data/uart_testplan.hjson) | smoke、パリティ、FIFO、割り込み等のtestpointと対応テスト |
-| 2. 実行設定 | [uart_sim_cfg.hjson](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/hw/ip/uart/dv/uart_sim_cfg.hjson) | `uart_smoke`とsequence、共通設定・CSR試験等のimport |
-| 3. 環境 | [uart_env.sv](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/hw/ip/uart/dv/env/uart_env.sv) | `cip_base_env`の継承、agent、`en_scb`時の接続、virtual sequencer |
-| 4. 比較と到達 | [uart_scoreboard.sv](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/hw/ip/uart/dv/env/uart_scoreboard.sv)、[uart_env_cov.sv](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/hw/ip/uart/dv/env/uart_env_cov.sv) | バス／UARTの観測、期待値、機能カバレッジの収集 |
-| 5. 共通部分 | [cip_base_env.sv](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/hw/dv/sv/cip_lib/cip_base_env.sv) | RALや共通機構をIP固有の処理と分ける |
+| 1. Plan | [uart_testplan.hjson](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/hw/ip/uart/data/uart_testplan.hjson) | Testpoints such as smoke, parity, FIFO, and interrupts, and corresponding tests |
+| 2. Execution settings | [uart_sim_cfg.hjson](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/hw/ip/uart/dv/uart_sim_cfg.hjson) | Import of `uart_smoke` and sequences, common settings, and CSR tests |
+| 3. Environment | [uart_env.sv](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/hw/ip/uart/dv/env/uart_env.sv) | Inheritance of `cip_base_env`, agent, connection when `en_scb`, and virtual sequencer |
+| 4. Comparison and reachability | [uart_scoreboard.sv](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/hw/ip/uart/dv/env/uart_scoreboard.sv), [uart_env_cov.sv](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/hw/ip/uart/dv/env/uart_env_cov.sv) | Observation of bus/UART, expected values, and collection of functional coverage |
+| 5. Common components | [cip_base_env.sv](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/hw/dv/sv/cip_lib/cip_base_env.sv) | Separate the RAL and common mechanisms from IP-specific processing |
 
-例えば計画上の`smoke`と、実行名`uart_smoke`と、`uart_smoke_vseq`は別の識別子です。記述・選択・実装・観測を結び付け、名前が似ているだけで対応済みと判断しません。[APB＋UARTの教材](../local-apb-uart/README.md)から進むと、レジスター・データ経路・割り込みの責務を追いやすくなります。
+For example, the planned `smoke`, the execution name `uart_smoke`, and `uart_smoke_vseq` are distinct identifiers. Link description, selection, implementation, and observation; do not assume mapping is complete merely because names are similar. Proceeding from [APB + UART tutorial](../local-apb-uart/README.md) makes it easier to trace register, data path, and interrupt responsibilities.
 
-## フルDVとソフトウェア実行の経路
+## Full DV and software execution paths
 
-上流のDV手順にある実行形は次のとおりです。これは**今回実行していないIP UVMの例**で、必要なシミュレーターとライセンス、依存・生成・共通基盤の準備を前提にします。
+The executable forms in the upstream DV procedure are as follows. This is **Example of IP UVM not executed this time**. It requires the appropriate simulator and license, dependencies, generated files, and shared infrastructure to be in place.
 
 ```text
 dvsim hw/ip/uart/dv/uart_sim_cfg.hjson -i uart_smoke --fixed-seed=1
 ```
 
-固定版の[pyproject.toml](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/pyproject.toml)はDVSim 1.52.0を依存として指定しています。旧配置の`util/dvsim/dvsim.py`を想定せず、利用版の導入方法を確認します。Verilatorでソフトウェアを実行する経路も、上のIP UVMと分けて選びます。
+The fixed version of [pyproject.toml](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/pyproject.toml) specifies DVSim 1.52.0 as a dependency. Check the installation instructions for the version in use before relying on the older `util/dvsim/dvsim.py` layout. The path for executing software with Verilator is also selected separately from the IP UVM above.
 
-## 商用ツールを使わない小演習
+<a id="商用ツールを使わない小演習"></a>
 
-実際の上流[計画操作CLI](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/util/testplantool/README.md)を使います。独自の3 testpointのCSV出力・条件照会と、出力内容の自動照合を行います。**RTL・UVM・ISSは実行せず、testpoint数を試験合格数やカバレッジへ数えません。**
+## A small exercise that does not use commercial tools
 
-Python 3.13.15・macOS arm64で確認しました。以下は本リポジトリのルートから、同じシェルで順に実行します。`DV_TOUR_PYTHON`でPythonの実行ファイル、`DV_TOUR_DIR`で新しい出力先を指定できます。末尾の照合に標準ライブラリーの`tomllib`を使うため、この手順にはPython 3.11〜3.13が必要です。
+Use the actual upstream [Plan operation CLI](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/util/testplantool/README.md). Perform CSV output and condition queries for the three testpoints, and automatically cross-check the output contents. **We did not run RTL, UVM, or the ISS. The testpoint count contributes neither to the number of passing tests nor to coverage.**
 
-### 1. 固定版と専用のPython環境を用意する
+Verified with Python 3.13.15 on macOS arm64. The following are executed sequentially in the same shell from the root of this repository. `DV_TOUR_PYTHON` can specify the Python executable, and `DV_TOUR_DIR` can specify a new output destination. Because the final cross-check uses the standard library `tomllib`, Python 3.11 through 3.13 is required for this procedure.
+
+### 1. Prepare a fixed version and a dedicated Python environment
 
 ```sh
 set -e
@@ -58,9 +62,9 @@ dv_tour_cli="$dv_tour_dir/opentitan/util/testplantool/testplantool.py"
 "$dv_tour_py" "$dv_tour_cli" --help > "$dv_tour_dir/help.log"
 ```
 
-小演習用の依存だけを隔離して導入します。OpenTitan全体のPython・RTL・ソフトウェアの実行環境を導入する手順ではありません。
+Isolate and install only the dependencies for the small exercise. This is not a procedure for setting up the Python, RTL, and software execution environment for the entire OpenTitan project.
 
-### 2. 計画のimport・CSV・条件照会を試す
+### 2. Try importing the plan, CSV, and condition queries
 
 ```sh
 "$dv_tour_py" - "$dv_tour_dir" <<'PY'
@@ -89,11 +93,11 @@ PY
   --name '^irq$' --fields si_stage > "$dv_tour_dir/field-before.hjson"
 ```
 
-`MODULE.bazel`は、この独自の入力のimport基準をツールへ示すための目印です。Bazelのテストを実行するものではありません。CSVには3点、V1かつDEVの照会には`reset`と`bus_error`の2点が出ます。`stage`と`si_stage`は別のメタデータです。
+`MODULE.bazel` is a marker to indicate the import criteria for this unique input to the tool. It does not run Bazel tests. The CSV yields three points, and the V1 and DEV query yields two points: `reset` and `bus_error`. `stage` and `si_stage` are different metadata.
 
-### 3. フィールド選択の不具合を再現し、比較用コピーで修正する
+### 3. Reproduce the field selection bug and fix it with a comparison copy
 
-確認版の`--fields si_stage`は終了コード0でも、`stage`と`si_stage`の両方を返します。CLIが文字列をそのままリスト用のAPIへ渡すため、`stage in "si_stage"`が真になることが原因です。ここでは上流のチェックアウトを変更せず、コピーで引数をリストへ変換します。
+The confirmation version of `--fields si_stage` returns both `stage` and `si_stage` even with exit code 0. The CLI passes the string directly to the list API, causing `stage in "si_stage"` to be true. Here, the upstream checkout is not modified; instead, arguments are converted to a list in the copy.
 
 ```sh
 "$dv_tour_py" - "$dv_tour_dir" <<'PY'
@@ -179,14 +183,14 @@ print(json.dumps(summary, indent=2))
 PY
 ```
 
-最後の照合は、点数だけでなく名前・import元・選択フィールド、修正前後の結果、取得版、CLIのハッシュ、依存パッケージと上流`uv.lock`のダウンロードハッシュを確認します。
+The final cross-check verifies not only the score but also the name, import source, selected fields, results before and after the fix, the fetched version, the CLI hash, the dependency package, and the download hash of the upstream `uv.lock`.
 
-照会結果の重複や、依存記録の空・欠落・重複も拒否します。合否判定は、Pythonの最適化で無効になる`assert`文へ依存しません。
+Duplicate query results, as well as empty, missing, or duplicate dependency records, are also rejected. The pass/fail determination does not depend on `assert` statements that are invalidated by Python optimizations.
 
-コピーには上流の著作権表示とLICENSE・NOTICEを保持します。上流由来の修正例の対象はApache-2.0で、本リポジトリのLLVM例外を追加するものではありません。修正を上流へ送付・反映した結果ではありません。
+The copy retains the upstream copyright notice and LICENSE and NOTICE files. The affected files in the upstream-derived example use Apache-2.0. This change does not add this repository's LLVM exception to them. This record describes a local fix. It was neither submitted nor incorporated upstream.
 
-## 確認したこと・実行していないこと
+## Things confirmed and not executed
 
-固定版の取得、UARTの計画とコードの読解、上記の計画ツールの小演習を確認しました。独自testpointの抽出結果と、実際の試験結果・機能カバレッジ・OpenTitanの検証段階は分けて扱います。
+Obtained the fixed version, reviewed the UART plan and code, and confirmed the small exercise of the planning tool mentioned above. The extraction results of custom testpoints, actual test results, functional coverage, and the OpenTitan verification stage are handled separately.
 
-IP／SoCのフルUVM、Verilatorでのソフトウェア実行、カバレッジ収束・サインオフは今回未実行です。統合nightlyの228登録項目・194ルートジョブにも加算していません。
+Full UVM for IP/SoC, software execution with Verilator, coverage closure, and sign-off were not executed this time. The integrated nightly run excludes this exercise from its 228 registry entries and 194 root jobs.

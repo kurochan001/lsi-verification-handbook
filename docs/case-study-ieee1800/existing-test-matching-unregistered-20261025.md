@@ -1,59 +1,57 @@
-# 未登録テストの照合：第1回（2026-10-25）
+# Matching previously unregistered tests: first pass (2026-10-25)
 
-本資料はkirimasim-testsでの適用記録です。数値・ツール版・作業状況は本文に記載した確認時点のもので、パス・コマンド・CIは特記のない限り複製元の構成を前提とします。[実行に必要なファイルと復元先](../../tools/README.md#動作確認する場所と依存ファイル)も参照してください。
+[日本語](existing-test-matching-unregistered-20261025.ja.md)
 
-[参照版のカバレッジ](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/docs/behavior-coverage-summary.md) / [全テストの照合台帳](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/docs/test-requirement-matching.md) / [照合の方法](requirements-to-tests-method.md) / [前回までの指摘](existing-test-matching-review-20261022.md)
+This case study records work performed in kirimasim-tests. Numeric values, tool versions, and work status reflect the verification point documented in the main text; paths, commands, and CI assume the source configuration unless otherwise specified. See also [Required files and restoration layout](../../tools/README.md#working-directory-and-dependencies).
 
-この文書は、対応登録のない既存テスト2,514本を対象に始めた照合の、最初の区間の記録です。
-テストの刺激と期待出力をIEEE 1800-2023の本文に照らし、独立した検証担当によるレビューを経て、
-合格した対応だけを台帳へ取り込みました。
+[Reference version coverage](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/docs/behavior-coverage-summary.md) / [Matching ledger for all tests](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/docs/test-requirement-matching.md) / [Matching method](requirements-to-tests-method.md) / [Previous findings](existing-test-matching-review-20261022.md)
 
-- 新たに対応登録したテスト：45本。内訳は既存テスト16本、刺激不足の要求に向けた新規テスト6本、シミュレータ側のCTestスイートから取り込んだ23本です。テスト総数が29本増えたため、未登録数は2,514本 → 2,498本です。
-- 新たに対応した要求：99行（7,341行 → 7,440行）。
-- 暫定設計網羅率：59.590876% → **60.394513%**（7,440/12,319）。65%まで残り568行です。
-- 暫定実行確認率：33.566036%（4,135/12,319）→ **33.712152%（4,153/12,319）**。追加テストの実行結果と、現行入力に対応する保存済み証跡による集計です。既存テスト全体の一括再実行はしていません。
-- 対応を保留した判断：512本・803判断・1,198テスト要求ペア。判断件数の内訳は、`citation_refinement` 34、`compound_requirement` 111、`oracle_issue` 49、`partial_observation` 609です。1判断が複数要求を含むため、判断件数とペア数は異なります。
+This document records the first stage of a review that began with 2,514 existing tests that had no registered requirement mapping.
+Reviewers checked test stimuli and expected outputs against the text of IEEE 1800-2023. Only mappings approved after independent review were incorporated into the register.
 
-追記前の件数が混在していたため、2026-10-30に[取り込み後の集計（`cd027776a433`）](https://github.com/kurochan001/kirimasim-tests/blob/cd027776a433/coverage/behavior-summary.json)と[保留台帳（`c95a57e6ba4f`）](https://github.com/kurochan001/kirimasim-tests/blob/c95a57e6ba4f/coverage/test-matching-reviews.json)へ照合して訂正しました。490本・721判断・1,061ペアは、追加テスト取り込み前の既存16本の照合時点（`72b9c088d1c5`）の値です。
+- Newly mapped tests total 45. The set comprises 16 existing tests, 6 new tests for requirements with insufficient stimulus, and 23 tests imported from the simulator's CTest suite. Due to an increase of 29 total tests, the number of unregistered tests is 2,498 (from 2,514).
+- Newly mapped requirements: 99 rows (7,341 rows → 7,440 rows).
+- Provisional design coverage rose from 59.590876% to **60.394513%** (7,440/12,319). 568 rows remain to reach 65%.
+- Provisional execution coverage rose from 33.566036% (4,135/12,319) to **33.712152% (4,153/12,319)**. These counts combine the new test runs with stored evidence for the current inputs. A batch re-execution of all existing tests was not performed.
+- Deferred mappings involved 512 tests, 803 review decisions, and 1,198 test–requirement pairs. The breakdown of the number of judgments is `citation_refinement` 34, `compound_requirement` 111, `oracle_issue` 49, `partial_observation` 609. Since a single judgment may include multiple requirements, the number of judgments differs from the pair count.
 
-登録済み本数は、少なくとも一つの要求との対応がある本数です。
-登録した45本すべての観測を精査し終えたという意味ではなく、全テストの意味上の照合は未完了です。
+The earlier counts included some figures from before the additions. We corrected them on 2026-10-30 after checking [Post-ingestion tally (`cd027776a433`)](https://github.com/kurochan001/kirimasim-tests/blob/cd027776a433/coverage/behavior-summary.json) and [Deferred ledger (`c95a57e6ba4f`)](https://github.com/kurochan001/kirimasim-tests/blob/c95a57e6ba4f/coverage/test-matching-reviews.json). The figures of 490 tests, 721 judgments, and 1,061 pairs describe the stage at which the 16 existing tests were mapped (`72b9c088d1c5`), before the additional tests were incorporated.
 
-## 方法
+The number of registered items is the count of items that have a mapping with at least one requirement.
+This does not mean that all observations of the 45 registered items have been thoroughly examined; the conceptual cross-checking of all tests remains unmet.
 
-[照合キット](../../tools/matching_kit/README.md)の`propose.py`で候補を読み、`add`・`hold`で提案し、
-別の担当が内容をレビューして`verdict`に判定を記録し、`merge.py`が合格分だけを台帳へ適用しました。
-提案・判定・作業メモはリポジトリ外（`/tmp/opencode/matching/`）に置き、リポジトリ内は
-`merge.py`と生成ツールだけが更新しています。
+## Method
 
-登録の基準は[方法文書](requirements-to-tests-method.md)の6章のとおりです。
+The reviewers used `propose.py` in [Matching kit](../../tools/matching_kit/README.md) to read each candidate and propose `add` or `hold`. A different reviewer recorded the decision in `verdict`. `merge.py` applied only approved proposals to the register.
+Proposals, decisions, and working notes were kept outside the repository in `/tmp/opencode/matching/`. Only `merge.py` and the generation tools updated files in the repository.
 
-- 刺激が要求の**全条件**を起こすこと。
-- 期待出力が、その要求にだけ反する実装を区別できること。
-- 名前・説明・引用節・API呼び出しの事実だけを根拠にしないこと。
-- 非NULLだけの確認、常に同じ値でも通る検査、自己比較、個数だけの確認、
-  規格が順序を決めない観測に依存しないこと。
-- 違法系の要求には`:should_fail_because:`と`:expected_stderr_regex:`を持つテストだけを使うこと。
+The registration criteria are as specified in Chapter 6 of [Method document](requirements-to-tests-method.md)
 
-迷った場合は登録せず、範囲を限定した保留として記録しました。
-保留はテスト全体の承認ではなく、その要求との対応を保留した記録です。
+- Stimulus must cause the **All conditions**.
+- Expected output must distinguish an implementation that violates only that requirement.
+- Do not rely solely on name, description, quoted sections, or API call facts.
+- Do not rely on a non-NULL check alone, a check that passes even with a constant result, a self-comparison, a count alone, or an observation whose order the standard leaves unspecified.
+- For a requirement on an illegal construct, use only tests that include both `:should_fail_because:` and `:expected_stderr_regex:`.
 
-## 登録した対応
+If uncertain, do not register; record as deferred with limited scope.
+A deferred entry records an unresolved mapping to that requirement. It gives no approval to the test as a whole.
 
-章ごとの内訳です。要求IDは`coverage/behaviors.json`の行に対応します。
+## Registered mappings
 
-| 章 | テスト | 要求 |
+Breakdown by chapter. Each requirement ID identifies a row in `coverage/behaviors.json`.
+
+| Chapter | Test | Requirement |
 |---|---|---|
-| 5.6.3 | [test_vpi_systf_names](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch36/test_vpi_systf_names.sv) | `PLI-SYSTEM-EXTENSION`、`SYSTEM-NAME-CHARACTERS`、`SYSTEM-PREFIX` |
+| 5.6.3 | [test_vpi_systf_names](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch36/test_vpi_systf_names.sv) | `PLI-SYSTEM-EXTENSION`, `SYSTEM-NAME-CHARACTERS`, `SYSTEM-PREFIX` |
 | 11.4.6 | [test_gen_xz_wne_03](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/gen/ch11/test_gen_xz_wne_03.sv) | `UNMASKED-UNKNOWN` |
 | 11.5.3 | [test_static_prefix_disjoint_field_drivers](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch11/test_static_prefix_disjoint_field_drivers.sv) | `LONGEST-STATIC-PREFIX` |
 | 13.6 | [test_dpi_import_calls_exported_value](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch13/test_dpi_import_calls_exported_value.sv) | `DPI-SUBROUTINES` |
 | 16.5 | [test_assertion_clocked_by_named_event](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch16/test_assertion_clocked_by_named_event.sv) | `CLOCK-TICK` |
 | 16.14.6.4 | [test_procedural_concurrent_assertions](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch16/test_procedural_concurrent_assertions.sv) | `DISABLE-PROCESS` |
-| 18.5.10 | [test_static_constraint_mode](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch18/test_static_constraint_mode.sv) | `STATIC-BLOCK`、`STATIC-MODE-SHARED` |
+| 18.5.10 | [test_static_constraint_mode](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch18/test_static_constraint_mode.sv) | `STATIC-BLOCK`, `STATIC-MODE-SHARED` |
 | 19.8.1 | [test_cg_sample_from_contexts](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch19/test_cg_sample_from_contexts.sv) | `CUSTOM-SAMPLE-CONTEXT` |
-| 19.11.3 | [test_cg_merge_auto_and_transition_names](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch19/test_cg_merge_auto_and_transition_names.sv) | `SCALAR-BIN-IDENTITY`、`TRANSITION-IDENTITY`、`AUTO-BIN-IDENTITY` |
-| 21.2.1.6 | [test_pattern_format_enum_string_null](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch21/test_pattern_format_enum_string_null.sv) | `PATTERN-STRING`、`PATTERN-HANDLES` |
+| 19.11.3 | [test_cg_merge_auto_and_transition_names](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch19/test_cg_merge_auto_and_transition_names.sv) | `SCALAR-BIN-IDENTITY`, `TRANSITION-IDENTITY`, `AUTO-BIN-IDENTITY` |
+| 21.2.1.6 | [test_pattern_format_enum_string_null](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch21/test_pattern_format_enum_string_null.sv) | `PATTERN-STRING`, `PATTERN-HANDLES` |
 | 21.3.7 | [test_file_fflush_ferror](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch21/test_file_fflush_ferror.sv) | `FERROR-CLEAR` |
 | 23.2.1 | [test_module_header_styles](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch23/test_module_header_styles.sv) | `HEADER-STYLES` |
 | 23.3.3.7.1 | [test_interconnect_port_merge](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch23/test_interconnect_port_merge.sv) | `INTERCONNECT-MERGE` |
@@ -62,140 +60,126 @@
 | 38.32 | [test_vpi_gate_delays](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch38/test_vpi_gate_delays.sv) | `PUT-LAYOUT-0-0` |
 | 38.35 | [test_vpi_put_value_array](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch38/test_vpi_put_value_array.sv) | `ONE-VALUE` |
 | 6.18 / 8.27 | [test_typedef_declaration_forms](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch6/test_typedef_declaration_forms.sv) | `CLASS-FORWARD-OMISSION` |
-| A.2.1.3 | [test_typedef_declaration_forms](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch6/test_typedef_declaration_forms.sv) | `TYPEDEF`、`FORWARD-TYPES` |
+| A.2.1.3 | [test_typedef_declaration_forms](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch6/test_typedef_declaration_forms.sv) | `TYPEDEF`, `FORWARD-TYPES` |
 
-上記16本に、次の2節の新規29本を加えた45本が今回の登録です。
-主な観測は次のとおりです。
+The 45 tests registered this time consist of the above 16 plus 29 new ones from the next two sections.
+The main observations are as follows.
 
-- **36.3 / 5.6.3**：大文字小文字だけが違う2名、名前に`$`を含む名、数字を含む名、
-  最後の1文字だけが違う72文字の2名をPLIで登録し、6名がそれぞれの登録名で実行されること。
-  名前の大小区別・任意長・全文字有意と、PLIによる追加のシステムタスクを同時に観測します。
-- **19.11.3**：`merge_instances`で単一ビン（`one_t` 100.00）、遷移配列（`t` 50.00）、
-  自動ビン（33.33 → 66.67）が名前で重なることを、被覆率の数値から確認します。
-- **19.8.1**：引数付きに上書きした`sample`が、automatic関数（1/8）、forkした2プロセス（3/8）、
-  sequenceのmatch item（4/8）からデータを受け取ること。sequenceの値がPreponedの
-  `d`（2と6）であり、NBA後の`d`（6と7）なら5/8になることを区別します。
-- **38.10 / 38.32**：`mtm_flag=FALSE`・`pulsere_flag=FALSE`で`da[0]`が1番目、
-  `da[1]`が2番目の遅延になること。読み出しの`3 5`と、設定後の立ち上がり17・立ち下がり39で
-  順序の入れ替えを区別します。
-- **6.18 / 8.27 / A.2.1.3**：`typedef Fwd;`が後続の`class Fwd;`に解決すること、
-  typedefの3代替と4種のunpacked次元、5種の前方型キーワードを、`deep_t=32`・`w5_t=5`・
-  `p=3,4/2`などの値で確認します。
-- **18.5.10**：`static constraint`の宣言と、constraint_modeが全オブジェクトで共有されること。
-  通常制約`c_d`が共有されない対照も同じ出力に含みます。
+- **36.3 / 5.6.3**. Register six PLI names: two that differ only in case, one containing `$`, one containing a digit, and two 72-character names differing only in the last character. Check that each runs under its own registered name.
+  Observe name case sensitivity, arbitrary length, and full character significance, along with additional system tasks via PLI simultaneously.
+- **19.11.3**. With `merge_instances` enabled, the coverage values show same-name bins merging across instances for a single bin (`one_t`, 100.00), a transition array (`t`, 50.00), and automatic bins (33.33 to 66.67).
+- **19.8.1**. Override `sample` with a version that takes arguments and check that it receives data from an automatic function (1/8), two forked processes (3/8), and a sequence match item (4/8). The sequence samples the Preponed values of `d` (2 and 6). Sampling `d` after NBA updates (6 and 7) would instead yield 5/8, so the test distinguishes the two cases.
+- **38.10 / 38.32**. With `mtm_flag=FALSE` and `pulsere_flag=FALSE`, check that `da[0]` gives the first delay and `da[1]` the second. The readback `3 5` and the programmed rise and fall values of 17 and 39 distinguish the correct order from a swap.
+- **6.18 / 8.27 / A.2.1.3**. Test that `typedef Fwd;` resolves to a later `class Fwd;` declaration. Check three typedef alternatives, four kinds of unpacked dimension, and five forward-type keywords using values such as `deep_t=32`, `w5_t=5`, and `p=3,4/2`.
+- **18.5.10**: the declaration of `static constraint` and that constraint_mode is shared across all objects.
+  Also include the counterpart where the usual constraint `c_d` is not shared in the same output.
 
-## 刺激の追記で解消した保留（新規テスト6本）
+## Deferred items resolved by adding stimulus (6 new tests)
 
-既存テストの刺激が要求の全条件に届かず保留にしていた13要求について、新しいテスト6本を追加しました。
-期待値は規格本文から先に導き、Icarus Verilog 13.0（一部は Verilator 5.052 も）で一致を確認しています。
+Regarding 13 requirements that were deferred because existing test stimulus did not meet all conditions, 6 new tests have been added.
+Expected values were derived first from the standard text, and consistency was verified using Icarus Verilog 13.0 (some using Verilator 5.052 as well).
 
-| 要求 | 新規テスト | 追加した刺激 | `:oracle:` |
+| Requirement | New tests | Added stimulus | `:oracle:` |
 |---|---|---|---|
-| 5.6.1 `ESCAPE-CHARACTER-DOMAIN` | [test_escaped_identifier_character_domain](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch5/test_escaped_identifier_character_domain.sv) | 印刷可能ASCII 33〜126の各文字、標準例の複数文字名、エスケープしたキーワード`\net` | iverilog + verilator |
-| 5.7.1 `FILL-CONTEXT` | [test_unsized_fill_all_values](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch5/test_unsized_fill_all_values.sv) | `'0`/`'1`/`'x`/`'z` × 8/33/65ビット、自己決定幅の`$bits('1)` | iverilog |
-| 5.8 `TIME-NUMERIC-FORM` | [test_time_literal_units_and_fraction](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch5/test_time_literal_units_and_fraction.sv) | `fs/ps/ns/us/ms/s`の6単位と固定小数点`3.5ns` | iverilog + verilator |
-| 11.4.6 `RIGHT-ONLY-WILDCARD` | [test_wildcard_lhs_unknown](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch11/test_wildcard_lhs_unknown.sv) | LHSのx/z（非ワイルド）、RHSの`?`/x/zがLHSの0/1/x/zに一致、既知不一致による0確定 | iverilog |
-| 20.7 `DIMENSION-NUMBERING`、`PREDEFINED-INTEGER-DIMENSION`、`DIMENSIONS`、`UNPACKED-DIMENSIONS` | [test_array_query_functions](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch20/test_array_query_functions.sv) | 4次元配列の次元番号、typedef展開、整数型の単一packed次元、packed/unpacked/動的/string/realの次元数 | verilator |
-| 20.7 `ARRAY-QUERY-SYNTAX`、`CONSTANT-ARRAY-QUERY`、`INCREMENT`、`RIGHT-BOUND`、`INVALID-DIMENSION` | [test_array_query_types_and_invalid](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch20/test_array_query_types_and_invalid.sv) | 型引数、定数式、空キュー/動的配列の-1、無効次元の全x | spec |
+| 5.6.1 `ESCAPE-CHARACTER-DOMAIN` | [test_escaped_identifier_character_domain](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch5/test_escaped_identifier_character_domain.sv) | Each printable ASCII character from 33 to 126, multiple character names from standard examples, and escaped keywords `\net` | iverilog + verilator |
+| 5.7.1 `FILL-CONTEXT` | [test_unsized_fill_all_values](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch5/test_unsized_fill_all_values.sv) | `'0`/`'1`/`'x`/`'z` × 8/33/65 bits, self-determined width `$bits('1)` | iverilog |
+| 5.8 `TIME-NUMERIC-FORM` | [test_time_literal_units_and_fraction](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch5/test_time_literal_units_and_fraction.sv) | 6 units of `fs/ps/ns/us/ms/s` and fixed-point `3.5ns` | iverilog + verilator |
+| 11.4.6 `RIGHT-ONLY-WILDCARD` | [test_wildcard_lhs_unknown](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch11/test_wildcard_lhs_unknown.sv) | LHS x/z (non-wildcard), RHS `?`/x/z matches LHS 0/1/x/z, 0 determined by known mismatch | iverilog |
+| 20.7 `DIMENSION-NUMBERING`, `PREDEFINED-INTEGER-DIMENSION`, `DIMENSIONS`, `UNPACKED-DIMENSIONS` | [test_array_query_functions](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch20/test_array_query_functions.sv) | Four-dimensional array dimension number, typedef expansion, single packed dimension for integer type, dimension count for packed/unpacked/dynamic/string/real | verilator |
+| 20.7 `ARRAY-QUERY-SYNTAX`, `CONSTANT-ARRAY-QUERY`, `INCREMENT`, `RIGHT-BOUND`, `INVALID-DIMENSION` | [test_array_query_types_and_invalid](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/tests/ch20/test_array_query_types_and_invalid.sv) | Type argument, constant expression, -1 for empty queue/dynamic array, all x for invalid dimension | spec |
 
-- **5.6.1**：Icarus 13.0は1文字名`\#`を特別な名前として誤解析するため、`#`は`\a#b`の内部で刺激しています。他の93文字は単独名で宣言し、文字コードを連結表示して1文字ずつ解決を確認します。
-- **5.7.1**：既存テストは`'0`/`'1`だけだったため、`'x`/`'z`と33/65ビットの文脈、自己決定幅1を追加しました。
-- **5.8**：単位`ns`の整数だけだったため、6単位すべてと固定小数点部を追加しました。
-- **11.4.6**：最初の検証では「RHSのワイルドカードがLHSの既知0と向き合う行がない」と指摘され、`0000 ==? ????`など4行を追加して再検証を受けました。LHSのx/zが非ワイルドであること、RHSのワイルドカードが0/1/x/zのすべてに一致すること、既知不一致が0を確定することを分けて観測します。
-- **20.7**：配列クエリは、Icarus 13.0が型引数と定数式を受理せず、空キューの`$right`/`$increment`に0を返し、`int dyn[]`を0次元と数えるため、実行可能な4要求と仕様専用の5要求に分けました。実行可能側はVerilator 5.052で一致し、Icarusは動的配列の次元数だけ異なります。
-- 6本とも`lint_metadata.py`を通し、`runsim.py`で`:oracle:`の記載どおりの結果を確認しました。Verilatorは2状態なので`'x`/`'z`のテストと、4状態のRHSを定数以外に持つワイルドカード比較は実行できません。
+- **5.6.1**: Icarus 13.0 misparses one-character name `\#` as a special name, so `#` is stimulating inside `\a#b` The other 93 characters are declared as single names, and character codes are concatenated to verify resolution one by one
+- **5.7.1**: Since existing tests were only `'0`/`'1`, `'x`/`'z` and 33/65-bit contexts were added with self-determined width 1
+- **5.8**: Since only integer units of unit `ns` existed, all 6 units and fixed-point fraction were added
+- **11.4.6**: In the first verification, it was pointed out that there is no row where RHS wildcard faces LHS known 0, so 4 rows including `0000 ==? ????` were added for re-verification Observe separately that the LHS x/z is non-wildcard, the RHS wildcard matches all of 0/1/x/z, and known mismatches resolve to 0.
+- **20.7**: Array queries were split into 4 executable requirements and 5 specification-only requirements because Icarus 13.0 does not accept type arguments and constant expressions, returns 0 for empty queues `$right`/`$increment`, and counts `int dyn[]` as zero-dimensional. The executable side matches with Verilator 5.052, while Icarus differs only in the dimension count of dynamic arrays.
+- All six pass `lint_metadata.py`, and `runsim.py` confirms the results as described in `:oracle:`. Verilator is a two-state simulator. It cannot run the `'x`/`'z` tests or wildcard comparisons whose four-state right-hand operand is not a constant.
 
-## シミュレータ側の CTest スイートからの取り込み（23本）
+## Incorporation from the CTest suite on the simulator side (23 items).
 
-`../kirimasim` の `tests/suite` には、同じメタデータ形式（`:lrm:`、`:oracle:`、`:expected_stdout:`）を持つ SystemVerilog テストが2,818本あります。
-既存スイートとはファイル名・内容の重複がなく、そのまま取り込める形式です。ただし次の制約があります。
+There are 2,818 SystemVerilog tests in `../kirimasim`'s `tests/suite` with the same metadata format (`:lrm:`, `:oracle:`, `:expected_stdout:`).
+There is no duplication in filename or content with the existing suite, and it can be incorporated as is. However, the following constraints apply.
 
-- 2,125本は `:expected_stderr:`（警告・エラー文字列の完全一致）を持ち、このスイートの `:expected_stderr_regex:` 形式ではないため、そのままでは取り込めません。
-- 57本の違法系は `:expected_stderr_regex:` がありません。
-- 61本は `:args:` にシミュレータ固有のオプションを持ちます。
-- 26本は最初の引用節が附属書Aで、ディレクトリ規約（`chNN`）に合いません。
-- `:tags:` は `proc` や `sched` などの分類なので `chNN` へ書き換え、`:generator:` はこのリポジトリに生成器がないため外し、ファイル名には `test_` を付けます。
+- Of those tests, 2,125 use `:expected_stderr:` to match warning or error strings exactly. They cannot be imported as written into this suite’s `:expected_stderr_regex:` format.
+- The 57 tests for illegal constructs lack `:expected_stderr_regex:`.
+- In 61 tests, `:args:` specifies simulator-specific options.
+- For 26 tests, the first cited clause is in Annex A, which does not match the directory convention (`chNN`).
+- `:tags:` is a classification like `proc` or `sched`, so it is rewritten to `chNN`; `:generator:` is removed because there is no generator for this in this repository, and `test_` is appended to the filename.
 
-このうち540本を一括で取り込み、要求優先で照合しました。未対応要求の候補は641行あり、**すべてリンクできれば65.13%** に届く計算でした。
-実際に登録できたのは21本・58行で、残りは部分観測・複合要求・診断未検査として保留しました。登録に至らなかった519本は、未登録テストを増やさないため取り下げました（元の kirimasim 側に残っています）。
+The reviewers imported 540 of these tests in one batch and matched them against the outstanding requirements first. There were 641 unmapped requirement rows with candidate tests. The estimate was **If all links are established, 65.13%**.
+The reviewers registered 21 tests against 58 requirement rows. They deferred the rest because observations were partial, requirements combined multiple conditions, or diagnostics had not been checked. The 519 tests that failed registration were withdrawn to prevent an increase in unregistered tests (they remain on the original kirimasim side).
 
-| 章 | 取り込んで登録したテストの例 | 主な要求 |
+| Chapter | Examples of tests imported and registered | Main requirements |
 |---|---|---|
-| 21 | test_display_radix_forms、test_display_finish、test_time_format_matrix、test_empty_argument_matrix | 書式、%%、%t、空引数 |
-| 21 | test_file_close_fd、test_file_output_initial | ファイル記述子、fdisplay |
-| 23 | test_net_port_merge_kinds、test_instance_arrays | Table 23-1 のポート崩壊、インスタンス配列 |
-| 9 | test_edge_matrix、test_delay_value_matrix | エッジ表9-2、x/z 遅延 |
-| 10 | test_delay_matrix、test_procedural_continuous_assign、test_net_strengths_wire | ベクタ遅延、force、強度 |
-| 6/12/20/22/28 | test_package_call_matrix、test_cond_truth、test_time_query_matrix、test_unconnected_drive_none_module、test_gate_containers | 連続代入、if の真理値、時刻問い合わせ、未接続ポート、ゲート配列 |
+| 21 | test_display_radix_forms, test_display_finish, test_time_format_matrix, test_empty_argument_matrix | Format, %% , %t, empty arguments |
+| 21 | test_file_close_fd, test_file_output_initial | File descriptors, fdisplay |
+| 23 | test_net_port_merge_kinds, test_instance_arrays | Port collapse in Table 23-1, instance arrays |
+| 9 | test_edge_matrix, test_delay_value_matrix | Edge table 9-2, x/z delays |
+| 10 | test_delay_matrix, test_procedural_continuous_assign, test_net_strengths_wire | Vector delays, force, and drive strength |
+| 6/12/20/22/28 | test_package_call_matrix, test_cond_truth, test_time_query_matrix, test_unconnected_drive_none_module, test_gate_containers | Continuous assignments, truth values in if statements, time queries, unconnected ports, and gate arrays |
 
-- 取り込んだテストは `tests/imported/chNN/` に置き、既存章のディレクトリ内容（入力ダイジェスト）を変えないようにしています。
-- 期待値は元の suite のものをそのまま使わず、各バッチで規格本文から再導出し、独立検証を受けました。
-- `test_always_star` は当時、「`always @*` 本体の自己読みで規格上も非収束になる」という理由で却下しました。この理由は誤りです。ブロック自身の書込みは実行中に起き、イベント制御で待っている間ではないので、ブロックを再び起こしません（9.4.2.2。[シミュレータと規格の差異](simulator-differences.md)の`ch9/test_implicit_event`の行と同じ）。この却下は見直しの対象です。
-- `test_instance_arrays` と `test_net_port_merge_kinds` は `:oracle:` が実際のシミュレータ結果と一致しません。期待値は規格どおりなのでリンクは成立しますが、`:oracle:` の修正候補です。
+- Imported tests are placed in `tests/imported/chNN/` without changing the directory contents (input digest) of the existing chapter.
+- Expected values are not used directly from the original suite; instead, they are re-derived from the standard text for each batch and independently verified.
+- `test_always_star` was rejected at the time because `always @*` self-reading was considered non-convergent according to the standard. This reasoning is incorrect. Writes made by the block happen while it is executing, before it returns to the event control, so they do not wake it again (9.4.2.2). The `ch9/test_implicit_event` row in [Differences between simulator behavior and the standard](simulator-differences.md) describes the same behavior. This rejection is a candidate for review.
+- For `test_instance_arrays` and `test_net_port_merge_kinds`, the `:oracle:` metadata does not match the actual simulator results. The expectation aligns with the standard so the link is valid, but `:oracle:` is a candidate for correction.
 
-### 65% への見通し
+### Outlook for 65%.
 
-- 記録時点の設計網羅率は60.39%で、65%には残り568行が必要です。
-- 取り込み候補から見積もった65.13%は作業途中の概算です。候補の列挙は対応登録を保証せず、最終集計へ追加可能な要求数とも同一ではありません。
-- 65%に向けて、残る候補の照合、`:expected_stderr:` を持つ警告系テストの正規化、未対応要求への新規テスト作成を検討します。
+- At the time of the record, design coverage was 60.39%. Another 568 rows were needed to reach 65%.
+- The estimated 65.13% from candidate inclusion is a rough estimate for work in progress. Listing a candidate does not establish an approved mapping. The candidate count is not the number of requirements that can be added to the final total.
+- To reach 65%, the next steps under consideration are to review the remaining candidate mappings, normalize warning tests with `:expected_stderr:`, and write tests for requirements that have no mappings.
 
-## 却下した対応案
+## Rejected mapping proposal.
 
-検証担当が不備を指摘し、登録しなかった案です。却下は将来の再提案を禁じません。
+The proposal where the verification owner pointed out the deficiency and did not register it. Rejection does not prohibit future re-submission.
 
-| 要求 | テスト | 却下の理由（要旨） |
+| Requirement | Test | Reason for rejection (summary) |
 |---|---|---|
-| 5.6.1 `ESCAPE-CHARACTER-DOMAIN` | test_escaped_identifier_with_dot | `.`1文字だけを刺激し、エスケープ識別子の文字領域全体を観測しない |
-| 5.7.1 `FILL-CONTEXT` | test_unsized_fill_wide_part_select_nba | `'0`/`'1`だけで、`'x`/`'z`の全ビット充填を刺激しない |
-| 5.8 `TIME-NUMERIC-FORM` | test_time_literal_scaled_to_unit | 整数と`ns`だけで、他の単位と固定小数点部を刺激しない |
-| 11.4.6 `RIGHT-ONLY-WILDCARD` | test_gen_xz_weq_01 | LHSの`z`が既知RHSビットと向き合う行がなく、`z`をワイルドカード扱いする実装を区別できない |
-| 11.4.10 `SHIFT-SIGN-CONTEXT` | test_gen_width_ashr_01 | signed左オペランドの片方向だけで、unsigned左オペランドのゼロ充填を区別できない |
-| 16.12.17 `NO-NEGATION-STRONG` | test_illegal_recursive_property_negated | 6演算子のうち`not`だけを刺激し、残り5つの拒否を観測しない |
-| 16.16 `MULTICLOCK-LEADING` | test_illegal_multiclock_two_leading_clocks | default leading clockの継承（許可節）を刺激せず、義務節だけの観測 |
-| 19.6.1.4 `CROSS-SET-EXPRESSION` | test_cg_cross_set_expression | 配列リテラル受理とビン選択だけで、非リテラル式とcast要件を観測しない |
-| 19.11.3 `AUTO-CROSS-IDENTITY` | test_cg_merge_auto_and_transition_names | マージ無効のインスタンス加重平均でも同じ8.33/16.67になり、和集合を区別できない |
-| 21.2.1.6 `PATTERN-ENUM` | test_pattern_format_enum_string_null | 有効値の名前表示だけで、無効値の基底型表示を刺激しない |
-| 23.2.1 `MODULE-HEADER-FIELDS` | test_module_header_styles | 期待出力では既定ライフタイムとポート型の誤実装を区別できず、`(8 bits)`は親変数の幅 |
-| 39.4.1 `SYSTEM-ENABLE-FAIL-TEXT` | test_vpi_assertion_system_control | 同時刻のシステムコールバック順に依存する疑い |
-| 39.4.1 `SYSTEM-DISABLE-FAIL-TEXT` | test_vpi_assertion_system_control | 同上 |
-| 39.5.1 `CONTROL-VPIASSERTIONSYSEND` | test_vpi_assertion_sys_end_discards_and_blocks | SysEnd後の破棄・新規停止・後続制御を1本で観測したという主張を確認できない |
-| 40.3.2.1 `RETURN-SV-COV-CHECK-SV-COV-NOCOV` | test_coverage_uninstantiated_module | 常にNOCOVを返す実装でも通り、OK/PARTIALとの対比がない |
+| 5.6.1 `ESCAPE-CHARACTER-DOMAIN` | test_escaped_identifier_with_dot | Exercises only one character, `.`, leaving the rest of the allowed character range for escaped identifiers unobserved |
+| 5.7.1 `FILL-CONTEXT` | test_unsized_fill_wide_part_select_nba | Stimulate only `'0`/`'1` without stimulating full-bit fill of `'x`/`'z` |
+| 5.8 `TIME-NUMERIC-FORM` | test_time_literal_scaled_to_unit | Stimulate only integers and `ns` without stimulating other units and fixed-point sections |
+| 11.4.6 `RIGHT-ONLY-WILDCARD` | test_gen_xz_weq_01 | No row pairs `z` on the left with a known bit on the right, so the test cannot distinguish an implementation that treats `z` as a wildcard |
+| 11.4.10 `SHIFT-SIGN-CONTEXT` | test_gen_width_ashr_01 | The test covers a signed left operand in only one direction. It cannot distinguish whether an unsigned left operand is filled with zeros |
+| 16.12.17 `NO-NEGATION-STRONG` | test_illegal_recursive_property_negated | Stimulate only `not` of the 6 operators and do not observe the remaining 5 rejections |
+| 16.16 `MULTICLOCK-LEADING` | test_illegal_multiclock_two_leading_clocks | Do not stimulate the inheritance (permissive clause) of the default leading clock; observe only the mandatory clause |
+| 19.6.1.4 `CROSS-SET-EXPRESSION` | test_cg_cross_set_expression | Observe only array literal acceptance and bin selection; do not observe non-literal expressions and cast requirements |
+| 19.11.3 `AUTO-CROSS-IDENTITY` | test_cg_merge_auto_and_transition_names | With merging disabled, an instance-weighted average would also produce 8.33/16.67. This result does not distinguish a union |
+| 21.2.1.6 `PATTERN-ENUM` | test_pattern_format_enum_string_null | Stimulate only the name display of valid values; do not stimulate the base type display of invalid values |
+| 23.2.1 `MODULE-HEADER-FIELDS` | test_module_header_styles | In expected output, cannot distinguish between default lifetime and port type misimplementation; `(8 bits)` is the parent variable width |
+| 39.4.1 `SYSTEM-ENABLE-FAIL-TEXT` | test_vpi_assertion_system_control | Suspected dependence on the order of system callbacks at the same simulation time |
+| 39.4.1 `SYSTEM-DISABLE-FAIL-TEXT` | test_vpi_assertion_system_control | As above |
+| 39.5.1 `CONTROL-VPIASSERTIONSYSEND` | test_vpi_assertion_sys_end_discards_and_blocks | Cannot verify the claim that discard, new stop, and subsequent control after SysEnd were observed in a single instance |
+| 40.3.2.1 `RETURN-SV-COV-CHECK-SV-COV-NOCOV` | test_coverage_uninstantiated_module | An implementation that always returns NOCOV passes, with no contrast to OK/PARTIAL |
 
-## 保留の傾向
+## Tendency to defer
 
-1,198テスト要求ペアに対応する803判断を、次の4種類に分けています。
+The 803 decisions on 1,198 test–requirement pairs fall into four categories.
 
-- `partial_observation`：要求の複数条件の一部だけを刺激している。
-  例：`$bits`の幅だけを出してbit-stream castをしない、VPIの保護フラグがfalse側だけ、
-  シフトのsigned側だけ、制約の`get`だけを刺激する。
-- `compound_requirement`：1行に独立した複数条件が束ねられている。
-  例：`16.12.17`の6演算子、`19.11.3`の複数のビン同一性、`23.2.1`のヘッダ7項目。
-  要求を条件ごとに分割するか、複数テストのAND集合が必要です。
-- `oracle_issue`：期待値が実装の選択に依存する、または規格が順序・時刻を一意に決めない。
-  例：`cbReadWriteSynch`のPre/Post-NBA、同時刻のコールバック順、VPIハンドル解放後の値。
-- `citation_refinement`：テストの`:lrm:`が参照する節と、実際に呼ぶAPIの節が違う。
-  例：`38.16`（配列取得）を引用して`vpi_get`だけを呼ぶ、`38.31`（put_data）を引用して
-  `vpi_release_handle`だけを呼ぶ。
+- `partial_observation`: Stimulating only part of the multiple conditions of a requirement.
+  Examples include printing only the width from `$bits` without performing a bit-stream cast, observing only a false VPI protection flag, exercising only the signed shift case, or exercising only `get` for a constraint.
+- `compound_requirement`: Multiple independent conditions bundled into a single row.
+  Example: The 6 operators of `16.12.17`, the multiple bin identities of `19.11.3`, and the 7 header items of `23.2.1`.
+  Split the requirement by condition or use an AND set containing multiple tests.
+- `oracle_issue` indicates that the expected result depends on an implementation choice, or that the standard does not determine a unique order or time.
+  Examples include whether `cbReadWriteSynch` occurs before or after NBA updates, ordering among callbacks at the same simulation time, and values observed after a VPI handle has been released.
+- `citation_refinement`: the section referenced by the test's `:lrm:` differs from the section of the API actually called.
+  Examples include citing `38.16` for array retrieval while calling only `vpi_get`, or citing `38.31` for put_data while calling only `vpi_release_handle`.
 
-保留は`propose.py`が自動で除外するため、同じテスト・要求の組を再提案するときは、
-先に保留理由を解消する必要があります。
+`propose.py` automatically excludes deferred mappings. Before proposing the same test–requirement pair again, address the reason for its deferral.
 
-## 残りと次の候補
+## Remaining and next candidates
 
-以下の候補数・未対応数の概算は作業途中の記録です。取り込み後の最終集計では未対応は4,879行です。候補数を最終集計へそのまま加算しません。
+The candidate and unmapped counts below are interim estimates. The final count after incorporation was 4,879 unmapped rows. The candidate count is not added directly to the final tally.
 
-- テスト総数は6,038本（今回の新規29本を含む）。未登録は2,498本で、このうち候補要求が全くないテストが約380本あり、
-  要求台帳側の分割・観測可能化が必要です。
-- 未対応要求4,952行のうち、未登録テストが候補になるのは約1,970行です。
-  残りは候補テスト自体がなく、新規テストの対象です。
-- 197本は、いずれかの未対応要求の**唯一の候補テスト**です。
-  1本で複数要求を満たせるものは限られますが、優先して確認する価値があります。
-- 次の区間の候補：`ch6`の型変換、`ch38`のVPI配列・ハンドル、`ch20`の`$bits`、
-  `ch23`の非ANSIポート、`ch19`のカバレッジ残り。
-- 生成テスト（`tests/gen/`）は、同じ要求を複数テストが観測できるため、
-  最も完全な1本だけを登録し、残りは保留にしています。
+- The total test count is 6,038 (including 29 new tests in this run). There are 2,498 unregistered tests. About 380 have no candidate requirement, indicating a need to split requirement rows or define observable behavior in the register.
+- Of the 4,952 unmapped requirement rows, about 1,970 have an unregistered test as a candidate.
+  The remainder are not candidate tests themselves but are targets for new tests.
+- Each of these 197 tests is the **The only candidate test** for at least one unmapped requirement.
+  Few individual tests can satisfy several requirements, but those candidates are worth checking first.
+- Candidates for the next range include type conversions in `ch6`, VPI arrays and handles in `ch38`, `$bits` in `ch20`, non-ANSI ports in `ch23`, and the remaining coverage topics in `ch19`.
+- For generated tests (`tests/gen/`), several tests can observe the same requirement. Only the most complete test is registered, and the other candidates remain deferred.
 
-## 再現
+## Reproduction
 
 ```sh
 python3 tools/matching_kit/partition.py /tmp/opencode/matching/assign
@@ -211,12 +195,11 @@ python3 tools/requirement_matching.py --check
 python3 -m unittest discover -s tools -p 'test_*.py'
 ```
 
-## 注意
+## Notes
 
-- 照合と検証はAIが行ったもので、人による独立レビューではありません。
-  台帳の`reviewer`欄にもその旨を記録しています。
-- 既存テストの照合では、刺激・期待値・要求定義を維持しました。新規6本と取り込み23本は上記の各節のとおり追加しています。
-  期待値は規格本文から導き、シミュレータの出力を期待値に写していません。保存済み実行結果は部分実行で上書きしません。
-- 既存テストの一括再実行と、追加テストの実行を区別します。対応を登録しただけの要求は実行確認済みにせず、入力・ランナーが一致する成功証跡のある要求だけを数えます。
-- `:oracle: spec`のテスト（ch19のカバレッジ、ch23のinterconnect、ch36のVPIシステムタスクなど）は、
-  Icarus 13.0とVerilator 5.052のどちらも一致しないため、実行による裏付けはありません。
+- Matching and verification were performed by AI, not by independent human review.
+  The `reviewer` column in the ledger also records this fact.
+- In existing test matching, stimulus, expected values, and requirement definitions were maintained. The sections above describe the addition of 6 newly written tests and 23 imported tests.
+  Expected values were derived from the standard text, not mapped from simulator output. Saved execution results are not overwritten by partial executions.
+- Bulk re-execution of existing tests and execution of added tests are distinguished. Requirements registered only with mapping are not counted as execution-confirmed; only requirements with matching input and runner and successful evidence are counted.
+- Tests marked `:oracle: spec` include coverage in Clause 19, interconnect in Clause 23, and VPI system tasks in Clause 36. Neither Icarus 13.0 nor Verilator 5.052 matched the expected results, so these tests have no corroborating execution evidence.

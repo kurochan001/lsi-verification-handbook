@@ -1,31 +1,35 @@
-# LiteDRAMのメモリー制御・ECC検証環境の参照例
+# LiteDRAM memory controller and ECC verification environment
 
-DRAMコントローラーを、リフレッシュ、バンク制御、AXI等のフロントエンド、ECC、PHYの層に分けて読む例です。Python／Migenのシミュレーションとunittestによる判定を学べます。[公開DV環境の比較](../../docs/method/open-source-dv-environments.md)も参照してください。
+[日本語](README.ja.md)
 
-## 参照する版
+An example of reading the DRAM controller by dividing it into layers: refresh, bank control, AXI and other frontends, ECC, and PHY. You can learn Python/Migen simulation and judgment using unittest. See also [Comparison of public DV environments](../../docs/method/open-source-dv-environments.md).
 
-| 対象 | 固定コミット |
+## Reference revisions
+
+| Target | Fixed commit |
 | --- | --- |
 | LiteDRAM | [enjoy-digital/litedram / `c048f40e4aa305527b50dee0d96f88d7d20a5cc6`](https://github.com/enjoy-digital/litedram/tree/c048f40e4aa305527b50dee0d96f88d7d20a5cc6) |
-| 小演習のLiteX | [enjoy-digital/litex / `4cfda8a561d2878331ba14b37c09d4f7601c77de`](https://github.com/enjoy-digital/litex/tree/4cfda8a561d2878331ba14b37c09d4f7601c77de) |
-| 小演習のMigen | [m-labs/migen / `e19524c963a8342952840983047557707fbe0b6a`](https://github.com/m-labs/migen/tree/e19524c963a8342952840983047557707fbe0b6a) |
+| LiteX of the small exercise | [enjoy-digital/litex / `4cfda8a561d2878331ba14b37c09d4f7601c77de`](https://github.com/enjoy-digital/litex/tree/4cfda8a561d2878331ba14b37c09d4f7601c77de) |
+| Migen of the small exercise | [m-labs/migen / `e19524c963a8342952840983047557707fbe0b6a`](https://github.com/m-labs/migen/tree/e19524c963a8342952840983047557707fbe0b6a) |
 
-2026-11-03に取得した固定版です。下記の限定した演習で3つのソース版を組み合わせて確認しました。
+This is a fixed version obtained on 2026-11-03. Confirmed by combining three source versions in the limited exercises below.
 
-## 読む順序
+## Suggested reading order
 
-| ソース | 学ぶこと |
+| Source | Things to learn |
 | --- | --- |
-| [test/test_refresh.py](https://github.com/enjoy-digital/litedram/blob/c048f40e4aa305527b50dee0d96f88d7d20a5cc6/test/test_refresh.py) | 周期タイマー、コマンド列、延期回数、ZQCSとの関係をサイクル単位で比較 |
-| [test/test_ecc.py](https://github.com/enjoy-digital/litedram/blob/c048f40e4aa305527b50dee0d96f88d7d20a5cc6/test/test_ecc.py) | 正常の符号化・復号、1 bit訂正、2 bit誤り検出、エラーカウンター、部分書込み |
-| [test/test_axi.py](https://github.com/enjoy-digital/litedram/blob/c048f40e4aa305527b50dee0d96f88d7d20a5cc6/test/test_axi.py)、[test/common.py](https://github.com/enjoy-digital/litedram/blob/c048f40e4aa305527b50dee0d96f88d7d20a5cc6/test/common.py) | バースト・ID・last、チャネルの待ち、メモリーモデル、データ比較と時間上限 |
-| [.github/workflows/ci.yml](https://github.com/enjoy-digital/litedram/blob/c048f40e4aa305527b50dee0d96f88d7d20a5cc6/.github/workflows/ci.yml) | 軽量なPython試験と、ツールチェーン等を含む全体試験の分割・定期実行 |
+| [test/test_refresh.py](https://github.com/enjoy-digital/litedram/blob/c048f40e4aa305527b50dee0d96f88d7d20a5cc6/test/test_refresh.py) | Compare the relationship between the cycle timer, command sequence, number of deferrals, and ZQCS in units of cycles. |
+| [test/test_ecc.py](https://github.com/enjoy-digital/litedram/blob/c048f40e4aa305527b50dee0d96f88d7d20a5cc6/test/test_ecc.py) | Normal encoding/decoding, 1-bit correction, 2-bit error detection, error counter, and partial write |
+| [test/test_axi.py](https://github.com/enjoy-digital/litedram/blob/c048f40e4aa305527b50dee0d96f88d7d20a5cc6/test/test_axi.py), [test/common.py](https://github.com/enjoy-digital/litedram/blob/c048f40e4aa305527b50dee0d96f88d7d20a5cc6/test/common.py) | Burst ID last, channel wait, memory model, data comparison, and time limit |
+| [.github/workflows/ci.yml](https://github.com/enjoy-digital/litedram/blob/c048f40e4aa305527b50dee0d96f88d7d20a5cc6/.github/workflows/ci.yml) | Run the lightweight Python tests and the full toolchain tests as separate scheduled jobs. |
 
-Pythonで記述された回路をMigenでシミュレーションする経路です。Verilogへ生成したRTLの外部シミュレーション、実DRAMや基板の信号品質・初期化・トレーニングの評価と、結果を分けます。
+A path for simulating circuits described in Python using Migen. Separate external simulation of the RTL generated to Verilog from evaluation of signal quality, initialization, and training of actual DRAMs and boards, and from the results.
 
-## 外部HDLシミュレーターを使わない小演習
+<a id="外部hdlシミュレーターを使わない小演習"></a>
 
-リポジトリのルートから、新しい出力先を使います。Git・Python 3・venv・ネットワークが必要です。確認環境はPython 3.13.15・macOS arm64です。3つのソース版を固定し、追加Pythonパッケージの解決結果はpipのreportとfreezeへ保存します。全推移依存を固定したlock環境ではありません。
+## Small exercises that do not use an external HDL simulator
+
+From the repository root, use a new output destination. Git, Python 3, venv, and network access are required. The verification environment is Python 3.13.15 and macOS arm64. Fix the three source versions, and save the resolution results of additional Python packages to pip's report and freeze. This environment does not use a lockfile that pins every transitive dependency.
 
 ```sh
 set -eu
@@ -44,7 +48,7 @@ python3 -m venv "$litedram_work/python"
 cd "$litedram_work/litedram"
 ```
 
-続けて、リフレッシュ3テストと、ECCの正常・1 bit訂正・2 bit誤り検出を実行します。通常のPython設定を使い、子プロセスの失敗・120秒の時間超過を失敗として伝えます。
+Next, run three refresh tests and ECC normal operation, 1-bit correction, and 2-bit error detection. Use the standard Python configuration, and propagate child process failures and 120-second timeouts as failures.
 
 ```sh
 ../python/bin/python - <<'PY'
@@ -63,18 +67,18 @@ subprocess.run([
 PY
 ```
 
-確認版は`Ran 6 tests`・`OK`で終了しました。リフレッシュの1テスト内で周期1〜31、別の1テスト内で延期1・2・4・8を調べますが、これを追加の独立テスト件数へ加算しません。選択したECCの3テストは、誤りの条件に応じて次の観測を合格条件にします。
+The verification version ended with `Ran 6 tests` and `OK`. Within one refresh test, examine periods 1 to 31, and within another test, examine deferrals 1, 2, 4, and 8; do not add these to the count of additional independent tests. For the three selected ECC tests, set the following observations as pass conditions according to the error conditions.
 
-| ECCへ与える条件 | 合格となる観測 |
+| Conditions applied to ECC | Passing observation |
 | --- | --- |
-| 誤りなし | 符号化・復号を通したデータ列が元の列と一致 |
-| 1 bit誤りを注入 | データ列が元の列と一致し、`sec_errors=4`・`ded_errors=0` |
-| 2 bit誤りを注入 | データ列は元の列と異なり、`sec_errors=0`・`ded_errors=4` |
+| No errors | The data sequence after encoding and decoding matches the original sequence |
+| Inject a 1-bit error | The data sequence matches the original sequence, `sec_errors=4`, `ded_errors=0` |
+| Inject a 2-bit error | The data sequence differs from the original sequence, `sec_errors=0`, `ded_errors=4` |
 
-カウンターの4は、この固定テストの転送・誤り注入に対応する値です。独立した4テストという意味ではありません。2 bit誤りは、訂正できないことと検出できることを区別して確認します。
+The counter value of 4 corresponds to the transfer and error injection of this fixed test. This does not mean four independent tests. For two-bit errors, verify separately that they are detected and that they are not corrected.
 
-## ライセンス・確認範囲
+## License and verification scope
 
-主な配布条件は[BSD 2-Clause](https://github.com/enjoy-digital/litedram/blob/c048f40e4aa305527b50dee0d96f88d7d20a5cc6/LICENSE)です。LiteX・Migen・各ファイルと追加依存の表示も保持します。上流コードはGit管理下へ複製しません。
+The main distribution condition is [BSD 2-Clause](https://github.com/enjoy-digital/litedram/blob/c048f40e4aa305527b50dee0d96f88d7d20a5cc6/LICENSE). LiteX, Migen, each file, and additional dependencies are also retained. Upstream code is not replicated under Git management.
 
-今回の新規実行は、上記6テストのMigenシミュレーションです。AXIテスト、全テスト、生成Verilogの照合、PHY・実DRAM・FPGA動作、全構成のカバレッジ収束は未確認です。この手動演習と参照例を統合nightlyの登録数へ加算しません。[実行記録](../../PROVENANCE.md#noncpu-dv-20261103)も参照してください。
+The new execution this time is the Migen simulation of the above six tests. AXI tests, all tests, cross-checking of generated Verilog, PHY, real DRAM, and FPGA operation, and coverage closure for all configurations are unverified. Do not add this manual exercise and reference example to the nightly registration count. See also [Run record](../../PROVENANCE.md#noncpu-dv-20261103).

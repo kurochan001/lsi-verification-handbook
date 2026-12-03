@@ -1,46 +1,48 @@
-# リング式ディスクリプタと既存DMAを結合検証する
+# Integrating ring descriptors with an existing DMA engine
 
-新しいリング制御がAXI4でディスクリプタを読み、[既存APB DMA](../local-dma/README.md)へ実際に設定してコピーを実行します。ディスクリプタ取得とコピーの読出しが、同じ[AXI4 RAM](../local-axi4/README.md)を直列に共有します。
+[日本語](README.ja.md)
 
-## 記述子取得からコピー完了まで
+The new ring controller reads descriptors via AXI4, sets [Existing APB DMA](../local-dma/README.md), and performs the copy. Descriptor fetch and copy read operations share the same [AXI4 RAM](../local-axi4/README.md) in series.
 
-リング位置から4ワードの記述子を読み、既存DMAを設定してから、結果に応じて次の位置へ進みます。
+## From descriptor fetch to copy completion
+
+Read a 4-word descriptor from the ring position, configure the existing DMA, then advance to the next position based on the result.
 
 ```mermaid
 flowchart TD
-  accTitle: 記述子取得からコピー完了まで
-  accDescr: リング位置から4ワードの記述子を読み、既存DMAを設定してから、結果に応じて次の位置へ進みます。
-  S["start：head・件数"] --> F["AXIで記述子を取得"] --> V{"取得・flagsは正常？"}
-  V -- "はい" --> A["APBで既存DMAを設定・起動"] --> D["AXIコピー・状態読出し"]
-  D --> C{"正常完了・残件あり？"}
-  C -- "はい" --> N["リング位置を進める"] --> F
-  V -- "いいえ" --> E["停止・状態・IRQを通知"]
-  C -- "いいえ" --> E
+  accTitle: From descriptor fetch to copy completion
+  accDescr: Read a 4-word descriptor from the ring position, configure the existing DMA, then advance to the next position based on the result.
+  S["start: head, count"] --> F["Fetch descriptor via AXI"] --> V{"Are fetch and flags normal?"}
+  V -- "Yes" --> A["Configure and start the existing DMA via APB"] --> D["AXI copy and status read"]
+  D --> C{"Normal completion with remaining items?"}
+  C -- "Yes" --> N["Advance the ring position"] --> F
+  V -- "No" --> E["Notify stop, status, and IRQ"]
+  C -- "No" --> E
 ```
 
-図は0件と不正入力の事前判定を省略しています。abortは現在の発行済み要求を取り消さず、本文の排出規則に従います。
+The figure omits pre-checks for zero items and invalid inputs. Abort leaves issued requests in flight. They drain according to the rules described above.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 記述子の取得 | リング内の正しい番地・長さで取得 | 取得順・flags |
-| コピー正常完了 | 正常に終わった記述子だけを計数 | 完了数・全RAM |
-| エラー・中断 | 後続へ進まず、発行済み要求は排出 | 残存書込み・状態・IRQ |
+| Descriptor acquisition | Acquisition at the correct address and length in the ring | Acquisition order and flags |
+| Normal completion of copy | Count only descriptors that completed normally | Completion count and contents of the entire RAM |
+| Errors and interruptions | Do not proceed to subsequent items; drain issued requests | Remaining writes, status, and IRQ |
 
-## 範囲と停止方針
+## Scope and stop policy
 
-リング深さ2／4、各エントリ16バイト、先頭0x1800です。内容は転送元・転送先・ワード数・flagsの4ワードで、flags=1だけを実行対象にします。startでheadと件数を指定し、件数分を順に処理します。headはリング内、件数は0〜深さで、0件は転送なしで完了します。flagsの所有権返却、動的なtail追加、リンクリストは実装しません。
+Ring depth is 2 or 4, each entry is 16 bytes, and the head is 0x1800. The content consists of four words: transfer source, transfer destination, word count, and flags; only flags=1 is executed. Specify the head and count at start, and process sequentially for the specified count. The head is within the ring, the count is 0 to the depth, and a count of 0 completes without transfer. The example omits returning ownership in flags, extending the tail dynamically and linked lists.
 
-完了数は正常に終わったディスクリプタだけを数えます。取得エラー・flags不正・コピーのR/Bエラーでは後続へ進みません。Bエラーで既に反映された書込みは残り、前の正常完了分も戻しません。abortは発行したAXI要求を取り消さず、現在の取得・コピーの規則に従って排出してから停止します。
+The completion count counts only descriptors that completed normally. A descriptor fetch error, invalid flags, or an R/B error during a copy prevents the engine from advancing to the next descriptor. On a B error, writes already applied remain in effect. Earlier successful transfers are not rolled back. An abort does not cancel issued AXI requests; it drains according to current acquisition and copy rules before stopping.
 
-教材の試験は、各スロットで異なる1〜4ワードを、重ならない領域へコピーします。既存コピーコアの一般的な境界・サイズ制限は元の例を参照してください。入力やレジスタ配置は本教材独自のものです。
+The instructional test copies 1 to 4 words, varying per slot, into non-overlapping regions. Refer to the original example for general boundary and size limits of the existing copy core. Inputs and register placement are unique to this instructional material.
 
-## 検査
+## Checks
 
-Pythonが順番・完了数・エラー・中断・取得数・書込みの残るスロットを独立に計算します。SVは取得の実アドレス・長さ、コピー先・ID・Wデータ・ストローブ・最終ビート、最終状態、完了までは0で完了後に1となるIRQ、RAM全8192バイトを照合します。ディスクリプタ自身や転送先以外の変化も失敗です。
+Python independently calculates ordering, completions, errors, aborts, fetch counts, and which slots retain writes. The SV testbench checks actual descriptor fetch addresses and lengths, copy destinations, IDs, W data, strobes, and final beats. It also checks the final state, that IRQ stays low until completion and then goes high, and all 8192 bytes of RAM. Changes other than to the descriptor itself or the transfer destination are also considered failures.
 
-空／全件／周回、4種類のエラー、5通りの時刻のabort、head・件数の不正、動作中リセットと再実行を各16目標で確認します。abortの時刻は、取得のアドレス待ち、コピーの読出しアドレス待ち、コピーエンジンへの設定の書込みの途中、開始の書込みの直前、取得の最後のビートと同時、の5通りです。開始の書込みより前に届いたabortでは、コピーの読出しが1回も出ないことを、読出しバーストの数で確かめます。取得中に届いたabortでは、コピーエンジンの設定レジスタが変わらないことも確かめます。後者は端子からは区別できないので、テストベンチが内部のレジスタを読んで比べます。ring2は待ちなし、ring4-stallsはAR/AW/Wの受付を周期的に止めます。4種類の変異はリング位置の進め方、flags無視、IRQ欠落、コピーのデータ破損です。
+Each configuration checks 16 targets, including an empty ring, a full set of descriptors, ring wraparound, four error types, abort at five points, an invalid head or count, and reset followed by restart while active. The 5 abort timings are: during address wait for acquisition, during read address wait for copy, during write of settings to the copy engine, immediately before write of start, and simultaneous with the last beat of acquisition. For an abort arriving before the start write, verify that no copy reads occur by checking the number of read bursts. If abort arrives during descriptor fetch, also check that the copy engine’s configuration registers remain unchanged. Since the latter cannot be distinguished from the pins, the testbench reads and compares the internal register. ring2 has no waits; ring4-stalls periodically stops acceptance of AR/AW/W. The 4 types of mutations are: advancement method of ring position, ignoring flags, missing IRQ, and corruption of copy data.
 
-受付の停止とabortのためのARの保持は、テストベンチの`tick_count`と`fetches`から作っています。これらをブロッキング代入で更新すると、DUTとRAMが同じエッジで見る値が実行順で変わります。2026-11-07に[ノンブロッキング代入へ修正](../../PROVENANCE.md#testbench-race-fix-20261107)しました。修正の前後で、smokeの生成ファイルと検査の出力は同じです。`fetches`の競合が結果に現れる入力は、nightlyにだけ含まれます。
+Holding ARs for stopping reception and abort is created from the testbench's `tick_count` and `fetches`. Updating these values with blocking assignments makes the values sampled by the DUT and RAM on the same edge depend on execution order. The change on 2026-11-07 is documented in [Fix to non-blocking assignment](../../PROVENANCE.md#testbench-race-fix-20261107). Before and after the fix, the smoke generation files and inspection outputs are the same. Inputs where `fetches` contention appears in results are included only in nightly.
 
 ```sh
 python3 examples/local-descriptor-dma/run.py
@@ -48,10 +50,10 @@ python3 examples/local-descriptor-dma/run.py --profile nightly
 python3 -m unittest discover -s examples/local-descriptor-dma/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。smoke 20操作、nightly 160操作×3 seedに固定15操作を加えます。2構成のJUnitは14／18件、セルフテストは6件です。キャッシュ・CPU・OS・仮想アドレス・任意個数の未完了要求を含むDMAシステムの検証ではありません。
+Use [Shared procedure](../local-common/README.md). Add 15 fixed operations to the 20 smoke operations or to the nightly set of 160 operations per seed across three seeds. The two-configuration JUnit has 14/18 items; self-tests have 6 items. This is not verification of a DMA system including cache, CPU, OS, virtual addresses, and an arbitrary number of in-flight requests.
 
-## 所有権と継続的な再利用へ進む
+## Advancing to Ownership and Continuous Reuse
 
-[DMA所有権の結合例](../local-dma-ownership/README.md)は、本制御を1記述子ずつ実行するコアとして再利用します。内部記述子RAMのFREE→OWNED→BUSY→DONEと、ホストの公開・回収・処理中追加・IRQ ACKを検査します。共有DRAM上のCPUキャッシュやメモリバリアをモデル化するものではありません。
+[Example of DMA Ownership Binding](../local-dma-ownership/README.md) reuses this control as a core that executes one descriptor at a time. It checks the internal descriptor RAM transitions of FREE→OWNED→BUSY→DONE, as well as the host's publish, retrieve, in-process addition, and IRQ ACK. It does not model CPU caches or memory barriers on shared DRAM.
 
-2026-11-21に、レビューで見つかった試験の抜けを補いました。それまでのabortは、取得とコピーのアドレス待ちの2通りだけでした。この時刻では、取得の完了時の判定と、開始の書込みの直前の判定が互いに補い合い、どちらか一方を弱めた回路でも合格していました。3通りの時刻と上の2つの検査を足し、作業用の写しのRTLで、2か所の判定を1か所ずつ弱めた7通りの誤りが、smokeで`SG_ABORT_SETUP`または`SG_COPY_COUNT`として不合格になることを確かめています。JUnitの件数は変わらず、目標は13個から16個になりました。ランダム試験のabortの種類も5通りに広げたので、同じseedでも以前とは別の操作列になります。
+On 2026-11-21, it filled in test gaps found during review. Until then, aborts had only two cases: address wait for fetch and address wait for copy. At this time, the judgment at the completion of fetch and the judgment just before the write of start complemented each other, allowing circuits that weakened either one to pass. We verify that 7 types of errors, where two of the checks are weakened by one each in the working RTL copy, fail as `SG_ABORT_SETUP` or `SG_COPY_COUNT` in smoke when combined with the three time points and the two checks above. The number of JUnit tests remains unchanged, and the target has increased from 13 to 16. Since the types of aborts in random tests have been expanded to 5, the operation sequence differs from before even with the same seed.

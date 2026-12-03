@@ -1,51 +1,53 @@
-# AXI4の応答順序入れ替えとID別の順序を検証する
+# AXI4 response reordering and per-ID ordering
 
-既存の[AXI4 RAM](../local-axi4/README.md)へ、新規のB応答・読出しバーストのバッファを接続します。共有メモリを保ち、異なるIDのB／R応答を入れ替えても、同じID内の応答順序が保たれることを確認します。
+[日本語](README.ja.md)
 
-## バッファと順序規則
+Connect a buffer for new B responses and read bursts to the existing [AXI4 RAM](../local-axi4/README.md). Verify that the shared memory is preserved and that response ordering within the same ID is maintained even when B/R responses of different IDs are swapped.
+
+## Buffer and ordering rules
 
 ```mermaid
 flowchart TD
-  accTitle: 同一IDの順序を保つ応答スケジューラー
-  accDescr: 既存RAMの応答をバッファへ取り込み、各IDの先頭から選んで返す。
-  M["要求元：AW・W・AR"] --> U["既存AXI4 RAM：共有メモリ"]
-  U --> B["B応答・完了したRバーストを格納"]
-  B --> Q["同一IDの最古だけを候補にする"]
-  Q --> S["候補中の新しいトランザクションを選択"] --> O["B・Rを要求元へ保持して返す"]
+  accTitle: Response scheduler that preserves ordering for the same ID
+  accDescr: Fetch responses from the existing RAM into the buffer and return them by selecting from the head of each ID.
+  M["Requestors: AW, W, and AR"] --> U["Existing AXI4 RAM: shared memory"]
+  U --> B["Store B responses and completed R bursts"]
+  B --> Q["Only the oldest transaction with the same ID is considered as a candidate"]
+  Q --> S["Select the new transaction among the candidates"] --> O["Hold B and R responses and return them to the requester"]
   E["release_enable"] --> S
 ```
 
-32ビット・2ビットID・8KiB・整列INCR 1〜4ビートの範囲です。バッファは各方向2／4トランザクションで、Wは既存RAMのAW受付順に流します。Rはバースト全体を取り込んでから選び、選択後は最後のビートまで切り替えません。RのインターリーブやAXI4のWデータのインターリーブを実装した例ではありません。
+It supports 32-bit data, 2-bit ID, 8 KiB size, and aligned INCR bursts of 1 to 4 beats The buffer holds 2 or 4 transactions per direction, and W data flows to the existing RAM in the order of AW acceptance On R, the arbiter selects a response after the entire burst has been buffered and retains the selection through the last beat. The example implements neither interleaved R responses nor W-data interleaving.
 
-`release_enable`は本教材のスケジューリング入力です。0は新しい応答の選択を止めますが、提示済みVALIDは撤回しません。試験では全応答を取り込んでから1にし、各IDの先頭のうち受付順が最も新しいトランザクションを選びます。この選択方針はAXIの必須規則ではありません。読みと書きの間の順序保証も追加しません。
+`release_enable` is the scheduling input for this course material 0 stops selection of new responses but does not retract already-present VALID. The test collects all responses before setting the signal to 1. It considers the head transaction for each ID and selects the one accepted most recently. This selection policy is not a mandatory rule of AXI. It does not add ordering guarantees between reads and writes.
 
-| 観点 | 刺激 | 判定 |
+| Aspect | Stimulus | Verdict |
 | --- | --- | --- |
-| 同じID | 同じIDを複数回使う | 同一ID内の受付順・各ビートのデータ |
-| 異なるID | 複数応答を保持してから選択 | B／R両方で順序の入れ替えを実観測 |
-| 応答待ち | BREADY／RREADYを止める | VALID・ID・RESP・データ・LASTの保持 |
-| 部分・ゼロ書込み | WSTRBを変更 | 独立バイトメモリと全RAMの比較 |
+| Same ID | Using the same ID multiple times | Acceptance order within the same ID and data of each beat |
+| Different IDs | Hold multiple responses before selecting | Observe reordering in both B and R channels |
+| Response wait | Stop BREADY and RREADY | Hold VALID, ID, RESP, data, and LAST |
+| Partial and zero writes | Change WSTRB | Compare independent byte memory with full RAM |
 
-PythonはID別のキューから予定順を計算します。SVはID・RESP・LASTと、独立した期待メモリを照合します。初期値はアドレス依存で、異なる番地の取違えも検出します。各構成10目標、BID・RIDの破損、同一ID内の逆順、RDATA反転、`release_enable`を下げたときの応答の取下げの5種類の変異です。テストベンチは、応答が出ている間に`release_enable`を下げ、VALIDと内容が保持されることを確認します。
+Python calculates the scheduled order from per-ID queues The SystemVerilog checker verifies ID, RESP, and LAST and compares data with an independent reference memory. Initial values depend on address, and it also detects address swaps. Each configuration has 10 targets and five mutation types: corruption of BID, corruption of RID, reversal within the same ID, RDATA inversion, and withdrawal of a response when `release_enable` goes low. The testbench lowers `release_enable` while a response is being issued and verifies that VALID and the content are held.
 
-## 4件の応答を返す具体例
+## A concrete example returning four responses
 
-受付順をA→B→C→D、IDを0→1→0→1とします。全応答を取り込んだ後、各IDの先頭から候補を選ぶため、本教材の選択方針ではB→D→A→Cになります。BとRはそれぞれ独立にこの規則を適用します。
+The reception order is A→B→C→D, and the IDs are 0→1→0→1. After capturing all responses, candidates are selected from the head of each ID, so the selection policy of this material results in B→D→A→C. B and R each independently apply this rule.
 
-![ID0のAからC、ID1のBからDの順序を守り、本教材の方針ではB・D・A・Cの順に返す](../../docs/figures/axi-id-order.svg)
+![Preserve the order of ID0 from A to C and ID1 from B to D; this handbook's policy returns them in the order B, D, A, C](../../docs/figures/axi-id-order.svg)
 
-同じIDを同じ段へ置き、返却番号を付けています。図のB→D→A→Cは、この教材の候補選択方針による順序です。AXIのすべての実装がこの順に返す規則ではありません。
+Transactions with the same ID are placed in the same stage and assigned a return number. The B→D→A→C sequence in the figure is the order determined by this handbook's candidate selection policy. AXI does not require all implementations to return responses in this order.
 
-| 返却順 | 選択候補 | 選ぶトランザクション | 同じID内で維持する関係 |
+| Return order | Selection candidates | Selected transaction | Relationships maintained within the same ID |
 | --- | --- | --- | --- |
-| 1 | A・B | B（ID1） | DはBより先に返せない |
-| 2 | A・D | D（ID1） | B→Dが完了 |
-| 3 | A | A（ID0） | CはAより先に返せない |
-| 4 | C | C（ID0） | A→Cが完了 |
+| 1 | A and B | B (ID1) | D cannot return before B |
+| 2 | A and D | D (ID1) | B to D is complete |
+| 3 | A | A (ID0) | C cannot return before A |
+| 4 | C | C (ID0) | A to C is complete |
 
-表の1行はトランザクション1件です。Rが複数ビートなら、選んだトランザクションのRLASTまで返してから次を選びます。READYが0の間は選択と応答を保持し、返却順を進めません。
+Each row in the table represents one transaction. If R has multiple beats, return up to RLAST of the selected transaction before selecting the next one. Hold selection and response while READY is 0, and do not advance the return order.
 
-## 実行と範囲
+## Execution and scope
 
 ```sh
 python3 examples/local-axi-reorder/run.py --out artifacts/axi-reorder
@@ -53,8 +55,8 @@ python3 examples/local-axi-reorder/run.py --profile nightly
 python3 -m unittest discover -s examples/local-axi-reorder/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。smokeは16バッチ、nightlyは100バッチ×3 seedに固定4バッチを加えます。JUnitは16／20件、セルフテスト6件です。リセットはバッファとRAMを一緒に初期化します。未対応属性、4ビートを超えるバースト、任意ターゲットの応答逆転・不正応答、物理タイミング、全AXI適合性は対象外です。
+Use [Shared procedure](../local-common/README.md). Both profiles include four directed batches. Smoke adds 16 batches, and nightly adds 100 for each of three seeds. JUnit has 16/20 items, and self-tests have 6 items. Reset initializes the buffer and RAM together. Unsupported attributes, bursts longer than four beats, arbitrary target reordering or malformed responses, physical timing, and full AXI compliance are outside the scope.
 
-順序の基準は[Arm AXI仕様A6章](https://documentation-service.arm.com/static/602a9df190ee6824a1e02b98)を参照しています。原文・外部RTLは転載せず、既存教材RAMを再利用しています。
+The ordering reference is [Arm AXI Specification Chapter A6](https://documentation-service.arm.com/static/602a9df190ee6824a1e02b98). The original text and external RTL are not reproduced; the existing textbook RAM is reused.
 
-応答の前後関係は未返却バッファ内の相対順位で管理し、返却時に順位を詰めます。長時間実行で通し番号が桁あふれする問題を避け、リセットせずにスロットを繰り返し再利用する試験でも順序を照合します。
+The ordering of responses is managed by relative positions within the unreturned buffer, and positions are compacted upon return. To avoid issues where sequence numbers overflow during long executions, ordering is also cross-checked in tests that repeatedly reuse slots without resetting.

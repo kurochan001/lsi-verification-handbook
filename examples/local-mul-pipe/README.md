@@ -1,56 +1,58 @@
-# パイプライン乗算器を独立の積とk帰納法で検証する
+# Verifying a pipelined multiplier with an independent product and k-induction
 
-8ビット×8ビットの符号なし乗算器を2段または3段のパイプラインで実装し、Pythonの積キューとフォーマル証明の両方で照合する教材です。変異体・反例・証明の3つの手段で、パイプライン特有の「結果が正しい段数で出てくる」ことを要求します。
+[日本語](README.ja.md)
 
-## 回路の契約
+This unsigned 8×8 multiplier uses a two- or three-stage pipeline. Verification compares its output with a Python product queue and checks an independent formal proof. Mutants, counterexamples, and proofs check the pipeline requirement that each product appear after exactly the specified number of stages.
+
+## Circuit contract
 
 ```mermaid
 flowchart LR
-  accTitle: 2分割部分積のパイプライン乗算器
-  accDescr: 下位4ビットと上位4ビットの部分積を別々に登録し、2段目で加算、3段目で確定する。
-  A["a[3:0]×b"] --> S1["部分積登録"]
+  accTitle: Pipelined multiplier with two partial products
+  accDescr: Register the lower- and upper-nibble partial products separately, add them in stage two, and register the final result in stage three.
+  A["a[3:0]×b"] --> S1["Register partial products"]
   B["a[7:4]×b"] --> S1
-  S1 --> S2["シフトして加算"]
-  S2 --> S3["結果登録"]
-  VIN["vin"] --> V["有効ビットの遅延"]
-  V --> O["vld・out"]
+  S1 --> S2["Shift and add"]
+  S2 --> S3["Register result"]
+  VIN["vin"] --> V["Delay valid bit"]
+  V --> O["vld and out"]
 ```
 
-| 条件 | 要求する動作 |
+| Condition | Required behavior |
 | --- | --- |
-| 入力 | `vin=1`のサイクルの`a`・`b`を受け付ける。毎サイクル受け入れ可能 |
-| 遅延 | 結果は入力からちょうどSTAGESサイクル後に`vld=1`とともに出る |
-| 連続入力 | 途中で空けても連続でも、各積は正しい順序で出る |
-| 無効サイクル | 演算は進むが`vld`が立たない。次結果で上書きされる |
-| リセット | 全段と`vld`を0へ。復帰後の最初の積はリセット後入力から |
+| Input | Accept `a` and `b` on cycles with `vin=1`. Can accept input every cycle |
+| Latency | The result appears exactly STAGES cycles after the input, together with `vld=1` |
+| Consecutive inputs | Products appear in order whether inputs arrive continuously or with gaps |
+| Invalid cycle | The datapath advances, but `vld` stays low. The subsequent result overwrites it |
+| Reset | Clear every stage and `vld` to zero. The first valid product after reset comes from post-reset inputs |
 
-## 独立した期待値
+## Independent expected results
 
-Pythonは`(a*b) mod 2^16`の履歴を保持し、各サイクルの期待`vld`・期待`out`を入力からSTAGESサイクル前の値とします。回路が内部で部分積をどう分割しても、この期待値は回路構造に依存しません。固定シナリオは最大値・ゼロ・1・同一オペランド・上位レーンの境界（16×1）・下位のみ（15×255）・連続入力・隙間・リセット復帰を含みます。
+Python retains a history of `(a*b) mod 2^16`. The expected `vld` and `out` for each cycle come from the inputs STAGES cycles earlier. The expected result is independent of how the RTL partitions its internal partial products. Directed scenarios cover maximum values, zero, one, equal operands, the upper-nibble boundary (16×1), lower nibble only (15×255), consecutive inputs, gaps, and reset recovery.
 
-| 構成 | 段数と遅延 |
+| Configuration | Stage count and latency |
 | --- | --- |
-| `s2` | 2段（部分積加算と結果登録） |
-| `s3` | 3段（部分積登録・加算・結果登録） |
+| `s2` | Two stages (partial-product addition and result register) |
+| `s3` | Three stages (partial-product registers, addition, and result register) |
 
-[要求カタログ](requirements.json)は3要求・10目標です。`vld`が立っていない間の`out`も毎回比較するため、段の取り違えは最初の有効結果を待ちません。
+[Requirements catalog](requirements.json) has three requirements and 10 goals. `out` is compared on every cycle, even with `vld` low, so a stage mismatch can be detected before the first valid result.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | 上位部分積を4ビットシフトしない | MUL_DATA |
-| 2 | `vld`だけ1段短くする | MUL_TIME |
-| 3 | 上位部分積に下位4ビットを使う | MUL_DATA |
-| 4 | 結果の下位8ビットだけを出す | MUL_DATA |
+| 1 | Omit the four-bit shift of the upper partial product | MUL_DATA |
+| 2 | Shorten only `vld` by one stage | MUL_TIME |
+| 3 | Use the lower four bits to calculate the upper partial product | MUL_DATA |
+| 4 | Output only the low eight bits of the result | MUL_DATA |
 
-判定は`vld`→`out`の順です。判定順を固定するので変異2は`MUL_TIME`、それ以外は`MUL_DATA`で決定的に検出されます。
+Check `vld` before `out`. The fixed order ensures mutant 2 consistently triggers `MUL_TIME` and the others trigger `MUL_DATA`.
 
-## フォーマル証明
+## Formal proof
 
-[formal/mul_pipe_formal.sv](formal/mul_pipe_formal.sv)は、設計のポートだけで入力履歴を再生する参照チェーン（`p1`→`p2`→`p3`）を作り、「`out`は常に3サイクル前の積である」をk帰納法で証明します。参照が内部段を読まないため、段の対応を仮定せずに済み、深さ10で閉じます。リセットは初回のみ仮定して解放後は保つ制約にしました。稼働中のリセットを含むリセット挙動はシミュレーション側で検査します。coverは255×255と1×1が出力まで届くことを見ます。セルフテストは3件で、証明成功（生存Assertionが1個＝空洞でないことも確認）・cover到達・変異体（上位部分積のシフト漏れ）の証明失敗を確認します。
+[formal/mul_pipe_formal.sv](formal/mul_pipe_formal.sv) uses design ports alone to replay input history through an independent chain (`p1` → `p2` → `p3`). It uses k-induction to prove that `out` always equals the product from three cycles earlier. The reference chain does not read internal pipeline stages or assume stage correspondence. The proof closes at depth 10. Reset is assumed asserted initially and remains deasserted after release in the proof. Simulation checks reset behavior during operation as well. Cover properties check that 255×255 and 1×1 propagate to the output. Three formal self-tests check a passing proof with one live assertion, reachability of the covers, and a failing proof for the mutant that omits the upper partial-product shift.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-mul-pipe/run.py --out artifacts/mul-pipe
@@ -58,10 +60,10 @@ python3 examples/local-mul-pipe/run.py --profile nightly --out artifacts/mul-pip
 python3 -m unittest discover -s examples/local-mul-pipe/tests -v
 ```
 
-smokeは200サイクル×1 seed、nightlyは1000サイクル×3 seedを固定シナリオへ加えます。各構成6／8件、全体12／16件の回帰に構成別の目標ゲート2件を足したJUnitです。フォーマル3件は`yowasp-sby`がある環境でのみ実行されます。
+In addition to directed scenarios, smoke runs 200 cycles with one seed and nightly runs 1,000 cycles with each of three seeds. Each configuration has six smoke or eight nightly cases. The JUnit totals include all 12 or 16 regression cases plus two per-configuration coverage verdicts. The three formal cases run only when `yowasp-sby` is available.
 
-## 確認範囲
+## Verification scope
 
-両構成で各10個のカバレッジ目標に到達し、各4種類の変異を検出しました。単体テストはフォーマル3件を含む10件です。
+Each configuration reached all 10 coverage goals and detected all four mutants. The unit suite contains 10 tests, including three formal tests.
 
-この教材は符号なしのみ、演算は1サイクルに1積です。乗除算器的な待機、符号拡張、飽和丸め、実機クロックでのタイミング、消費電力は対象外です。フォーマル証明は3段構成のデータ整合だけを見ます。`vld`の位置、2段構成、稼働中のリセットを含むリセット挙動はシミュレーション側で検査します。
+The example covers unsigned multiplication with throughput of one product per cycle. Iterative multiplier/divider stalls, sign extension, saturation and rounding, timing at a physical clock frequency, and power consumption are out of scope. The formal proof checks data integrity in the three-stage configuration. Simulation checks `vld` alignment, the two-stage configuration, and reset behavior including reset during operation.

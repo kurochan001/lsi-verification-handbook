@@ -1,71 +1,73 @@
-# 故障注入の計画の雛形
+# Fault injection plan template
 
-故障注入キャンペーンの前に、故障のモデル・対象の集合・分母・合否を決めて残すための記録です。結果を見てから分母や分類を決めると、検出率の意味がなくなります。以下は未記入の雛形です。機能安全の規格の指標（診断網羅率など）として使う場合は、その規格の定義と手順に従い、この雛形はその代わりになりません。
+[日本語](fault-injection-plan.ja.md)
 
-## 対象と目的
+Before a fault injection campaign, define the fault model, population, denominator and pass criteria. Choosing categories or a denominator after seeing the results undermines the detection rate. Fill in the fields below. If you report a metric defined by a functional safety standard, such as diagnostic coverage, apply that standard's definitions and procedures.
 
-| 項目 | 記入欄 |
+## Target and purpose
+
+| Field | Entry |
 | --- | --- |
-| 対象のブロック・版・構成 |  |
-| 確かめたい安全機構と、その仕様の版 |  |
-| 目的（安全機構の検出の確認、弱点の発見、要求された指標の算出） |  |
-| 観測する出力と、安全機構の通知の信号 |  |
-| ワークロード（実行する刺激）と、その代表性の根拠 |  |
+| Target block, revision and configuration |  |
+| Safety mechanism under test and its specification revision |  |
+| Objective (verify that the mechanism detects faults, identify weaknesses or calculate a required metric) |  |
+| Observed outputs and safety mechanism notification signal |  |
+| Workload (stimulus) and why it is representative |  |
 
-## 故障のモデル
+## Fault model
 
-| 項目 | 記入欄 |
+| Field | Entry |
 | --- | --- |
-| 故障の種類（1サイクルの反転、持続する0・1の固着、ほか） |  |
-| 対象の素子（全レジスタ、記憶、組合せ回路の出力） |  |
-| 対象の一覧の作り方（回路から抽出する。手で書かない） |  |
-| 注入の時刻（全時刻、間引き、乱数で選ぶ。seed） |  |
-| 注入の方法（シミュレーターのforce、注入用の写し、ほか）と、選んだ理由 |  |
-| 注入できたことの確かめ方（注入の直後に読み返す、など） |  |
+| Fault types (single-cycle bit flip, persistent stuck-at-0 or stuck-at-1, or others) |  |
+| Target elements (all registers, memories, combinational logic outputs) |  |
+| How to extract the list of targets from the circuit |  |
+| Injection times (all cycles, a subset, or random selection with a recorded seed) |  |
+| Injection method (simulator force, an instrumented copy or another method) and rationale |  |
+| How to confirm each injection took effect (e.g. read the value immediately afterward) |  |
 
-## 結果の分類
+## Outcome classification
 
-| 分類 | 定義 | この計画での判定のしかた |
+| Outcome | Definition | How to determine it in this campaign |
 | --- | --- | --- |
-| 影響なし | 観測する出力が、故障のない実行と同じ |  |
-| 安全機構が検出 | 決めた時間内に、安全機構が通知した |  |
-| 検出されず出力が相違 | 通知がなく、観測する出力が違った |  |
-| 時間切れ | 決めた時間内に終わらない |  |
+| No effect | Observed outputs match the fault-free run |  |
+| Detected by the safety mechanism | The mechanism signaled the fault within the specified time |  |
+| Undetected output mismatch | The observed outputs differ and the mechanism issued no notification |  |
+| Timeout | The run did not complete within the stated limit |  |
 
-時間切れの扱い（保守的に未検出と数えるか、別に数えるか）は、ここで決めます。分類を決めるコード自体も誤りうるので、答えの分かっている合成の例で確かめます。
+Decide here whether to count timeouts conservatively as undetected or report them separately. Test the classification code with synthetic cases whose outcomes are known.
 
-## 分母と除外
+## Denominator and exclusions
 
-| 項目 | 記入欄 |
+| Field | Entry |
 | --- | --- |
-| 母集団（全故障の数） |  |
-| 事前に除外する故障と、その根拠（構造的に出力へ届かない、など） |  |
-| 除外の台帳と、失効の条件（対象のRTLが変わったら見直す） |  |
-| 検出率の分母（影響のあった故障だけか、対象の全故障か） |  |
-| 抽出する場合の数と、区間の作り方（二項分布の厳密な区間など） |  |
-| 誤って不合格にする確率の上限と、その確かめ方 |  |
+| Population (total number of faults) |  |
+| Faults excluded in advance and the justification, such as absence of a structural path to an observed output |  |
+| Exclusion register and criteria for expiry, such as a change to the target RTL |  |
+| Detection rate denominator (only faults with an effect, or all targeted faults) |  |
+| If sampling, sample size and interval construction, such as an exact binomial interval |  |
+| Upper bound on the false failure probability and how to verify it |  |
 
-除外した故障も、シミュレーションで「影響なし」になることを確かめておくと、除外の根拠を裏付けられます。
+Simulating excluded faults and observing that they have no effect can provide additional evidence for an exclusion.
 
-## 合否と記録
+## Pass criteria and records
 
-| 項目 | 記入欄 |
+| Field | Entry |
 | --- | --- |
-| 合格の基準（検出率の下限、検出されない故障の扱い） |  |
-| レジスタごと・故障の種類ごとの内訳を残すか |  |
-| 保存する証跡（故障の一覧、注入の記録、分類、波形の範囲） |  |
-| 結果を見て見つかった弱点の記録先 |  |
-| 残るリスク（扱わない故障のモデル、ワークロードの偏り） |  |
+| Pass criteria (minimum detection rate and treatment of undetected faults) |  |
+| Whether to retain breakdowns by register and fault type |  |
+| Evidence to retain (fault list, injection records, classification and waveform window) |  |
+| Where to record weaknesses discovered in the results |  |
+| Residual risks (unmodeled faults and workload bias) |  |
 
-検出率が高くても、比較の対象外のレジスタや、復帰の処理の弱点は見えないことがあります。内訳を読み、通知が出ても最後の値が誤ったままの故障がないかも確かめます。
+A high detection rate can hide gaps in the set of registers being compared or in recovery behavior. Examine the breakdown and check whether any fault leaves a wrong final value even after the mechanism signals an alarm.
 
-## 記入例（抜粋）
+## Completed example (excerpt)
 
-[故障注入キャンペーンの例](../../examples/local-fault-campaign/README.md)を題材にした抜粋です。
+This excerpt comes from the [fault injection campaign example](../../examples/local-fault-campaign/README.md).
 
-| 項目 | 記入例 |
+| Field | Example entry |
 | --- | --- |
-| 対象の一覧の作り方 | Yosysのネットリストからフリップフロップを抽出する。素朴に `reg` の宣言を拾うと組合せの信号が混ざるので使わない |
-| 事前の除外 | 観測する出力へ届かない2ビットを、前向きの接続解析で示し、台帳にRTLのハッシュと一緒に残す |
-| 時間切れ | 警報が出ていても、終わらない実行は時間切れに数える（保守的な扱い） |
-| 対象外 | 機能安全の規格の指標の主張ではない |
+| Building the target list | Extract flip-flops from the Yosys netlist. Collecting every `reg` declaration would include combinational signals. |
+| Advance exclusions | Forward connectivity analysis identifies two bits with no path to an observed output. Record the result in the exclusion register with the RTL hash. |
+| Timeouts | Conservatively count a run that does not finish as a timeout even if it raised an alarm. |
+| Out of scope | The campaign makes no claim about metrics defined by a functional safety standard. |

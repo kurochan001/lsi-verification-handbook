@@ -1,30 +1,32 @@
-# システム教材のフォーマルリグレッションを実行する
+# Running formal regressions for the system examples
 
-[AXI4のフォーマル例](../local-axi4-formal/README.md)、[FIFOの等価性例](../local-equivalence/README.md)、[完了期限の例](../local-progress/README.md)、[Top-K選択の例](../local-topk/README.md)、[接続性の例](../local-connectivity/README.md)、[除算器の例](../local-divider/README.md)、[命令デコーダの例](../local-riscv-decoder/README.md)、[定時間比較の例](../local-constant-time/README.md)、[リネーム・ROBの例](../local-rename-rob/README.md)、[浮動小数点の加算器の例](../local-fp-adder/README.md)が使うSBYランナーです。各例の`run.py`（除算器、リネーム・ROB、浮動小数点の加算器は`formal.py`）から起動し、このファイルを直接実行するものではありません。
+[日本語](README.ja.md)
 
-## モデル・タスク・証跡の対応
+These are SBY runners used by [AXI4 formal example](../local-axi4-formal/README.md), [FIFO equivalence example](../local-equivalence/README.md), [Completion deadline example](../local-progress/README.md), [Top-K selection example](../local-topk/README.md), [Connectivity example](../local-connectivity/README.md), [Division example](../local-divider/README.md), [Instruction decoder example](../local-riscv-decoder/README.md), [Example of fixed-time comparison](../local-constant-time/README.md), [Register renaming and ROB example](../local-rename-rob/README.md), and [Floating-point adder example](../local-fp-adder/README.md). Each example is launched from `run.py` (for the divider, register renaming and ROB, and floating-point adder, use `formal.py`); do not execute this file directly.
 
-構成と仮定を固定したモデルへ各タスクを実行し、期待した種類の結果と証跡を照合します。
+## Mapping of models, tasks, and evidence
+
+Execute each task on the model with fixed configuration and assumptions, and cross-check for the expected type of result and evidence.
 
 ```mermaid
 flowchart TD
-  accTitle: モデル・タスク・証跡の対応
-  accDescr: 構成と仮定を固定したモデルへ各タスクを実行し、期待した種類の結果と証跡を照合します。
-  P["RTL・ハーネス・構成・仮定"] --> Y["Yosysでモデル化"] --> I["プロパティ一覧を固定計画と照合"]
-  I --> S["SBYでタスク実行"]
-  S --> R["status・エンジン完了・予定違反を判定"]
-  R --> E["JUnit・反例・到達トレースを保存"]
+  accTitle: Mapping of models, tasks, and evidence
+  accDescr: Execute each task on the model with fixed configuration and assumptions, and cross-check for the expected type of result and evidence.
+  P["RTL, harness, configuration, and assumptions"] --> Y["Modeling with Yosys"] --> I["Cross-check the property list against the fixed plan"]
+  I --> S["Task execution with SBY"]
+  S --> R["Check the status, engine completion, and whether the expected property was violated"]
+  R --> E["Save JUnit, counterexamples, and reachability traces"]
 ```
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| prove | PASSと帰納法完了 | 仮定下の非有界証明 |
-| BMC・cover | 指定深さの完了／全目標到達 | 有限深さと到達性を区別 |
-| 変異・環境反例 | 予定assertのFAILと反例 | UNKNOWN・TIMEOUTは失敗 |
+| prove | PASS and induction completion | Unbounded proof under assumptions |
+| BMC and cover | Completion at specified depth / full goal coverage | Distinguish between finite depth and reachability |
+| Mutations and environment counterexamples | FAIL of planned assertions and counterexamples | UNKNOWN and TIMEOUT are failures |
 
-## ツールの準備
+## Tool preparation
 
-POSIXとPython 3.10以上を使います。リポジトリのルートで、初回だけ専用の仮想環境へ固定版ツールを入れます。`artifacts/`はGitの管理対象外ですが、`/tmp`とは違いOSの一時ファイル削除では消えません。既に用意した環境は、そのままactivateできます。
+Use POSIX and Python 3.10 or later. At the repository root, install pinned tools into a dedicated virtual environment only on the first run. `artifacts/` is not tracked by Git, but unlike `/tmp`, it is not deleted by OS temporary file cleanup. The already prepared environment can be activated as is.
 
 ```sh
 python3 -m venv artifacts/toolchains/formal-venv
@@ -32,16 +34,16 @@ python3 -m venv artifacts/toolchains/formal-venv
 python3 -m pip install -r examples/local-bus-formal/tools-requirements.txt
 ```
 
-ツールは[YoWASP](https://yowasp.org/)版Yosys・SBYとZ3です。すべてオープンソースで、商用ライセンスやシステム全体へのインストールは使いません。`yowasp-yosys`の配布物にSBY・smtbmc・witnessのコマンドも含まれます。Pythonも仮想環境のものを使い、実際のパッケージ・ツール版を証跡へ残します。配布物とコマンドの位置は[既存の準備手順](../local-bus-formal/README.md)も参照してください。
+The tools are [YoWASP](https://yowasp.org/) version Yosys, SBY, and Z3. All are open source; no commercial licenses or system-wide installations are used. The `yowasp-yosys` distribution also includes the SBY, smtbmc, and witness commands. Use the Python virtual environment as well, and leave the actual package/tool versions as evidence. Refer to [Existing preparation steps](../local-bus-formal/README.md) for the distribution and command locations.
 
-次回以降は、リポジトリのルートで以下を実行します。別の端末でもactivateが必要です。環境を移動・削除した場合は、上の初回手順で作り直してください。
+From the next time onward, execute the following at the repository root. Activation is also required in other terminals. If the environment is moved or deleted, recreate it using the initial steps above.
 
 ```sh
 . artifacts/toolchains/formal-venv/bin/activate
 python3 examples/local-riscv-decoder/run.py
 ```
 
-## 実行オプション
+## Execution options
 
 ```sh
 python3 examples/local-axi4-formal/run.py
@@ -49,30 +51,30 @@ python3 examples/local-equivalence/run.py
 python3 examples/local-axi4-formal/run.py --configuration bytes16 --task data-bmc --bound 12
 ```
 
-`--configuration`は既定all、`--task`は既定allで、一部のタスクだけも実行できます。一部だけの成功はリグレッション全体の完了ではなく、マニフェストの選択ケースを確認してください。`--bound`はBMC／coverの深さで8〜64です。既定は、AXI4・等価性・定時間比較・リネーム・ROBが12、完了期限が24、Top-K・接続性・命令デコーダ・浮動小数点の加算器が8、除算器が16です。proveは別の深さを使う例もあり、AXI4・定時間比較は8、状態を持たない命令デコーダは1です。
+`--configuration` defaults to all, and `--task` defaults to all; you can also execute only specific tasks. Success for only a subset does not constitute completion of the entire regression; check the manifest's selected cases. `--bound` is the BMC/cover depth, ranging from 8 to 64. The defaults are: AXI4, equivalence, constant-time comparison, register renaming, and ROB at 12; completion deadline at 24; Top-K, connectivity, instruction decoder, and floating-point adder at 8; and divider at 16. The prove example may use different depths: AXI4 and constant-time comparison at 8, and a stateless instruction decoder at 1.
 
-`--timeout`は版取得・各SBYタスクへの上限です。既定は、AXI4が300秒、等価性・完了期限・接続性・命令デコーダ・定時間比較が120秒、Top-K・除算器・リネーム・ROBが600秒、浮動小数点の加算器が1200秒です。SBY内部にも少し短い上限を設定します。`--sby`、`--yosys`、`--smtbmc`、`--witness`で実行ファイル、`--out`で新規保存先を指定します。
+`--timeout` sets the timeout for retrieving tool versions and for each SBY task. The defaults are: AXI4 at 300 seconds; equivalence, completion deadline, connectivity, instruction decoder, and constant-time comparison at 120 seconds; Top-K, divider, register renaming, and ROB at 600 seconds; and floating-point adder at 1200 seconds. Set a slightly shorter upper limit within SBY itself. Specify the executable with `--sby`, `--yosys`, `--smtbmc`, and `--witness`, and the new save destination with `--out`.
 
-`--demo-bug 1..4`は通常の証明／データ検査にも指定変異を入れ、リグレッションの失敗を確認するオプションです。専用の変異検出ケースは別に残ります。AXI4のデータだけの不具合は制御証明がPASSしても、データBMCがFAILすることがあります。
+`--demo-bug 1..4` is an option that introduces specified mutations even for normal proof/data inspection to verify regression failures. Dedicated mutation detection cases are kept separately. Even if the control proof passes, the data BMC may fail for data-only bugs in AXI4.
 
-## 判定と保存
+## Judgment and saving
 
-全ソース、ランナー、ツールrequirementsのSHA-256、選択ケース・構成・仮定・プロパティ・パッケージ版を保存します。タスクごとにRTL・ハーネスをコピーし、SBY設定、ログ、status、コンパイル済み`inventory.json`、VCD・witness、`result.json`を残します。全体には`coverage.json`、`summary.json`、`junit.xml`があります。
+Save the SHA-256 hashes of all sources, runners, and tool requirements, as well as selected cases, configurations, assumptions, properties, and package versions. Copy the RTL and harness for each task, and retain the SBY configuration, logs, status, compiled `inventory.json`, VCD/witness, and `result.json`. The overall outputs include `coverage.json`, `summary.json`, and `junit.xml`.
 
-- proveはPASSと帰納法完了を要求します。UNKNOWNやTIMEOUTは成功にしません。
-- BMCはPASSとエンジンの完了を要求し、保証を指定の深さまでに限定します。
-- coverは固定した全目標の到達とVCD・witnessを要求します。
-- 変異や予定した環境反例は、予定したassertのFAIL、非ゼロ終了、反例を要求します。別のassertだけのFAILやクラッシュは検出成功ではありません。
-- k-inductionの帰納ステップの反例（`trace_induct`）は、到達できない状態から始まることがあり、実際の反例ではありません。保存はしますが、witnessを要求せず、反例にも数えません。
-- コンパイルされたパラメーターとassert／assume／coverの名前・個数を固定計画と照合します。
-- 常時リセットの診断では、証明PASSと全正常cover未達を別に確認します。診断の到達を通常実行のカバレッジへ足しません。
+- prove requires PASS and induction completion. UNKNOWN and TIMEOUT are not considered successes.
+- BMC requires PASS and engine completion, and limits guarantees to the specified depth.
+- Cover requires reachability of all fixed targets and VCD/witness output.
+- For each mutant or expected environmental counterexample, require a FAIL on the designated assertion, a nonzero exit, and a counterexample trace. A crash or a FAIL from a different assertion alone does not count as detection.
+- A counterexample to the induction step in k-induction (`trace_induct`) can start in an unreachable state. Such a trace does not demonstrate a reachable failure. It saves results but does not require a witness and does not count as a counterexample.
+- Cross-check the compiled parameters and the names and counts of asserts/assumes/cover against the fixed plan.
+- With reset held asserted, separately check that the proof passes and that none of the normal cover targets are reached. Does not add diagnostic reachability to normal run coverage.
 
-小規模メモリを`memory_map`で論理回路へ展開してから検査します。既存のAHB／AXI-Liteフォーマルランナーを置き換えるものではなく、そちらの45タスクは別計画です。
+Run `memory_map` to lower the small memory to logic before checking it. It does not replace the existing AHB/AXI-Lite formal runners; their 45 tasks are a separate plan.
 
-通常は、全ソースを読み込んでから構成と変異のパラメーターを`TOP`へ設定します。プラグインが`prepare(parameters, case)`を定義していれば、その戻り値をこの読込み手順の代わりに使います。[接続性の例](../local-connectivity/README.md)は、SoCを平坦化して内部の端子を取り出してから検査回路を読むために使います。パラメーターを設定したモジュールが`TOP`と異なる場合は、`PARAMETER_MODULE`でその名前を指定し、コンパイル後のパラメーターをそこで照合します。
+Normally, read all sources, then set the configuration and mutation parameters to `TOP`. If the plugin defines `prepare(parameters, case)`, use its return value instead of this reading procedure. [Connectivity example](../local-connectivity/README.md) is used to flatten the SoC, expose internal ports, and then read the check circuit. If the parameterized module differs from `TOP`, specify its name in `PARAMETER_MODULE` and cross-check the compiled parameters there.
 
 ```sh
 python3 -m unittest discover -s examples/local-formal-common/tests -v
 ```
 
-判定・欠落・タイムアウト・意図しない違反・環境条件を外した予定反例・プロパティ数・ツール不在・出力先保護、`PARAMETER_MODULE`での照合、`prepare`の手順がSBYの設定へ入ること、帰納ステップの反例の扱い、状態ファイルの欠落、未検出の変異、合格しなかった実行のcoverを数えないこと、空の計画の拒否を確認する24テストです。実際の証明を実行するコマンドとは別です。[SBYの一次資料](https://yosyshq.readthedocs.io/projects/sby/en/stable/verilog.html)を参照し、運用・判定方式は本教材用に作成しました。
+The 24 tests cover verdicts, missing evidence, timeouts, unintended violations, expected counterexamples outside the environmental assumptions, property counts, missing tools, and protection of the output directory. They also check matching against `PARAMETER_MODULE`, inclusion of the `prepare` step in the SBY configuration, handling of induction-step counterexamples, missing status files, undetected mutations, exclusion of cover hits from failed runs, and rejection of an empty plan. This is separate from the command that actually runs the proof. Refer to [SBY primary source](https://yosyshq.readthedocs.io/projects/sby/en/stable/verilog.html); we created the operation and verification method for this course.

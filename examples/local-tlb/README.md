@@ -1,47 +1,49 @@
-# TLBとSv32ウォーカーを接続し、ASID・権限・SFENCE.VMAを検証する
+# Integrating a TLB and an Sv32 walker to verify ASIDs, permissions, and SFENCE.VMA
 
-[Sv32ウォーク](../local-sv32/README.md)に完全連想方式のTLBを接続します。アドレス変換をキャッシュすると、同じ仮想アドレスでもASIDが違う場合、権限が変わる場合、PTEを書き換えてから無効化する場合の確認が必要になります。この例は、[RISC-V特権仕様 v20260120](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)のASID・グローバル変換・SFENCE.VMAを参照しています。
+[日本語](README.ja.md)
 
-## 回路と期待値
+Connect a fully associative TLB to [Sv32 page-table walk](../local-sv32/README.md). When caching address translations, check the same virtual address with different ASIDs, changes in permissions, and invalidating a cached translation after a PTE update. This example references [RISC-V Privileged Specification v20260120](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html) for ASID, global translations, and SFENCE.VMA.
+
+## Circuit and expected results
 
 ```mermaid
 flowchart LR
-  accTitle: TLBと既存のSv32ウォーカーを接続する
-  accDescr: 要求の仮想ページとASIDをTLBで検索し、ヒットなら保存したPTE属性から権限を再判定する。ミスなら既存ウォーカーで変換して成功時に補充する。SFENCEは保留中のウォークと応答の完了を待ってから対象の変換を無効化する。
-  Q["仮想アドレス・ASID・アクセス種別"] --> T["TLB：タグ・権限を照合"]
-  T -->|ヒット| R["物理アドレス／ページフォルト"]
-  T -->|ミス| W["既存Sv32ウォーカー"] --> P["PTE読出し"]
+  accTitle: Connect the TLB to the existing Sv32 walker.
+  accDescr: Search for the request's virtual page and ASID in the TLB, if hit, re-evaluate permissions from the stored PTE attributes. If miss, translate using the existing walker and refill on success. SFENCE waits for pending walks and response completions before invalidating the target translations.
+  Q["Virtual address, ASID, access type"] --> T["TLB: cross-check tags and permissions"]
+  T -->|Hit| R["Physical address / page fault"]
+  T -->|Miss| W["Existing Sv32 walker"] --> P["PTE read"]
   W --> R
-  W --> F["成功した変換だけを補充"] --> T
-  S["SFENCE：保留処理を排出"] --> I["対象を無効化"] --> T
+  W --> F["Refill only successful translations"] --> T
+  S["SFENCE: Drain pending operations"] --> I["Disable the target"] --> T
 ```
 
-TLBは2／4エントリーで、4KiBと4MiBページ、9ビットASIDを扱います。成功した変換だけをラウンドロビンで補充し、ヒットでは置換位置を進めません。BareではTLBを使わず、32ビットの仮想アドレスを34ビットへゼロ拡張します。
+The TLB supports 2 or 4 entries, 4KiB and 4MiB pages, and 9-bit ASIDs. Refill only successful translations in a round-robin manner, and do not advance the replacement position on a hit. In Bare mode, the TLB is not used, and 32-bit virtual addresses are zero-extended to 34 bits.
 
-保存するのは物理ページ番号とPTE属性であり、特定の要求に対する許可結果ではありません。ヒットのたびにU／S・SUM・MXR・R/W/X・A/Dを判定します。例えば、読出しで補充したD=0のページへの書込みは、ヒットしてもページフォルトになります。
+What is stored is the physical page number and PTE attributes, not the permission result for a specific request. On every hit, check the U/S privilege mode, SUM, MXR, the R/W/X permissions, and the A/D bits. For example, a write to a page with D=0 that was refilled by a read results in a page fault even on a hit.
 
-既存ウォーカーに`leaf_flags`・`large_page`・`global_mapping`を追加しました。グローバル属性はリーフだけでなく、経路中の非リーフPTEのGビットも引き継ぎます。ウォーカー単体のテストでも、これらのメタデータを照合します。
+Added `leaf_flags`, `large_page`, and `global_mapping` to the existing walker. Global attributes are also inherited by non-leaf PTEs in the path, not just leaf PTEs. Even in tests of the walker alone, these metadata are cross-checked.
 
-Pythonモデルは変換範囲を整数の`range`で持ち、所属するアドレスとASIDから検索します。ミスでは既存のページテーブル解釈モデルを使い、PTE読出し先・ヒット有無・応答・変換結果をRTLと比較します。ヒット有無の照合には、この教材で選んだ補充・置換規則も含みます。
+The Python model holds the translation range as an integer `range` and searches by the associated address and ASID. On a miss, the existing page table interpretation model is used to compare the PTE read destination, hit/miss status, response, and translation result with the RTL. The hit/miss cross-check also includes the refill and replacement rules selected in this material.
 
-## フェンスの受理と無効化
+## Fence acceptance and invalidation
 
-`fence_valid && fence_ready`でフェンスが完了します。保留中のウォークと応答があれば、それらを完了・消費するまで待ちます。待っている間は新規要求を受けず、同時に提示された通常要求よりフェンスを優先します。完了時点で遅れて補充される変換を残さないための、非投機的な実装です。
+The fence completes when `fence_valid && fence_ready`. If there are pending walks and responses, wait until they are completed and consumed. While waiting, it does not accept new requests and prioritizes the fence over concurrently presented normal requests. This non-speculative implementation ensures that no outstanding walk can refill the invalidated translation after the fence completes.
 
-| address_valid | asid_valid | この教材で無効化する変換 |
+| address_valid | asid_valid | Conversions invalidated in this material |
 | --- | --- | --- |
-| 0 | 0 | グローバル変換を含む全エントリー |
-| 0 | 1 | 指定ASIDの非グローバル変換 |
-| 1 | 0 | 指定アドレスを含む全ASIDの変換。グローバル変換も含む |
-| 1 | 1 | 指定アドレスを含む、指定ASIDの非グローバル変換 |
+| 0 | 0 | All entries including global conversions |
+| 0 | 1 | Non-global conversions for the specified ASID |
+| 1 | 0 | Conversions for all ASIDs including the specified address. Including global conversions |
+| 1 | 1 | Non-global address translations for the specified ASID whose mapped region contains the specified address |
 
-有効フラグは、ISAでrs1／rs2に`x0`を指定したかどうかを表すためのものです。**ASIDの値0を選ぶことと、全ASIDを選ぶことは別です。**4MiBページでは、その内部のどのアドレスを指定してもページ全体を無効化します。
+The valid flag indicates whether `x0` was specified for rs1/rs2 in the ISA. **Choosing ASID value 0 is different from selecting all ASIDs.** For a 4 MiB page, specifying any address within the page invalidates the entire page.
 
-ISAは広い範囲の無効化も認めています。この教材では選択無効化とグローバル変換の保持を実装方針として固定し、ヒット率も照合します。より広く無効化する実装を、ISA違反とみなすものではありません。
+The ISA also permits invalidation over a wide range. This material fixes the implementation policy to selective invalidation and retention of global translations, and also cross-checks hit rates. Implementations that invalidate more broadly are not considered ISA violations.
 
-## 実行と誤実装の検出
+## Running the example and detecting implementation faults
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Run the commands from the repository root with Python 3.10 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-tlb/run.py
@@ -49,14 +51,14 @@ python3 examples/local-tlb/run.py --profile nightly
 python3 -m unittest discover -s examples/local-tlb/tests -v
 ```
 
-構成は`entries2`・`entries4`です。固定シナリオだけで21目標に到達し、各構成の固定・ランダム・4変異とカバレッジ判定で、JUnitはsmoke 14件／nightly 18件です。判定・証跡は[共通手順](../local-common/README.md)を使います。固定シナリオには、U=0のページ（`0xcf`）、読出しだけのページ（`0xd3`）、実行だけのページ（`0xd9`）も含めます。補充した後のヒットで、U・R・W・X・MXRの判定をそれぞれ通します。フェンスの各形式では、対象だけが消えることも固定シナリオで確かめます。同じ4MiB内の別ページ、別のASID、ASIDの値0、ASIDの9ビットすべて、隣の4MiBページ、全エントリーへの到達を、残るはずの変換から先に読んで確認します。ヒットで置換位置が進まないことも確かめます。
+The configurations are `entries2` and `entries4`. Directed scenarios alone reach all 21 goals. Each configuration runs directed and random cases, four mutations, and a coverage check, for 14 JUnit cases in smoke and 18 in nightly. Use [Shared procedure](../local-common/README.md) for judgment and evidence. The fixed scenarios also include pages with U=0 (`0xcf`), read-only pages (`0xd3`), and execute-only pages (`0xd9`). For hits after replenishment, pass the U, R, W, X, and MXR checks respectively. For each fence format, verify in a fixed scenario that only the target is removed. Read from the remaining expected translations first to confirm reachability to another page within the same 4 MiB, a different ASID, ASID value 0, all 9 bits of the ASID, the adjacent 4 MiB page, and all entries. Also verify that the replacement position does not advance on a hit.
 
-4変異は、ASIDを無視する検索、4KiBページを4MiBのタグ幅で照合する検索、スーパーページのフェンスを完全一致の4KiBタグで判定する誤り、ヒット時の権限チェック漏れです。前の3つは`TLB_FLOW`、権限の誤りは`TLB_RESULT`で検出します。`--demo-bug 1..4`では通常ケースも失敗します。
+The four mutations are: a search that ignores the ASID, a search that matches a 4 KiB page against a 4 MiB tag width, an error that evaluates a superpage fence with a fully matching 4 KiB tag, and a missing permission check on a hit. The first three are detected by `TLB_FLOW`, and the permission error is detected by `TLB_RESULT`. `--demo-bug 1..4` also fails in the normal case.
 
-セルフテストは8件です。ASID上位ビットの違い、非リーフから継承したグローバル変換、スーパーページ内を指定するフェンス、PTE更新後の再変換、ヒット時の権限変更、ウォーク・応答待ち中のフェンスを実RTLで照合します。さらに、フェンスの対象と置換位置の誤り10種類が、固定シナリオだけで両構成とも`TLB_FLOW`になることを確かめます。
+There are 8 self-tests. Cross-check in the real RTL: differences in the upper bits of the ASID, a global translation inherited from a non-leaf, a fence specifying within a superpage, a re-translation after PTE update, a permission change on a hit, and a fence during walk/response wait. Furthermore, verify that 10 types of errors in the fence target and replacement position result in `TLB_FLOW` for both configurations using only fixed scenarios.
 
-2026-11-07に、Python 3.14.7・Icarus Verilog 14.0開発版で両構成のsmoke／nightlyと8セルフテストが成功しました。Verilator 5.052で両構成・変異0〜4をlintしています。
+On 2026-11-07, smoke/nightly tests and 8 self-tests for both configurations succeeded with Python 3.14.7 and the Icarus Verilog 14.0 development version. Linted both configurations and mutations 0–4 with Verilator 5.052.
 
-## 確認範囲
+## Verification scope
 
-CPU・OSへの統合、複数の未完了要求、投機・取消し、複数hartのTLB shootdown、PTEのハードウェア更新は含みません。TLBのキーにroot PPNは含めず、ASID再利用やPTE変更に必要なフェンスは呼出し側が行います。グローバル変換は各アドレス空間で同一に設定する前提です。通常メモリアクセスの順序を扱う[ストアバッファのFENCE](../local-store-buffer/README.md)とは、対象が異なります。
+Does not include integration with CPU/OS, multiple in-flight requests, speculation/rollback, TLB shootdowns for multiple harts, or hardware updates to PTEs. The TLB key does not include the root PPN; the caller issues fences required for ASID reuse or PTE updates. Global translations are assumed to be configured identically across address spaces. Differs from [Store buffer FENCE](../local-store-buffer/README.md), which handles the ordering of normal memory accesses.

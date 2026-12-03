@@ -14,18 +14,21 @@ import unicodedata
 from urllib.parse import unquote,urlsplit
 import quality_common as Q
 HERE=Path(__file__).resolve().parent
-def inventory(root):
-    r=subprocess.run(['git','-C',str(root),'ls-files','-z','--cached','--others','--exclude-standard'],capture_output=True,check=True)
+def inventory(root, tracked_only=False):
+    options=[] if tracked_only else ['--others','--exclude-standard']
+    r=subprocess.run(['git','-C',str(root),'ls-files','-z','--cached',*options],capture_output=True,check=True)
     return sorted(set(p.decode() for p in r.stdout.split(b'\0') if p))
 def slug(text):return ''.join(c for c in text.lower() if c in '-_ ' or not unicodedata.category(c).startswith(('P','S'))).replace(' ','-')
 class Page(HTMLParser):
     def __init__(self):
-        super().__init__();self.links=[];self.ids=set();self.headings=[];self.heading=None;self.code=0;self.tables=[];self.row=None;self.cell=None;self.table=None
+        super().__init__();self.links=[];self.hrefs=set();self.ids=set();self.headings=[];self.heading=None;self.code=0;self.tables=[];self.row=None;self.cell=None;self.table=None
     def handle_starttag(self,tag,attrs):
         a=dict(attrs)
         if tag in ('code','pre'):self.code+=1
         if not self.code:
             self.links += [a[k] for k in ('href','src') if k in a]
+            if tag == 'a' and 'href' in a:
+                self.hrefs.add(a['href'])
         if 'id' in a:self.ids.add(a['id'])
         if tag=='a' and 'name' in a:self.ids.add(a['name'])
         if re.fullmatch(r'h[1-6]',tag):self.heading=[]
@@ -68,8 +71,55 @@ def structure(raw,name):
         else:columns=None
     if fence is not None:errors.append(dict(line=start,error='unclosed code fence'))
     return errors,blocks
+def other_language(path):
+    """Return the corresponding English or Japanese filename."""
+    if path.stem.casefold().endswith('.ja'):
+        return path.with_name(path.stem[:-3] + path.suffix)
+    return path.with_suffix('.ja' + path.suffix)
+
+
+def translation_problems(public, files, links):
+    # The index identifies published material. Its counterpart may be new in
+    # the working tree so contributors can validate a translation before git add.
+    pairs = set()
+    for name in public:
+        if name.lower().endswith('.md') or (name.startswith('docs/figures/') and name.lower().endswith('.svg')):
+            path = Path(name)
+            pairs.add(tuple(sorted((path, other_language(path)))))
+    errors = []
+    for first, second in sorted(pairs):
+        for source, target in ((first, second), (second, first)):
+            if str(source) not in files:
+                continue
+            if str(target) not in files:
+                errors.append(dict(file=str(source), missing=str(target), error='missing translation'))
+            elif source.suffix.lower() == '.md' and str(target) not in links.get(str(source), set()):
+                errors.append(dict(file=str(source), missing=str(target), error='missing language link'))
+    return errors
+
+
+def handbook_navigation(public, links):
+    """Follow same-language Markdown links from each README to every public document."""
+    published = {Path(name) for name in public if name.lower().endswith('.md')}
+    # A contributor may already have written a translation of an indexed guide.
+    pages = {str(path) for source in published for path in (source, other_language(source))}
+    results = {}
+    for language, start in [('en', 'README.md'), ('ja', 'README.ja.md')]:
+        same_language = {name for name in pages if name.lower().endswith('.ja.md') == (language == 'ja')}
+        seen = set()
+        pending = [start]
+        while pending:
+            name = pending.pop()
+            if name not in seen and name in links and name in same_language:
+                seen.add(name)
+                pending.extend((links[name] & same_language) - seen)
+        results[language] = dict(targets=len(same_language), reached=len(seen),
+                                 unreachable=sorted(same_language - seen))
+    return results
+
+
 def glossary(page):
-    terms=[r[0] for t in page.tables if t and t[0] and t[0][0]=='用語' for r in t[1:] if r]
+    terms=[r[0] for t in page.tables if t and t[0] and t[0][0].casefold() in ('用語','term') for r in t[1:] if r]
     if not terms or any(not term for term in terms) or len(terms)!=len(set(terms)):raise ValueError('empty/duplicate glossary term')
     return len(terms)
 def faq(page):
@@ -86,6 +136,8 @@ def run(a):
         errors,diagrams=structure(raw,name);problems[name]=errors;blocks+=diagrams
     if len({b['id'] for b in blocks})!=len(blocks):raise ValueError('duplicate diagram identity')
     link_count=heading_count=0
+    linked_files={name:set() for name in names}
+    anchors={name:page.anchors() for name,page in pages.items()}
     for name,page in pages.items():
         for href in page.links:
             u=urlsplit(href)
@@ -96,17 +148,28 @@ def run(a):
             listed=relative in files or target.is_dir() and (relative=='.' or any(n.startswith(relative+'/') for n in files))
             if not target.exists() or not listed:problems[name].append(dict(link=href,error='missing/untracked target'));continue
             if target.is_file():inputs.append(target)
+            if href in page.hrefs:
+                # GitHub displays README.md when the link names a directory.
+                linked_files[name].add(str(Path(relative)/'README.md') if target.is_dir() else relative)
             if u.fragment and target.suffix.lower()=='.md':
                 heading_count+=1
-                if relative not in pages or unquote(u.fragment) not in pages[relative].anchors():problems[name].append(dict(link=href,error='missing heading/anchor'))
-    checks=['inventory',*['document/'+n for n in names],'glossary','faq','mermaid-runtime',*['diagram/'+b['id'] for b in blocks],'source-freshness']
+                if relative not in anchors or unquote(u.fragment) not in anchors[relative]:problems[name].append(dict(link=href,error='missing heading/anchor'))
+    public=inventory(root,tracked_only=True)
+    translations=translation_problems(public,set(files),linked_files)
+    navigation=handbook_navigation(public,linked_files)
+    checks=['inventory','translations','handbook-navigation',*['document/'+n for n in names],'glossary','faq','mermaid-runtime',*['diagram/'+b['id'] for b in blocks],'source-freshness']
     report=Q.Report('documentation',a.out,inputs,checks,dict(root=str(root),node=a.node,timeout=a.timeout,documents=names,diagrams=blocks))
     report.check('inventory',True,dict(documents=len(names),local_links=link_count,heading_links=heading_count))
+    report.check('translations',not translations,translations)
+    report.check('handbook-navigation',all(not row['unreachable'] for row in navigation.values()),navigation)
     for name in names:report.check('document/'+name,not problems[name],problems[name])
     counts={}
-    for name,check in [('docs/glossary.md',glossary),('docs/faq.md',faq)]:
-        identity='glossary' if 'glossary' in name else 'faq'
-        try:counts[identity]=check(pages[name]);report.check(identity,True,dict(items=counts[identity]))
+    for identity, check in [('glossary', glossary), ('faq', faq)]:
+        try:
+            english = check(pages[f'docs/{identity}.md'])
+            japanese = check(pages[f'docs/{identity}.ja.md'])
+            counts[identity] = english
+            report.check(identity, english == japanese, dict(items=english, japanese_items=japanese))
         except (ValueError,KeyError) as exc:report.check(identity,False,str(exc))
     Q.write(report.out/'mermaid-blocks.json',blocks)
     execution=Q.P.execute([a.node,str(HERE/'docs/check_mermaid.mjs'),str(report.out/'mermaid-blocks.json'),str(report.out/'mermaid.json')],report.out/'mermaid.log',a.timeout,root)
@@ -124,6 +187,7 @@ def run(a):
     changed=report.fresh()
     changed += ['document changed before input snapshot: '+name for name,h in read_hashes.items() if report.sources[str(root/name)]!=h]
     changed+=['Markdown inventory changed'] if [n for n in inventory(root) if n.lower().endswith('.md')]!=names else []
+    if inventory(root,tracked_only=True)!=public:changed.append('Published file inventory changed')
     report.check('source-freshness',not changed,changed)
     Q.write(report.out/'documentation-check.json',dict(counts=dict(documents=len(names),tables=sum(len(p.tables) for p in pages.values()),mermaid=len(blocks),local_links=link_count,heading_links=heading_count,**counts),errors={n:e for n,e in problems.items() if e},document_read_sha256=read_hashes))
     return report.finish()

@@ -1,202 +1,212 @@
-# 機能間の相互作用とクロス検証
+# Verifying feature interactions with cross coverage
 
-[一般化した検証手順](spec-to-verification-method.md)の9.8節を具体化した資料です。機能を個別に確認しても、それらが同じ状態や資源を扱うときの動作は別に確認する必要があります。ここでは、機能間の依存関係から相互作用の要求を抽出し、刺激・観測点・判定条件・クロスカバレッジ目標へ具体化する手順を定めます。半導体IPに適用済みの実績ではなく、今後適用する運用案です。
+[日本語](feature-interaction-verification.ja.md)
 
-## 1. 何をクロスとして扱うか
+This guide expands on section 9.8 of [General verification procedure](spec-to-verification-method.md). Even if features are verified individually, their behavior when handling the same state or resources must be verified separately. Derive interaction requirements from dependencies between features, then define stimulus, observation points, verdict criteria, and cross-coverage targets. This is an operational plan to be applied in the future, not a track record already applied to semiconductor IPs.
 
-機能Aと機能Bについて、単体の成立条件と、組み合わせたときに追加で必要な規則を分けます。
+## 1. What counts as a feature interaction?
 
-| 観点 | 確認する関係の例 |
+For Feature A and Feature B, separate the individual validity conditions from the additional rules required when combined.
+
+| Aspect | Examples of relationships to verify |
 | --- | --- |
-| 同時動作 | CPUとDMAが同じメモリやバスを使うときの調停・データ整合性 |
-| 状態の競合 | ハードウェアのイベントセットとソフトウェアの状態クリアの優先順位 |
-| 順序 | 設定変更の前後で受理した転送に、どの設定が適用されるか |
-| 中断と復帰 | 処理途中のリセット・電源断で、何が破棄・保持・再実行されるか |
-| 境界と負荷 | FIFOの空／満杯付近で、送信・受信・バックプレッシャが重なる場合 |
-| 伝播 | エラー、割り込み、DMA完了、低電力状態の間で通知が失われないか |
-| アクセス権 | デバッグ・テスト・通常アクセスが、権限やライフサイクル状態と整合するか |
+| Simultaneous operation | Arbitration and data consistency when CPU and DMA share the same memory or bus |
+| State conflicts | Priority between hardware event sets and software state clearing |
+| Order | Which settings apply to transfers accepted before and after configuration changes |
+| Interruption and resumption | What is discarded, retained, or re-executed during a reset or power loss in the middle of processing |
+| Boundaries and load | Cases where transmission, reception, and backpressure overlap near FIFO empty/full conditions |
+| Propagation | Ensure that notifications are not lost among errors, interrupts, DMA completions, and low-power states |
+| Access rights | Verify that debug, test, and normal accesses are consistent with permissions and lifecycle states |
 
-機能のon/off、パラメータ値、状態、入力値の組み合わせも必要ですが、同じ値の組が出現しただけでは、競合・順序・中断の検証にはなりません。受理した事象、前後の状態、時間関係、期待する応答を定義します。
+Combinations of feature on/off, parameter values, states, and input values are also required, but merely having the same value combinations appear does not constitute verification of conflicts, ordering, or interruptions. Define accepted events, preceding and succeeding states, temporal relationships, and expected responses.
 
-## 2. 機能間の依存関係を洗い出す
+## 2. Identify dependencies between functions
 
-1. 機能一覧と、各機能が読み書きする状態・レジスタ・メモリ・キュー・資源を列挙する。
-2. クロック、リセット、電源、モード、権限、割り込み、ソフトウェア操作との接点を加える。
-3. 機能を行・列にした相互作用表を作り、各組に「共有状態」「資源競合」「制御依存」「データ依存」「中断・復帰」などの関係を書く。
-4. 関係がある組ごとに、Aのみ、Bのみ、Aの後にB、Bの後にA、同時、処理途中への割り込みを検討する。必要なものを検証目標にする。
-5. 第三の機能やモードが優先順位・観測結果を変える組を、3機能以上の相互作用として追加する。
+1. Enumerate the function list and the states, registers, memories, queues, and resources that each function reads and writes.
+2. Add interfaces with clocks, resets, power, modes, permissions, interrupts, and software operations.
+3. Create an interaction matrix with functions as rows and columns, and write relationships such as 'shared state', 'resource contention', 'control dependency', 'data dependency', and 'interruption and recovery' for each pair.
+4. For each pair with a relationship, consider cases where only A occurs, only B occurs, A followed by B, B followed by A, simultaneous occurrence, and interruption during processing. Make necessary items verification objectives.
+5. Add pairs where a third function or mode changes priority or observation results as interactions involving three or more functions.
 
-「関係なし」とする組にも、構成と判断根拠を残します。たとえば別メモリを使っていても、共通のバスやリセットを持つなら、その接点は検証対象です。ソフトウェアや外部IPを含む接続まで確認し、IP境界で洗い出しを止めません。
+Retain the configuration and rationale for justification for pairs considered to have 'no relationship'. For example, even if separate memories are used, if they share a bus or reset, that interface is a verification target. Verify connections including software and external IPs, and do not stop the extraction at IP boundaries.
 
-## 3. 相互作用の要求を登録する
+## 3. Register interaction requirements
 
-既存の要求が組み合わせの規則まで定めていれば、その要求にクロス目標を追加します。新しい優先順位や復帰条件を確認する必要があれば、相互作用の要求にIDを付け、関係する単体要求と仕様の出典を結び付けます。同じ意味の要求を、機能の組ごとに重複して増やしません。
+If an existing requirement specifies combination rules, add a cross-goal to that requirement. If new priorities or recovery conditions need to be verified, assign an ID to the interaction requirement and link the relevant unit requirements and specification sources. Do not duplicate requirements with the same meaning for each feature set.
 
-少なくとも次を記録します。
+Record at least the following:
 
-- 関係する機能・要求IDと、共有する状態・資源。
-- 適用する構成・モードと、事前状態。
-- AとBの受理条件、発生順序、同時とみなす基準、観測する時間窓。
-- 優先順位、データ・状態・通知の結果、許容遅延、完了または中断後の条件。
-- 必須のクロス目標、刺激の方式、観測点、チェッカー、到達の記録。
-- 対象外・到達不能とする組の根拠、未解決の仕様課題、レビュー記録。
+- Relevant features, requirement IDs, and shared states and resources.
+- Applicable configurations and modes, and preconditions.
+- Acceptance conditions for A and B, occurrence order, criteria for considering them simultaneous, and the observation time window.
+- Priority, resulting data, state and notifications, allowed latency, and conditions after completion or interruption.
+- Mandatory cross-coverage targets, stimulus methods, observation points, checkers, and reachability records.
+- Rationale for excluded and unreachable combinations, unresolved specification issues, and review records.
 
-仕様が同時発生時の優先順位を決めていない場合、RTLの現状から期待値を決めず、仕様課題にします。外部から観測できる規則を合意してから、要求とチェックを承認します。
+If the specification does not define priority for simultaneous occurrences, do not determine expected values from the current RTL status; instead, treat them as specification issues. Agree on externally observable rules before approving requirements and checks.
 
-## 4. 組み合わせの増大を抑える
+## 4. Manage the number of combinations
 
-すべての信号値の直積を検証目標にすると、重要な関係が多数の項目に埋もれます。以下の順に、必要な組と粒度を決めます。
+If the verification target is the Cartesian product of all signal values, important relationships become buried among numerous items. Determine the necessary combinations and granularity in the following order.
 
-1. 各軸を、仕様上の振る舞いが変わる区分へ分ける。FIFOなら空・境界付近・中間・満杯、時間差なら直前・同時・直後などとする。
-2. 共有状態、優先順位、データ損失、デッドロック、復帰失敗に関係する組を必須にする。重要な境界はディレクテッドテストで狙う。
-3. 小さい重要領域は、定めた区分の全組を確認する。多い領域は、根拠を付けて代表値やt-wayの組み合わせ試験を使う。
-4. 高次の依存がある箇所は、その次数で確認する。A×B、B×C、A×Cの達成だけで、A×B×Cを確認済みにしない。
+1. Divide each axis into categories where the specified behavior changes. For FIFO, use empty, near-boundary, middle, and full; for time differences, use just before, simultaneous, and just after.
+2. Make combinations related to shared state, priority, data loss, deadlock, and recovery failure mandatory. Target important boundaries with directed tests.
+3. For small important areas, verify all combinations of the defined categories. For large areas, use representative values or t-way combination tests with justification.
+4. Verify locations with higher-order dependencies at that order. Do not mark A×B×C as verified based solely on the achievement of A×B, B×C, and A×C.
 
-pairwiseは2軸の組を覆う方式であり、3軸以上の相互作用や、事象の順序・時間差を自動で保証しません。採用する軸、区分、制約、組み合わせの次数と残るリスクを記録します。NISTの[組み合わせ試験](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software)と[事象列の試験](https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/combinatorial-methods-in-testing/event-sequence-testing)を参考にしています。ソフトウェアでの検出実績を、そのままLSIの完了保証へ読み替えることはしません。
+Pairwise covers two-axis combinations and does not automatically guarantee interactions of three or more axes, or the order and timing differences of events. Record the selected axes, partitions, constraints, interaction strength, and residual risks. Refer to NIST [Combination testing](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software) and [Testing event sequences](https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/combinatorial-methods-in-testing/event-sequence-testing). Do not directly translate software detection achievements into LSI completion guarantees.
 
-同値分割・直交表・可変次数、代表構成、リグレッション選択を組み合わせる場合の条件は、[検証規模の削減](verification-reduction.md)に従います。合法性制約に違反するケースを除外した後も、必要な合法の組が失われていないかを検査します。既存の必須目標を減らす場合は、代表との対応・根拠を付けて計画を改訂します。
+Follow [Reducing the verification space](verification-reduction.md) when combining equivalence partitioning, orthogonal arrays, variable strength, representative configurations, and regression selection. After excluding cases that violate legality constraints, verify that no necessary legal combinations have been lost. When reducing existing mandatory targets, revise the plan with mappings to representatives and supporting evidence.
 
-ランダムに組を選ぶ場合の制約・重み・seedの設計、未到達からの調整、失敗の再現は、[制約付きランダム検証](constrained-random-verification.md)で扱います。組を選ぶ方式を変えても、必須目標と期待値は承認なく変えません。
+Constraint, weight, and seed design for selecting random combinations, adjustment from unmet conditions, and failure reproduction are handled in [Constrained-random verification](constrained-random-verification.md). Even when changing the method for selecting combinations, mandatory goals and expected values must not be changed without approval.
 
-### 4.1 因子・水準・制約と必要な次数をモデルにする
+<a id="41-因子水準制約と必要な次数をモデルにする"></a>
 
-依存関係がある領域ごとに、設定値に加えて、DUTの事前状態、受理した操作、競合相手、時間関係、異常と復旧を因子へ分解します。因子の各区分を水準と呼び、要求ID、区分の理由、代表値・境界値、観測点を対応付けます。FIFOの満杯や未完了DMAなどの状態は、設定値を与えるだけでなく、その状態へ至る操作列と実観測を定義します。
+### 4.1 Model factors, levels, constraints, and required interaction strength
 
-| 因子の種類 | 水準の例 | 観測・区分の注意 |
+For each area with dependencies, decompose settings, DUT preconditions, accepted operations, competing parties, timing relationships, anomalies, and recovery into factors. A factor's categories are called levels. Map each level to its requirement ID, rationale, representative and boundary values, and observation points. For states such as FIFO full or incomplete DMA, define not only the setting values but also the operation sequences leading to those states and actual observations.
+
+| Types of factors | Examples of levels | Observation and classification precautions |
 | --- | --- | --- |
-| 設定・構成 | モード、許可・禁止、幅、転送長 | 必須構成を代表構成の結果で補完しない |
-| 事前状態 | FIFOの空・1要素・満杯直前・満杯、割り込み保留 | 最小構成で重なる区分は重複計上しない |
-| 操作・競合相手 | 読出し・書込み、CPUとDMA、イベントとW1C | 要求の提示と実際の受理を分ける |
-| 時間関係 | A→B、B→A、同じ受理エッジ、中断・反復 | 順序だけで間隔・同時性・反復を確認済みにしない |
-| 異常・復旧 | タイムアウト境界、リセット、復帰後の最初の処理 | 異常応答と、その後の状態・通知も判定する |
+| Settings and configuration | Mode, enable/disable, width, transfer length | Do not supplement mandatory configurations with results from representative configurations |
+| Preconditions | FIFO empty, one element, pre-full, full, pending interrupt | Do not double-count overlapping classifications in the minimal configuration |
+| Operation and contention target | Read/write, CPU and DMA, event and W1C | Separate request issuance from actual acceptance |
+| Timing relationships | A→B, B→A, same acceptance edge, interruption and iteration | Do not consider interval, concurrency, and iteration as verified based solely on order |
+| Error and recovery | Timeout boundary, reset, and first processing after resumption | Also judge the subsequent state and notification along with the error response |
 
-合法な2因子の組とは、残りの因子と必要な操作列を補えば、仕様・環境契約の条件を満たせる組です。仕様上の禁止操作は、エラー応答などを確認する別の異常系目標へ対応付けます。未実装、ツール未対応、未到達、仕様未確定は対象外と区別します。現在のRTLで到達しないという理由だけで、仕様上合法な目標を除外しません。フォーマル検証の到達不能も、初期状態・仮定・抽象化の範囲を確認して扱います。
+A valid two-factor combination is one that can satisfy the specification and environment contract conditions by supplementing the remaining factors and the required operation sequence. Map prohibited operations in the specification to other error-case objectives for checking error responses, etc. Distinguish unimplemented, unsupported, not yet reached, and awaiting specification from genuinely inapplicable items. Do not exclude legally valid targets in the specification solely because they are unreachable in the current RTL. Formal verification unreachability is handled by confirming the initial state, assumptions, and scope of abstraction.
 
-### 4.2 通常範囲・重点範囲・時間関係を分けて選ぶ
+### 4.2 Select normal range, focused range, and timing relationships separately.
 
-次は、モデルとリスクをレビューした領域で使う運用案です。2因子網羅を、LSI全体の一律のサインオフ基準にはしません。
+Next is the operational plan to use in areas reviewed for models and risks. Do not make two-factor coverage a uniform sign-off criterion for the entire LSI.
 
-| 範囲 | 選び方 | 保持する条件 |
+| Scope | Selection method | Conditions to retain |
 | --- | --- | --- |
-| 通常範囲 | 制約付きの2因子網羅を初期案とし、複数の水準対を同じケースで確認 | 適用範囲と次数の選定根拠をレビュー |
-| 重点範囲 | 指定した因子群を3因子・4因子以上へ上げ、必要なら全組合せ | データ損失、優先順位、権限、デッドロック、復旧、既知バグ、必須境界 |
-| 時間関係 | 状態遷移を伴うシナリオで、受理・順序・間隔・中断・反復を確認 | 同じシナリオ内の事象と判定の対応 |
+| Normal range | Use constrained two-factor coverage as the initial proposal, and verify multiple level pairs within the same test case. | Review the rationale for selecting the scope and order. |
+| Focus areas | Increase the specified factor groups to three-factor and four-factor or more, and use all combinations if necessary | Data loss, priority, permissions, deadlock, recovery, known bugs, mandatory boundaries |
+| Timing relationships | In scenarios involving state transitions, verify acceptance, order, intervals, interruptions, and iterations | Correspondence between events and determinations within the same scenario |
 
-因子群によって次数を変える方式を可変次数（variable strength）と呼びます。「W1C×イベント×マスク」「未完了DMA×バックプレッシャ×リセット」などは、必要な水準・期待動作を仕様から確定して重点群へ登録します。既存の必須クロスや不具合再現を、pairwise生成器の出力だけに置き換えません。NISTも[2因子だけで十分と仮定しない方針](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software/software-testing-methodology/dos-and-don-ts-of-testing)を示しています。
+A method that varies the strength by factor group is called variable strength. For priority groups such as W1C × event × mask and outstanding DMA × backpressure × reset, derive the required levels and expected behavior from the specification. Do not replace existing mandatory crosses and bug reproductions solely with the output of a pairwise generator. NIST also indicates [Policy of not assuming that two factors are sufficient](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software/software-testing-methodology/dos-and-don-ts-of-testing).
 
-何を必須にし、どこを代表化するか迷う場合は、[クロス条件の選定実例](cross-test-selection-walkthrough.md)を参照してください。判断の質問、2因子を満たす5行にも重要な4因子条件が抜ける例、重点追加後も残る合法な条件、未達と費用から追加を選ぶ手順を示しています。
+If you are unsure what to make mandatory and where to use representative cases, refer to [Examples of cross-condition selection](cross-test-selection-walkthrough.md). The walkthrough provides review questions, a five-row pairwise set that misses an important four-factor case, legal conditions still uncovered after adding priority cases, and a procedure for choosing additions by coverage gaps and cost.
 
-### 4.3 既存テストの充足状況から追加を選ぶ
+<a id="43-既存テストの充足状況から追加を選ぶ"></a>
+
+### 4.3 Selecting additions from the coverage status of existing tests
 
 ```mermaid
 flowchart TD
-  accTitle: 既存の証跡から未達の相互作用を補う
-  accDescr: モデルと必須目標を固定し、既存テストの実観測と判定を対応付け、未達に刺激を追加して結果とコストを再計測する。
-  S["仕様・要求・依存関係"] --> M["因子・水準・制約<br/>次数・時間関係"]
-  M --> H["必須クロス・境界<br/>既知バグを保持"]
-  M --> E["既存テストの到達<br/>観測と判定を照合"]
-  H --> P["未達への追加ケースを選択"]
+  accTitle: Supplementing unmet interactions from existing evidence
+  accDescr: Fix the model and mandatory goals, map existing test observations and judgments, add stimuli to unmet cases, and remeasure results and costs.
+  S["Specifications, requirements, and dependencies"] --> M["Factors, levels, and constraints<br/>Interaction strength and timing relationships"]
+  M --> H["Preserve mandatory crosses, boundary cases,<br/>and known bugs"]
+  M --> E["Compare what existing tests reach<br/>with what they observe and check"]
+  H --> P["Select additional cases for uncovered items"]
   E --> P
-  P --> R["DUTで観測・判定<br/>実行コストを記録"]
-  R --> G["未達・失敗・判定不能<br/>原因を分析"]
+  P --> R["Observe and check the DUT<br/>and record execution cost"]
+  R --> G["Analyze uncovered, failed,<br/>and inconclusive cases"]
   G --> P
 ```
 
-1. モデル・対象集合・重点目標と、その版を固定する。
-2. 既存のディレクテッドテスト、ランダム実行、モニター、SVA・スコアボードの証跡を目標へ対応付ける。同じ機能名が含まれるだけでは充足としない。
-3. 未達の組を列挙し、初期化・操作列・環境応答・観測点・判定を定めた追加候補を作る。
-4. 新たに確認できる目標と実行コストから追加順を選び、実行後の観測・合否で再計測する。
+1. Fix the model, target set, key objectives, and their versions.
+2. Map evidence from existing directed tests, random executions, monitors, SVA, and scoreboards to objectives. Inclusion of the same function name alone does not constitute satisfaction.
+3. Enumerate uncovered pairs and create additional candidates with defined initialization, operation sequences, environment responses, observation points, and judgments.
+4. Select the addition order from newly verifiable goals and execution costs, and re-measure based on post-execution observations and pass/fail results.
 
-重み付けやgreedy法は追加順の選択に使い、必須目標の削除や最小ケース数の保証には使いません。既存テストの組合せ網羅を後から測る考え方は[NIST IR 7878](https://csrc.nist.gov/pubs/ir/7878/final)も扱っています。モデルと証跡の対応、未達、コストの比較は[記録の雛形](../templates/interaction-coverage-plan.md)へ残します。
+Weighting and greedy selection determine which case to add next. All mandatory goals remain in scope, and the chosen suite is not guaranteed to have the smallest possible number of cases. [NIST IR 7878](https://csrc.nist.gov/pubs/ir/7878/final) also discusses how to measure the combinatorial coverage of an existing test suite. Use [Record template](../templates/interaction-coverage-plan.md) to record model-to-evidence mappings, gaps, and cost comparisons.
 
-## 5. 同時・順序・中断を実際に起こす
+## 5. Exercise concurrency, ordering, and interruption
 
-- **同時**：同じDUTクロックの受理エッジ、同じトランザクションの処理期間など、基準を決める。並列のテストを起動した時刻だけで判断しない。
-- **順序**：A→BとB→Aを分ける。必要なら間隔も分け、事象が間に入る場合や、設定が有効になる境界を確認する。
-- **中断**：未受理、受理済み・未完了、完了直後などの各段階でリセットや電源遷移を入れる。キャンセル・保持・再開と、その後の正常動作を確認する。
-- **負荷と競合**：競合する相手を継続して動かし、データの欠落・重複・順序と、規定された進行条件を確認する。公平性や応答時間を仮定する場合は、その根拠も記録する。
+- **Simultaneous**: Establish criteria such as the same DUT clock acceptance edge and the same transaction processing period. Do not judge based solely on the time when parallel tests were started.
+- **Order**: Separate A→B and B→A. If necessary, also separate intervals, and verify cases where events intervene and boundaries where settings become effective.
+- **Interruption**: Insert resets or power transitions at each stage such as unaccepted, accepted but incomplete, and immediately after completion. Verify cancellation, hold, and resume, and subsequent normal operation.
+- **Load and contention**: Continuously drive the competing counterpart, and verify data loss, duplication, order, and specified progression conditions. When assuming fairness or response time, also record the basis for those assumptions.
 
-複数クロック間では、どちらのドメインで受理を定義するか、同期による遅延をどこまで許すかを決めます。シミュレーション上の同じ時刻というだけでは、同じ受理条件とは扱いません。
+For interactions between multiple clocks, determine which domain defines acceptance and how much delay due to synchronization is permitted. Events at the same simulation time are not treated as satisfying the same acceptance condition.
 
-## 6. 到達と正しさを対にして記録する
+## 6. Record coverage and correctness together
 
-クロス目標ごとに、必要な相互作用が起きた証拠と、その結果を判定した証拠を保持します。Aのテストが成功した実行と、Bのテストが成功した別の実行を足して、AとBの競合を検証したことにはしません。
+For each cross-coverage target, retain evidence that the required interaction occurred and evidence of the judgment of its result. Summing an execution where test A succeeded and a separate execution where test B succeeded does not constitute verification of a conflict between A and B.
 
-同じシナリオ・構成の観測から、次の情報を関連付けます。
+From observations of the same scenario and configuration, associate the following information.
 
-- ケースID・実行ID、関連するトランザクションID、クロック・サイクル番号。
-- 相互作用の前の状態、AとBの実際の受理、順序・時間差・重なった期間。
-- 状態更新後のデータ・状態・通知と、必要な復帰・進行の結果。
-- 到達したクロス目標と、対応する比較・アサーションの実行数・合否。
+- Case ID, execution ID, related transaction ID, and clock cycle number.
+- The state prior to the interaction, the actual acceptance of A and B, and the order, time difference, and overlapping period.
+- Data, state, and notifications after state updates, along with the required results for recovery and progression.
+- Reached cross-coverage targets, and the execution counts and pass/fail results of corresponding comparisons and assertions.
 
-UVMでは、複数エージェントを仮想シーケンスなどで協調させ、モニターの観測を相関させるコレクターとスコアボードを用意します。瞬時の属性はcovergroupのcrossで、順序や時間差は観測履歴やSVAのシーケンス・cover propertyなどで確認します。異なるモニターの古い値を寄せ集めてクロスを成立させないよう、同じケースの情報がそろった時点でサンプリングします。実装上の接続は[UVM資料の8節](uvm-verification.md#8-機能間のクロスをuvmで実装する)に示します。
+In UVM, coordinate agents with virtual sequences or equivalent mechanisms. Use a collector and scoreboard to correlate monitor observations. Instantaneous attributes are covered using covergroup cross; order and time differences are verified using observation history, SVA sequences, and cover properties. Sampling occurs when information for the same case is complete, to prevent forming crosses by aggregating stale values from different monitors. Implementation connections are shown in [Section 8 of the UVM documentation](uvm-verification.md#8-implement-cross-coverage-between-functions-in-uvm).
 
-covergroupのbin・crossの粒度、収集、インスタンスごとの内訳と集計は、[機能網羅の手順](functional-coverage.md)に従います。
+The granularity, collection, per-instance breakdown, and aggregation of covergroup bins and crosses follow [Functional coverage procedure](functional-coverage.md).
 
-### 6.1 計画上の充足・観測した到達・判定付きの合格を分ける
+<a id="61-計画上の充足観測した到達判定付きの合格を分ける"></a>
 
-同じ版のモデルについて、次数・因子群・構成・インスタンスごとに対象集合を定め、次の3つを分けます。分子は目標IDで重複を除いた数、分母はその区分の適用目標数です。必要ヒット数を定めた目標は、到達・判定付きの合格のそれぞれで回数条件も確認します。
+### 6.1 Distinguish planned coverage, observed hits, and passes with checked results
 
-| 指標 | 分子へ数える条件 |
+For each model revision, define the target set by interaction strength, factor group, configuration, and instance. Track the following three metrics separately. Count each target ID once in the numerator. The denominator is the number of applicable targets in that category. If a target requires several hits, check the threshold for both observed hits and hits with passing checks.
+
+| Metric | Conditions counted toward the numerator |
 | --- | --- |
-| 計画上の充足率 | 選んだケースと操作列が、その目標を成立させる計画になっている |
-| 観測した到達率 | DUTの受理・事前状態・時間関係から到達を実際に確認した |
-| 判定付きの合格率 | 到達した同じケースで、対応するチェッカーが有効に動作し、必要な判定を完了して合格した |
+| Planned coverage rate | The selected case and operation sequence are planned to satisfy the target |
+| Observed reachability rate | Reachability was actually confirmed from the DUT acceptance, preconditions, and timing relationships |
+| Fraction of targets with passing checks | With the same case that achieved reachability, the corresponding checker operated correctly, completed the required verdicts, and passed |
 
-たとえば100目標すべてに到達し、2目標で結果が誤り、残り98目標で有効なチェックが合格した場合、到達率は100/100、判定付きの合格率は98/100です。失敗した2目標を分母から外しません。計画段階の100%を、DUTでの到達や検証完了として報告しません。対象集合が未定義、または0件なら件数と理由を示し、検証済み100%にはしません。
+For example, if all 100 targets are reached, results are incorrect for 2 targets, and valid checks pass for the remaining 98 targets, the reach rate is 100/100 and the pass rate with judgment is 98/100. Do not exclude the 2 failed targets from the denominator. Do not report 100% at the planning stage as reached in the DUT or verification completion. If the target set is undefined or contains zero items, show the count and reason, and do not mark it as 100% verified.
 
-ログ欠落、異常終了、チェッカーの無効化、前件が成立しないSVA、未完了の照合、古い入力への証跡は合格に数えません。同じ目標の別実行で失敗もある場合は失敗を残し、成功で相殺しません。未到達・失敗・判定不能・未実行・未確定、対象外とその根拠を別に記録します。
+Do not count log loss, abnormal termination, checker disablement, SVA where the antecedent does not hold, incomplete cross-checking, or evidence for stale inputs as passes. If there are failures in other executions of the same target, retain the failure and do not offset it with success. Record unreached, failed, inconclusive, unexecuted, and undecided items separately, together with inapplicable items and their rationale.
 
-複数の通常ケースの到達集合は、同じモデル版と適用条件の下で集約できます。ただし、一つの競合・順序に必要な事象と判定は同じシナリオで結び付け、異なる実行からAとBを持ち寄りません。2因子、重点の高次クロス、時間関係、必須構成・インスタンスを別に表示し、平均値や和集合で未達を隠さないようにします。
+Reach sets for multiple normal cases can be aggregated under the same model version and applicable conditions. However, events and judgments required for a single race condition or ordering must be linked within the same scenario; do not bring A and B from different executions. Display two-factor, high-order cross, timing, mandatory components, and instances separately; do not hide unmet items with averages or unions.
 
-## 7. 例：イベント発生とW1Cクリアの競合
+<a id="7-例イベント発生とw1cクリアの競合"></a>
 
-以下は架空の割り込みIPの計画例です。W1C全般の優先順位を定めるものではありません。例の仕様では、次を明記したと仮定します。
+## 7. Example: Conflict between event occurrence and W1C clear
 
-- イベントを受理するとstickyな`PEND`を1にする。
-- ソフトウェアのW1C書き込みを受理すると`PEND`を0にする。
-- 同じクロックエッジでイベントとW1Cを受理した場合は、イベントのセットを優先する。
-- `IRQ_EN`はPENDの更新に影響せず、状態更新後の`IRQ`は`PEND && IRQ_EN`とする。
+The following is a hypothetical plan for an interrupt IP. This priority rule is specific to the example. Other W1C registers may use a different rule. The example specification assumes the following.
 
-単体の「イベントでセット」と「W1Cでクリア」が合格しても、同時発生の優先順位を誤る実装は残り得ます。そこで、相互作用の要求`IRQ-PEND-EVENT-W1C-PRIORITY`と、そのクロス目標を登録します。
+- Upon accepting an event, set the `PEND` to 1.
+- Upon accepting a software W1C write, set the `PEND` to 0.
+- If an event and W1C are accepted on the same clock edge, prioritize the event set.
+- `IRQ_EN` does not affect PEND updates; `IRQ` after state updates is `PEND && IRQ_EN`.
 
-**1回の状態更新で確認する規則**
+Even if standalone "set by event" and "clear by W1C" pass, implementations that misprioritize simultaneous occurrences may remain. Register the interaction requirement `IRQ-PEND-EVENT-W1C-PRIORITY` and its cross-coverage target.
+
+**Rules to verify in a single state update**
 
 ```mermaid
 stateDiagram-v2
-  accTitle: セット優先の割り込み保留状態
-  accDescr: イベントはPENDをセットし、イベントなしのクリアはPENDをクリアする。リセットを除いた1回の更新規則。
+  accTitle: Interrupt pending state with set taking priority over clear
+  accDescr: Events set PEND, clears without events clear PEND. A single update rule excluding reset.
   state "PEND = 0" as P0
   state "PEND = 1" as P1
-  P0 --> P1: event = 1（clearの有無を問わない）
+  P0 --> P1: event = 1 (regardless of clear presence)
   P0 --> P0: event = 0
-  P1 --> P0: event = 0 かつ clear = 1
-  P1 --> P1: event = 1 または clear = 0
+  P1 --> P0: event = 0 and clear = 1
+  P1 --> P1: event = 1 or clear = 0
 ```
 
-図はリセットのない期間の更新規則です。IRQ_ENはPENDの遷移条件に入らず、出力`IRQ = PEND && IRQ_EN`を別に判定します。以下の12目標では、この規則を複数エッジにわたって確認します。
+The figure shows the update rules for the period without reset. IRQ_EN does not enter the transition condition for PEND, and the output `IRQ = PEND && IRQ_EN` is evaluated separately. The following 12 targets verify this rule across multiple edges.
 
-W1Cが受理されるエッジを0、唯一のイベントが受理されるエッジを-1・0・+1とし、次を必須にします。初期PENDはエッジ-1の直前の値です。IRQ_ENは観測期間中一定とし、リセット・別のイベント・別の書き込みは入れません。
+Take the W1C acceptance edge as edge 0. Place the single event at edge −1, 0, or +1 in separate cases, and require the following combinations. The initial PEND value is the value immediately before edge -1. IRQ_EN is kept constant during the observation period; no reset, other events, or other writes are included.
 
-| 軸 | 区分 |
+| Axis | Category |
 | --- | --- |
-| 初期PEND | 0、1 |
-| イベントの受理エッジ | -1（直前）、0（同時）、+1（直後） |
-| IRQ_EN | 0、1 |
+| Initial PEND | 0, 1 |
+| Event acceptance edge | -1 (immediately before), 0 (simultaneous), +1 (immediately after) |
+| IRQ_EN | 0, 1 |
 
-この例では全組が適用可能と仮定し、`2 × 3 × 2 = 12`目標です。イベントのないW1C、W1Cのないイベントなどの単体・対照テストも別に残します。
+In this example, assuming all combinations are applicable, `2 × 3 × 2 = 12` is the goal. Unit and control tests such as W1C without events and events without W1C are also retained separately.
 
-期待値は次のとおりです。PENDはbindしたアサーションなどで各エッジの状態更新後に確認し、読み出しでも最終状態を確認します。IRQも各観測点で期待するPENDとIRQ_ENから判定します。IRQ_EN=0でIRQが0のままでも、PENDの検査を省略しません。
+The expected values are as follows. Verify the state update at each edge using bound assertions, etc., and also verify the final state upon reading. IRQ is determined from the expected PEND and IRQ_EN at each observation point. Even if IRQ remains 0 with IRQ_EN=0, the check of PEND is not omitted.
 
-クロック付きSVAで同じエッジのNBA更新を確認する場合は、次のサンプリング時点で更新結果を確認するなど、観測時点を合わせます。具体的なassertと、競合への到達・完了を記録するcoverは、[SVAのチェッカー例](sva-verification.md#5-例イベントとw1cの優先順位)に示しています。
+When confirming NBA updates at the same edge with clocked SVA, align the observation timing, such as checking the update result at the next sampling point. Specific assert and cover statements that record reaching and completing a race condition are shown in [SVA checker example](sva-verification.md#5-example-of-event-and-w1c-priority).
 
-| イベントの受理エッジ | エッジ0の更新後のPEND | エッジ+1の更新後のPEND |
+| Event acceptance edge | PEND after the update at edge 0 | PEND after the update at edge +1 |
 | --- | --- | --- |
 | -1 | 0 | 0 |
 | 0 | 1 | 1 |
 | +1 | 0 | 1 |
 
-計画の記録例です。現行の照合キットには、この形式の自動計測機能はありません。
+Example of a plan record. The current matching kit does not have automatic measurement functionality for this format.
 
 ```json
 {
@@ -218,62 +228,62 @@ W1Cが受理されるエッジを0、唯一のイベントが受理されるエ�
 }
 ```
 
-同時発生時にクリアを優先する変異、IRQ_ENでイベントの保存まで止める変異などを入れ、意図したチェックで検出できるかも確かめます。
+Introduce mutations that give clear priority during a conflict or suppress event capture when IRQ_EN is disabled. Verify that the intended check detects each one.
 
-### 同じ状態への操作を一緒に照合する
+### Correlate operations on the same state
 
-イベントとW1Cが同じPENDINGを更新する例では、両操作の受理を同じケースとして観測してから結果を比較します。
+In examples where events and W1C update the same PENDING, observe the acceptance of both operations as the same case and then compare the results.
 
 ```mermaid
 flowchart TD
-  accTitle: 同じ状態への操作を一緒に照合する
-  accDescr: イベントとW1Cが同じPENDINGを更新する例では、両操作の受理を同じケースとして観測してから結果を比較します。
-  E["受理されたイベント"] --> C["同じケース・同じ更新エッジを特定"]
-  W["受理されたW1Cクリア"] --> C
-  C --> M["仕様の競合優先順位で期待値を計算"]
-  C --> B["イベント×クリアの到達を記録"]
-  M --> S["PENDINGと通知結果を比較"]
-  B --> R["到達と比較結果を対応付ける"]
+  accTitle: Correlate operations on the same state
+  accDescr: In examples where events and W1C update the same PENDING, observe the acceptance of both operations as the same case and then compare the results.
+  E["Accepted events"] --> C["Identify the same case and the same update edge."]
+  W["Accepted W1C clear"] --> C
+  C --> M["Calculate the expected result using the conflict priority in the specification"]
+  C --> B["Record reachability of event and clear"]
+  M --> S["Compare both PENDING and the notification against their expected values"]
+  B --> R["Map reachability and comparison results"]
   S --> R
 ```
 
-別々の試験でイベントとクリアを各1回見ただけでは、競合のクロスを確認したことにしません。
+Seeing event and clear once each in separate tests does not count as having verified cross-combination coverage.
 
 
-## 8. 完了条件と見直し
+## 8. Completion criteria and review
 
-相互作用の表と、承認したクロス目標の集合を版管理します。必須の各目標で、相互作用への到達と結果の判定がそろい、適用する必須構成のすべてで合格したことを確認します。要求の合格、クロス目標への到達、クロス目標の合格を別々に集計します。
+Version-control the interaction table and the set of approved cross-combination targets. For each mandatory target, verify that both reachability to the interaction and result determination are complete, and that it has passed for all mandatory configurations to be applied. Aggregate pass status of requirements, reachability of cross-combination targets, and pass status of cross-combination targets separately.
 
-判定はケースの終了まで追い、後から必要な応答が失われた場合や、タイムアウト・実行エラーで観測期間を完了しなかった場合は、途中の到達だけで合格にしません。
+Do not pass based on intermediate reachability alone; trace the judgment to the end of the case, and if a required response is lost later, or the observation period is not completed due to a timeout or execution error, do not pass.
 
-たとえば12目標のうち12件へ到達しても、1件で優先順位の判定が失敗したら、到達率は12/12、目標の合格率は11/12で、相互作用の要求は未達です。単体テストの合格で補いません。
+For example, even if 12 out of 12 targets are reached, if the priority judgment fails for one item, the reach rate is 12/12, the target pass rate is 11/12, and the interaction requirement is unmet. A passing unit test cannot offset that failed interaction.
 
-対象外・到達不能は、仕様や構成から根拠を確認して承認します。ランダム試験で未到達だっただけの目標、制約が強すぎて起きない目標を、`ignore_bins`などで集計から消しません。禁止された組み合わせは、その禁止を検出する検査と関連付け、`illegal_bins`の宣言だけを合否判定の代わりにしません。
+Verify the basis from the specification or configuration and approve exclusions and unreachable items. Keep targets that random tests have yet to reach, or overly restrictive constraints have prevented, visible in the totals. Do not discard them through `ignore_bins` or similar mechanisms. Associate prohibited combinations with checks that detect those prohibitions; do not use only the `illegal_bins` declaration as a substitute for pass/fail judgment.
 
-複数実行を集計する場合は、目標ごとの元の実行IDと、要求・入力・構成の整合を保ちます。その集計を1回の全件リグレッションと呼びません。複数チェックのAND集合を使う場合は、一般化した手順書の11節の規則にも従います。
+When aggregating multiple executions, maintain consistency among the original execution IDs per target, requirements, inputs, and configurations. Do not call that aggregation a single full regression. When using the AND set of multiple checks, also follow the rules in Section 11 of the generalized procedure.
 
-機能・構成・共有資源・優先順位・リセット条件が変わったら、単体要求だけでなく相互作用表と除外判断も見直します。新機能を加えた際は、既存機能との組み合わせと、関連する3機能以上の目標を再評価します。結果と残件は[サインオフ記録](../templates/signoff-record.md)へ反映します。
+When functions, configurations, shared resources, priorities, or reset conditions change, review not only individual requirements but also the interaction table and exclusion judgments. When adding new features, re-evaluate combinations with existing features and targets involving three or more related features. Reflect results and outstanding items in [Sign-off record](../templates/signoff-record.md).
 
-### APBと割り込みの結合例で比較する計画と実行例
+### Comparison plan and run for APB and interrupt integration
 
-[提案書の試行計画](../feature-interaction-coverage-proposal.md#7-最初の試行apbと割り込みの結合例)を、既存の[APB＋割り込み](../../examples/local-apb-irq/README.md)へ適用した[ローカルの比較例](../../examples/local-apb-irq-coverage/README.md)を用意しました。通常RTL・合格基準・必須構成を維持し、モデルと証跡を対応付けます。2因子96・重点32・時間関係48目標と元のカタログを別に測り、既存ケースを保持して追加を選び、再実行で目標・6種類の誤実装の検出・コストを比較します。教材での確認と製品の採用判断は区別します。
+Prepared [Local comparison example](../../examples/local-apb-irq-coverage/README.md) by applying [Trial plan in the proposal](../feature-interaction-coverage-proposal.md#7-first-attempt-apb-and-interrupt-combination-example) to existing [APB and interrupts](../../examples/local-apb-irq/README.md). Maintain normal RTL, pass criteria, and mandatory configurations, and map models to evidence. Measure the two-factor 96, focused 32, and timing 48 targets separately from the original catalog, retain existing cases, select additions, and re-run to compare targets, detection of six types of misimplementations, and cost. Distinguish between verification in training materials and adoption decisions for the product.
 
-既存の32クロスは、4要因×マスク2状態×クリア2状態×イベント2状態です。対象ビットの事前PENDINGが1で、有効なW1C転送が完了した場合に記録します。この前提と、待ち0／1／3の構成別判定を維持します。wait=0の44目標、wait=1／3の45目標を減らす計画ではなく、本文7節の12目標とも合算しません。
+The existing 32 crosses comprise 4 interrupt sources × 2 mask states × 2 clear states × 2 event states. Record when the pre-PENDING of the target bit is 1 and a valid W1C transfer has completed. Maintain this premise and the per-configuration judgment for wait 0/1/3. Do not plan to reduce the 44 targets for wait=0 and the 45 targets for wait=1/3, nor aggregate them with the 12 targets in Section 7 of the main text.
 
-W1Cとイベントの同時受理は、PCLKでのAPB完了・書込先・データ・イベントを対応付け、更新後のPENDINGとIRQを独立モデルで判定します。要求の提示やSETUP・待ち中の値だけを受理として数えず、他要因のIRQが誤りを隠さないようPENDINGも比較します。事前PENDING=0を対象とする新目標などは、既存32クロスの登録済み目標と区別してレビューします。
+For simultaneous acceptance of W1C and events, map PCLK APB completion, write destination, data, and events, and determine the updated PENDING and IRQ using an independent model. Count only accepted transfers. A request merely presented in SETUP or during a wait is insufficient. Compare PENDING as well as IRQ so another interrupt source cannot hide an error. New targets such as pre-PENDING=0 are reviewed separately from the 32 existing cross-registered targets.
 
-比較では、モデル、既存テストとの対応、未達と追加候補、元の方式と提案方式の実測、既知バグ・代表変異の検出結果を保存します。実行数・RTLクロック数、CPU時間・壁時計時間、ライセンス使用量、計測メモリ、準備・解析の負担を分け、必須目標と検出力を維持した条件で採用を判断します。削減率は事前に保証しません。
+Record the model, its mapping to existing tests, unhit targets and candidate additions, measurements for the original and proposed methods, and which known bugs and representative mutants each method detected. Execution count, RTL clock count, CPU time, wall-clock time, license usage, measured memory, and the burden of preparation and analysis are separated, and adoption is decided under conditions that maintain mandatory targets and detection capability. The reduction rate is not guaranteed in advance.
 
-## 9. 参考にした一次資料
+## 9. Primary sources
 
-- [Accellera UVM 1.2 User's Guide](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf)：4.7節の仮想シーケンスと、4.10節の明示的な機能カバレッジを参考にしました。
-- [NISTの組み合わせ試験](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software)と[事象列の試験](https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/combinatorial-methods-in-testing/event-sequence-testing)：値の組み合わせと、順序を含む目標の選び方を参考にしました。この資料の相互作用表・完了条件・割り込みIPの例は、本リポジトリで定めた運用案です。
+- [Accellera UVM 1.2 User's Guide](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf): Referenced the virtual sequence in Section 4.7 and the explicit functional coverage in Section 4.10.
+- [NIST combinatorial testing](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software) and [Testing event sequences](https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/combinatorial-methods-in-testing/event-sequence-testing): Referenced the selection of value combinations and targets including order. The interaction table, completion conditions, and interrupt IP examples in this document are operational plans established in this repository.
 
-## 実行できる結合検証例
+## Executable combined verification examples
 
-[APBと割り込みの結合検証](../../examples/local-apb-irq/README.md)では、既存のAPBレジスタ回路を使い、マスク中のイベント保持、W1Cとイベントの競合、マスク更新との同時動作、複数要因のクリア、待ち・エラー・リセットを実行します。4要因×マスク×クリア×イベントの32クロスを含む目標を、待ち時間0／1／3の各構成で独立に判定します。本文の計画例にある12目標とは別に、この回路の仕様に合わせて定義した目標です。
+The [APB and interrupt integration verification](../../examples/local-apb-irq/README.md) uses the existing APB register circuit to exercise pending events while masked, W1C/event contention, concurrent mask updates, clearing multiple sources, waits, errors, and resets. For each wait configuration (0/1/3), evaluate the targets independently, including the 32 crosses of 4 interrupt sources × mask × clear × event. These are goals defined according to the specifications of this circuit, separate from the 12 goals in the example plan in the main text.
 
 
-[APB・UART・割り込みの結合検証](../../examples/local-apb-uart/README.md)では、イベント入力の代わりに既存UARTの実際の送受信完了・パリティ／フレーミングエラーを使います。APBからの送信データ、受信データの読出し、マスク・W1C・IRQを一つの実行で照合します。W1Cと実イベント、MASK更新と実イベント、RXDATA読出しと新規受信の競合を起こし、待ち状態3種類×フレーム形式3種類の9構成を判定します。本文の計画例とは独立した説明用レジスタ仕様で、CPUや実ファームウェアは実行しません。
+In [APB, UART, and interrupt integration verification](../../examples/local-apb-uart/README.md), use actual UART transmission/reception completion and parity/framing errors instead of event inputs. Cross-check APB transmission data, reception data readout, mask, W1C, and IRQ in a single execution. Cause contention between W1C and actual events, MASK updates and actual events, and RXDATA readout and new reception, and evaluate 9 configurations of 3 wait states × 3 frame formats. The exercise uses a teaching register specification independent of the plan above. No CPU or actual firmware runs in this example.
 
-[DMAリングの所有権](../../examples/local-dma-ownership/README.md)では、ホストの公開・処理・完了返却・回収の前後関係を検査します。[メモリ⇄Stream DMA](../../examples/local-stream-dma/README.md)では、長さ・有効バイト・パケット終端と、メモリエラー・受信待ちの組合せを照合します。各単体の成功だけで結合経路を合格にしません。
+In [DMA ring ownership](../../examples/local-dma-ownership/README.md), the ordering of host publication, processing, completion return, and collection is checked. In [Memory-to-stream and stream-to-memory DMA](../../examples/local-stream-dma/README.md), length, valid bytes, packet termination, and combinations of memory errors and reception waits are cross-checked. A passing integrated path requires evidence beyond the individual unit-test passes.

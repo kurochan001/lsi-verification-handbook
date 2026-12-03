@@ -1,88 +1,90 @@
-# AXI4-Liteの独立チャネル・WSTRB・応答保持を検証する
+# AXI4-Lite independent channels, WSTRB, and response stability
 
-32ビットのAXI4-Liteレジスタ回路を、独立した参照モデルで検証するローカル教材です。AWとWの到着順序、全16通りのWSTRB、B／Rのバックプレッシャー、読書きの同時動作、未完了要求のリセットを確認します。応答生成の追加遅延0／2の2構成で動きます。
+[日本語](README.ja.md)
 
-対象は**AXI4-Lite**です。AXI4の複数ビートバースト、ID、アウトオブオーダー、排他アクセス、AXI4-Streamは含みません。Liteでも複数未完了転送を扱えますが、この回路は方向ごとに1件へ受付を制限し、読みと書きは並行して処理します。
+This is a local tutorial that verifies a 32-bit AXI4-Lite register circuit using an independent reference model. Verify the arrival order of AW and W, all 16 combinations of WSTRB, backpressure on B/R, simultaneous read and write operations, and reset of uncompleted requests. It operates with two configurations of additional response generation delay: 0 and 2.
 
-## AWとWの独立受付と応答保持
+The design under test is the **AXI4-Lite**. It does not include AXI4 multi-beat bursts, ID, out-of-order execution, exclusive access, or AXI4-Stream. Although Lite can handle multiple uncompleted transfers, this circuit limits acceptance to one per direction and processes reads and writes concurrently.
 
-AWとWがそろってから更新し、読出しはAR受理時の値を保存して、BとRを別々に保持します。
+## Independent acceptance of AW and W, and holding of responses
+
+Updates only when both AW and W are present, saves the value at AR acceptance for reads, and holds B and R separately.
 
 ```mermaid
 flowchart LR
-  accTitle: AWとWの独立受付と応答保持
-  accDescr: AWとWがそろってから更新し、読出しはAR受理時の値を保存して、BとRを別々に保持します。
-  A["AW"] --> H["書込みアドレスを保持"] --> J["両方そろって書込み更新"]
-  W["W"] --> K["データ・WSTRBを保持"] --> J
-  J --> B["BVALID：BREADYまで保持"]
-  R["AR"] --> S["受付時の値を保存"] --> D["RVALID：RREADYまで保持"]
+  accTitle: Independent acceptance of AW and W, and holding of responses
+  accDescr: Updates only when both AW and W are present, saves the value at AR acceptance for reads, and holds B and R separately.
+  A["AW"] --> H["Holds the write address"] --> J["Write update when both are present"]
+  W["W"] --> K["Hold data and WSTRB"] --> J
+  J --> B["Hold BVALID until BREADY"]
+  R["AR"] --> S["Save the value at acceptance"] --> D["Hold RVALID until RREADY"]
 ```
 
-この教材は方向ごとに未完了1件まで受け付けます。同じエッジの読書きでは、ARが更新前の値を保存します。
+This material accepts up to one incomplete request per direction. For reads and writes on the same edge, AR saves the value before update.
 
-## 1. レジスタとインターフェース
+## 1. Register and interface
 
-8ビットのバイトアドレスを使い、4バイト境界のアドレスだけを受け付けます。
+Uses an 8-bit byte address and accepts only addresses aligned to 4-byte boundaries.
 
-| アドレス | 属性 | 内容 |
+| Address | Attributes | Description |
 | --- | --- | --- |
-| 0x00、0x04、0x08、0x0C | R/W | 初期値0の32ビットレジスタ4個 |
+| 0x00, 0x04, 0x08, 0x0C | R/W | Four 32-bit registers with an initial value of 0 |
 | 0x10 | R/O | ID 0x4158494C |
-| その他・非整列アドレス | エラー | 読出し値0、応答SLVERR |
+| Other / unaligned addresses | Error | Read data 0, response SLVERR |
 
-正常な読書きはOKAY=0、未定義・非整列アドレスとIDへの書込みはSLVERR=2を返し、書込みを反映しません。DECERRを生成するインターコネクトは置きません。AWPROT／ARPROTは入力に持ちますが、アクセス権の判定には使いません。
+Valid reads and writes return OKAY=0. Accesses to undefined or unaligned addresses and writes to the ID register return SLVERR=2. A rejected write has no effect. Does not include an interconnect that generates DECERR. Has AWPROT/ARPROT inputs but does not use them for access permission checks.
 
-WSTRBの各ビットは対応するWDATAの8ビットレーンだけを更新します。全16通りをサポートし、正常アドレスでWSTRB=0なら値を変えずOKAYを返します。IDへの書込みはWSTRB=0でもSLVERRとする独自方針です。
+Each bit of WSTRB updates only the corresponding 8-bit lane of WDATA. Supports all 16 combinations; if WSTRB=0 for a valid address, returns OKAY without changing the value. Writing to ID is treated as SLVERR even when WSTRB=0, per our own policy.
 
-## 2. 5チャネルと受付・応答のタイミング
+## 2. 5 Channels and Acceptance/Response Timing
 
-各チャネルはVALIDとREADYが両方1の立上りで転送します。AW先行、W先行、同時のどれでも受理でき、先に受けた内容を保持します。片方だけでBVALIDを生成しません。書込み処理が始まってからB応答を受け取るまでは、次のAW／Wを受け付けません。読みも、ARを受けてからR応答を受け取るまでは次のARを受け付けません。
+A transfer occurs on each channel at a rising edge when VALID and READY are both 1. It accepts AW-first, W-first, or simultaneous, and holds the content received first. It does not generate BVALID with only one channel. After write processing begins, it does not accept the next AW/W until the B response is received. For reads, it does not accept the next AR until the R response is received after receiving AR.
 
-両方の書込み要求を最後に受けたエッジをTとすると、レジスタ更新とBVALIDの生成は**T＋1＋RESP_DELAY**のエッジです。読出しはAR受理のエッジをTとして、T＋1＋RESP_DELAYでRVALIDを生成します。この正確な遅延と受付能力は教材の設計方針で、AXI4-Lite一般の必須サイクル数ではありません。
+Let T be the edge at which the second of the two write-channel requests is accepted. The register update and assertion of BVALID occur at edge **T＋1＋RESP_DELAY**. Reads generate RVALID at T + 1 + RESP_DELAY, where T is the edge of AR acceptance. The exact latency and acceptance rate are design choices for this example. AXI4-Lite does not require these cycle counts.
 
-BREADY／RREADYが0でも、応答の準備ができればVALIDを出します。応答を受け取るまでVALIDと応答内容を保持し、BREADY／RREADYを待ってからVALIDを出す動作にはしません。VALID=0のチャネルのデータ値は比較対象外です。
+VALID is asserted when the response is ready, even if BREADY/RREADY is 0. VALID and response content are held until the response is received; the design does not wait for BREADY/RREADY before asserting VALID. Data values for channels with VALID=0 are excluded from comparison.
 
-読出し値は**AR受理時に保存**します。同じエッジに書込みが完了した場合は更新前の値を返し、その後に同じレジスタが更新されても保留中のRDATAは変えません。これはこのレジスタ回路の競合仕様であり、独立した読み書きにAXI一般の順序保証があるという意味ではありません。
+The read value is **Saved at AR acceptance**. If a write completes on the same edge, the value before the update is returned; even if the same register is updated afterward, the pending RDATA is not changed. This is the conflict specification for this register circuit and does not mean that general AXI ordering guarantees apply to independent reads and writes.
 
-アクティブLowの非同期リセットで、レジスタ、片方だけ受けたAW／W、B／Rの応答をクリアします。検証では要求側もリセットに合わせてVALIDを下げ、解除後に新しい要求を発行します。
+An active-low asynchronous reset clears the registers, any partially accepted AW/W pair, and pending B/R responses. In verification, the requester lowers VALID in sync with the reset and issues a new request after deassertion.
 
-基本的なチャネルとハンドシェイクは[Arm IHI 0022E](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c)のA3章・B1章を参照しています。レジスタ・エラー方針、全WSTRB対応、読出しスナップショットと固定遅延は、この教材で選んだ仕様です。
+The basic channels and handshakes refer to [Arm IHI 0022E](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c) Chapter A3 and Chapter B1. The register error policy, full WSTRB support, read snapshots, and fixed latency are specifications chosen for this material.
 
-## 3. 独立した期待値と検査
+## 3. Independent expected values and checks
 
-Pythonは、RTLのフラグやカウンタを写さず、**AW／Wの別キュー、バイト単位の記憶領域、応答の絶対時刻**を使います。ARの値を先に保存し、同じエッジの書込み更新との優先順位も定義します。
+Python does not replicate RTL flags or counters and uses **Separate queues for AW/W, byte-granularity storage, and absolute timestamps for responses**. Save the AR value first, and also define priority with write updates on the same edge.
 
-テストベンチはエッジ前にREADY、VALID、有効な応答・読出しデータを比較し、エッジ後に全レジスタを比較します。独立したモニターでも、BVALIDより前にAW／W両方を受けていること、RVALIDより前にARを受けていること、バックプレッシャー中のVALID・データ保持を確認します。要求側もAW／W／ARのREADY待ち中にVALIDと内容を保持しているか検査します。期待値はDUT内部状態から作りません。
+The testbench compares READY, VALID, valid response, and read data before the edge, and compares all registers after the edge. Even with an independent monitor, verify that both AW and W are received before BVALID, AR is received before RVALID, and VALID and data are held during backpressure. The checker also verifies that the requester holds VALID and its payload stable on AW, W, and AR while waiting for READY. Expected values are not derived from the DUT internal state.
 
-固定シナリオは次を含みます。
+The fixed scenario includes the following.
 
-- AW先行・W先行・同時と、書込み・読出しの並行受付。
-- 全16通りのWSTRBと読戻し、0／全1／交互データ。
-- B／R応答の即時受理と待機、未定義・非整列・R/O書込みのエラー。
-- 先行するB／R応答でREADYが下がっている間にも次のAW／W／ARを提示し、受理まで内容を保持。
-- 書込みと同一エッジのAR受理、およびR応答を待たせたまま同じレジスタを更新。
-- AWだけ、Wだけ、B保留、R保留でのリセットと、再開後の正常転送。
+- AW-first, W-first, and simultaneous, along with concurrent acceptance of writes and reads.
+- All 16 combinations of WSTRB and read-back, with 0, all-1, and alternating data.
+- Immediate acceptance and waiting for B/R responses, and errors for undefined, unaligned, and R/O writes.
+- Present the next AW/W/AR even while READY is low in preceding B/R responses, and hold the content until acceptance.
+- Acceptance of AR on the same edge as a write, and updating the same register while waiting for an R response.
+- Reset with AW only, W only, B pending, and R pending, and normal transfer after resumption.
 
-ランダム検証では、方向、アドレス、データ、WSTRB、AW／Wの開始遅延0〜8、B／Rの待ち0〜12、読書きの並行、PROTを変えます。AWのみ、Wのみ、B保留、R保留のどこでリセットするかと、その前の待ち時間もランダムに選びます。要求を受理するまではVALIDと内容を保持します。生成ベクトルは予定に基づくため、DUTの誤ったREADYに刺激まで追従してしまうことを避けます。
+In random verification, direction, address, data, WSTRB, AW/W start delay of 0 to 8, B/R wait of 0 to 12, concurrent read/write, and PROT are varied. It randomly selects where to reset among AW only, W only, B pending, and R pending, as well as the wait time before that. VALID and content are held until the request is accepted. The generated stimulus follows the plan, so it cannot inadvertently adapt to an incorrect READY from the DUT.
 
-[要求カタログ](requirements.json)は5要求・39目標です。各チャネルの受付・応答数、エラー数、応答待ちサイクル数も照合します。リセットで破棄する要求があるため、全実行のAW数・W数・B数が一致することは合格条件にしません。
+[Requirements catalog](requirements.json) lists 5 requirements and 39 targets. Also cross-check the number of accepted and responded requests, error counts, and response-wait cycles for each channel. Because some requests are discarded on reset, matching the total AW, W, and B counts across all executions is not a pass condition.
 
-## 4. 意図的な誤実装
+## 4. Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | 保持済みデータの代わりに現在のWDATAを使用 | AXI_STATE |
-| 2 | WSTRBを無視して全バイト更新 | AXI_STATE |
-| 3 | BREADY=0のときBVALIDを落とす | AXI_STABILITY |
-| 4 | 保留中のRDATAを現在のレジスタ値へ追従させる | AXI_STABILITY |
+| 1 | Use the current WDATA instead of held data. | AXI_STATE |
+| 2 | Ignore WSTRB and update all bytes. | AXI_STATE |
+| 3 | Deassert BVALID when BREADY is 0. | AXI_STABILITY |
+| 4 | Make pending RDATA follow the current register value. | AXI_STABILITY |
 
-変異1の検出では、W転送後のVALID=0の期間にWDATAを変えます。受理後のバス値への依存を見つけるための、合法な刺激です。変異2は、この回路が全WSTRBを反映する仕様に対する違反です。AXI4-Liteのすべてのレジスタスレーブで、WSTRB無視が必ずプロトコル違反になるという意味ではありません。
+In mutation 1 detection, change WDATA during the VALID=0 period after a W transfer. Legal stimulus for finding dependencies on bus values after acceptance. Mutation 2 is a violation of the specification that this circuit reflects all WSTRB. Ignoring WSTRB does not invariably violate the protocol for every AXI4-Lite register slave.
 
-各変異は予定したラベルと非ゼロ終了まで確認し、通常の39目標を埋める観測には使いません。
+Each mutation is checked against the planned label and non-zero exit, and is not used for observations that fill the normal 39 targets.
 
-## 5. 実行と確認範囲
+## 5. Running the example and verification scope
 
-[共通の準備・証跡](../local-common/README.md)に従い、リポジトリのルートから実行します。
+Follow [Shared preparation and evidence](../local-common/README.md) and run the commands from the repository root.
 
 ```sh
 python3 examples/local-axi/run.py --out artifacts/axi-smoke
@@ -91,28 +93,28 @@ python3 examples/local-axi/run.py --profile nightly --out artifacts/axi-nightly
 python3 -m unittest discover -s examples/local-axi/tests -v
 ```
 
-構成名は`delay0`と`delay2`です。smokeは40ランダム操作×1 seed、nightlyは300×3 seedを実行します。1操作は読出しまたは書込みで、書込みに並行読出しを加える場合があります。末尾の4レジスタ読出しとリセットはiterationsに含みません。`checks`は入力サイクル数です。
+The configurations are named `delay0` and `delay2`. smoke runs 40 random operations × 1 seed, nightly runs 300 × 3 seeds. One operation is a read or a write, and a write may include a concurrent read. The final four register reads and reset are not included in iterations. `checks` is the number of input cycles.
 
-構成当たりのJUnitはsmoke **7件**、nightly **9件**（固定1＋ランダム1／3＋変異4＋合否判定1）。2構成の合計は**14／18件**です。
+JUnit per configuration: smoke **7 items**, nightly **9 items** (fixed 1 + random 1/3 + mutation 4 + pass/fail 1). Across the two configurations, the total is **14/18 tests**.
 
 ```sh
 python3 examples/local-axi/run.py --configuration delay2 --demo-bug 3 --out artifacts/axi-intentional-failure
 ```
 
-このコマンドは通常回路にも応答保持の不具合を入れるため、終了コード1と`AXI_STABILITY`による失敗が期待結果です。
+This command also introduces response hold bugs in normal circuits, so the expected result is failure with exit code 1 and `AXI_STABILITY`.
 
-2026-10-27にPython 3.14.7、Icarus Verilog 14.0開発版で全2構成のsmoke／nightly、各39目標・4種類の変異、セルフテスト9件が成功しました。AXI4全体の検証例や、規格全体の適合性、無限の入力列の証明、実システムの性能評価を示す結果ではありません。
+On 2026-10-27, smoke and nightly passed for all 2 configurations with Python 3.14.7 and the Icarus Verilog 14.0 development build. Each configuration met 39 goals and detected 4 types of mutation. All 9 self-tests passed. This is not a result showing verification examples for the entire AXI4, conformance to the entire standard, proofs for infinite input sequences, or performance evaluation of actual systems.
 
-## 6. フォーマル検証も実行する
+## 6. Also execute formal verification
 
-[AHB／AXIのフォーマル例](../local-bus-formal/README.md)を追加しました。AXIは同じ2構成で、受付・応答・保持・因果関係・リセットと補助不変条件の11プロパティを非有界に証明し、データ・応答内容を含む12プロパティを既定深さ12で検査します。補助条件もassertによる証明対象で、入力のassumeへ追加するものではありません。12到達目標、4種類の変異の反例、過剰な仮定の診断も実行します。
+Added [Formal examples for AHB/AXI](../local-bus-formal/README.md). AXI uses the same 2 configurations to prove 11 properties (acceptance, response, hold, causality, reset, and auxiliary invariants) unboundedly, and checks 12 properties (including data and response content) at a default depth of 12. The auxiliary conditions are asserted and proved alongside the other properties. They place no additional assumptions on the inputs. Reaches 12 goals, runs counterexamples for 4 types of mutations, and diagnoses excessive assumptions.
 
 ```sh
 python3 examples/local-bus-formal/run.py --bus axi --out artifacts/axi-formal
 ```
 
-RTLの`FORMAL`専用assertは通常シミュレーションに影響しません。フォーマルの目標・JUnitは、このページのシミュレーションの39目標・14／18件とは別です。仮定とリセットのモデル、ツールの準備はリンク先を参照してください。
+RTL `FORMAL`-only assertions normally do not affect simulation. Formal goals and JUnit are separate from the 39 goals and 14/18 cases of the simulation on this page. For assumptions and reset models, and tool preparation, refer to the linked page.
 
-## プロトコル・クロス・結合・AXI4を追加で確認する
+## Additionally verify protocol, cross, binding, and AXI4.
 
-[バス検証の追加例](../local-bus-validation/README.md)では、同じRTLの全2構成へ独立チェッカー・ネイティブSVAを接続し、AW／W順序×ストローブ×応答待ちなどの22クロス、X、短パルスリセット、性能、lint・line／toggleを確認します。[APB結合](../local-bus-bridge/README.md)と[バースト・IDを扱うAXI4](../local-axi4/README.md)は別RTLです。Liteの39目標やフォーマルの結果を、そのままAXI4の検証結果へ広げないでください。
+[Additional examples of bus verification](../local-bus-validation/README.md) connects an independent checker and native SVA to both configurations of the same RTL. It checks 22 coverage crosses, including AW/W order × strobe × response stalls, as well as X behavior, short reset pulses, performance, lint, and line and toggle coverage. [APB binding](../local-bus-bridge/README.md) and [AXI4 handling burst IDs](../local-axi4/README.md) are separate RTL designs. Do not directly extend the 39 Lite targets or formal results to the AXI4 verification results.

@@ -1,153 +1,155 @@
-# 2つの電源ドメインを、電源意図の表から生成したX注入とチェッカーで検証する
+# Verifying two power domains with X injection and checkers generated from a power intent table
 
-電源を切った領域のレジスタは値を失います。通常のRTLシミュレーションは電源を扱わないので、領域を切ってもレジスタは値を持ち続け、隔離の抜けや初期化漏れが見えません。この教材では、電源意図を1つの表（JSON）に書き、その表から「OFFの間、領域内の全レジスタをXにするラッパー」と「隔離値・電源状態・制御の順序のチェッカー」を生成します。期待値のモデルも同じ表を読みます。
+[日本語](README.ja.md)
 
-表は、この教材のために決めた独自の形式です。UPF（IEEE 1801）ではなく、UPFを読み込むパワーアウェアなシミュレーションの代わりにもなりません。分野全体の進め方と、このリポジトリで実行できない範囲は[低電力設計の検証](../../docs/method/low-power-verification.md)にあります。
+Registers in powered-off domains lose their values. Ordinary RTL simulation does not model power loss. Registers retain their values when a domain is switched off, which can hide missing isolation or initialization. This tutorial writes power intent in a single table (JSON) and generates from it a wrapper that sets all registers in the domain to X while OFF, and a checker for isolation values, power states, and control ordering. The expected-value model also reads the same table.
 
-[低電力制御の例](../local-power/README.md)は、1つの領域・隔離値0・手で書いたXの注入で、排出から復帰までの順序を扱います。この例は、次の点を加えます。
+The table uses a custom format defined for this tutorial. It is not UPF (IEEE 1801), nor does it replace power-aware simulation that reads UPF. [Verifying low-power designs](../../docs/method/low-power-verification.md) covers the scope of the overall approach and the parts that cannot be executed in this repository.
 
-| 観点 | [低電力制御の例](../local-power/README.md) | この例 |
+[Example of low-power control](../local-power/README.md) uses one power domain, an isolation value of zero, and hand-coded X injection to check the sequence from draining pending work through wake-up. This example adds the following points.
+
+| Aspect | [Example of low-power control](../local-power/README.md) | This example |
 | --- | --- | --- |
-| 領域 | 1つ | 常時動作と、依存関係のある2つ（BはAがONのときだけON） |
-| Xの注入と検査 | RTLとテストベンチに手で書く | 電源意図の表から生成する |
-| 隔離値 | 0 | 0・1・直前の値の3種類 |
-| 保持 | 領域全体で保持する／しない | 1つの領域の中に、保持するレジスタとしないレジスタが混在 |
-| 順序 | 1領域の排出・保存・隔離・停止 | 領域間の投入順序と、隔離・リセット・電源の順序 |
+| Area | One | Always-on and two dependent domains (B turns on only when A is on) |
+| X injection and checking | Written manually in RTL and testbench | Generated from the power intent table |
+| Isolation values | 0 | Three types: 0, 1, and the previous value |
+| Hold | Retention enabled or disabled for the entire power domain | Mix of registers that are retained and those that are not within a single region |
+| Order | Power-down, save, isolate, and stop for a single region | Injection order between regions, and the order of isolation, reset, and power |
 
-## 表から生成するもの
+## Generated from the table
 
 ```mermaid
 flowchart LR
-  accTitle: 電源意図の表から、X注入とチェッカーと期待値を作る
-  accDescr: 電源意図の表には、領域、レジスタと保持の有無、出力の隔離値、合法な電源状態と遷移を書く。生成器は、表とRTLのレジスタ宣言を突き合わせてから、OFFの間レジスタをXにする部分、隔離値の検査、電源状態と制御の順序の検査を1つのモジュールとして出力する。期待値のモデルも同じ表を読み、要求と値の台帳から、常時動作側に見える値を求める。テストベンチはRTLと生成したモジュールを一緒に実行する。
-  T["power_intent.json<br/>領域・レジスタ・隔離値・状態と遷移"] --> A["表とRTLの突き合わせ<br/>レジスタの過不足"]
-  R["rtl/pd_domain_a.sv・pd_domain_b.sv"] --> A
+  accTitle: Generate X injection, checker, and expected values from the power intent table
+  accDescr: The power intent table specifies regions, registers and whether they are retained, output isolation values, and legal power states and transitions. The generator cross-checks the table with the RTL register declarations, then outputs a single module that handles setting registers to X during the OFF state, checking isolation values, and verifying the order of power states and controls. The expected-value model also reads the same table to determine the values visible to the always-on side from the request and value ledger. The testbench runs the RTL and the generated module together.
+  T["power_intent.json<br/>Regions, registers, isolation values, states, and transitions"] --> A["Table and RTL cross-check<br/>Register excesses and deficiencies"]
+  R["rtl/pd_domain_a.sv, pd_domain_b.sv"] --> A
   A --> G["gen.py"]
-  G --> M["pd_power_model.sv<br/>X注入・隔離値・状態・順序"]
-  T --> P["model.py<br/>要求と台帳から期待値"]
+  G --> M["pd_power_model.sv<br/>Injection, isolation values, states, and order"]
+  T --> P["model.py<br/>Expected values from requests and ledger"]
   P --> V["vectors.txt"]
-  M --> S["Icarus Verilogで実行"]
+  M --> S["Run with Icarus Verilog"]
   V --> S
   D["rtl/pd_top.sv"] --> S
-  S --> J["検査ラベル・COVER・COUNTで判定"]
+  S --> J["Determine using CHECK_LABEL, COVER, and COUNT"]
 ```
 
-[`gen.py`](gen.py)が出力するモジュール`pd_power_model`は、3つの部分を持ちます。ビルドのたびに作るので、表より古くなることはありません。
+The module `pd_power_model` output by [`gen.py`](gen.py) has three parts. It is created every time it is built, so it never becomes older than the table.
 
-- **X注入**：領域の電源が0の間、表にある全レジスタへ`force`でXを与えます。電源が1に戻ると`release`します。`release`した変数は、次に代入されるまでXのままです。リセットや復元で書き直されなかったレジスタは、Xのまま残ります。
-- **隔離値の検査**：隔離が有効な間、出力が表の値（0、全ビット1、隔離の前に見えていた値）であることを、クロックごとに比べます。常時動作側の出力にXが1ビットでも現れれば、値の比較より先に失敗にします。
-- **電源状態と順序の検査**：表にない電源状態、表にない遷移、隔離より先の電源断、安定待ちが足りないリセット解除と隔離解除を失敗にします。復帰が終わった時点で、保持するレジスタは切る前の値、保持しないレジスタはリセット値であることも比べます。
+- **X injection**: While the power domain is 0, apply X to all registers in the table using `force`. When the power returns to 1, `release`. Variables that have been `release` remain X until they are assigned again. Registers not rewritten by reset or restore remain as X.
+- **Isolation value check**: Compare the output against the table values (0, all bits 1, or the value visible before isolation) on each clock cycle while isolation is active. If even one bit on an always-on output is X, fail before comparing the values.
+- **Power state and sequence check** rejects power states or transitions absent from the table, powering down before isolation, and releasing reset or isolation before the stabilization wait has elapsed. At the point when resume is complete, also compare that retained registers hold their pre-cut values and non-retained registers hold reset values.
 
-## 電源意図の表
+## Power intent table
 
-[`power_intent.json`](power_intent.json)の内容は次のとおりです。
+The contents of [`power_intent.json`](power_intent.json) are as follows.
 
-| 領域 | レジスタ | 保持 | 出力と隔離値 | 必要とする領域 |
+| Area | Register | Hold | Output and isolation value | Required area |
 | --- | --- | --- | --- | --- |
-| A | `acc`（8ビット） | する | `a_sum`：0 | なし |
-| A | `scratch`（8ビット）、`fired`（1ビット） | しない | `a_last`：直前の値、`a_idle_n`：1 | |
-| B | `mode`（4ビット） | する | `b_mode`：直前の値 | A |
-| B | `count`（8ビット） | しない | `b_count`：0 | |
+| A | `acc` (8 bits) | Yes | `a_sum`: 0 | None |
+| A | `scratch` (8 bits), `fired` (1 bit) | No | `a_last`: previous value, `a_idle_n`: 1 | |
+| B | `mode` (4-bit) | Yes | `b_mode`: previous value | A |
+| B | `count` (8 bits) | No | `b_count`: 0 | |
 
-| 電源状態 | A | B |
+| Power state | A | B |
 | --- | --- | --- |
 | `all-off` | OFF | OFF |
 | `a-only` | ON | OFF |
 | `all-on` | ON | ON |
 
-合法な遷移は、`a-up`（`all-off`→`a-only`）、`b-up`（`a-only`→`all-on`）、`b-down`、`a-down`の4つです。「AがOFFでBがON」という状態は表にありません。BはAの出力（`a_sum`のbit 0）を隔離なしで使うので、この状態では、OFFの領域の値がBへ流れ込みます。
+There are four legal transitions: `a-up` (`all-off`→`a-only`), `b-up` (`a-only`→`all-on`), `b-down`, and `a-down`. The state "A is OFF and B is ON" is not in the table. B uses the output of A (bit 0 of `a_sum`) without isolation, so in this state, values from the OFF region flow into B.
 
-生成器は、表を読むときに次を確かめます。
+When reading the table, the generator verifies the following:
 
-- 必要とする領域がOFFのまま領域をONにする状態がないこと。
-- 各遷移が、ちょうど1つの領域だけを切り替えること。
-- 隔離のない領域間の信号について、受け側がONで送り側がOFFの状態が表にないこと。
-- 表のレジスタと、領域のRTLが宣言する`reg`が一致すること。表に書き忘れたレジスタがあると、そのレジスタはXにならず、検査もされません。
+- There is no state that turns ON a region while the required region remains OFF.
+- Each transition switches exactly one domain.
+- For signals between domains without isolation, the state where the receiver is ON and the transmitter is OFF must not appear in the table.
+- The registers in the table must match the `reg` declared by the domain RTL. If a register is omitted from the table, that register does not become X and is not checked.
 
-## 対象回路
+## Circuit under test
 
-[`pd_top.sv`](rtl/pd_top.sv)は常時動作の領域で、電源制御[`pd_ctrl.sv`](rtl/pd_ctrl.sv)、保持用の写し、出力の隔離を持ちます。[`pd_domain_a.sv`](rtl/pd_domain_a.sv)は値を足し込む回路、[`pd_domain_b.sv`](rtl/pd_domain_b.sv)はモードとカウンターの回路です。電源スイッチそのものはなく、`pwr_a`・`pwr_b`という信号が電源の状態を表します。
+[`pd_top.sv`](rtl/pd_top.sv) is the always-on domain. It contains the power controller [`pd_ctrl.sv`](rtl/pd_ctrl.sv), a retained copy of the state, and output isolation. [`pd_domain_a.sv`](rtl/pd_domain_a.sv) is a circuit that accumulates values, and [`pd_domain_b.sv`](rtl/pd_domain_b.sv) is a circuit for mode and counter. There is no physical power switch; signals `pwr_a` and `pwr_b` represent the power state.
 
-| 入力 | 意味 |
+| Input | Meaning |
 | --- | --- |
-| `req_a`・`req_b` | 領域の電源の要求。Bは、`req_a`と`req_b`の両方が1のときだけONにします |
-| `op_valid`・`op_sel`・`op_data` | 演算の要求。`op_sel`が0ならA（`acc`へ加算し、`scratch`へ記録）、1ならB（bit 7が1なら`mode`へ書込み、0なら`count`へ加算） |
+| `req_a` and `req_b` | Power request for the domain. B turns on only when both `req_a` and `req_b` are 1. |
+| `op_valid`, `op_sel`, and `op_data` | Operation request. If `op_sel` is 0, add to A (`acc`) and record to `scratch`; if 1, write to `mode` if bit 7 is 1, or add to `count` if 0. |
 
-`op_ready`が1のサイクルだけ、演算を受け付けます。領域が切替えの途中か、OFFの間は0です。
+Accepts operations only in cycles where `op_ready` is 1. It is 0 while the region is switching or while OFF.
 
-制御の順序は次のとおりです。動かす領域は一度に1つで、始めた手順は最後まで実行します。
+The control order is as follows. Only one region is activated at a time, and the initiated procedure is executed to completion.
 
-| 向き | 手順（1行が1サイクル。安定待ちだけ`SETTLE`サイクル） |
+| Direction | Sequence (one row per cycle, except for the `SETTLE`-cycle settling wait) |
 | --- | --- |
-| 停止 | 受付の停止 → 保持する値の保存 → 隔離 → リセット → 電源断 |
-| 起動 | 電源投入 → リセットのまま`SETTLE`サイクル待つ → リセット解除 → 保持した値の復元 → 隔離の解除と受付の再開 |
+| Stall | Stop acceptance → Save held values → Isolate → Reset → Power off |
+| Startup | Power on → Wait for `SETTLE` cycles while in reset → Deassert reset → Restore held values → Deisolate and resume acceptance |
 
-- 両方を止めるときはBが先、両方を起動するときはAが先です。
-- 電源断の要求と同じサイクルに受け付けた演算は、保存より前に反映します。
-- 全体リセットは、両方の領域をOFFにし、保持用の写しも消します。その後、要求に従って起動します。
-- 「直前の値」の隔離は、隔離を有効にする前の最後のクロックで見えていた値を、常時動作側のレジスタに取っておく方式です。ラッチは使いません。
+- When stopping both, B first; when starting both, A first.
+- Operations accepted in the same cycle as the power-off request are reflected before being saved.
+- A global reset turns off both domains and also clears the hold copies. After that, start up according to the request.
+- Isolation of the "previous value" is a method that retains the value visible on the last clock before enabling isolation in the registers of the always-active side. Latches are not used.
 
-## 期待値の作り方
+## How to derive expected results
 
-[`model.py`](model.py)は、制御回路の状態やサイクル数を持ちません。持つのは、領域ごとのON／OFF、レジスタの値の台帳、隔離で保持している値だけです。
+[`model.py`](model.py) has no control circuit state or cycle count. It only maintains per-domain ON/OFF status, a ledger of register values, and values held during isolation.
 
-- **電源の要求**：要求から目標の電源状態を求め、表の遷移だけをたどって移動します。領域をOFFにするとき、「直前の値」の出力が見せていた値を記録します。ONにするとき、保持しないレジスタを表のリセット値に戻します。保持するレジスタは台帳の値のままです。
-- **演算**：対象の領域がONなら台帳を更新し、OFFなら拒否とします。
-- **見える値**：領域がONなら演算結果、OFFなら表の隔離値です。
+- **Power domain request**: Determines the target power state from the request and transitions only through table entries. When switching a domain OFF, record the value last driven by the output configured to retain its previous value. When turning a domain ON, it resets registers that do not hold state to the table's reset values. Registers that hold state retain their ledger values.
+- **Arithmetic**: Update the ledger if the target region is ON; reject if OFF.
+- **Visible value**: If the region is ON, the operation result; if OFF, the table's isolated value.
 
-テストベンチ[`pd_tb.sv`](tb/pd_tb.sv)は、1行の操作を行い、制御回路が落ち着くのを待ってから、5つの出力と2つの電源の状態を期待値と比べます。待つサイクル数は数えません。手順の途中の順序は、生成したチェッカーがクロックごとに見ます。
+The testbench [`pd_tb.sv`](tb/pd_tb.sv) performs one operation, waits for the control circuit to settle, and then compares the five outputs and two power states against the expected values. The number of wait cycles is not counted. The order of steps in the middle is observed by the generated checker per clock.
 
-| 行の種類 | 操作 |
+| Row type | Operation |
 | --- | --- |
-| 0 | 全体リセット |
-| 1 | 演算1件。受け付けるか拒否するかも期待値に含む |
-| 2 | 電源の要求を変え、落ち着くまで待つ |
-| 3 | 電源断の要求と同じサイクルに、その領域への演算を出す（受け付けて、保持にも反映する） |
-| 4 | 要求の1サイクル後に、切替え中の領域への演算を出す（拒否する） |
-| 5 | 電源断を要求し、1〜15サイクル後に元の要求へ戻す（一度OFFになってから起動し直す） |
+| 0 | Global reset |
+| 1 | One operation. Include whether it accepts or rejects in the expected value |
+| 2 | Change the power request and wait until it settles |
+| 3 | Issue an operation to that region in the same cycle as the power-off request (accept it and reflect it in the hold state) |
+| 4 | Issue an operation to the region being switched one cycle after the request (reject it) |
+| 5 | Request power-off and return to the original request 1 to 15 cycles later (turn off once and then restart) |
 
-種類3〜5は、1つの領域だけが切り替わる要求に限ります。2つの領域が続けて動く途中で要求を変えると、結果がサイクル単位のタイミングで変わり、サイクル数を持たないモデルでは期待値を決められないためです。
+Types 3 to 5 are limited to requests where only one region switches. If you change the request while two regions are operating consecutively, the result changes at cycle-level timing, making it impossible to determine the expected value in models without cycle counts.
 
-## 検出する誤り
+## Errors to detect
 
-変異は7種類で、すべてRTL側の誤りです。構成ごとに、固定シナリオで実行します。
+There are seven mutations, all of which are errors on the RTL side. For each configuration, execute with a fixed scenario.
 
-| 番号 | 誤り | 検査ラベル | 見つかる場面 |
+| ID | Fault | Check label | Scenarios where it is found |
 | --- | --- | --- | --- |
-| 1 | `a_sum`の隔離が、電源が入っている間しか働かない | `PD_XLEAK` | AがOFFの間、Xが常時動作側の出力に出る |
-| 2 | `a_idle_n`の隔離値が1でなく0 | `PD_ISO` | 隔離中の値が表と違う |
-| 3 | Bの`mode`を復元しない | `PD_RETAIN` | Bの復帰後、`mode`が切る前の値でない |
-| 4 | Aの`scratch`にリセットがない | `PD_INIT` | Aの起動後、`scratch`がリセット値でなくXのまま |
-| 5 | BがONのまま、Aを先に止める | `PD_STATE` | 表にない状態「AがOFF、BがON」 |
-| 6 | 隔離を、電源断と同じサイクルまで有効にしない | `PD_SEQ` | 電源が落ちる前のクロックで隔離が0 |
-| 7 | 停止を始めても、隔離まで演算を受け付ける | `PD_ACCEPT` | 要求の1サイクル後の演算に`op_ready`が1 |
+| 1 | Isolation of `a_sum` works only while power is on | `PD_XLEAK` | While A is OFF, X appears on the always-active output |
+| 2 | Isolation value of `a_idle_n` is 0 instead of 1 | `PD_ISO` | Value during isolation differs from the table |
+| 3 | Does not restore `mode` of B | `PD_RETAIN` | After B resumes, `mode` is not the value before it was turned off |
+| 4 | No reset in A's `scratch` | `PD_INIT` | After A starts, A's `scratch` remains X instead of the reset value |
+| 5 | B remains ON, stopping A first | `PD_STATE` | State not in the table: A is OFF, B is ON |
+| 6 | Do not keep isolation valid until the same cycle as power-off | `PD_SEQ` | Isolation is 0 on the clock before power drops |
+| 7 | Even after stopping, operations are accepted until isolation | `PD_ACCEPT` | A's `op_ready` is 1 on the operation one cycle after the request |
 
-変異1は、X注入があって初めて見つかります。AをOFFにする手順は、電源断の前に領域をリセットするので、`acc`は0になります。0は`a_sum`の隔離値と同じなので、Xを入れなければ、隔離が外れていても出力は表の値と一致します。セルフテストで、`acc`をX注入から外すと変異1が合格してしまうことを確かめています。表とRTLのレジスタの突き合わせは、この種の抜けを防ぐためのものです。
+Mutation 1 is found only when X injection is present. The procedure to turn A off resets the region before power-down, so `acc` becomes 0. Since 0 is the same as the isolation value of `a_sum`, if X is not injected, the output matches the table value even if isolation is disabled. In self-test, it is verified that removing `acc` from X injection causes mutation 1 to pass. Cross-checking the table against RTL registers is intended to prevent this type of oversight.
 
-変異4は、最初の起動で見つかります。Icarus Verilogでは、リセットのないレジスタはシミュレーションの開始時からXだからです。2回目以降の起動でも、X注入によって同じ検査が働きます。
+Mutation 4 is found on the first boot. In Icarus Verilog, registers without reset are X from the start of simulation. X injection makes the same check effective on the second and subsequent power-ups as well.
 
-`PD_TRANSITION`（表にない遷移）、`PD_POWER`と`PD_DATA`（落ち着いた後の電源と出力の値）、`PD_TIMEOUT`（200サイクル以内に落ち着かない）は、どの変異の予定ラベルでもありません。`PD_DATA`と`PD_ISO`は、期待値や表を書き換えるセルフテストで、正しい回路に対して働くことを確かめています。
+`PD_TRANSITION` (transitions not in the table), `PD_POWER` and `PD_DATA` (power and output values after settling), and `PD_TIMEOUT` (not settling within 200 cycles) are not scheduled labels for any mutation. Self-tests alter the expected values or tables to verify that `PD_DATA` and `PD_ISO` trigger even against the unmodified circuit.
 
-## 固定シナリオと目標
+## Directed scenarios and goals
 
-固定シナリオは35行です。演算の受付16件・拒否4件、電源の要求18回、全体リセット3回を含みます。[要求カタログ](requirements.json)は6要求・23目標で、どちらの構成でも固定シナリオだけで全目標に達します。
+The fixed scenario is 35 lines long. It includes 16 accepted operations, 4 rejected operations, 18 power requests, and 3 global resets. [Requirements catalog](requirements.json) has 6 requests and 23 targets; in both configurations, the fixed scenario alone reaches all targets.
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| `PD-STATE` | 3つの電源状態と4つの遷移 |
-| `PD-ISO` | 隔離値0、1、0でない直前の値（領域がOFFの間に確認） |
-| `PD-RETAIN` | `acc`と`mode`が0でない値で戻ること、`scratch`と`count`が0でない値からリセット値に戻ること |
-| `PD-ORDER` | 両方の停止、両方の起動、Aなしでの Bの要求 |
-| `PD-FLOW` | 要求と同じサイクルの演算、切替え中の拒否、OFF中の拒否、停止の途中の再要求 |
-| `PD-RESET` | ONの間の全体リセット、OFFの間の全体リセット |
+| `PD-STATE` | Three power states and four transitions |
+| `PD-ISO` | Isolation values of 0, 1, and the previous non-zero value (checked while the region is OFF) |
+| `PD-RETAIN` | `acc` and `mode` return to non-zero values, and `scratch` and `count` return to reset values from non-zero values |
+| `PD-ORDER` | Both stop, both start, B request without A |
+| `PD-FLOW` | Operation in the same cycle as the request, rejection during switching, rejection while OFF, re-request during stop |
+| `PD-RESET` | Global reset during ON, global reset during OFF |
 
-状態・遷移・隔離値・保持の目標は、生成したチェッカーが、検査に合格した時点で出力します。ランダム刺激は、演算、電源の要求、種類3〜5の操作、全体リセットを、モデルの状態から選べるものだけ選びます。
+The generated checker outputs the targets for state, transition, isolation value, and hold when the test passes. Random stimulus selects only those available from the model state for operations, power requests, type 3–5 operations, and global resets.
 
-通常ケースは、`COUNT`の4項目（受付、拒否、電源の要求、リセット）が予定と一致することも要求します。
+The normal case also requires that the four items of `COUNT` (acceptance, rejection, power request, reset) match the plan.
 
-## 実行
+## Run the example
 
-Icarus Verilogだけで動きます。リポジトリのルートから実行します。
+It runs only with Icarus Verilog. Run from the repository root.
 
 ```sh
 python3 examples/local-power-domains/run.py --out artifacts/power-domains
@@ -155,33 +157,33 @@ python3 examples/local-power-domains/run.py --profile nightly --out artifacts/po
 python3 -m unittest discover -s examples/local-power-domains/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。構成は`settle2`と`settle4`で、安定待ちのサイクル数が違います。smokeは60行×1 seed、nightlyは400行×3 seedのランダム刺激を、固定シナリオに加えます。JUnitはsmoke 20件／nightly 24件、セルフテストは21件です。`--demo-bug 1..7`で、通常ケースに変異を入れられます。
+Use [Shared procedure](../local-common/README.md). The configurations are `settle2` and `settle4`, with different numbers of cycles for the settle wait. Add random stimulus of 60 lines × 1 seed for smoke and 400 lines × 3 seeds for nightly to the fixed scenarios. JUnit reports 20 smoke cases and 24 nightly cases. There are 21 self-tests. With `--demo-bug 1..7`, mutations can be injected into normal cases.
 
-## 証跡
+## Evidence
 
-共通手順の証跡に加えて、次を残します。
+In addition to the evidence of common procedures, the following are also retained.
 
-- `<構成>-m<変異>/pd_power_model.sv`：そのビルドで生成したX注入とチェッカー。SHA-256は`builds.json`に記録します。
-- `manifest.json`：電源意図の表、生成器、モデルのSHA-256も含みます。
-- 各ケースの`simulation.log`：`COVER`、`COUNT`、失敗時の`CHECK_FAIL`と行番号・時刻。
+- `<configuration>-m<mutation>/pd_power_model.sv`: X injections and checkers generated in that build. SHA-256 is recorded in `builds.json`.
+- `manifest.json`: also includes the table of power intent, generator, and model SHA-256.
+- Per-case `simulation.log`: `COVER`, `COUNT`, `CHECK_FAIL` on failure, and line number and timestamp.
 
-## 確認範囲
+## Verification scope
 
-2026-11-20に、macOS arm64のPython 3.14.7、Icarus Verilog 14.0開発版で、2構成のsmoke／nightly、23目標、7変異の検出（2構成で14件）、セルフテスト21件が成功しました。RTLの4モジュールは、Verilator 5.052の`--lint-only -Wall`で警告0件です（`pd_ctrl`と`pd_top`は`SETTLE`が2と4の両方）。YoWASP版Yosys 0.70の`synth`でも、変異0〜7を読み込め、ラッチは推論されません（変異0でフリップフロップ69個）。Linuxでは実行していません。
+On 2026-11-20, with Python 3.14.7 on macOS arm64 and Icarus Verilog 14.0 development version, 2 configurations of smoke/nightly, 23 targets, and detection of 7 mutations (14 items across 2 configurations) succeeded; self-tests (21 items) succeeded. The four RTL modules produce zero warnings with Verilator 5.052 (`--lint-only -Wall`) (`pd_ctrl` and `pd_top` both have `SETTLE` counts of 2 and 4). Even with Yosys 0.70 (YoWASP version) `synth`, mutations 0–7 can be loaded, and latches are not inferred (69 flip-flops in mutation 0). This example has not been run on Linux.
 
-この教材で確かめていないことは次のとおりです。
+The following items are outside the scope of this exercise.
 
-- UPFは読み込みません。表が正しくても、UPFの記述が正しいことは分かりません。UPFと回路の静的な検査、UPFから挿入した隔離セル・保持セル・電源スイッチでのシミュレーションは、対応した商用ツールの範囲で、このリポジトリでは実行しません。
-- 隔離と保持は、RTLの論理として書いたものです。実際の隔離セル、保持セル（保存・復元の制御と常時電源）、レベルシフター、電源網、スイッチの段階的な投入、突入電流、IRドロップ、保持電圧は扱いません。
-- 電源は`pwr_a`・`pwr_b`という1本ずつの信号です。電源が落ちる途中や立ち上がる途中の中間の電圧はありません。安定待ちは、サイクル数で数えるだけです。
-- Xになるのは、表に書いたレジスタだけです。領域内の組合せ回路の出力は、レジスタのXから伝わります。Xの伝わり方はシミュレーターの規則に従うので、Xが途中で消える場合があります（[Xの楽観と悲観](../../docs/method/gate-level-and-timing-verification.md#4-xの楽観と悲観)）。
-- 領域のクロックは止めません。クロックゲーティングは扱いません（[クロックゲーティングの例](../local-clock-gating/README.md)で扱います）。
-- 表とRTLの突き合わせは、領域のモジュールの`reg`宣言を文字列として読むだけです。下位の階層、メモリ、生成ブロックの中の宣言には対応していません（変異4の`scratch`は、生成ブロックの外で宣言しています）。
-- 種類3〜5の操作は、1つの領域だけが切り替わる場合に限ります。2つの領域が続けて動く途中で要求を変える操作は、刺激に含めていません。
-- 証明ではありません。与えた刺激が通った範囲の確認です。
+- UPF is not read. Even if the table is correct, it does not mean the UPF description is correct. Static checks of UPF against the circuit and simulation with UPF-inserted isolation cells, retention cells, and power switches require suitable commercial tools. This repository does not run them.
+- Isolation and retention are written as RTL logic. Actual isolation cells, retention cells (control of save/restore and always-on power), level shifters, power grids, staged power-on of switches, inrush current, IR drop, and retention voltage are not handled.
+- Power is provided by single signals `pwr_a` and `pwr_b`. There are no intermediate voltages while the power is falling or rising. Stable waits are counted only in cycles.
+- Only the registers listed in the table become X. The outputs of the combinational logic within the region propagate from X in the registers. The propagation of X follows simulator rules, so X may disappear midway ([X optimism and pessimism](../../docs/method/gate-level-and-timing-verification.md#4-x-optimism-and-pessimism)).
+- The clock in the region is not stopped. Clock gating is not handled (handled in [Clock gating example](../local-clock-gating/README.md)).
+- Table-to-RTL cross-checking reads only the `reg` declaration of the domain module as a string. It does not cover declarations in lower hierarchies, memories, or generate blocks (the `scratch` for mutation 4 is declared outside the generate block).
+- Operations of types 3 through 5 are limited to cases where only one domain switches. Operations that change requests while two domains are running consecutively are not included in the stimulus.
+- This is not a proof. This confirms the range through which the given stimulus passed.
 
-## 参考にした一次資料
+## Primary sources
 
-- IEEE Std 1801（Unified Power Format）：電源領域、隔離、保持という概念の名称を使いました。構文と本文は使っていません。
-- IEEE Std 1800-2023 10.6.2（`force`と`release`）：変数への`release`の後、次の手続き代入まで値が残ることを、X注入に使いました。変数の一部ではなく全体へ`force`をかけています。
-- [低電力設計の検証](../../docs/method/low-power-verification.md)：RTLの動作モデルとパワーアウェアなシミュレーションの違い。
+- IEEE Std 1801 (Unified Power Format): Used the terms power domain, isolation, and retention. Syntax and body are not used.
+- IEEE Std 1800-2023 10.6.2 (`force` and `release`). The X-injection test relies on the rule that, after `release` on a variable, its value persists until the next procedural assignment. Applied `force` to the entire variable, not just part of it.
+- [Verifying low-power designs](../../docs/method/low-power-verification.md): Difference between the RTL behavioral model and power-aware simulation.

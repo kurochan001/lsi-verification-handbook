@@ -1,378 +1,394 @@
 [![License: Apache-2.0 WITH LLVM-exception](https://img.shields.io/badge/License-Apache--2.0%20WITH%20LLVM--exception-blue)](LICENSE)
-[![Quality](https://github.com/kurochan001/lsi-verification-method/actions/workflows/quality.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-method/actions/workflows/quality.yml)
-[![Nightly](https://github.com/kurochan001/lsi-verification-method/actions/workflows/nightly.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-method/actions/workflows/nightly.yml)
-[![Kirimasim latest](https://github.com/kurochan001/lsi-verification-method/actions/workflows/kirimasim.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-method/actions/workflows/kirimasim.yml)
-[![FPGA verification](https://github.com/kurochan001/lsi-verification-method/actions/workflows/fpga.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-method/actions/workflows/fpga.yml)
+[![Quality](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/quality.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/quality.yml)
+[![Nightly](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/nightly.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/nightly.yml)
+[![Kirimasim latest](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/kirimasim.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/kirimasim.yml)
+[![FPGA verification](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/fpga.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/fpga.yml)
 [![RTL: SystemVerilog](https://img.shields.io/badge/RTL-SystemVerilog-8A2BE2)](examples/README.md)
-[![Python: 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue)](#準備と実行)
-[![Verification: SVA / UVM / Formal](https://img.shields.io/badge/Verification-SVA%20%2F%20UVM%20%2F%20Formal-2e7d32)](#検証の進め方)
+[![Python: 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue)](#setup-and-execution)
+[![Verification: SVA / UVM / Formal](https://img.shields.io/badge/Verification-SVA%20%2F%20UVM%20%2F%20Formal-2e7d32)](#the-verification-workflow)
 
-# LSI検証手法
+# LSI Verification Handbook — From Specification to Sign-off
 
-[用語集](docs/glossary.md) ／ [FAQ・よくある質問](docs/faq.md)
+[日本語](README.ja.md)
 
-LSIの仕様から検証を計画し、刺激・観測・期待値の比較・カバレッジ・証跡を対応付けて、検証の完了を判断するためのリポジトリです。検証手順書、ローカルで動くRTLと検証環境、記録の雛形、手法の適用事例、実プロジェクトのDV環境を読む参照例を収録しています。
+[Glossary](docs/glossary.md)  /  [Frequently asked questions](docs/faq.md)
 
-**公開プロジェクトのDV環境を学ぶ参照例を13件収録しています。** [CPU・演算IP・メモリー・バス・NIC・セキュリティIPの一覧](#公開プロジェクトの参照例13件)から、各資料へ進めます。
+This handbook shows how to turn an LSI specification into a verification plan and decide when verification is complete. It connects each requirement to stimulus, observations, expected results, coverage, and evidence for sign-off. It includes step-by-step guides, runnable RTL and testbenches, record templates, case studies, and walkthroughs of public design verification (DV) environments.
 
-例えば、FIFOなら「空や満杯で同時に読書きを要求したらどうなるか」、割り込み回路なら「イベントとクリアが重なったらどちらを優先するか」を仕様から読み取り、入力・期待結果・確認条件へ落とし込みます。実行例では、正常な動作の確認に加え、意図的な誤実装を検出できるか、必要な条件を試せているかも確認します。
+**Explore 13 public projects and see how their verification environments work.** Browse the [CPU, arithmetic IP, memory, bus, NIC, and security IP projects](#13-public-verification-environments).
+
+What happens when a FIFO receives simultaneous read and write requests while empty or full? In an interrupt controller, which takes priority when an event coincides with a clear? Use the specification to answer those questions, choose inputs, define expected results, and decide what to check. The examples exercise the required conditions, check correct behavior, and use deliberately faulty implementations to test the checkers.
 
 <a id="読む順序"></a>
 
-## 目的から資料を選ぶ
+<a id="目的から資料を選ぶ"></a>
 
-仕事を進める順（全体像→仕様→計画→テストベンチ→実行と回帰→十分さの確認）に並べ、その後に回路の種類別、個別の題材、応用分野、運用の資料を置いています。回路の種類別は、多くのIPで必要になる順です。
+## Find a guide for your task
 
-### 1. 全体像をつかみ、手元で動かす
+Start with the workflow overview, then move through specification, planning, testbench design, regression, and sign-off. The later sections cover circuit types, individual techniques, applications, and project operations. Circuit topics start with checks that apply to a broad range of IP.
 
-| 目的 | 入口 |
+### 1. Get an overview and run your first example
+
+| Objective | Where to start |
 | --- | --- |
-| 検証の全体的な進め方を知る | [検証手法の案内](#検証の進め方)／[一般化した手順書](docs/method/spec-to-verification-method.md) |
-| 手元で実行する | [準備と実行](#準備と実行)／[環境の一括準備・診断](tools/ENVIRONMENT.md) |
-| 仕様から完了判断までを一通り試す | [APB＋割り込みの総合演習](docs/capstone-apb-irq/README.md)／[サインオフ記入例](docs/capstone-apb-irq/signoff-example.md) |
-| 用語や結果の読み方を確認する | [用語集](docs/glossary.md)／[FAQの質問別案内](docs/faq.md#疑問に応じた確認の順序) |
-| 対象の回路や検証方式に合う例を探す | [分野別の案内](#検証例一覧)／[全検証例の一覧](examples/README.md) |
+| Understand the verification workflow | [Verification workflow](#the-verification-workflow) / [From specification to sign-off](docs/method/spec-to-verification-method.md) |
+| Run an example locally | [Setup and execution](#setup-and-execution) / [Environment setup and diagnostics](tools/ENVIRONMENT.md) |
+| Work through an example from specification to sign-off | [APB and interrupt capstone](docs/capstone-apb-irq/README.md) / [Completed sign-off record](docs/capstone-apb-irq/signoff-example.md) |
+| Look up terminology and interpret results | [Glossary](docs/glossary.md) / [Find an answer in the FAQ](docs/faq.md#where-to-start-with-a-question) |
+| Find examples for your circuit or verification method | [Browse examples by topic](#verification-examples) / [All verification examples](examples/README.md) |
 
-### 2. 仕様とRTLを用意する
+### 2. Write the specification and RTL
 
-| 目的 | 入口 |
+| Objective | Where to start |
 | --- | --- |
-| LSIの仕様書を書く | [設計意図・章立て・要求の書き方](docs/method/lsi-specification-writing.md)／[仕様書の記入用テンプレート](docs/templates/lsi-specification.md) |
-| 合成向けRTLを書く | [RTLの記述ルール](docs/method/synthesizable-rtl-guidelines.md) — ラッチ・多重駆動、代入、幅・符号、クロック・リセット、メモリ推論、合成結果の確認 |
+| Write an LSI specification | [Design intent, document structure, and requirements](docs/method/lsi-specification-writing.md) / [Specification template](docs/templates/lsi-specification.md) |
+| Write synthesizable RTL | [RTL coding guidelines](docs/method/synthesizable-rtl-guidelines.md) covers latches and multiple drivers, assignments, widths and signedness, clocks and resets, memory inference, and synthesis results |
 
-### 3. 検証計画を立てる
+### 3. Plan the verification effort
 
-| 目的 | 入口 |
+| Objective | Where to start |
 | --- | --- |
-| 仕様書から検証項目を作る | [一段落から項目表を完成させる実例](docs/method/spec-to-test-items-walkthrough.md)／[記入用シート](docs/templates/spec-to-test-items.md) |
-| 多すぎるクロス条件から検証項目を選ぶ | [選定理由と数値例](docs/method/cross-test-selection-walkthrough.md)／[判断を記録する雛形](docs/templates/interaction-coverage-plan.md) |
-| 計画と結果を記録する | [適用範囲](docs/templates/verification-scope.md)／[サインオフ記録](docs/templates/signoff-record.md)／[フォーマルの証明計画](docs/templates/formal-proof-plan.md)／[故障注入の計画](docs/templates/fault-injection-plan.md) |
+| Derive verification items from a specification | [Turn a paragraph into a verification plan](docs/method/spec-to-test-items-walkthrough.md) / [Worksheet](docs/templates/spec-to-test-items.md) |
+| Select which combinations of conditions to test | [Selection criteria and a worked example](docs/method/cross-test-selection-walkthrough.md) / [Decision record template](docs/templates/interaction-coverage-plan.md) |
+| Document the plan and results | [Scope](docs/templates/verification-scope.md) / [Sign-off record](docs/templates/signoff-record.md) / [Formal proof plan](docs/templates/formal-proof-plan.md) / [Fault injection plan](docs/templates/fault-injection-plan.md) |
 
-### 4. テストベンチを作る
+### 4. Build a testbench
 
-| 目的 | 入口 |
+| Objective | Where to start |
 | --- | --- |
-| ランダム検証を計画・実行する | [手順](docs/method/constrained-random-verification.md)／[Pythonで生成するFIFO例](examples/local-fifo/README.md)／[SV・UVMの制約付きランダム化](examples/local-uvm-random/README.md) |
-| C++参照モデルでRTLを照合する | [検証手順](docs/method/cpp-reference-verification.md)／[ストリーミングFIR](examples/local-cpp-reference/README.md) |
-| UVMの基礎から実践へ進む | [基礎と学習案内](docs/method/uvm-basics.md)／[設定・協調・再利用](docs/method/uvm-practical-design.md) |
-| テストベンチの構成を決めてレビューする | [テストベンチ設計書](docs/templates/testbench-architecture.md)／[レビューの観点](docs/templates/review-checklists.md) |
-| テストの意図をブロックとSoCで再利用する | [シナリオのモデルから2つの実現](examples/local-portable-scenario/README.md)／[TLM-2.0とRTLで同じドライバー](examples/local-tlm-platform/README.md)／[レイテンシに依らない比較](examples/local-latency-insensitive-compare/README.md) |
-| 既存の検証環境をUVMへ移す | [段階的な移行ガイド](docs/method/uvm-migration-guide.md)／[移行計画の雛形](docs/templates/uvm-migration-plan.md) |
+| Plan and run randomized tests | [Procedure](docs/method/constrained-random-verification.md) / [Generating FIFO stimulus in Python](examples/local-fifo/README.md) / [Constrained randomization in SystemVerilog and UVM](examples/local-uvm-random/README.md) |
+| Compare RTL against a C++ reference model | [Verification procedure](docs/method/cpp-reference-verification.md) / [Streaming FIR filter](examples/local-cpp-reference/README.md) |
+| Apply UVM fundamentals in a testbench | [UVM fundamentals and reading guide](docs/method/uvm-basics.md) / [Configuration, coordination, and reuse](docs/method/uvm-practical-design.md) |
+| Design and review the testbench architecture | [Testbench architecture template](docs/templates/testbench-architecture.md) / [Review checklist](docs/templates/review-checklists.md) |
+| Reuse test intent at block and SoC level | [Two implementations of a scenario model](examples/local-portable-scenario/README.md) / [Using one driver for TLM-2.0 and RTL](examples/local-tlm-platform/README.md) / [Latency-insensitive comparison](examples/local-latency-insensitive-compare/README.md) |
+| Migrate an existing verification environment to UVM | [Step-by-step migration guide](docs/method/uvm-migration-guide.md) / [Migration plan template](docs/templates/uvm-migration-plan.md) |
 
-### 5. 実行・解析・回帰を回す
+### 5. Run tests, investigate failures, and manage regressions
 
-| 目的 | 入口 |
+| Objective | Where to start |
 | --- | --- |
-| lintの指摘や失敗を解析する | [警告の扱い](docs/method/lint-and-waivers.md)／[失敗解析](docs/method/failure-analysis.md)／[不具合票](docs/templates/verification-issue.md) |
-| 探索の重複・再現性・失敗ケースの回帰化を管理する | [管理の考え方](docs/method/random-search-management.md)／[PASS後の保持と実行頻度](docs/method/random-search-management.md#過去のpassを恒久除外の理由にしない)／[入力の分類から固定再生までの演習](docs/method/random-search-management-walkthrough.md) |
-| 変更に影響する例を選んで実行する | [選択規則と証跡](tools/AFFECTED.md) |
-| 失敗・再実行・採用結果をまとめる | [履歴レポート](tools/REPORTING.md)／[実際の時間切れから再実行する例](examples/local-regression-report/README.md) |
-| 検証の収束を指標で判断する | [指標と収束の手順](docs/method/verification-metrics-and-closure.md)／[推移の表を作る例](examples/local-closure-trend/README.md)／[流出不具合の分析](docs/templates/escape-analysis.md) |
-| シミュレーションを速くする | [性能の測り方と影響](docs/method/simulation-performance.md) |
-| 項目表と実行結果の対応を自動確認する | [照合の手順](docs/method/verification-plan-automation.md)／[割り込みで動かす例](examples/local-plan-traceability/README.md) |
+| Investigate lint findings and test failures | [Handling lint warnings](docs/method/lint-and-waivers.md) / [Failure analysis](docs/method/failure-analysis.md) / [Issue report](docs/templates/verification-issue.md) |
+| Track repeated stimuli, reproduce runs, and turn failures into regression tests | [Managing randomized searches](docs/method/random-search-management.md) / [Retaining passing cases and scheduling reruns](docs/method/random-search-management.md#do-not-use-past-pass-results-as-a-reason-for-permanent-exclusion) / [Classify inputs and replay a saved run](docs/method/random-search-management-walkthrough.md) |
+| Run examples affected by a change | [Selection rules and supporting evidence](tools/AFFECTED.md) |
+| Report failures, reruns, and the accepted result | [Run history report](tools/REPORTING.md) / [Rerun a test after a real timeout](examples/local-regression-report/README.md) |
+| Use metrics to assess progress toward closure | [Metrics and the closure process](docs/method/verification-metrics-and-closure.md) / [Generate a trend table](examples/local-closure-trend/README.md) / [Analyze a defect that escaped verification](docs/templates/escape-analysis.md) |
+| Improve simulation performance | [Measure performance and assess trade-offs](docs/method/simulation-performance.md) |
+| Check verification items against test results automatically | [Traceability procedure](docs/method/verification-plan-automation.md) / [Interrupt example](examples/local-plan-traceability/README.md) |
 
-### 6. 検証の十分さを確かめる
+### 6. Assess verification completeness
 
-| 目的 | 入口 |
+| Objective | Where to start |
 | --- | --- |
-| コードカバレッジの未達を除外してよいか判断する | [到達例と到達不能の証明による分類](examples/local-coverage-unreachable/README.md)／[コードカバレッジの手順](docs/method/code-coverage.md) |
-| 自動生成した誤実装でテストを評価する | [MCY・機能等価性・検出率](examples/local-auto-mutation/README.md) |
-| 期限のない最終完了を証明する | [公平性と無限待機の反例](examples/local-liveness/README.md) |
+| Decide when to exclude uncovered RTL | [Use reachable cases and unreachability proofs to classify gaps](examples/local-coverage-unreachable/README.md) / [Code coverage workflow](docs/method/code-coverage.md) |
+| Evaluate test effectiveness with generated mutants | [MCY, functional equivalence, and mutation detection rate](examples/local-auto-mutation/README.md) |
+| Prove eventual completion without a fixed deadline | [Fairness and a counterexample that waits forever](examples/local-liveness/README.md) |
 
-### 7. 回路の種類ごとに検証する
+### 7. Verify individual circuit types
 
-| 目的 | 入口 |
+| Objective | Where to start |
 | --- | --- |
-| バスプロトコルを検証する | [共通の観点とプロトコルごとの対応表](docs/method/bus-protocol-verification.md)／[未対応の機能の一覧](docs/method/bus-protocol-verification.md#実行例が扱っていない機能) |
-| 割り込みを検証する | [発生源から請求・完了・CPUの受付までの手順](docs/method/interrupt-verification.md)／[PLIC風のコントローラー](examples/local-plic/README.md)／[mtime・mtimecmpと32ビットでの更新手順](examples/local-clint/README.md)／[優先度付き割り込み](examples/local-priority-irq/README.md)／[APB＋割り込み](examples/local-apb-irq/README.md) |
-| 非同期境界を検証する | [非同期検証の手順](docs/method/asynchronous-verification.md)／[ネットリストからの構造解析](examples/local-cdc-structural/README.md)／[リコンバージェンス](docs/method/asynchronous-verification.md#reconvergence)／[非同期FIFO](docs/method/asynchronous-verification.md#async-fifo) |
-| メモリとその周辺を検証する | [機能検証と製造故障の検査の分け方](docs/method/memory-verification.md)／[ECCメモリ](examples/local-ecc-memory/README.md)／[MBIST](examples/local-mbist/README.md)／[予備の行・列による修復](examples/local-memory-repair/README.md) |
-| 演算回路を検証する | [ビット一致・許容誤差・統計の使い分け](docs/method/arithmetic-datapath-verification.md)／[固定小数点FIR](examples/local-dsp/README.md)／[除算器](examples/local-divider/README.md)／[浮動小数点の加算器](examples/local-fp-adder/README.md) |
-| ハードウェアとソフトウェアを結合して検証する | [レジスタ仕様からドライバー・SoCまで](docs/method/hw-sw-integration-verification.md)／[SystemRDLからの生成](examples/local-register-spec/README.md)／[Cドライバ](examples/local-c-driver/README.md) |
-| 合成後の回路とタイミングを確かめる | [lint・等価性・ゲートレベル・STAの分担](docs/method/gate-level-and-timing-verification.md)／[合成後ネットリスト](examples/local-gate-sim/README.md)／[SDFの遅延つき](examples/local-gate-timing/README.md)／[OpenSTA](examples/local-sta/README.md)／[RTLとネットリストの等価性](examples/local-lec-netlist/README.md)／[モード・コーナー別のSTA](examples/local-sta-modes/README.md) |
-| DFT・製造テストの回路を検証する | [DFTの手順](docs/method/dft-verification.md)／[スキャン・ATPG](examples/local-scan-atpg/README.md)／[LBISTの実行例](examples/local-lbist/README.md)／[遷移故障と実速度の捕捉](examples/local-transition-fault/README.md) |
-| 低電力設計を検証する | [検証手順とUPFを実行できない範囲](docs/method/low-power-verification.md)／[排出・隔離・保持・復帰](examples/local-power/README.md)／[複数の電源領域とX注入](examples/local-power-domains/README.md)／[クロックゲート・切替・奇数分周](examples/local-clock-gating/README.md)／[活動率からの電力見積り](examples/local-power-estimate/README.md) |
-| プロセッサを検証する | [検証手順](docs/method/processor-verification.md)／[コアとISSの比較](examples/local-riscv-iss/README.md)／[例外・割り込み](examples/local-riscv-traps/README.md)／[退出のフォーマル検査](examples/local-riscv-formal/README.md)／[公開の試験プログラムとの照合](examples/local-riscv-official-tests/README.md)／[特権モードとPMP](examples/local-riscv-priv/README.md)／[デバッグ](examples/local-riscv-debug/README.md)／[SBリトマスとフェンス](examples/local-rvwmo-litmus/README.md)／[パイプライン乗算器](examples/local-mul-pipe/README.md) |
-| セキュリティを検証する | [資産と脅威のモデルからの展開](docs/method/security-verification.md)／[アクセス保護](examples/local-access-control/README.md)／[ライフサイクル](examples/local-secure-lifecycle/README.md)／[定時間の証明](examples/local-constant-time/README.md)／[故障に強い状態機械](examples/local-fsm-hardening/README.md)／[鍵の情報の流れ](examples/local-secret-flow/README.md)／[故障注入キャンペーン](examples/local-fault-campaign/README.md)／[乱数源の健全性試験](examples/local-trng-health/README.md)／[AES-128](examples/local-aes/README.md)／[セキュアブート](examples/local-secure-boot/README.md) |
-| PLL・ADC・PWMの制御を検証する | [PLLのロック待ちと復帰](examples/local-pll-recovery/README.md)／[PLL出力の周期・パルス幅・ジッター](examples/local-pll-clock-quality/README.md)／[ADCの取り込みと変換](examples/local-adc-conversion/README.md)／[PWMからのADC起動](examples/local-pwm-adc/README.md) |
-| SPICEとRTLを協調して動かす | [接続・時刻・誤差の手順](docs/method/spice-cosimulation.md)／[RC電圧制御](examples/local-spice-cosim/README.md)／[PWM・RCとADCの取り込み時刻](examples/local-pwm-spice/README.md)／[SAR型ADCの実数モデル](examples/local-rnm-sar-adc/README.md)／[SPICEの回帰の自動判定](examples/local-spice-regression/README.md)／[LibertyとSPICE](examples/local-liberty-vs-spice/README.md)／[パワーオンリセット](examples/local-por-sequence/README.md)／[I2Cのオープンドレイン](examples/local-i2c-open-drain/README.md)／[ΔΣ変調器](examples/local-sigma-delta/README.md) |
+| Verify bus protocols | [Common checks and a protocol comparison](docs/method/bus-protocol-verification.md) / [Features outside the examples' scope](docs/method/bus-protocol-verification.md#features-not-covered-by-the-execution-example) |
+| Verify interrupts | [From interrupt sources through claim, completion, and CPU acceptance](docs/method/interrupt-verification.md) / [PLIC-style controller](examples/local-plic/README.md) / [mtime, mtimecmp, and the 32-bit update sequence](examples/local-clint/README.md) / [Interrupt priorities](examples/local-priority-irq/README.md) / [APB and interrupts](examples/local-apb-irq/README.md) |
+| Verify asynchronous crossings | [Verifying asynchronous crossings](docs/method/asynchronous-verification.md) / [Structural analysis of a netlist](examples/local-cdc-structural/README.md) / [Reconvergence](docs/method/asynchronous-verification.md#reconvergence) / [Asynchronous FIFO](docs/method/asynchronous-verification.md#async-fifo) |
+| Verify memory and its support logic | [Functional verification and manufacturing fault tests](docs/method/memory-verification.md) / [ECC memory](examples/local-ecc-memory/README.md) / [MBIST](examples/local-mbist/README.md) / [Repair with spare rows and columns](examples/local-memory-repair/README.md) |
+| Verify arithmetic datapaths | [When to use bit-exact, tolerance-based, or statistical checks](docs/method/arithmetic-datapath-verification.md) / [Fixed-point FIR filter](examples/local-dsp/README.md) / [Divider](examples/local-divider/README.md) / [Floating-point adder](examples/local-fp-adder/README.md) |
+| Verify hardware/software integration | [From register specification to driver and SoC](docs/method/hw-sw-integration-verification.md) / [Generation from SystemRDL](examples/local-register-spec/README.md) / [C driver](examples/local-c-driver/README.md) |
+| Check post-synthesis logic and timing | [Roles of lint, equivalence checking, gate-level simulation, and STA](docs/method/gate-level-and-timing-verification.md) / [Post-synthesis netlist](examples/local-gate-sim/README.md) / [Timing simulation with SDF](examples/local-gate-timing/README.md) / [OpenSTA](examples/local-sta/README.md) / [RTL-to-netlist equivalence](examples/local-lec-netlist/README.md) / [STA across modes and corners](examples/local-sta-modes/README.md) |
+| Verify DFT and manufacturing test logic | [DFT verification workflow](docs/method/dft-verification.md) / [Scan and ATPG](examples/local-scan-atpg/README.md) / [LBIST example](examples/local-lbist/README.md) / [Transition faults and at-speed capture](examples/local-transition-fault/README.md) |
+| Verify a low-power design | [Low-power verification and limits of UPF execution](docs/method/low-power-verification.md) / [Drain, isolate, retain, and restore](examples/local-power/README.md) / [Multiple power domains and X injection](examples/local-power-domains/README.md) / [Clock gating, clock switching, and odd-ratio division](examples/local-clock-gating/README.md) / [Estimate power from switching activity](examples/local-power-estimate/README.md) |
+| Verify a processor | [Verification procedure](docs/method/processor-verification.md) / [Compare a processor core with an ISS](examples/local-riscv-iss/README.md) / [Exceptions and interrupts](examples/local-riscv-traps/README.md) / [Formal checks at instruction retirement](examples/local-riscv-formal/README.md) / [Compare against public test programs](examples/local-riscv-official-tests/README.md) / [Privilege modes and PMP](examples/local-riscv-priv/README.md) / [Debug](examples/local-riscv-debug/README.md) / [Store-buffering litmus test and fences](examples/local-rvwmo-litmus/README.md) / [Pipelined multiplier](examples/local-mul-pipe/README.md) |
+| Verify security properties | [Derive verification checks from asset and threat models](docs/method/security-verification.md) / [Access control](examples/local-access-control/README.md) / [Lifecycle states](examples/local-secure-lifecycle/README.md) / [Prove constant-time behavior](examples/local-constant-time/README.md) / [Fault-tolerant state machines](examples/local-fsm-hardening/README.md) / [Trace key information flow](examples/local-secret-flow/README.md) / [Fault injection campaign](examples/local-fault-campaign/README.md) / [Entropy source health tests](examples/local-trng-health/README.md) / [AES-128](examples/local-aes/README.md) / [Secure boot](examples/local-secure-boot/README.md) |
+| Verify PLL, ADC, and PWM control | [PLL lock acquisition and recovery](examples/local-pll-recovery/README.md) / [PLL output period, pulse width, and jitter](examples/local-pll-clock-quality/README.md) / [ADC sampling and conversion](examples/local-adc-conversion/README.md) / [PWM-triggered ADC conversion](examples/local-pwm-adc/README.md) |
+| Co-simulate SPICE and RTL | [Connecting the models and handling time and tolerances](docs/method/spice-cosimulation.md) / [RC voltage control](examples/local-spice-cosim/README.md) / [PWM, the RC filter, and ADC sampling time](examples/local-pwm-spice/README.md) / [Real-number model of a SAR ADC](examples/local-rnm-sar-adc/README.md) / [Automated pass/fail checks for SPICE regressions](examples/local-spice-regression/README.md) / [Liberty and SPICE](examples/local-liberty-vs-spice/README.md) / [Power-on reset](examples/local-por-sequence/README.md) / [I²C open-drain signaling](examples/local-i2c-open-drain/README.md) / [Delta-sigma modulator](examples/local-sigma-delta/README.md) |
 
-### 8. 個別の題材を深掘りする
+### 8. Explore specific verification techniques
 
-| 目的 | 入口 |
+| Objective | Where to start |
 | --- | --- |
-| 複数未完了・順不同応答をUVMで検証する | [ID・token・reset取消しの実行例](examples/local-uvm-outstanding/README.md) |
-| FPGAを製品・試作として検証する | [FPGAの検証手順](docs/method/fpga-verification.md)／[iCEBreakerの合成・配置配線・実機検証（CI対応）](examples/manual-fpga-icebreaker/README.md) |
-| 試作・実機で見つけた不具合を回帰にする | [試作と実機評価の手順](docs/method/prototyping-and-post-silicon.md)／[合成できる自己判定テストベンチ](examples/local-synth-testbench/README.md)／[トレースバッファ](examples/local-trace-buffer/README.md) |
-| UVMで応答側・レジスタ・階層化を扱う | [応答側のagentとコールバック](examples/local-uvm-reactive/README.md)／[組込みレジスタシーケンス](examples/local-uvm-reg-sequences/README.md)／[sequenceの階層化とlock・grab](examples/local-uvm-layering/README.md) |
-| Cの参照モデルをDPIでつなぐ | [DPI-Cとファイル経由の2方式](examples/local-dpi-model/README.md) |
-| 再利用できるSVAを書く | [プロパティ集と3試験](examples/local-sva-patterns/README.md) |
-| データの欠落・重複やレジスタ・リセットを証明する | [1データ追跡](examples/local-formal-data-integrity/README.md)／[レジスタの性質の生成](examples/local-register-formal/README.md)／[リセット後の値の確定](examples/local-reset-x-formal/README.md) |
-| 時間のかかるカウンターの試験を短くする | [幅の縮小・ロード・forceの比較](examples/local-long-counter/README.md) |
-| 通信の符号とフレームを検証する | [CAN 2.0A](examples/local-can/README.md)／[CAN FD](examples/local-canfd/README.md)／[LIN](examples/local-lin/README.md)／[USBの線路符号](examples/local-usb-linecode/README.md)／[8b/10b符号](examples/local-linecode-8b10b/README.md)／[スクランブラーとPRBS](examples/local-scrambler-prbs/README.md)／[AXI4の残りの機能](examples/local-axi4-full/README.md)／[I2S](examples/local-i2s-audio/README.md)／[センサーの受信パケット層](examples/local-sensor-packet/README.md)／[Wishbone→APBブリッジ](examples/local-wishbone-apb/README.md) |
-| 信号処理の回路を許容誤差や統計で判定する | [CORDIC](examples/local-cordic/README.md)／[CICデシメーター](examples/local-cic-decimator/README.md)／[IIRフィルター](examples/local-iir-biquad/README.md)／[誤り訂正と誤り率](examples/local-fec-ber/README.md)／[固定小数点のFFT](examples/local-fft/README.md) |
-| 別クロックの画像処理を非同期FIFOでつなぐ | [カラーキー・YCbCr→RGB・アルファ合成・表示の実行例](examples/local-video-async/README.md) — 画素とSOF/EOLの対応、prefill、供給速度、表示underflowと復帰 |
-| RAMのポート構成とアドレス単位を検証する | [Single port・1R1W・True dual portの実行例](examples/local-ram-ports/README.md)／[Word・Byteアドレスの不具合検出](examples/local-ram-ports/README.md#word-byte) |
-| RAMを使う発展例を動かす | [4教材の入口・まとめて回帰](examples/local-memory-common/README.md)／[ECC付き部分書込み](examples/local-ecc-rmw/README.md)／[画像ダブルバッファ](examples/local-video-double-buffer/README.md)／[同期RAM型非同期FIFO](examples/local-sync-ram-fifo/README.md)／[非整列・エンディアン](examples/local-unaligned-memory/README.md) |
-| VCIバスと外部のSoCLibモデルを検証する | [検証の手順](docs/method/vci-soclib-verification.md)／[SoCLibのCABA RAM](examples/local-vci-soclib/README.md) |
+| Verify multiple outstanding requests and out-of-order responses in UVM | [IDs, tokens, and cancellation on reset](examples/local-uvm-outstanding/README.md) |
+| Verify an FPGA prototype or product | [FPGA verification workflow](docs/method/fpga-verification.md) / [iCEBreaker synthesis, place and route, and hardware checks with CI support](examples/manual-fpga-icebreaker/README.md) |
+| Turn prototype and hardware failures into regression tests | [Prototyping and post-silicon validation](docs/method/prototyping-and-post-silicon.md) / [Synthesizable self-checking testbench](examples/local-synth-testbench/README.md) / [Trace buffer](examples/local-trace-buffer/README.md) |
+| Develop UVM responders, register tests, and layered sequences | [Responder agent and callbacks](examples/local-uvm-reactive/README.md) / [Built-in register sequences](examples/local-uvm-reg-sequences/README.md) / [Layered sequences, lock, and grab](examples/local-uvm-layering/README.md) |
+| Connect a C reference model through DPI | [DPI-C and file-based integration](examples/local-dpi-model/README.md) |
+| Write reusable SystemVerilog assertions | [A property library and three tests](examples/local-sva-patterns/README.md) |
+| Prove data integrity, register properties, and reset behavior | [Single-item tracking](examples/local-formal-data-integrity/README.md) / [Generate register properties](examples/local-register-formal/README.md) / [Prove values are defined after reset](examples/local-reset-x-formal/README.md) |
+| Shorten long-running counter tests | [Compare width reduction, counter loading, and force](examples/local-long-counter/README.md) |
+| Verify communication encoding and framing | [CAN 2.0A](examples/local-can/README.md) / [CAN FD](examples/local-canfd/README.md) / [LIN](examples/local-lin/README.md) / [USB line coding](examples/local-usb-linecode/README.md) / [8b/10b encoding](examples/local-linecode-8b10b/README.md) / [Scrambler and PRBS](examples/local-scrambler-prbs/README.md) / [Additional AXI4 features](examples/local-axi4-full/README.md) / [I2S](examples/local-i2s-audio/README.md) / [Sensor packet receiver](examples/local-sensor-packet/README.md) / [Wishbone-to-APB bridge](examples/local-wishbone-apb/README.md) |
+| Check signal processing circuits against tolerances and statistical criteria | [CORDIC](examples/local-cordic/README.md) / [CIC decimator](examples/local-cic-decimator/README.md) / [IIR filter](examples/local-iir-biquad/README.md) / [Error correction and error rate](examples/local-fec-ber/README.md) / [Fixed-point FFT](examples/local-fft/README.md) |
+| Connect image processing clock domains with an asynchronous FIFO | [Color keying, YCbCr-to-RGB conversion, alpha blending, and display](examples/local-video-async/README.md) covers pixel alignment with SOF/EOL, prefill, supply rate, display underflow, and recovery |
+| Verify RAM port configurations and address units | [Single-port, 1R1W, and true dual-port RAM examples](examples/local-ram-ports/README.md) / [Detect word/byte address errors](examples/local-ram-ports/README.md#word-byte) |
+| Run advanced RAM examples | [Four RAM tutorials and a combined regression](examples/local-memory-common/README.md) / [Partial writes with ECC](examples/local-ecc-rmw/README.md) / [Image double buffering](examples/local-video-double-buffer/README.md) / [An asynchronous FIFO with synchronous RAM](examples/local-sync-ram-fifo/README.md) / [Unaligned access and endianness](examples/local-unaligned-memory/README.md) |
+| Verify a VCI bus and an external SoCLib model | [Verification procedure](docs/method/vci-soclib-verification.md) / [SoCLib CABA RAM](examples/local-vci-soclib/README.md) |
 
-### 9. 応用分野でIPからSoCまで通す
+### 9. Follow an application from IP to SoC
 
-| 目的 | 入口 |
+| Objective | Where to start |
 | --- | --- |
-| 画像処理IPからCPU付きSoCへ進む | [画像処理の検証手順](docs/method/image-processing-verification.md)／[Sobel単体IP](examples/local-image-sobel/README.md)／[ROM起動SoC](examples/local-image-soc/README.md) |
-| ネットワークIPからCPU付きNICへ進む | [ネットワークの検証手順](docs/method/network-verification.md)／[ARP・UDPエコーIP](examples/local-network-echo/README.md)／[ネットワークSoC](examples/local-network-soc/README.md) |
-| オートモーティブの通信保護・故障反応を学ぶ | [検証手順](docs/method/automotive-verification.md)／[E2Eガード](examples/local-e2e-guard/README.md)／[小規模ECU](examples/local-automotive-ecu/README.md) |
-| 航空宇宙・高信頼の故障反応を学ぶ | [検証手順](docs/method/aerospace-verification.md)／[TMRレジスタ](examples/local-tmr/README.md)／[FDIRサブシステム](examples/local-fdir/README.md) |
-| ロボティクスの計測・制御・駆動を学ぶ | [検証手順](docs/method/robotics-verification.md)／[PWM・エンコーダ](examples/local-motion-io/README.md)／[1軸の閉ループ](examples/local-motion-control/README.md) |
+| Move from an image processing IP to a CPU-based SoC | [Image processing verification](docs/method/image-processing-verification.md) / [Standalone Sobel IP](examples/local-image-sobel/README.md) / [ROM-booted SoC](examples/local-image-soc/README.md) |
+| Move from a network IP to a CPU-based NIC | [Network verification](docs/method/network-verification.md) / [ARP and UDP echo IP](examples/local-network-echo/README.md) / [Network SoC](examples/local-network-soc/README.md) |
+| Study communication protection and fault response in automotive systems | [Verification procedure](docs/method/automotive-verification.md) / [End-to-end communication guard](examples/local-e2e-guard/README.md) / [Small ECU](examples/local-automotive-ecu/README.md) |
+| Study fault response in aerospace and high-reliability systems | [Verification procedure](docs/method/aerospace-verification.md) / [TMR register](examples/local-tmr/README.md) / [FDIR subsystem](examples/local-fdir/README.md) |
+| Explore sensing, control, and actuation in robotics | [Verification procedure](docs/method/robotics-verification.md) / [PWM and encoder](examples/local-motion-io/README.md) / [Single-axis closed-loop control](examples/local-motion-control/README.md) |
 
-### 10. 運用と参考資料
+### 10. Maintain the environment and consult reference projects
 
-| 目的 | 入口 |
+| Objective | Where to start |
 | --- | --- |
-| AIの検証提案を実行してレビューする | [レビュー手順](docs/method/ai-verification-review.md)／[悪い提案の演習](examples/local-ai-review/README.md) |
-| 実プロジェクトのDV環境を読む | [公開プロジェクトの参照例13件](#公開プロジェクトの参照例13件)／[目的別の選び方・実行条件](docs/method/open-source-dv-environments.md) |
-| kirimasimでの実行結果を見る | [版と環境ごと、例ごとの結果](docs/case-study-kirimasim/results.md)／[最新の実行](https://github.com/kurochan001/lsi-verification-method/actions/workflows/kirimasim.yml)／[対象と再実行の手順](docs/case-study-kirimasim/README.md) |
-| 文書・図・CIを確認する | [文書とツールの検査](tools/QUALITY.md)／[SVG図の一覧](docs/figures/README.md)／[変更時・毎晩のCI](tools/CI.md) |
-| 適用事例と由来を調べる | [IEEE 1800-2023のケーススタディ](docs/case-study-ieee1800/README.md)／[PROVENANCE.md](PROVENANCE.md) |
+| Run and review an AI-generated verification proposal | [Review procedure](docs/method/ai-verification-review.md) / [Review a flawed proposal](examples/local-ai-review/README.md) |
+| Explore verification environments from public projects | [13 public verification environments](#13-public-verification-environments) / [Choose a project and check its tool requirements](docs/method/open-source-dv-environments.md) |
+| Inspect results from kirimasim | [Results by version, environment, and example](docs/case-study-kirimasim/results.md) / [Latest run](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/kirimasim.yml) / [Scope and rerun instructions](docs/case-study-kirimasim/README.md) |
+| Check documentation, diagrams, and CI | [Documentation and tool checks](tools/QUALITY.md) / [SVG diagram index](docs/figures/README.md) / [CI on changes and nightly runs](tools/CI.md) |
+| Explore case studies and source attribution | [IEEE 1800-2023 verification case study](docs/case-study-ieee1800/README.md) / [PROVENANCE.md](PROVENANCE.md) |
 
-資料は、**手法を読む → 小さな回路で試す → 計画と結果を記録する**、という順で使えます。実際の仕様へ適用するときは、例の要求や合格条件を、対象IPの仕様・構成に合わせて見直します。
+Follow this sequence: **Read a method, try it on a small circuit, then record the plan and results**. When applying a method to your own design, adapt the example requirements and pass criteria to your IP specification and configuration.
 
-用語集とFAQには、[lintと警告台帳](docs/faq.md#13-静的検査と警告管理)、[失敗の切り分け](docs/faq.md#14-失敗解析と再現)、[AI提案の採否](docs/faq.md#15-aiを使う検証)、[上位UVMと個別reset](docs/faq.md#16-uvm移行上位再利用複数クロック)、[仕様変更と実行履歴](docs/faq.md#17-仕様変更証明依存実行結果の読み方)もまとめています。用語の定義だけでなく、実行例・合格条件・記録する証跡へ進めます。
+The glossary and FAQ also cover [Lint findings and the warning register](docs/faq.md#13-static-checks-and-warning-management), [Failure triage](docs/faq.md#14-failure-analysis-and-reproduction), [Evaluating AI-generated proposals](docs/faq.md#15-ai-assisted-verification), [UVM reuse at higher levels and block-specific reset](docs/faq.md#16-uvm-migration-subsystem-reuse-and-multiple-clocks), and [Specification changes and run history](docs/faq.md#17-specification-changes-proof-dependencies-and-interpreting-run-results). Each points to runnable examples, pass criteria, and the evidence to retain.
 
 ```mermaid
 flowchart LR
-  accTitle: 手法・実行例・記録のつながり
-  accDescr: 手法文書で検証の考え方を学び、実行例で刺激と判定を試し、テンプレートへ計画と結果を記録する。ケーススタディは具体的な適用と見直しの参考になる。
-  M["手法を読む<br/>docs/method"] --> E["RTLと検証環境を動かす<br/>examples"]
-  E --> T["計画・結果を記録<br/>docs/templates"]
-  C["ケーススタディを参照<br/>手法を適用した記録"] -.-> E
+  accTitle: How the guides, examples, and records fit together
+  accDescr: Read the method guide, try its stimulus and checks in a runnable example, then use the templates to record your plan and results. The case studies show how teams applied and revised the methods.
+  M["Read the method<br/>docs/method"] --> E["Run the RTL and testbench<br/>examples"]
+  E --> T["Record plans and results<br/>docs/templates"]
+  C["Read a case study<br/>See how the method was applied"] -.-> E
 ```
 
-## 検証の進め方
+<a id="検証の進め方"></a>
 
-### 全体像
+## The verification workflow
+
+### Overview
 
 ```mermaid
 flowchart TD
-  accTitle: 仕様から検証の完了判断まで
-  accDescr: 要求と合格基準を定め、刺激と判定をレビューし、実行証跡と未達を確認して見直す流れ。
-  R["仕様・要求ID・観測点・合格基準"] --> P["刺激・チェッカー・到達目標を独立レビュー"]
-  P --> E["実行し、入力の版・結果・未達を保存"]
-  E --> J["必須範囲と残リスクから完了判断"]
-  J -- "追加検証" --> P
-  J -- "仕様の見直し" --> R
+  accTitle: From specification to verification sign-off
+  accDescr: Define requirements and pass criteria, review the stimulus and checks, then use run evidence and coverage gaps to revise the plan.
+  R["Specification, requirement IDs, observation points, and pass criteria"] --> P["Independently review stimulus, checkers, and coverage goals"]
+  P --> E["Run the tests and save input versions, results, and unmet goals"]
+  E --> J["Decide on sign-off using required coverage and residual risk"]
+  J -- "Additional verification" --> P
+  J -- "Revise the specification" --> R
 ```
 
-仕様を、条件と期待結果を確認できる要求へ分け、要求ごとに刺激・観測点・判定を用意します。作成者とは別の担当者が仕様との整合性と検出力をレビューし、対象の版と構成に対応する証跡を残します。
+Break the specification down into requirements with observable conditions and expected results. For each requirement, define the stimulus, observation points, and pass/fail checks. Have an independent reviewer check alignment with the specification and the ability to detect faults. Retain evidence for the exact design revision and configuration tested.
 
-### 検証環境で何を確認するか
+### What does each verification method check?
 
-検証対象のRTLを**DUT（Design Under Test）**、入力を与えて結果を調べる側を**テストベンチ**と呼びます。下図はシミュレーション環境の概念図です。仕様と入力から期待結果を求め、RTLの実装とは独立した基準で実際の動作と比較します。各例が備えるチェッカーや計測方式は、それぞれのREADMEに示しています。
+The RTL being verified is the **DUT (Design Under Test)**. The environment that supplies inputs and checks the results is the **Testbench**. The diagram shows a typical simulation environment. Derive expected results from the specification and inputs, then compare them with the observed RTL behavior using a reference independent of the implementation. Each example's README describes its checkers and measurements.
 
 ```mermaid
 flowchart TD
-  accTitle: シミュレーションの刺激・観測・判定・カバレッジ
-  accDescr: 同じ入力をRTLと参照モデルへ与え、RTLの観測結果と独立した期待値を比較する。アサーションは信号の関係を検査し、機能カバレッジとコードカバレッジは到達状況を計測する。
-  S["刺激生成<br/>固定ケース・ランダム入力"] --> D["検証対象のRTL<br/>DUT"]
-  S --> R["参照モデル<br/>期待結果を求める"]
-  D --> M["モニター<br/>入出力・受理・完了を観測"]
-  R --> B["スコアボード<br/>期待結果と比較"]
+  accTitle: Stimulus, observation, checking, and coverage in simulation
+  accDescr: Apply the same input to the RTL and the reference model. Compare the observed RTL output with the independently computed result. Assertions check signal relationships. Functional and code coverage measure which conditions and parts of the RTL were exercised.
+  S["Stimulus generator<br/>Directed cases and random inputs"] --> D["RTL under test<br/>DUT"]
+  S --> R["Reference model<br/>Calculate expected results"]
+  D --> M["Monitor<br/>Observe I/O, acceptance, and completion"]
+  R --> B["Scoreboard<br/>Compare against expected results"]
   M --> B
-  D --> A["アサーション<br/>値・時間関係を検査"]
-  M --> F["機能カバレッジ<br/>仕様から選んだ条件を計測"]
-  D -. "実行状況を計測" .-> C["コードカバレッジ<br/>行・分岐・信号変化など"]
+  D --> A["Assertions<br/>Check values and timing"]
+  M --> F["Functional coverage<br/>Measure conditions from the specification"]
+  D -. "Measure exercised behavior" .-> C["Code coverage<br/>Lines, branches, toggles, and more"]
 ```
 
-例えば、データの値と順序はスコアボード、待ち中の信号保持はアサーション、空・満杯・同時要求の組合せは機能カバレッジで確認できます。それぞれが答える問いを分けると、結果を読み違えにくくなります。
+For example, use a scoreboard to check data values and order, assertions to check that signals remain stable during a stall, and functional coverage to track combinations of empty, full, and simultaneous requests. Each method answers a different question about the design.
 
-| 手段 | 確認すること | 結果を読むときの注意 |
+| Method | What it checks | How to interpret the result |
 | --- | --- | --- |
-| 期待値比較・アサーション | 実行した動作の値・順序・時間関係が要求どおりか | 違反が0でも、必要な条件を試したとは限らない |
-| 機能カバレッジ・cover | 仕様から選んだ機能・状態・境界・組合せに到達したか | 到達率100%でも、出力が正しいとは限らない |
-| コードカバレッジ | RTLの行・分岐・式・信号変化・状態遷移をどこまで実行したか | 実装の欠落や、仕様に対する検証項目の抜けは別に点検する |
-| フォーマル検証 | 仮定とモデルの範囲で、プロパティが成立するか | 証明対象・仮定・到達性、有界検査と証明の違いを確認する |
+| Expected-value checks and assertions | Did the observed values, ordering, and timing meet the requirements? | Zero violations can still leave required conditions untested. |
+| Functional coverage and cover properties | Did the test reach the specified functions, states, boundaries, and combinations? | Coverage can reach 100% even when outputs are wrong. |
+| Code coverage | Which RTL lines, branches, expressions, signal transitions, and state transitions did the tests exercise? | Review missing functionality and gaps in the verification plan separately. |
+| Formal verification | Does a property hold under the stated assumptions and model? | Check the property, assumptions, and reachability. Distinguish bounded checking from proof. |
 
-**検証の完了判断**では、これらの結果を要求へ対応付け、必須構成・証跡・未達・例外・残リスクをレビューします。到達率や失敗件数だけで、製品の検証完了とは判断しません。
+For **Verification sign-off**, trace these results back to the requirements and review required configurations, evidence, unmet goals, exceptions, and residual risks. Coverage percentages and failure counts alone cannot establish that product verification is complete.
 
-### 計画と対象範囲を決める
+### Plan the work and define its scope
 
-| 資料 | 主な内容 |
+| Resource | What it covers |
 | --- | --- |
-| [検証しやすいLSI仕様書の書き方](docs/method/lsi-specification-writing.md) | 設計意図と規定の区別、機能別の章立て、受理・期待値・観測時点、境界・競合・復帰、図表と変更管理。[仕様書の雛形](docs/templates/lsi-specification.md)も用意 |
-| [合成向けRTLのルール](docs/method/synthesizable-rtl-guidelines.md) | 合成対象と実装依存の区別、順序・組合せ回路、ビット幅、FSM、クロック・リセット、RAM、推論結果の確認 |
-| [仕様から検証へ](docs/method/spec-to-verification-method.md) | 要求の抽出、検証方式の選定、独立レビュー、完了条件 |
-| [仕様書から検証項目を作る実例](docs/method/spec-to-test-items-walkthrough.md) | 割り込みの短い仕様から、仕様課題・条件表・検証項目・期待値・観測点へ展開する完成例 |
-| [項目表と実行証跡を自動照合する](docs/method/verification-plan-automation.md) | 出典・要求・項目・テスト・構成・checker・目標と結果を結び付け、未対応や古い証跡を拒否する |
-| [検証領域の抜けを点検する](docs/method/verification-gap-review.md) | lint、リセット・X、CDC/RDC、性能、低電力、保護、統合、物理・製造 |
-| [非同期検証：CDC・RDC・リコンバージェンス・非同期FIFO](docs/method/asynchronous-verification.md) | 交差の棚卸し、同期構造、相対到着と再収束、Grayポインターとフラグ、リセット・停止復帰、物理評価との分担 |
-| [機能間の相互作用とクロス検証](docs/method/feature-interaction-verification.md) | 同時動作・順序・中断と復帰、因子・制約・重点目標。[提案](docs/feature-interaction-coverage-proposal.md)／[記録](docs/templates/interaction-coverage-plan.md)も収録 |
-| [クロス検証の条件を選ぶ実例](docs/method/cross-test-selection-walkthrough.md) | 必須条件の選び方、通常2因子と重点的な高次クロス、未選択条件、実績と費用に基づく追加選択 |
-| [検証規模を削減する](docs/method/verification-reduction.md) | 境界・代表構成・組合せ・テストの削減、目標と検出力を維持する根拠 |
+| [Writing an LSI specification that can be verified](docs/method/lsi-specification-writing.md) | Design intent and binding requirements, functional sections, acceptance conditions, expected results and sampling points, boundaries, conflicts and recovery, diagrams, and change control. Includes a [Specification template](docs/templates/lsi-specification.md) |
+| [Synthesizable RTL guidelines](docs/method/synthesizable-rtl-guidelines.md) | Synthesizable constructs and implementation-dependent behavior, sequential and combinational logic, widths, FSMs, clocks and resets, RAM, and inference checks |
+| [From specification to verification](docs/method/spec-to-verification-method.md) | Extract requirements, select verification methods, arrange independent review, and define completion criteria |
+| [Worked example: deriving verification items from a specification](docs/method/spec-to-test-items-walkthrough.md) | A worked example deriving open specification questions, a conditions table, verification items, expected results, and observation points from a short interrupt specification |
+| [Automatically match verification items with run evidence](docs/method/verification-plan-automation.md) | Trace sources, requirements, verification items, tests, configurations, checkers, and goals to results. Reject missing or stale evidence. |
+| [Review verification scope for gaps](docs/method/verification-gap-review.md) | Lint, reset and X behavior, CDC/RDC, performance, low power, protection, integration, physical design, and manufacturing |
+| [Asynchronous verification: CDC, RDC, reconvergence and asynchronous FIFOs](docs/method/asynchronous-verification.md) | Inventory crossings, inspect synchronizers, check relative arrival times and reconvergence, Gray pointers and status flags, reset and recovery from stalls, and identify checks requiring physical analysis |
+| [Verifying feature interactions with cross coverage](docs/method/feature-interaction-verification.md) | Concurrent operation, ordering, interruption and recovery, factors, constraints, and priority goals. Includes the [Proposal](docs/feature-interaction-coverage-proposal.md) and [Record template](docs/templates/interaction-coverage-plan.md) |
+| [Selecting cross-coverage conditions](docs/method/cross-test-selection-walkthrough.md) | Choose mandatory cases, ordinary pairwise combinations, and priority higher-order crosses. Record unselected cases and add tests based on results and cost. |
+| [Reduce verification workload](docs/method/verification-reduction.md) | Reduce boundaries, representative configurations, combinations, and tests while documenting how coverage goals and fault detection are preserved |
 
-例えば[割り込み回路のSVA例](examples/local-sva/README.md)では、「イベントを保持し、W1Cでクリアし、許可中だけIRQを出す」という仕様を、次のように分けます。W1C（Write One to Clear）は、1を書いたビットをクリアする方式です。
+The [Interrupt circuit SVA example](examples/local-sva/README.md) breaks the requirement “latch events, clear them using W1C, and assert IRQ only when enabled” into the following items. W1C (write one to clear) clears each bit to which software writes a one.
 
-| 要求 | 起こす条件 | 判定と到達の確認 |
+| Requirement | Stimulus condition | Check and coverage goal |
 | --- | --- | --- |
-| 同時イベントとクリアではセットを優先する | 同じクロックでイベントとクリアを受理 | 保持状態が1になることをassertし、前件と結果のcoverも確認 |
-| 操作がなければ状態を保持する | イベントもクリアもない期間を作る | 保持状態が変わらないことをassertし、保持条件をcover |
-| 許可に関係なくイベントを保持する | マスク中にイベントを受理し、後で許可する | マスク中のセットとIRQの論理関係をassertし、マスク中／許可中をcover |
+| A set takes priority when an event coincides with a clear | Accept an event and a clear on the same clock edge | Assert that the pending bit is set. Cover the antecedent and the outcome. |
+| Hold state when no operation occurs | Generate an interval with neither an event nor a clear | Assert that the pending state remains stable and cover the hold condition. |
+| Latch an event regardless of its enable bit | Accept an event while masked, then enable it | Assert the pending bit sets while masked and check the IRQ logic. Cover both masked and enabled cases. |
 
-この例では、受理したエッジで状態を更新し、状態更新のSVAは次のクロックのサンプルで結果を確認します。クロック・リセット・観測時点まで要求と合わせることが、再現できる判定につながります。
+This example updates state at the acceptance edge. The state-update assertions check the result at the following clock sample. Specify the clock, reset, and sampling point for each requirement so that others can reproduce the check.
 
-### 刺激・チェッカー・証明を用意する
+### Develop stimulus, checkers, and formal proofs
 
-| 資料 | 主な内容 |
+| Resource | What it covers |
 | --- | --- |
-| [制約付きランダム検証](docs/method/constrained-random-verification.md) | 合法な刺激、分布、seed、再現、未達への調整、失敗の縮小 |
-| [SVAのアサーションとカバー](docs/method/sva-verification.md) | assert・assume・cover、サンプリング、履歴、リセット、終了時の扱い |
-| <a id="目視確認をアサーションに置き換える"></a>[目視確認から自動判定へ](docs/method/assertion-based-regression.md) | 目視条件を明文化し、検出力を確認してリグレッションへ組み込む。[移行記録](docs/templates/assertion-migration.md)も用意 |
-| [UVMへの適用](docs/method/uvm-verification.md) | agent・monitor・スコアボード、RAL、要求との対応、合格条件。[基礎](docs/method/uvm-basics.md)／[実践設計](docs/method/uvm-practical-design.md)も参照 |
-| [既存環境からUVMへの移行](docs/method/uvm-migration-guide.md) | 資産の棚卸し、passive観測・判定併走、刺激の再生、旧新の目標・検出力・終了条件の比較 |
-| [フォーマル検証](docs/method/formal-verification.md) | 仮定・初期状態、抽象化・分割、有界検査と証明、反例・到達性 |
+| [Constrained-random verification](docs/method/constrained-random-verification.md) | Legal stimulus, distributions, seeds, reproducibility, targeting coverage gaps, and shrinking failing cases |
+| [SVA assertions and cover properties](docs/method/sva-verification.md) | Assert, assume, and cover statements, signal sampling, history, reset, and end-of-run handling |
+| <a id="目視確認をアサーションに置き換える"></a>[From waveform inspection to automated checks](docs/method/assertion-based-regression.md) | Document each visual check, confirm it detects faults, and add it to regression. Includes a [Migration record](docs/templates/assertion-migration.md) |
+| [Applying UVM](docs/method/uvm-verification.md) | Agents, monitors, scoreboards, RAL, requirements traceability, and pass criteria. See also [Fundamentals](docs/method/uvm-basics.md) and [Practical testbench design](docs/method/uvm-practical-design.md) |
+| [Migrating an existing environment to UVM](docs/method/uvm-migration-guide.md) | Inventory existing assets, run passive monitors and checkers alongside the original environment, replay stimulus, and compare coverage goals, fault detection, and completion criteria before and after migration |
+| [Formal verification](docs/method/formal-verification.md) | Assumptions and initial states, abstraction and decomposition, bounded checks and proofs, counterexamples, and reachability |
 
-目視で確認していた条件は、「どの入力を、いつ受理したら、何が起こるか」へ分けてアサーションにします。正常時に通ること、既知の誤動作で失敗すること、前件への未到達やチェッカー無効化を見逃さないことを確認し、終了コードと証跡を伴うリグレッションへ残します。波形は、失敗原因の解析や観測条件の検討に使えます。
+Turn a visual check into an assertion by specifying which input is accepted, at what time, and what must happen next. Confirm that the assertion passes for correct behavior and fails for a known fault. Check for unreachable antecedents and disabled checkers, and retain the test in regression with an exit status and supporting evidence. Use waveforms to investigate failures and refine the sampling conditions.
 
-### 網羅性・検出力・継続実行を管理する
+### Track coverage, fault detection, and regression results
 
-| 資料 | 主な内容 |
+| Resource | What it covers |
 | --- | --- |
-| <a id="機能カバレッジを確認する"></a>[機能カバレッジ](docs/method/functional-coverage.md) | 仕様から機能・状態・境界・crossを選び、必須binの到達と比較結果を対応付ける |
-| <a id="コードカバレッジを確認する"></a>[コードカバレッジ](docs/method/code-coverage.md) | 行・分岐・式・toggle・FSMの計測、未達分析、追加試験、DB統合と除外 |
-| [ミューテーション検証](docs/method/mutation-verification.md) | 意図的な誤りで検出力を確認し、未検出・等価な変異・未完了を区別する |
-| [継続的リグレッション](docs/method/continuous-regression.md) | 変更時・定期・サインオフの計画、予定と結果の照合、資源・再実行・証跡管理 |
-| [静的検査と警告管理](docs/method/lint-and-waivers.md) | 全DUTの構成台帳、新規・解消した警告、既知指摘と除外、入力変更時の再レビュー |
-| [失敗解析と回帰試験](docs/method/failure-analysis.md) | 元の証跡の保存、RTL・期待値・検査設定・環境の切分け、同一入力での修正確認 |
-| [検証の指標と収束](docs/method/verification-metrics-and-closure.md) | 不具合の検出の推移、未解決の件数、カバレッジの推移、合否の揺れ、流出の振り返り、収束の判断 |
-| [シミュレーションの性能](docs/method/simulation-performance.md) | 内訳の測り方、波形・4値と2値・ビルドの分け方の影響、速くするときの約束 |
-| [FPGAの検証](docs/method/fpga-verification.md) | FPGAを製品とする場合の要求、資源推論、起動、配置配線と制約、ビットストリーム、ボード評価、試作との違い |
-| [試作と実機での評価](docs/method/prototyping-and-post-silicon.md) | FPGA・エミュレーション・実チップとシミュレーションの違い、観測の手段、不具合を持ち帰って回帰にする流れ |
-| [AI提案のレビュー](docs/method/ai-verification-review.md) | 要求抜け、誤った履歴参照、前件未到達、DUTと参照モデルの相関した誤り |
+| <a id="機能カバレッジを確認する"></a>[Functional coverage](docs/method/functional-coverage.md) | Derive functions, states, boundaries, and crosses from the specification. Link hits on required bins to the corresponding comparison results. |
+| <a id="コードカバレッジを確認する"></a>[Code coverage](docs/method/code-coverage.md) | Measure line, branch, expression, toggle, and FSM coverage. Analyze gaps, add tests, merge databases, and document exclusions. |
+| [Mutation testing](docs/method/mutation-verification.md) | Inject deliberate faults to test detection. Distinguish undetected mutants, equivalent mutants, and incomplete runs. |
+| [Continuous regression](docs/method/continuous-regression.md) | Plan per-change, scheduled, and sign-off runs. Compare planned and actual results and track resources, reruns, and evidence. |
+| [Static checks and warning management](docs/method/lint-and-waivers.md) | Catalog all DUT configurations, track new and resolved warnings, record known findings and waivers, and review them when inputs change |
+| [Failure analysis and regression testing](docs/method/failure-analysis.md) | Preserve original evidence, distinguish issues in the RTL, expected results, checker settings, and environment, then test the fix with identical inputs |
+| [Verification metrics and closure](docs/method/verification-metrics-and-closure.md) | Track defect discovery, open issues, coverage trends, intermittent pass/fail results, and escaped defects to inform closure |
+| [Simulation performance](docs/method/simulation-performance.md) | Profile execution time and assess the effects of waveforms, two-state versus four-state simulation, and build partitioning while preserving the intent of each check |
+| [FPGA verification](docs/method/fpga-verification.md) | Requirements for FPGA products, resource inference, startup, place and route, constraints, bitstreams, board validation, and how product verification differs from prototyping |
+| [Prototyping and post-silicon validation](docs/method/prototyping-and-post-silicon.md) | Compare FPGA prototypes, emulators, silicon, and simulation. Choose observation methods and turn hardware failures into regression cases. |
+| [Reviewing AI-generated verification proposals](docs/method/ai-verification-review.md) | Missing requirements, incorrect use of history, unreachable antecedents, and correlated errors in the DUT and reference model |
 
-機能カバレッジの例では、パケットスイッチの「出力ポート×末尾の有無×受信側ready」をcrossで計測し、どの組合せを試したかを確認します。コードカバレッジの例では、基礎試験で残ったXORや拒否応答などの未達を、追加試験とDB統合で補います。未達の原因を調べ、刺激不足、到達不能、計測の問題、要求・実装の不足を分けて扱います。
+The packet-switch example crosses the output port, end-of-packet status, and receiver ready signal to identify which combinations occurred. The code coverage example adds tests and merges coverage databases to exercise gaps from the baseline run, including XOR operations and rejected responses. Investigate each gap to distinguish missing stimulus, unreachable behavior, measurement errors, and omissions in the requirements or implementation.
 
-## 検証例一覧
+<a id="検証例一覧"></a>
 
-分野を選ぶと、対象範囲・主な検証内容・必要なツールを記載した一覧へ進めます。個別の実行手順と合格条件は、各例のREADMEを参照してください。
+## Verification examples
 
-### 学びたいことから選ぶ
+Choose a topic for a list of examples with their scope, main checks, and required tools. Each example's README lists its run instructions and pass criteria.
 
-最初はFIFOで「刺激を与える・期待値と比べる・必要な条件を確認する・不具合を検出する」を一通り試せます。その後は、目的に合う例へ進んでください。
+<a id="学びたいことから選ぶ"></a>
 
-| 学びたいこと | 入口となる資料・例 | 見るポイント |
+### Browse by learning objective
+
+Start with the FIFO to practice applying stimulus, comparing expected results, measuring required conditions, and detecting faults. Then choose an example that matches your objective.
+
+| Learning objective | Guides and examples | What to look for |
 | --- | --- | --- |
-| 一つのIPで検証全体を実践する | [総合演習](docs/method/verification-capstone.md)／[仕様変更の実行例](examples/local-spec-change/README.md) | 要求・項目・判定・到達・版・変更の影響・完了または保留の判断 |
-| 割り込みの経路を検証する | [割り込みの検証手順](docs/method/interrupt-verification.md)／[PLIC風](examples/local-plic/README.md)／[mtime・mtimecmp](examples/local-clint/README.md) | 保留と消去の競合、同順位としきい値、請求と完了、32ビットでの64ビットの読み書き、ドライバーの更新手順による不要な割り込み |
-| 非同期転送と再収束を検証する | [非同期検証の手順](docs/method/asynchronous-verification.md)／[IRQ・CDC](examples/local-irq-cdc/README.md)／[非同期FIFO](examples/local-async-fifo/README.md) | 経路ごとの到着差、早期受理・欠落・重複、Grayポインター、同期遅延付きfull／empty、リセット・復帰 |
-| DFTの実行と故障検出を学ぶ | [DFTの手順](docs/method/dft-verification.md)／[LBIST](examples/local-lbist/README.md)／[スキャン・ATPG](examples/local-scan-atpg/README.md) | パターン生成、署名圧縮、故障の分類、エイリアシング、テストモードと復帰 |
-| RAMの構成とWord／Byte変換を検証する | [RAMのポート比較](examples/local-ram-ports/README.md) | 32／64ビット、Byte enable、範囲・整列、同期読み出し、衝突、同じ経路の読み戻しの限界 |
-| 車載バスのデータリンク層を検証する | [オートモーティブの手順](docs/method/automotive-verification.md)／[CAN FD](examples/local-canfd/README.md)／[LIN](examples/local-lin/README.md) | スタッフとCRC、速度切替、ブレークの長さの境界、保護ID、チェックサムの種類、ビット誤りでの解放 |
-| 制御演算と時間関係を結合して確認する | [ロボティクスの手順](docs/method/robotics-verification.md)／[単体I/O](examples/local-motion-io/README.md)／[閉ループ制御](examples/local-motion-control/README.md) | 相補PWM、Gray復号、PIの飽和、プラントとの追従、演算期限・取消、停止と再開 |
-| 冗長化・故障の封じ込め・復旧を検証する | [航空宇宙の手順](docs/method/aerospace-verification.md)／[TMR](examples/local-tmr/README.md)／[FDIR](examples/local-fdir/README.md) | 故障モデル、単一故障と保証外、異常とcommitの競合、ackと復帰の区別、全メモリ再走査 |
-| ネットワーク・パケット処理を検証する | [検証手順](docs/method/network-verification.md)／[Ethernet・ARP・UDP IP](examples/local-network-echo/README.md)／[CPU付きNIC](examples/local-network-soc/README.md) | 停止できないRX、全フレーム破棄、FCS・チェックサム、DMA所有権とIRQ、CPUの返信生成 |
-| ラインメモリ付き画像処理を検証する | [画像処理の手順](docs/method/image-processing-verification.md)／[Sobel IP](examples/local-image-sobel/README.md) | 端・角・フレーム境界、符号と飽和、待ち、全画素の独立比較 |
-| 画像パイプラインのクロック境界と表示を検証する | [非同期FIFO付き画像処理](examples/local-video-async/README.md) | YCbCr・alpha、画素とSOF/EOLの一括転送、固定表示、帯域・蓄積量、異常と協調リセット |
-| CPU・メモリ・バス・IPを接続して検証する | [小規模画像処理SoC](examples/local-image-soc/README.md) | ROM起動、AHB-Lite／APB／AXI4、DMA、最終応答とIRQ、CPUによる全画素確認 |
-| 仕様書から検証項目を洗い出す | [項目表の完成例](docs/method/spec-to-test-items-walkthrough.md) | 曖昧さの確認、状態・境界・競合・順序、刺激と期待値の書き分け |
-| クロス条件の爆発に対処する | [条件の選定例](docs/method/cross-test-selection-walkthrough.md)／[APBでの実行例](examples/local-apb-irq-coverage/README.md) | 必須・代表化・未確定の判断、高次条件・順序・ストレスの保持、未達からの追加 |
-| ランダム検証を学ぶ | [計画と完了判定](docs/method/constrained-random-verification.md)／[PythonのFIFO例](examples/local-fifo/README.md)／[SV・UVMの実行例](examples/local-uvm-random/README.md) | 固定ケースとの併用、制約の合法性、seedと入力列の再現、独立比較、未達への刺激調整と失敗列の縮小 |
-| ランダム探索の成果を次の検証へ残す | [重複・再現・回帰化の手順](docs/method/random-search-management.md)／[実行する演習](docs/method/random-search-management-walkthrough.md) | seed・入力・bin集合の違い、全試行の保存、失敗入力の縮小と固定、新規ビルドでの再生 |
-| UVMの仕組みと実践設計を学ぶ | [学習案内](docs/method/uvm-basics.md)／[実践設計](docs/method/uvm-practical-design.md) | item・phase・factory・設定、協調、RALの所有範囲、SVAと収束 |
-| 実際のCPU・IP・バスVIPのDVへ進む | [参照例13件の一覧](#公開プロジェクトの参照例13件)／[目的別の比較](docs/method/open-source-dv-environments.md) | 公開された検証計画・環境構成・比較経路と、実行に必要なツール・依存を追う |
-| 既存資産をUVMへ引き継ぐ | [移行ガイド](docs/method/uvm-migration-guide.md)／[passive・activeの同一入力再生](examples/local-uvm-migration/README.md) | 旧要求との対応、driver置換、14項目・20／21目標の維持、追加RAL検査 |
-| 複数agentを協調させる | [APB設定＋GAINデータパス](examples/local-uvm-coordination/README.md) | virtual sequence、同時設定と入力の期待値、観測順序、待ち・取消、native bin |
-| UVMの子環境を上位で再利用する | [二つのIPと階層RAL](examples/local-uvm-hierarchy/README.md) | 共通driver・子のpassive観測、submap、配置変更、上位virtual sequence |
-| 複数クロックと個別リセットを協調させる | [上位UVMの実行例](examples/local-uvm-multiclock/README.md) | 時刻順の観測、リセット世代、片側リセットでの取消、古い応答の拒否、解除順序 |
-| 静的検査と警告の差分を管理する | [共通lint](examples/local-lint/README.md) | 全DUT・共有RTLの構成、既知指摘と除外、警告0件と差分なしの違い |
-| 失敗ログから原因を切り分ける | [失敗解析の実習](examples/local-failure-triage/README.md) | 同じ比較エラーでもRTLと期待値を仕様へ別々に照合、環境不良と検査無効の識別 |
-| RTLの入出力を自動で比較する | [同期FIFO](examples/local-fifo/README.md) | 独立した参照キュー、空／満杯、データ順序、変異検出 |
-| 周辺回路を結合して確認する | [APB・UART・割り込み](examples/local-apb-uart/README.md) | バス操作から送受信・IRQまでのつながり、待ち・リセット |
-| 波形の目視確認を自動判定にする | [割り込みのSVA](examples/local-sva/README.md) | assertとcover、サンプリング、検出力、終了判定 |
-| 仕様から選んだ条件を計測する | [ネイティブ機能カバレッジ](examples/local-functional-coverage/README.md) | DRAM・SHA-256・スイッチのbin・cross、ヒット数と未達 |
-| RTLの未実行箇所を調べる | [コードカバレッジ](examples/local-code-coverage/README.md) | 基礎試験と追加試験、DB統合、注釈付きソース |
-| 入力空間の広い回路を証明する | [RISC-V命令デコーダ](examples/local-riscv-decoder/README.md) | 全命令語の合法性判定、合法命令の出力、誤実装の反例 |
-| 分割証明の仮定と保証を管理する | [送信側・受信側・接続契約](examples/local-compositional-formal/README.md) | 仮定を満たす側の証明、配線、依存する証明の欠落・古い版・循環 |
-| AIを使った検証を学ぶ | [使い方と依頼記録](docs/method/ai-verification-review.md)／[保存した提案を動かす演習](examples/local-ai-review/README.md)／[適用事例](docs/case-study-ieee1800/README.md) | 要求抽出・提案・独立レビュー、悪い期待値やSVAを見抜く、実行と検出力の確認 |
+| Apply the full verification workflow to one IP block | [Capstone exercise](docs/method/verification-capstone.md) / [Specification change example](examples/local-spec-change/README.md) | Trace requirements, verification items, checks, hits, revisions, and change impact to a decision to sign off or defer |
+| Verify the interrupt path | [Interrupt verification workflow](docs/method/interrupt-verification.md) / [PLIC-style controller](examples/local-plic/README.md) / [mtime and mtimecmp](examples/local-clint/README.md) | Pending/clear conflicts, equal priorities and thresholds, claim and completion, 64-bit access through a 32-bit interface, and spurious interrupts caused by the driver's update sequence |
+| Verify asynchronous transfers and reconvergence | [Verifying asynchronous crossings](docs/method/asynchronous-verification.md) / [IRQ and CDC](examples/local-irq-cdc/README.md) / [Asynchronous FIFO](examples/local-async-fifo/README.md) | Path arrival skew, premature acceptance, loss and duplication, Gray pointers, synchronizer delay on full/empty, and reset and recovery |
+| Learn how DFT runs detect faults | [DFT verification workflow](docs/method/dft-verification.md) / [LBIST](examples/local-lbist/README.md) / [Scan and ATPG](examples/local-scan-atpg/README.md) | Pattern generation, signature compaction, fault classification, aliasing, test mode, and recovery |
+| Verify RAM configurations and word/byte address conversion | [RAM port comparison](examples/local-ram-ports/README.md) | 32- and 64-bit widths, byte enables, range and alignment, synchronous reads, collisions, and the limits of readback through the original write path |
+| Verify automotive bus data-link behavior | [Automotive verification workflow](docs/method/automotive-verification.md) / [CAN FD](examples/local-canfd/README.md) / [LIN](examples/local-lin/README.md) | Bit stuffing and CRC, rate changes, break-length boundaries, protected identifiers, checksum types, and bus release after a bit error |
+| Verify control arithmetic together with timing | [Robotics verification workflow](docs/method/robotics-verification.md) / [Individual I/O blocks](examples/local-motion-io/README.md) / [Closed-loop control](examples/local-motion-control/README.md) | Complementary PWM, Gray decoding, PI saturation, plant tracking, computation deadlines and cancellation, and stopping and restarting |
+| Verify redundancy, fault containment, and recovery | [Aerospace verification workflow](docs/method/aerospace-verification.md) / [TMR](examples/local-tmr/README.md) / [FDIR](examples/local-fdir/README.md) | Fault models, single-fault guarantees and their limits, a fault coincident with commit, acknowledgment versus recovery, and a full memory rescan |
+| Verify networking and packet processing | [Verification procedure](docs/method/network-verification.md) / [Ethernet, ARP, and UDP IP](examples/local-network-echo/README.md) / [CPU-based NIC](examples/local-network-soc/README.md) | A receiver without backpressure, dropping whole frames, FCS and checksums, DMA ownership and IRQs, and CPU-generated replies |
+| Verify line-buffered image processing | [Image processing workflow](docs/method/image-processing-verification.md) / [Sobel IP](examples/local-image-sobel/README.md) | Edges, corners, frame boundaries, signed arithmetic, saturation, stalls, and independent per-pixel comparison |
+| Verify clock crossings and display in an image pipeline | [Image processing with an asynchronous FIFO](examples/local-video-async/README.md) | YCbCr and alpha, transferring pixels with SOF/EOL, fixed-rate display, bandwidth and buffer depth, errors, and coordinated reset |
+| Verify integration of a CPU, memory, buses, and IP | [Small image processing SoC](examples/local-image-soc/README.md) | ROM boot, AHB-Lite/APB/AXI4, DMA, final response and IRQ, and CPU checks of every pixel |
+| Derive verification items from a specification | [Completed verification item table](docs/method/spec-to-test-items-walkthrough.md) | Clarify ambiguities. Identify states, boundaries, conflicts, and ordering, and distinguish stimulus from expected results. |
+| Manage cross-coverage combinatorial growth | [Condition selection example](docs/method/cross-test-selection-walkthrough.md) / [APB example](examples/local-apb-irq-coverage/README.md) | Decide which cases are mandatory, representative, or unresolved. Preserve higher-order, sequence, and stress cases and add tests for uncovered conditions. |
+| Learn randomized verification | [Planning and completion criteria](docs/method/constrained-random-verification.md) / [FIFO in Python](examples/local-fifo/README.md) / [SystemVerilog and UVM example](examples/local-uvm-random/README.md) | Combine directed cases with random tests, validate constraints, reproduce seeds and input sequences, compare independently, target coverage gaps, and shrink failing sequences |
+| Carry random search results forward | [Deduplication, reproduction, and regression](docs/method/random-search-management.md) / [Hands-on exercise](docs/method/random-search-management-walkthrough.md) | Distinguish seeds, inputs, and sets of covered bins. Record all trials, minimize and freeze failing inputs, then replay them against a new build. |
+| Learn how UVM works and how to design with it | [Learning guide](docs/method/uvm-basics.md) / [Practical testbench design](docs/method/uvm-practical-design.md) | Items, phases, factory, configuration, coordination, RAL ownership, SVA, and closure |
+| Explore DV environments for real CPUs, IP, and bus VIP | [Index of 13 reference projects](#13-public-verification-environments) / [Compare by objective](docs/method/open-source-dv-environments.md) | Follow public verification plans, testbench structure, and result comparisons. Identify tools and dependencies required to run each project. |
+| Reuse existing verification assets in UVM | [Migration guide](docs/method/uvm-migration-guide.md) / [Replay identical inputs in passive and active modes](examples/local-uvm-migration/README.md) | Trace the original requirements, replace the driver, retain 14 items and 20/21 goals, and add RAL checks |
+| Coordinate multiple agents | [APB configuration and GAIN datapath](examples/local-uvm-coordination/README.md) | Virtual sequences, expected results when configuration and data arrive together, observation order, stalls and cancellation, and native coverage bins |
+| Reuse child UVM environments at a higher integration level | [Two IP blocks and hierarchical RAL](examples/local-uvm-hierarchy/README.md) | Shared driver, passive child monitors, register submaps, relocation, and a top-level virtual sequence |
+| Coordinate multiple clocks and independent resets | [Top-level UVM example](examples/local-uvm-multiclock/README.md) | Timestamp-ordered observations, reset generations, cancellation on one-sided reset, rejection of stale responses, and reset release order |
+| Track changes in static analysis findings and warnings | [Shared lint checks](examples/local-lint/README.md) | All DUT and shared RTL configurations, known findings and waivers, and how a warning-free run differs from an unchanged warning baseline |
+| Diagnose a failure from its log | [Failure analysis exercise](examples/local-failure-triage/README.md) | For a comparison error, check both the RTL and the expected value against the specification. Distinguish environment failures from disabled checks. |
+| Automatically compare RTL inputs and outputs | [Synchronous FIFO](examples/local-fifo/README.md) | Independent reference queue, empty/full states, data ordering, and mutation detection |
+| Verify integrated peripherals | [APB, UART, and interrupts](examples/local-apb-uart/README.md) | Trace bus operations through transmission, reception, and IRQ. Check stalls and reset. |
+| Automate waveform checks | [SVA for an interrupt controller](examples/local-sva/README.md) | Assert and cover properties, sampling, fault detection, and end-of-run checks |
+| Measure conditions derived from the specification | [Native functional coverage](examples/local-functional-coverage/README.md) | Bins and crosses for DRAM, SHA-256, and a switch; hit counts and uncovered cases |
+| Identify unexercised RTL | [Code coverage](examples/local-code-coverage/README.md) | Baseline and additional tests, database merging, and annotated source |
+| Prove properties over a large input space | [RISC-V instruction decoder](examples/local-riscv-decoder/README.md) | Check legality across all instruction words, outputs for legal instructions, and counterexamples for faulty implementations |
+| Manage assumptions and guarantees in compositional proofs | [Sender, receiver, and interconnect contracts](examples/local-compositional-formal/README.md) | Prove that the supplying component satisfies each assumption. Check wiring and dependencies for missing proofs, stale revisions, and cycles. |
+| Learn to apply AI to verification | [Usage guide and request records](docs/method/ai-verification-review.md) / [Run saved proposals](examples/local-ai-review/README.md) / [Case study](docs/case-study-ieee1800/README.md) | Extract requirements, develop proposals, and review them independently. Identify incorrect expected values and SVA, then test execution and fault detection. |
 
-AIは、要求の整理、テスト・アサーション案の作成、未達や失敗の分析を支援するために使います。提案は仕様と照合し、独立レビューと実際の実行結果で、妥当性と不具合の検出力を確認します。
+Use AI to help organize requirements, propose tests and assertions, and analyze coverage gaps and failures. Compare each proposal with the specification. Use independent review and actual runs to evaluate correctness and fault detection.
 
 <a id="公開プロジェクトの参照例8件"></a>
 
-### 公開プロジェクトの参照例13件
+<a id="公開プロジェクトの参照例13件"></a>
 
-小規模な実行例から、実プロジェクトのCPU・IP・バスVIPの検証環境へ進むための読解資料です。各資料に、参照する固定版、読む順序、必要なツール、確認済みの範囲を記載しています。
+### 13 public verification environments
 
-| 参照例 | 主に学べること | このリポジトリでの確認範囲 |
+These reading guides connect small runnable examples to verification environments for production CPUs, IP, and bus VIP. Each guide identifies the pinned revision, suggested reading order, required tools, and scope examined.
+
+| Reference project | What you can learn | What this repository checked |
 | --- | --- | --- |
-| [Ibex DV](examples/reference-ibex-dv/README.md) | 命令生成、メモリー応答、割り込み、RVFI、Spikeとのコシミュレーション | 固定版のソース・設定を確認 |
-| [CVA6](examples/reference-cva6-dv/README.md) | CPU構成ごとの検証経路、Verilator／Spike、UVMの比較設定 | 固定版のソース・設定を確認 |
-| [OpenTitan](examples/reference-opentitan-dv/README.md) | UARTの検証計画・共通UVM環境・RAL・比較・カバレッジ | Pythonによる検証計画の抽出・照会・修正例を実行 |
-| [CV32系／CORE-V-VERIF](examples/reference-core-v-verif/README.md) | E40P・E40X・E40SのDV、OBI・IRQ・debug、RVFI／RVVI・ISS | 固定版のソース・設定を確認 |
-| [CVFPU／cvfpu-uvm](examples/reference-cvfpu-uvm/README.md) | 浮動小数点形式・丸め・例外フラグ、C++／MPFR参照モデル、ID・flush | 環境構成・比較経路を確認 |
-| [HPDcache](examples/reference-hpdcache/README.md) | SystemCの単体TBとUVMのサブシステム、ミス・置換・未完了要求 | 両環境のソースを確認 |
-| [Mirafra mBits](examples/reference-mirafra-vip/README.md) | APB／AXI4 VIP、BFM・比較、b2b・master・slaveの接続 | ソース・回帰リスト・設定を確認 |
-| [PicoRV32](examples/reference-picorv32/README.md) | CPUとメモリーの簡易TBに、値・順序・件数・タイムアウトの自動判定を追加 | Icarusで上流の簡易TBと、正常1件・負例2件を実行 |
-| [PULP AXI](examples/reference-pulp-axi/README.md) | AXIのランダムmaster／slave、クロスバーの比較、ID・未完了要求・待ち、構成とseedの回帰 | 固定版のソース・比較の有効化・CI条件を確認 |
-| [LiteDRAM](examples/reference-litedram/README.md) | DRAMのリフレッシュ、AXIフロントエンド、ECCの訂正・検出、Python／Migenの自動判定 | リフレッシュ・ECCの6テストをMigenで実行 |
-| [Corundum](examples/reference-corundum/README.md) | cocotbによるNIC・PCIe・DMAの検証、パケットの期待値、キュー・完了、構成行列 | 固定版のソース・比較・CI条件を確認 |
-| [NVDLA](examples/reference-nvdla/README.md) | AIアクセラレーターの入力・重み・設定・割り込み、トレース再生と出力メモリー比較 | 固定版を読解し、I/O修正をC++単体8条件で確認。RTL・演算Cモデルは未実行 |
-| [Caliptra](examples/reference-caliptra/README.md) | 暗号・鍵管理IP、期待ベクトル、UVM予測器・比較器、zeroize、機能カバレッジ | SHA-512を入口に、固定ソース・接続・ツール条件を確認 |
+| [Ibex DV](examples/reference-ibex-dv/README.md) | Instruction generation, memory responses, interrupts, RVFI, and co-simulation with Spike | Reviewed the pinned source and configuration |
+| [CVA6](examples/reference-cva6-dv/README.md) | Verification paths by CPU configuration, Verilator/Spike, and UVM comparison settings | Reviewed the pinned source and configuration |
+| [OpenTitan](examples/reference-opentitan-dv/README.md) | UART verification plan, shared UVM environment, RAL, comparisons, and coverage | Ran Python examples to extract, query, and edit the verification plan |
+| [CV32 family / CORE-V-VERIF](examples/reference-core-v-verif/README.md) | DV for E40P, E40X, and E40S, including OBI, IRQ, debug, RVFI/RVVI, and ISS | Reviewed the pinned source and configuration |
+| [CVFPU / cvfpu-uvm](examples/reference-cvfpu-uvm/README.md) | Floating-point formats, rounding, exception flags, a C++/MPFR reference model, IDs, and flush | Reviewed the environment and comparison paths |
+| [HPDcache](examples/reference-hpdcache/README.md) | Standalone SystemC testbench and UVM subsystem, cache misses, replacement, and outstanding requests | Reviewed the source of both environments |
+| [Mirafra mBits](examples/reference-mirafra-vip/README.md) | APB/AXI4 VIP, BFMs, comparisons, and back-to-back, master, and slave connections | Reviewed the source, regression list, and configuration |
+| [PicoRV32](examples/reference-picorv32/README.md) | Add automatic value, ordering, count, and timeout checks to a minimal CPU and memory testbench | Ran the upstream testbench, one passing case, and two negative cases with Icarus |
+| [PULP AXI](examples/reference-pulp-axi/README.md) | AXI random masters and slaves, crossbar checks, IDs, outstanding requests, stalls, and regression across configurations and seeds | Reviewed the pinned source, checker enablement, and CI conditions |
+| [LiteDRAM](examples/reference-litedram/README.md) | DRAM refresh, AXI frontend, ECC correction and detection, and self-checks in Python/Migen | Ran six refresh and ECC tests with Migen |
+| [Corundum](examples/reference-corundum/README.md) | cocotb verification of a NIC, PCIe, and DMA, including expected packets, queues, completions, and the configuration matrix | Reviewed the pinned source, comparisons, and CI conditions |
+| [NVDLA](examples/reference-nvdla/README.md) | AI accelerator inputs, weights, configuration, interrupts, trace replay, and output memory comparison | Reviewed the pinned revision and checked the I/O fix using eight C++ unit-test conditions. The RTL and computational C model were not run |
+| [Caliptra](examples/reference-caliptra/README.md) | Cryptographic and key-management IP, expected vectors, UVM predictors and comparators, zeroization, and functional coverage | Used SHA-512 to review the pinned sources, connections, and tool requirements |
 
-参照例13件は、登録済みのローカル実行例やnightlyジョブの件数には加算しません。上流のフルDV環境は未実行で、OpenTitanの計画操作、PicoRV32の限定したRTL演習、LiteDRAMの6テスト、NVDLAのI/O修正のC++単体確認は、各資料に個別に記録しています。[目的別の比較・ツールとライセンスの条件](docs/method/open-source-dv-environments.md)も参照してください。
+The 13 reference projects are counted separately from registered local examples and nightly jobs. The full upstream DV environments have not been run here. Individual guides record the OpenTitan plan operations, the limited PicoRV32 RTL exercise, six LiteDRAM tests, and C++ unit checks for the NVDLA I/O fix. See also [Compare projects by objective, tool requirements, and license](docs/method/open-source-dv-environments.md).
 
-### 分野から選ぶ
+### Browse by topic
 
-| 分野 | 主な題材 |
+| Topic | Main subjects |
 | --- | --- |
-| <a id="バスレジスタアドレス"></a>[バス・レジスタ・アドレス](examples/README.md#バスレジスタアドレス) | APB・AHB・AXI・VCI、幅変換、アドレスマップ、SoCLibモデル、AXI4のWRAP・狭い転送・排他アクセス |
-| [バスプロトコル](docs/method/bus-protocol-verification.md) | 受理と完了、待ち中の保持、未完了・ID・順序、バースト、エラー応答、プロトコルごとの対応と未対応 |
-| <a id="fifo通信仲裁"></a>[FIFO・通信・仲裁](examples/README.md#fifo通信仲裁) | FIFO、ready/valid、UART・SPI・I²C、CAN・CAN FD・LIN、USBの線路符号、8b/10b符号、スクランブラー・PRBS、再送・パケットスイッチ |
-| <a id="割り込みタイマー周辺機能の結合"></a>[割り込み・タイマー・周辺機能の結合](examples/README.md#割り込みタイマー周辺機能の結合) | 割り込み、PLIC風のコントローラー、mtime・mtimecmp、タイマー、ウォッチドッグ、RTC、セマフォ、周辺回路の接続 |
-| [割り込み](docs/method/interrupt-verification.md) | 発生源の形、保留と消去、許可とマスク、優先順位と請求・完了、CPUの受付、ドライバーの更新手順、つなぎ目の競合 |
-| <a id="dmaメモリ順序制御"></a>[DMA・メモリ・順序制御](examples/README.md#dmaメモリ順序制御) | DMA、DRAM、キャッシュ、コヒーレンシ、可視性と順序、フェンスのリトマス試験、IOMMU風の変換、シリアルフラッシュ、連結リストのバッファ管理 |
-| [メモリ](docs/method/memory-verification.md) | RAMのポートと衝突、Byte enable、ECCとスクラブ、MBIST、キャッシュ、DRAM、FIFO。機能検証と製造故障の検査の区別 |
-| [非同期検証（CDC/RDC）](docs/method/asynchronous-verification.md) | 同期構造、リコンバージェンス、複数ビット・パルス転送、非同期FIFO、リセット交差、遅延注入と物理制約 |
-| [DFT・製造テスト](docs/method/dft-verification.md) | 内部スキャン・ATPG、MBIST、LBISTのPRPG・MISRとエイリアシング、JTAG、テストモードと復帰 |
-| <a id="cdcクロックリセット低電力"></a>[CDC・クロック・リセット・低電力](examples/README.md#cdcクロックリセット低電力) | 非同期転送、クロック停止・切替、リセット、隔離・保持・復帰 |
-| [低電力設計](docs/method/low-power-verification.md) | 電源状態表、隔離・保持・レベルシフター、起動と停止の順序、クロックゲーティング、wake-up、活動率からの電力見積り、UPFを実行できない範囲 |
-| [セキュリティ](docs/method/security-verification.md) | 資産と脅威のモデル、アクセス制御、ライフサイクル、定時間、情報の流れ、故障攻撃への対策、鍵の消去 |
-| <a id="演算故障注入保護性能dft"></a>[演算・故障注入・保護・性能・DFT](examples/README.md#演算故障注入保護性能dft) | DSP、CORDIC、CIC、IIR、誤り訂正と誤り率、SHA-256、AES、ECC、アクセス保護、故障に強い状態機械、鍵の情報の流れ、乱数源の健全性試験、セキュアブート、故障注入キャンペーン、OTP、MBIST、JTAG・スキャン、合成できる自己判定テストベンチ、トレースバッファ |
-| [演算データパス](docs/method/arithmetic-datapath-verification.md) | ビット一致・許容誤差・統計的な判定、固定小数点の丸めと飽和、全数・境界・ランダム・フォーマル、整数・有理数のモデル |
-| [FPGAの実装と実機検証](examples/manual-fpga-icebreaker/README.md) | iCEBreaker、ALU自己判定、ピン・クロック制約、FPGA向け合成・配置配線、LEDでの正常・変異の区別（専用CI、実機は手動・未確認） |
-| <a id="ai用回路"></a>[AI用回路](examples/README.md#ai用回路) | シストリックアレイ、再量子化、活性化、畳み込み、Top-K、GEMM |
-| <a id="ネットワークパケット処理"></a>[ネットワーク・パケット処理](examples/README.md#ネットワークパケット処理) | Ethernet FCS、ARP、IPv4／UDP、NIC・DMA、スイッチ・クレジット・再送、2×2メッシュNoC、トークンバケット |
-| <a id="航空宇宙高信頼システム"></a>[航空宇宙・高信頼システム](examples/README.md#航空宇宙高信頼システム) | TMR、ECC・スクラブ、故障注入、FDIR、期限監視、保守と復帰 |
-| <a id="ロボティクスモーション制御"></a>[ロボティクス・モーション制御](examples/README.md#ロボティクスモーション制御) | PWM、直交エンコーダ、固定小数点PI、閉ループ、期限・進捗監視 |
-| <a id="オートモーティブ"></a>[オートモーティブ](examples/README.md#オートモーティブ) | E2E通信保護、CAN FD・LINのデータリンク層、窓付きウォッチドッグ、指令の更新期限、出力抑止、故障保持と復帰 |
-| <a id="アナログデジタル協調"></a>[アナログ・デジタル協調](examples/README.md#アナログデジタル協調) | ngspiceで解く線形RC回路、理想ADC／DAC、RTL電圧制御、時刻同期、解析解との比較、実数モデルの妥当性確認、SPICEの回帰とコーナー・モンテカルロ、Libertyの値の出所、パワーオンリセット、I2Cのオープンドレイン、ΔΣ変調器 |
-| <a id="画像処理"></a>[画像処理](examples/README.md#画像処理) | ラインメモリ、3×3窓、Sobelフィルター、CPU付き画像処理SoC、有理比の縮小・拡大 |
-| <a id="プロセッサ"></a>[プロセッサ](examples/README.md#プロセッサ) | RISC-V、ISS比較、退出のフォーマル検査、公開の試験プログラム、特権・デバッグ、LR／SC、リネーム・ROB、デコーダ、PMP・Sv32・TLB、除算器・乗算器、浮動小数点の加算器、割り込みの発生源（PLIC風・mtime）、フェンスのリトマス試験 |
-| [プロセッサの検証手順](docs/method/processor-verification.md) | 退出の単位での比較、命令列とハザード、例外・割り込みの精密さ、特権と保護、メモリ順序、デバッグ、性能カウンター |
-| <a id="静的タイミング解析"></a>[静的タイミング解析](examples/README.md#静的タイミング解析) | OpenSTA、setup／hold、制約の欠落・経路消失 |
-| [ゲートレベルとタイミング](docs/method/gate-level-and-timing-verification.md) | lint・合成・等価性・ゲートレベルシミュレーション・STA・制約の検証の分担、Xの楽観と悲観、初期値、スキャン挿入後の等価性、モード・コーナー別のSTA |
-| <a id="フォーマル検証等価性反例再現"></a>[フォーマル検証・等価性・反例再現](examples/README.md#フォーマル検証等価性反例再現) | 証明、到達性、等価性、反例再現、接続性、1データ追跡、レジスタの性質の生成、リセット後の値の確定 |
-| <a id="svauvm仕様生成ソフトウェア連携検証効率"></a>[SVA・UVM・仕様生成・ソフトウェア連携・検証効率](examples/README.md#svauvm仕様生成ソフトウェア連携検証効率) | アサーションとプロパティ集、機能／コードカバレッジ、UVM・RAL・応答側agent・階層化、生成、C・DPI・cocotb、探索・削減、時間短縮、シナリオの再利用、TLM、レイテンシに依らない比較、収束の指標 |
-| [ハードウェアとソフトウェアの結合](docs/method/hw-sw-integration-verification.md) | レジスタ仕様からヘッダー・RAL・ドライバーへ、cocotb、ROM起動のSoC、割り込みハンドラー、DMA、実行環境の段階 |
+| <a id="バスレジスタアドレス"></a>[Buses, registers, and addressing](examples/README.md#buses-registers-and-addressing) | APB, AHB, AXI, VCI, width conversion, address maps, SoCLib models, and AXI4 wrapping bursts, narrow transfers, and exclusive accesses |
+| [Bus protocols](docs/method/bus-protocol-verification.md) | Acceptance and completion, stability during stalls, outstanding requests, IDs and ordering, bursts, error responses, and the features covered for each protocol |
+| <a id="fifo通信仲裁"></a>[FIFOs, communications, and arbitration](examples/README.md#fifos-communications-and-arbitration) | FIFOs, ready/valid, UART, SPI, I²C, CAN, CAN FD, LIN, USB line coding, 8b/10b, scramblers, PRBS, retransmission, and packet switching |
+| <a id="割り込みタイマー周辺機能の結合"></a>[Interrupts, timers, and peripheral integration](examples/README.md#interrupts-timers-and-peripheral-integration) | Interrupts, a PLIC-style controller, mtime and mtimecmp, timers, watchdogs, RTCs, semaphores, and peripheral interconnects |
+| [Interrupts](docs/method/interrupt-verification.md) | Source behavior, pending and clear, enables and masks, priority, claim and completion, CPU acceptance, driver updates, and races at interfaces |
+| <a id="dmaメモリ順序制御"></a>[DMA, memory, and ordering](examples/README.md#dma-memory-and-ordering) | DMA, DRAM, caches, coherence, visibility and ordering, fence litmus tests, IOMMU-style translation, serial flash, and linked-list buffer management |
+| [Memory](docs/method/memory-verification.md) | RAM ports and collisions, byte enables, ECC and scrubbing, MBIST, caches, DRAM, and FIFOs. Distinguishing functional verification from manufacturing fault testing |
+| [Asynchronous verification (CDC/RDC)](docs/method/asynchronous-verification.md) | Synchronizer structures, reconvergence, multi-bit and pulse transfers, asynchronous FIFOs, reset crossings, delay injection, and physical constraints |
+| [DFT and manufacturing test](docs/method/dft-verification.md) | Internal scan and ATPG, MBIST, LBIST PRPGs, MISRs and aliasing, JTAG, test mode, and recovery |
+| <a id="cdcクロックリセット低電力"></a>[CDC, clocks, resets, and low power](examples/README.md#cdc-clocks-resets-and-low-power) | Asynchronous transfer, clock stopping and switching, reset, isolation, retention, and recovery |
+| [Low-power design](docs/method/low-power-verification.md) | Power state tables, isolation, retention, level shifters, startup and shutdown sequencing, clock gating, wake-up, activity-based power estimation, and limits of UPF execution |
+| [Security](docs/method/security-verification.md) | Asset and threat models, access control, lifecycle states, constant-time behavior, information flow, fault-attack countermeasures, and key zeroization |
+| <a id="演算故障注入保護性能dft"></a>[Arithmetic, fault injection, protection, performance, and DFT](examples/README.md#arithmetic-fault-injection-protection-performance-and-dft) | DSP, CORDIC, CIC, IIR, error correction and error rate, SHA-256, AES, ECC, access protection, fault-tolerant FSMs, key information flow, entropy source health tests, secure boot, fault injection campaigns, OTP, MBIST, JTAG and scan, synthesizable self-checking testbenches, and trace buffers |
+| [Arithmetic datapaths](docs/method/arithmetic-datapath-verification.md) | Bit-exact, tolerance-based, and statistical checks, fixed-point rounding and saturation, exhaustive tests, boundary cases, random tests, formal verification, and integer and rational models |
+| [FPGA implementation and hardware verification](examples/manual-fpga-icebreaker/README.md) | iCEBreaker, ALU self-checks, pin and clock constraints, FPGA synthesis, place and route, and LEDs indicating correct and mutated behavior. Dedicated CI covers implementation. Physical board checks are manual and unverified. |
+| <a id="ai用回路"></a>[AI accelerator circuits](examples/README.md#ai-accelerator-circuits) | Systolic arrays, requantization, activation functions, convolution, Top-K, and GEMM |
+| <a id="ネットワークパケット処理"></a>[Networking and packet processing](examples/README.md#networking-and-packet-processing) | Ethernet FCS, ARP, IPv4/UDP, NIC and DMA, switching, credits, retransmission, 2×2 mesh NoCs, and token buckets |
+| <a id="航空宇宙高信頼システム"></a>[Aerospace and high-reliability systems](examples/README.md#aerospace-and-high-reliability-systems) | TMR, ECC and scrubbing, fault injection, FDIR, deadline monitoring, maintenance, and recovery |
+| <a id="ロボティクスモーション制御"></a>[Robotics and motion control](examples/README.md#robotics-and-motion-control) | PWM, quadrature encoders, fixed-point PI controllers, closed-loop control, deadline and progress monitoring |
+| <a id="オートモーティブ"></a>[Automotive systems](examples/README.md#automotive-systems) | End-to-end communication protection, CAN FD and LIN data-link layers, windowed watchdogs, command update deadlines, output inhibition, fault latching, and recovery |
+| <a id="アナログデジタル協調"></a>[Analog/digital co-simulation](examples/README.md#analogdigital-co-simulation) | Linear RC circuits solved with ngspice, ideal ADCs and DACs, RTL voltage control, time synchronization, comparison with analytical solutions, validation of real-number models, SPICE regression, corner and Monte Carlo analysis, origins of Liberty values, power-on reset, I²C open-drain signaling, and delta-sigma modulation |
+| <a id="画像処理"></a>[Image processing](examples/README.md#image-processing) | Line buffers, 3×3 windows, Sobel filtering, a CPU-based image processing SoC, and rational-ratio image scaling |
+| <a id="プロセッサ"></a>[Processors](examples/README.md#processors) | RISC-V, ISS comparisons, formal checks at retirement, public test programs, privilege and debug, LR/SC, register renaming and ROBs, decoding, PMP, Sv32 and TLBs, dividers, multipliers, floating-point addition, interrupt sources (PLIC-style controller and mtime), and fence litmus tests |
+| [Processor verification workflow](docs/method/processor-verification.md) | Retirement-level comparisons, instruction sequences and hazards, precise exceptions and interrupts, privilege and protection, memory ordering, debug, and performance counters |
+| <a id="静的タイミング解析"></a>[Static timing analysis](examples/README.md#static-timing-analysis) | OpenSTA, setup and hold, missing constraints, and missing timing paths |
+| [Gate-level verification and timing](docs/method/gate-level-and-timing-verification.md) | Roles of lint, synthesis, equivalence checking, gate-level simulation, STA, and constraint verification. X optimism and pessimism, initial values, post-scan equivalence, and STA across modes and corners. |
+| <a id="フォーマル検証等価性反例再現"></a>[Formal verification, equivalence, and counterexample replay](examples/README.md#formal-verification-equivalence-and-counterexample-replay) | Proof, reachability, equivalence, counterexample replay, connectivity, tracking a single data item, generating register properties, and checking that values are defined after reset |
+| <a id="svauvm仕様生成ソフトウェア連携検証効率"></a>[SVA, UVM, specification-driven generation, software integration, and verification efficiency](examples/README.md#sva-uvm-specification-driven-generation-software-integration-and-verification-efficiency) | Assertions and property libraries, functional and code coverage, UVM, RAL, responder agents, layering, generation, C, DPI, cocotb, search and reduction, shorter tests, scenario reuse, TLM, latency-insensitive comparison, and closure metrics |
+| [Hardware/software integration](docs/method/hw-sw-integration-verification.md) | From a register specification to headers, RAL, and drivers, cocotb, a ROM-booted SoC, interrupt handlers, DMA, and stages of environment bring-up |
 
-全例の詳細は[検証例一覧](examples/README.md)、構成・実行数・過去の確認結果は[集計と実行記録](examples/README.md#集計と実行記録)にまとめています。
+See [Verification examples](examples/README.md) for details of all examples and [Counts and run history](examples/README.md#counts-and-run-history) for configurations, run counts, and historical results.
 
-分野を追加した順序と、そのときの件数・確認結果は[READMEから移した追加の経緯](PROVENANCE.md#readme-history-20261101)にあります。
+[History of additions moved from the README](PROVENANCE.md#readme-history-20261101) records when topics were added, the counts at each stage, and the checks completed.
 
-## 準備と実行
+<a id="準備と実行"></a>
 
-リポジトリ全体を取得し、ルートディレクトリから実行します。例同士でRTLや共通ランナーを再利用しています。
+## Setup and execution
 
-文書の編集には`docs`、代表例の実行には`smoke`、全例には`full`の[環境準備・診断](tools/ENVIRONMENT.md)を使えます。全例の準備はPython 3.13以上です。文書の内部リンク・表・Mermaidは[共通検査](tools/QUALITY.md)、変更時のsmokeと毎晩の全例・フォーマルは[GitHub Actions](tools/CI.md)で確認できます。
+Clone the entire repository and run commands from its root directory. The examples reuse RTL and shared runners from other directories.
 
-### 最初のシミュレーション
+In [Environment setup and diagnostics](tools/ENVIRONMENT.md), choose `docs` to edit documentation, `smoke` to run representative examples, or `full` to prepare all examples. Preparing the full environment requires Python 3.13 or later. See [Shared quality checks](tools/QUALITY.md) for internal links, tables, and Mermaid diagrams. [GitHub Actions](tools/CI.md) covers per-change smoke tests and nightly runs of all examples and formal checks.
 
-POSIX環境（macOS／Linux）、Python 3.10以上、Icarus Verilog（`iverilog`・`vvp`）を用意します。確認に使っているIcarusは14系です（[実行環境](tools/ENVIRONMENT.md)）。12.0では`$isunknown`へ連接を渡す検査が誤って失敗したため、テストベンチはこの書き方を避けていますが、12.0での全例の合格は確認していません。最初は、期待値比較とランダム入力を扱う同期FIFOの例から試せます。
+<a id="最初のシミュレーション"></a>
+
+### Run your first simulation
+
+Use a POSIX environment (macOS or Linux), Python 3.10 or later, and Icarus Verilog (`iverilog` and `vvp`). The tested Icarus versions are in the 14 series. See [Execution environment](tools/ENVIRONMENT.md). In version 12.0, a check failed incorrectly when a concatenation was passed to `$isunknown`. The testbenches avoid this construct, but all examples have not been validated with 12.0. Start with the synchronous FIFO to practice comparing expected results and applying random inputs.
 
 ```sh
 python3 examples/local-fifo/run.py
 ```
 
-既定では**深さ3・データ幅8の1構成**をsmokeで実行します。境界テスト、ランダム入力、3種類の誤実装の検出、必須目標の判定をまとめて行います。正常に完了したときの代表的な出力は次のとおりです（抜粋）。
+By default the smoke profile runs **one configuration with depth 3 and data width 8**. It runs boundary and random tests, checks that three deliberate implementation faults are detected, and evaluates all required goals. An excerpt from a successful run follows.
 
 ```text
 PASS     d3-w8-boundaries: 85 checked cycles
@@ -381,140 +397,146 @@ Coverage: 22/22 required goals
 Regression: PASS
 ```
 
-`DETECTED`は、意図的に入れた誤実装を予定したチェッカーで検出できたことを示します。通常回路の失敗とは別に判定します。`22/22`はこの構成の必須目標の達成数であり、FIFOの全入力・全操作列を網羅したという意味ではありません。
+`DETECTED` means the intended checker detected a deliberately introduced implementation fault. The runner evaluates this outcome separately from failures in the baseline design. `22/22` counts the required goals reached in this configuration. It does not measure all possible FIFO inputs or operation sequences.
 
-構成を明示し、長めのランダム検証を行う場合は次のように実行します。
+To select a configuration explicitly and run longer randomized tests, use the following command.
 
 ```sh
 python3 examples/local-fifo/run.py --depth 3 --width 8 --profile nightly --seed 73
 ```
 
-| プロファイル | 通常回路の刺激 | 共通して判定すること |
+| Profile | Stimulus for the baseline design | Checks common to both profiles |
 | --- | --- | --- |
-| smoke | 境界テスト＋1 seed・200ランダムサイクル | 期待値比較、3種類の変異検出、構成別の必須目標 |
-| nightly | 境界テスト＋3 seed・各2,000ランダムサイクル | 同じ合格条件で、より長い操作列を確認 |
+| smoke | Boundary tests and one seed with 200 random cycles | Comparison with expected results, detection of three mutants, and required goals for the selected configuration |
+| nightly | Boundary tests and three seeds with 2,000 random cycles each | Longer operation sequences with the same pass criteria |
 
-`nightly`は実行量を選ぶ名前です。定期起動は別の[CI設定](tools/CI.md)で行い、日本時間03:23の予定で全例を実行します。seedは再現の手掛かりとして、実際の入力列・ソース・ツール版と一緒に保存します。
+The `nightly` profile selects the workload. Separate [CI configuration](tools/CI.md) schedules all examples to run at 03:23 Japan Standard Time. To reproduce a run, save the seed together with the actual input sequence, source revision, and tool versions.
 
-同じ環境で、[AHB-Lite](examples/local-ahb/README.md)や[AXI4-Lite](examples/local-axi/README.md)なども実行できます。オプション、カバレッジ・JUnit・証跡の形式は[Icarus共通手順](examples/local-common/README.md)を参照してください。
+You can also run [AHB-Lite](examples/local-ahb/README.md) and [AXI4-Lite](examples/local-axi/README.md) in the same environment. See [Shared Icarus instructions](examples/local-common/README.md) for options, coverage and JUnit formats, and run evidence.
 
-[kirimasimでの実行記録と手順](docs/case-study-kirimasim/README.md)も用意しました。2026-11-03に、テストベンチ2件の修正後、Icarus向け80例・107構成のsmokeがkirimasim・Icarusの両方でPASSしました。FIFO・AXI4・幅変換のnightly計8構成も確認しています。実行ツール、全対象の一覧、修正前の失敗、SVA・UVMの追加確認と未確認範囲は同資料を参照してください。GitHub Actionsでは、[kirimasimの最新版](tools/CI.md#kirimasimの最新版)でも同じsmokeを毎日実行します。[版と環境ごと、例ごとの実行結果](docs/case-study-kirimasim/results.md)は表で読めます。
+See also the [kirimasim run records and instructions](docs/case-study-kirimasim/README.md). On 2026-11-03, after two testbench fixes, smoke tests for 80 Icarus examples across 107 configurations passed on both kirimasim and Icarus. Eight nightly configurations covering the FIFO, AXI4, and width converter were also checked. The same guide lists the tools, full target set, failures before the fixes, additional SVA and UVM checks, and unverified areas. GitHub Actions runs the same smoke tests daily against [Latest kirimasim](tools/CI.md#latest-kirimasim). See the table of [Results by version, environment, and example](docs/case-study-kirimasim/results.md).
 
-### アサーションとカバレッジを実測する
+### Measure assertion and coverage results
 
-Verilator 5.052、C++20コンパイラー、makeを使う例です。コードカバレッジには、同じ配布物の`verilator_coverage`も使います。
+These examples require Verilator 5.052, a C++20 compiler, and make. Code coverage also uses `verilator_coverage` from the same distribution.
 
-| 実行例 | コマンドと確認内容 |
+| Runnable example | Command and checks |
 | --- | --- |
-| [SVAによる自動判定](examples/local-sva/README.md) | `python3 examples/local-sva/run.py` — 正常動作、誤実装検出、前件・完了経路、無効化の拒否 |
-| [ネイティブ機能カバレッジ](examples/local-functional-coverage/README.md) | `python3 examples/local-functional-coverage/run.py` — DRAM・SHA-256・スイッチのcoverpoint・crossとbin別件数 |
-| [コードカバレッジの未達分析](examples/local-code-coverage/README.md) | `python3 examples/local-code-coverage/run.py` — 追加試験、DB統合、注釈付きソース、計測漏れと機能不正の検出 |
+| [Automated checks with SVA](examples/local-sva/README.md) | `python3 examples/local-sva/run.py` checks correct behavior, mutant detection, antecedent and completion coverage, and rejection of disabled checks |
+| [Native functional coverage](examples/local-functional-coverage/README.md) | `python3 examples/local-functional-coverage/run.py` measures DRAM, SHA-256, and switch coverpoints, crosses, and per-bin hit counts |
+| [Investigating code coverage gaps](examples/local-code-coverage/README.md) | `python3 examples/local-code-coverage/run.py` runs additional tests, merges coverage databases, annotates source, and detects missing measurements and functional faults |
 
-各例は`--profile nightly`で試験を拡張できます。機能カバレッジとコードカバレッジは対象と分母が異なり、到達した動作の正しさは期待値比較と併せて確認します。
+Add `--profile nightly` to expand the tests for each example. Functional and code coverage have different targets and denominators. Check observed behavior against expected results as well.
 
-多くのIcarus例は、テストベンチの`COVER`ログを要求カタログと照合します。上記の機能カバレッジ例は`covergroup`・`coverpoint`・`cross`を、SVA例は`cover property`を使って、ネイティブの`coverage.dat`も照合します。計測方式と必須項目を確認し、異なる分母の率を一つの達成率へ混ぜないようにします。
+Many Icarus examples compare the testbench's `COVER` log against the requirements catalog. The functional coverage example uses `covergroup`, `coverpoint`, and `cross`. The SVA example uses `cover property`. Both also check native `coverage.dat` output. Check how coverage is measured and which items are required. Keep percentages with different denominators separate.
 
-### 結果と証跡を読む
+### Read the results and inspect the evidence
 
-ランナーは、比較結果に加えて、予定ケースの完了と必要な目標への到達を確認します。正常終了した通常ケースと、誤実装・計測不足を意図的に起こした診断ケースは分けて記録します。無関係なクラッシュやタイムアウトを、不具合の検出成功とは数えません。
+The runner checks comparison results, completion of planned cases, and coverage of required goals. It records passing baseline cases separately from diagnostic cases with deliberate implementation faults or missing measurements. An unrelated crash or timeout does not count as a detected fault.
 
-FIFO例は既定で`artifacts/fifo-local-日時/`へ結果を保存します。主なファイルは次のとおりです。ほかの例でも同様の情報を保存しますが、詳細なファイル名・構成は各READMEを参照してください。
+By default, the FIFO example saves its results under `artifacts/fifo-local-timestamp/`. The main files are listed below. Other examples save similar information. Each README gives the exact file names and layout.
 
-| 証跡 | 調べること |
+| Evidence | What to inspect |
 | --- | --- |
-| `summary.json` | 全体の合否、予定／完了ケース数、通常実行と変異検出の結果 |
-| `coverage.json` | 構成ごとの必須目標・達成・未達と、それを観測したケース |
-| `manifest.json` | 実行したソースのハッシュ、構成、seed、入力列などの再現条件 |
-| `junit.xml` | ケース別の結果を、対応する結果表示ツールやCIへ取り込む |
-| ケース別ログ・入力列・VCD波形 | 失敗ラベルから、入力・観測値・時刻を追って原因を調べる |
+| `summary.json` | Overall status, planned and completed case counts, baseline results, and mutant detection |
+| `coverage.json` | Required, reached, and unmet goals for each configuration, with the cases that observed them |
+| `manifest.json` | Information needed to reproduce the run, including source hashes, configuration, seeds, and input sequences |
+| `junit.xml` | Import results for individual cases into a compatible reporting tool or CI system |
+| Per-case logs, input sequences, and VCD waveforms | Trace the input, observed values, and timestamps associated with the failure label |
 
-失敗時は、まず全体の完了状況と失敗ラベルを確認し、該当ケースのログ・波形・未達目標を調べます。仕様と期待値の根拠を確認して修正し、再現ケースと関連する構成を再実行します。既知の不具合は、変更後も自動判定できる固定ケースやアサーションへ残します。
+On failure, check the overall completion status and failure label, then inspect the case log, waveform, and any unmet goals. Review the specification and the basis for the expected result. After the fix, rerun the reproducer and related configurations. Turn known faults into directed tests or assertions so they remain detectable after changes.
 
-`--out`で出力先を指定する場合は、新しいディレクトリを選びます。既存の証跡は上書きしません。合否の基準と出力形式の詳細は、[FIFO例](examples/local-fifo/README.md)と[Icarus共通手順](examples/local-common/README.md)を参照してください。
+When using `--out` to set an output location, choose a new directory. Existing run evidence is preserved. See the [FIFO example](examples/local-fifo/README.md) and the [Shared Icarus instructions](examples/local-common/README.md) for pass criteria and output formats.
 
-### 専用環境を使う例
+### Examples that need additional tools
 
-| 対象 | 準備・共通手順 |
+| Target | Setup and shared procedures |
 | --- | --- |
-| フォーマル検証 | [Yosys・SBY・Z3の固定版環境](examples/local-formal-common/README.md) |
-| UVM・RAL・制約付きランダム化 | [UVMの準備](examples/local-uvm/README.md)／[UVMランダム化の準備](examples/local-uvm-random/README.md) |
-| C++参照モデル・SPICE協調 | [FIRとC++モデル](examples/local-cpp-reference/README.md)／[ngspiceの導入](tools/ENVIRONMENT.md#ngspiceとspice協調例)／[SPICEとRTL](examples/local-spice-cosim/README.md)／[C++・SPICE協調の共通処理](examples/local-native-common/README.md) |
-| VCI・SoCLib CABA／SystemC | [固定版SystemCの構築](tools/ENVIRONMENT.md#systemcとsoclibの例)／[SoCLibを使う例](examples/local-vci-soclib/README.md) |
-| SystemRDL・cocotb・C連携 | [仕様生成](examples/local-register-spec/README.md)／[cocotb](examples/local-cocotb/README.md)／[ホスト連携の共通処理](examples/local-host-common/README.md) |
-| 探索・縮小・UVMの証跡管理 | [固定計画と実行記録の共通処理](examples/local-exploration-common/README.md) |
+| Formal verification | [Pinned Yosys, SBY, and Z3 environment](examples/local-formal-common/README.md) |
+| UVM, RAL, and constrained randomization | [UVM setup](examples/local-uvm/README.md) / [UVM randomization setup](examples/local-uvm-random/README.md) |
+| C++ reference models and SPICE co-simulation | [FIR and C++ model](examples/local-cpp-reference/README.md) / [Installing ngspice](tools/ENVIRONMENT.md#ngspice-and-the-spice-co-simulation-example) / [SPICE and RTL](examples/local-spice-cosim/README.md) / [Shared C++ and SPICE co-simulation utilities](examples/local-native-common/README.md) |
+| VCI and SoCLib CABA/SystemC | [Building the pinned SystemC version](tools/ENVIRONMENT.md#systemc-and-soclib-example) / [SoCLib example](examples/local-vci-soclib/README.md) |
+| SystemRDL, cocotb, and C integration | [Generation from a specification](examples/local-register-spec/README.md) / [cocotb](examples/local-cocotb/README.md) / [Shared host integration utilities](examples/local-host-common/README.md) |
+| Evidence management for search, reduction, and UVM | [Shared utilities for fixed plans and run records](examples/local-exploration-common/README.md) |
 
-上記以外の追加ツール・版・セットアップも、各例のREADMEで確認してください。
+Each example's README lists additional tools, versions, and setup steps.
 
-### まとめて実行する手順
+<a id="まとめて実行する手順"></a>
 
-関連する例を親ランナーから起動できます。個別の検証例と重複するため、検証例の数やJUnit件数を集計する際は、同じ結果を二重に数えないようにします。必要なツール、実行範囲（`--stage`）と各種時間上限の指定は、リンク先を参照してください。
+### Run examples together
 
-全例の共通入口は[`tools/run_regression.py`](tools/REGRESSION.md)です。smoke・nightly・formalの選択、依存確認、構成行列、並列数・時間上限、結果とソースの最終照合を行います。まず`python3 tools/run_regression.py --list`で計画を確認できます。
+A parent runner can launch related examples together. The aggregate runners include individual examples. Count each result only once when totaling examples or JUnit cases. See each linked guide for required tools, execution stages (`--stage`), and timeout options.
 
-| 集約手順 | 含まれる検証例 |
+Use [`tools/run_regression.py`](tools/REGRESSION.md) as the common entry point for all examples. It selects smoke, nightly, or formal runs, checks dependencies, handles the configuration matrix, parallelism and timeouts, and checks the results against the sources at the end. Preview the plan with `python3 tools/run_regression.py --list`.
+
+| Aggregate runner | Included examples |
 | --- | --- |
-| [システム検証の7例](examples/local-system-regression/README.md) | DMA、複数マスター、非同期APB、復旧、低電力、AXI4フォーマル、FIFO等価性 |
-| [ソフトウェア・差分・完了期限の7例](examples/local-advanced-regression/README.md) | AXI4-Stream、Cドライバ、メモリ競合、DSP、cocotb、差分検証、完了期限 |
-| [解析・収束・結合・UVMの7例](examples/local-workflow-regression/README.md) | 幅変換、アクセス保護、ECCメモリ、クロック・リセット、操作列縮小、刺激調整、UVM |
-| [UVMランダム化・仕様生成・反例再現の7例](examples/local-soc-regression/README.md) | UVMランダム、SystemRDL、反例再現、優先順位付きIRQ、リングDMA、クレジット通信、キャッシュ |
-| [RAL接続・順序制御・DMAなどの7例](examples/local-extension-regression/README.md) | 生成RAL、AXI応答順序、DMA所有権、Stream DMA、CRC、カウンター、MBIST |
-| [割り込み・メモリ順序・通信などの12例](examples/local-domain-expansion/README.md) | PLIC、パイプライン乗算器、SBリトマス、IOMMU、フラッシュ、RTC、クロック切替、CAN FD、USB、NoC、JTAG–APB、セマフォ。24構成で変異検出とカバレッジを確認 |
-| [セキュリティ・性能・CDCなどの6例](examples/local-gap-regression/README.md) | セキュリティ、性能モニター、CDCハンドシェイク、JTAG、アドレスマップ、ロックステップ |
-| [AI用回路の6例](examples/local-ai-regression/README.md) | シストリックアレイ、再量子化、活性化関数、ラインバッファ、Top-K、FP16／MXFP8／MXFP4 |
+| [Seven system verification examples](examples/local-system-regression/README.md) | DMA, multiple masters, asynchronous APB, recovery, low power, AXI4 formal verification, and FIFO equivalence |
+| [Seven software, differential, and deadline verification examples](examples/local-advanced-regression/README.md) | AXI4-Stream, a C driver, memory contention, DSP, cocotb, differential verification, and completion deadlines |
+| [Seven analysis, closure, integration, and UVM examples](examples/local-workflow-regression/README.md) | Width conversion, access protection, ECC memory, clocks and resets, operation sequence reduction, stimulus tuning, and UVM |
+| [Seven UVM randomization, specification generation, and counterexample replay examples](examples/local-soc-regression/README.md) | UVM randomization, SystemRDL, counterexample replay, priority IRQs, ring DMA, credit-based communication, and caches |
+| [Seven RAL integration, ordering, DMA, and related examples](examples/local-extension-regression/README.md) | Generated RAL, AXI response ordering, DMA ownership, stream DMA, CRC, counters, and MBIST |
+| [12 examples covering interrupts, memory ordering, communications, and related topics](examples/local-domain-expansion/README.md) | PLIC, pipelined multiplier, store-buffering litmus test, IOMMU, flash, RTC, clock switching, CAN FD, USB, NoC, JTAG–APB, and semaphore. Checks mutation detection and coverage across 24 configurations |
+| [Six security, performance, CDC, and related examples](examples/local-gap-regression/README.md) | Security, performance monitors, CDC handshakes, JTAG, address maps, and lockstep |
+| [Six AI accelerator examples](examples/local-ai-regression/README.md) | Systolic arrays, requantization, activation functions, line buffers, Top-K, and FP16/MXFP8/MXFP4 |
 
-共通処理と集約ランナーのディレクトリは、[検証例一覧の「共通処理・集約ランナー」](examples/README.md#共通処理集約ランナー)にまとめています。
+The [Shared utilities and aggregate runners in the examples index](examples/README.md#shared-utilities-and-aggregate-runners) section lists directories for the shared utilities and aggregate runners.
 
-## このリポジトリについて
+## About this repository
 
-### 構成
+### Configuration
 
 ```text
-docs/method/                    検証手法の説明
-docs/glossary.md・docs/faq.md    用語と、方式・結果の読み方
-docs/templates/                 計画・移行・結果・サインオフの記録
-docs/case-study-ieee1800/        IEEE 1800-2023への適用記録と索引
-examples/README.md              回路別・方式別の全検証例一覧
-examples/                       RTL・検証環境・共通処理・集約ランナー
-tools/                          項目表の照合・全体実行と、ケーススタディの参照ツール
-PROVENANCE.md                   複製元・改訂範囲・実行確認の記録
+docs/method/                    Verification methodology guides
+docs/glossary.md and docs/faq.md    Terminology, methods, and interpreting results
+docs/templates/                 Records of plans, migrations, results, and sign-off
+docs/case-study-ieee1800/        Case study and index for the application to IEEE 1800-2023
+examples/README.md              Index of verification examples by circuit and method
+examples/                       RTL, verification environments, shared utilities, and aggregate runners
+tools/                          Verification plan matching, regression runners, and case study reference tools
+PROVENANCE.md                   Original sources, scope of changes, and run records
 ```
 
 <a id="手法ケーススタディ参照ツール"></a>
 <a id="技術ノート検証に使う言語を検証の題材に"></a>
 
-### ケーススタディと由来
+### Case studies and provenance
 
-SystemVerilogの言語規格を仕様書として、要求の抽出、既存テストとの照合、独立検証、証跡管理に本手法を適用した記録を収録しています。[ケーススタディの索引](docs/case-study-ieee1800/README.md)から、取り込み・同期の基準、確認時点の数値、資料の読む順序、技術ノートへ進めます。
+The case study uses the SystemVerilog language standard as a specification to document requirements extraction, matching requirements to existing tests, independent verification, and evidence management. The [Case study index](docs/case-study-ieee1800/README.md) explains import and synchronization criteria, figures at the time of review, the suggested reading order, and technical notes.
 
-[ケーススタディ由来の参照ツール](tools/README.md#case-study-reference-tools)はkirimasim-testsの構成を前提としており、このリポジトリ単独では動きません。新しい[項目表の照合・全体実行ツール](tools/README.md)は独立して使えます。由来と確認範囲は[PROVENANCE.md](PROVENANCE.md)へ記録しています。
+The [Reference tools from the case study](tools/README.md#case-study-reference-tools) assume the kirimasim-tests layout and require that project to run. The newer [Plan matching and regression tools](tools/README.md) can run independently. [PROVENANCE.md](PROVENANCE.md) records their origins and the scope of verification.
 
 <a id="初期の11例の構成"></a>
 
-初期の独自ランナー11例の構成・件数は、[検証例一覧の付録](examples/README.md#初期の11例の構成)に保存しています。共通ランナーや親の集約判定とは別に集計します。
+The [Appendix to the examples index](examples/README.md#configurations-of-the-first-11-examples) preserves the configurations and counts for the first 11 examples with custom runners. Their results are counted separately from the shared runner and parent aggregate verdicts.
 
-### 今後の計画
+<a id="今後の計画"></a>
 
-1. **手法の改訂**：検証手順書に、ケーススタディで得た知見を反映し続けます。
-2. **ツールの汎用化**：[項目表と実行結果の照合](docs/method/verification-plan-automation.md)を起点に、要求の抽出・照合案の提案・承認・統合も、規格の節構成やkirimasim-testsの配置から切り離していきます。既存の照合キットと新しい実績照合ツールは、対象と役割を分けて扱います。
-3. **実際の開発案件での試行**：小規模なIP（レジスタブロックと1つのバスインターフェース）で検証手順を一通り実施し、要求の抽出漏れ、要求とテストの対応付け案の採用率、検出した不具合、仕様上の課題、故障注入時の検出率、工数を評価します。
-4. **テンプレートの実案件への適用**：検証領域の適用範囲、サインオフ、[不具合票](docs/templates/verification-issue.md)、[AIへの依頼・採否](docs/templates/ai-verification-request.md)の雛形を、実際の担当・構成・証跡へ対応付けて見直します。手順書の台帳例と記録の雛形は運用案であり、現行の照合キットが対応済みの汎用形式ではありません。
-5. **kirimasimでのUVM例の実行**：今の[kirimasimでの実行](docs/case-study-kirimasim/results.md)は、UVMを使わない例が対象です。現在の自動選択計画は139例・166構成です（`python3 tools/run_kirimasim_examples.py --list`で確認できます）。過去の記録は80例・107構成の実測で、その後に加えた例の結果は毎日の実行で確かめています。kirimasimがUVMに対応したら、[この進め方](docs/case-study-kirimasim/README.md#kirimasimがuvmに対応したら)でUVMの例も実行します。2026-11-07時点では、Linuxのビルドは固定版のUVMの解析が通り、その次のloweringで未実装の連想配列のために止まります。macOSのビルドは解析で止まります（[#110](https://github.com/kurochan001/kirimasim/issues/110)）。今の状況は、[毎日の実行](tools/CI.md#kirimasimの最新版)のSummaryで確認できます。
+### Planned work
 
-### 注意
+1. **Revising the methods**. Incorporate lessons from the case study into the verification guides.
+2. **Generalizing the tools**. Starting from [Matching verification items with run results](docs/method/verification-plan-automation.md), make requirements extraction, proposed matches, approval, and integration independent of the standard's section structure and the kirimasim-tests directory layout. The existing matching kit and the newer results-checking tool have different inputs and roles.
+3. **Trials on development projects**. Apply the workflow to a small IP block with a register block and one bus interface. Assess missed requirements, acceptance of proposed requirement-to-test matches, defects found, specification issues, fault injection detection rate, and engineering effort.
+4. **Applying templates to development projects**. Adapt the verification scope, sign-off, [Issue report](docs/templates/verification-issue.md), and [AI requests and decisions](docs/templates/ai-verification-request.md) templates to the actual owners, configurations, and evidence. The guide's example registers and record templates are proposed workflows. The current matching kit requires its own input format.
+5. **Running UVM examples with kirimasim**. The current [kirimasim runs](docs/case-study-kirimasim/results.md) cover examples that do not require UVM. The current selection covers 139 examples across 166 configurations. Run `python3 tools/run_kirimasim_examples.py --list` to see the list. The historical run measured 80 examples across 107 configurations. The daily runs check examples added since then. When kirimasim supports UVM, use [the documented workflow](docs/case-study-kirimasim/README.md#when-kirimasim-supports-uvm) to run the UVM examples as well. As of 2026-11-07, the Linux build parses the pinned UVM version and then stops during lowering because associative arrays are unimplemented. The macOS build stops during parsing ([#110](https://github.com/kurochan001/kirimasim/issues/110)). Check the summary of the [daily run](tools/CI.md#latest-kirimasim) for current results.
 
-各例は教材として対象を限定しています。例えば、AXIの例で規格全体への適合、論理CDCモデルで物理的なメタスタビリティ、架空LibertyのSTAで実チップのタイミングを確認したとは扱いません。製品へ適用する際は、仕様・構成と必要な解析・試験を追加して判断します。
+<a id="注意"></a>
 
-- RTLの書き方は、Icarus・Verilator・Yosysで同じソースを読めることを優先しています。多くのRTLは`reg`と`always @(posedge ...)`で書き、`always_ff`は一部だけです。RTLには遅延がないので、`` `timescale``はテストベンチには必ず書き、RTLでは一部（253ファイル中27）にしか書いていません。`` `default_nettype none``も使わず、暗黙のネットはVerilatorのlintで確認します。製品のコーディング規約の見本ではありません。
-- 規格や仕様書の本文は、このリポジトリに入れません。要求は自分の言葉で整理し、出典の版・節・段落を明記します。
-- 機密の仕様書を扱う場合は、AIを使える環境と範囲を先に決めます。
-- AIによるレビューは、人の承認ではありません。台帳と報告に、担当者と方法を明記します。
+### Notes
 
-## ライセンス
+Each teaching example has a defined scope. For example, the AXI exercises address a subset of the protocol. Logical CDC models do not establish physical metastability behavior, and STA using an illustrative Liberty file cannot establish timing on real silicon. For a product, review the actual specification and configuration and identify the additional analyses and tests needed for sign-off.
 
-本リポジトリで新規作成した資料・コード、およびkirimasim-testsから複製・改訂した資料・ツールには、Apache License 2.0 with LLVM Exceptions（`Apache-2.0 WITH LLVM-exception`）を適用します（[LICENSE](LICENSE)）。複製元と改訂の記録は[PROVENANCE.md](PROVENANCE.md)を参照してください。[MXFP4の例の取り込みファイル](examples/local-mxfp4/upstream/)は、著作者が同じ非公開リポジトリから取り込んだもので、同じライセンスを適用します。
+- The RTL prioritizes compatibility across Icarus, Verilator, and Yosys. Most RTL uses `reg` and `always @(posedge ...)`. A few files use `always_ff`. The RTL has no delays. Every testbench declares `` `timescale``, while only 27 of 253 RTL files do so. The examples omit `` `default_nettype none``. Verilator lint checks for implicit nets. Production designs should follow their own coding standards.
+- The repository excludes the text of standards and external specifications. Restate requirements in your own words and cite the source revision, section, and paragraph.
+- For confidential specifications, first establish the permitted AI environment and scope of use.
+- AI review still requires a human approver. Record the responsible reviewer and method in the register and report.
 
-[SoCLibの収録ソース](examples/local-vci-soclib/upstream/)にはLGPL-2.1-onlyを適用し、元の著作権表示とライセンス本文を保持しています。詳細は[取り込みの記録](PROVENANCE.md#vci-soclib-20261102)を参照してください。
+## License
 
-[ngspiceの初期化互換パッチ](tools/patches/README.md)の元コードと修正にはModified BSD（BSD-3-Clause）を適用し、著作権表示と利用条件を保持しています。ngspice本体は外部ビルドで、その各構成要素の条件は取得ソースの`COPYING`を参照してください。
+Original documentation and code in this repository, and documents and tools copied and adapted from kirimasim-tests, are licensed under the Apache License 2.0 with LLVM Exceptions (`Apache-2.0 WITH LLVM-exception`). See [LICENSE](LICENSE). See [PROVENANCE.md](PROVENANCE.md) for the original sources and revision history. The [Files imported for the MXFP4 example](examples/local-mxfp4/upstream/) came from a private repository by the same author and use the same license.
 
-参照先のIEEE規格、外部の文書・ソフトウェアには、それぞれの権利者の利用条件が適用されます。本リポジトリのライセンスは、それらの転載・再配布の許諾を与えるものではありません。
+The [Included SoCLib source files](examples/local-vci-soclib/upstream/) are licensed under LGPL-2.1-only and retain their original copyright notices and license text. See the [Import record](PROVENANCE.md#vci-soclib-20261102) for details.
+
+The original code and changes in the [ngspice initialization compatibility patch](tools/patches/README.md) are covered by the Modified BSD license (BSD-3-Clause). The copyright notices and terms are retained. ngspice itself is built externally. See `COPYING` in the downloaded source for the terms covering its individual components.
+
+IEEE standards and other external documents and software are subject to their respective rights holders' terms. This repository's license does not grant permission to reproduce or redistribute those works.

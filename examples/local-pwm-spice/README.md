@@ -1,28 +1,30 @@
-# PWMをRCに通してADCの取り込み時刻を比較する
+# Comparing ADC sampling times after an RC-filtered PWM output
 
-同じPWMをRC回路に入力しても、コンデンサーの電圧は周期内で変わります。この例では、取り込み時刻を充電中から放電中へ移し、ADCのコードがどう変わるかを確認します。[中央揃えPWMからのADC起動](../local-pwm-adc/README.md)と[ADCの変換制御](../local-adc-conversion/README.md)のRTLをそのまま使います。
+[日本語](README.ja.md)
 
-## 信号の流れと時刻
+Even when the same PWM is input to the RC circuit, the capacitor voltage changes within the period. In this example, the capture time is shifted from charging to discharging to verify how the ADC code changes. Use the RTL for [ADC triggering from center-aligned PWM](../local-pwm-adc/README.md) and [ADC conversion control](../local-adc-conversion/README.md) as is.
 
-1. IcarusでPWMの実出力を全クロック観測し、独立に計算したPWMと起動イベントに一致することを確認します。クロックは10µs周期で、PWMの1周期は16クロック（160µs）です。
-2. 観測したPWMを0V／2.4Vの区分線形電圧源へ変換します。各エッジを時刻Tとすると、電圧源の変化はTから始まり、2nsのランプで新しい値へ移ります。ngspiceで1kΩと47nF／100nFのRC回路を解きます。
-3. ngspiceが各クロック時刻に計算したコンデンサー電圧を、最も近い整数µVへ変換します。同じPWM設定でRTLを再実行し、その時刻の電圧をADCに再生します。ADCは起動から2クロック後に取り込み、さらに4クロック後にコードを出します。1 LSBは12500µVです。
+## Signal flow and timing
 
-SPICEの時刻0は最初のリセット入力行の立上りです。ADCで扱う時刻は、そこから何クロック経過したかで表します。Tで読み取るのは、その時刻のPWM更新による充放電が始まる直前のコンデンサー電圧です。ngspice側にはクロック時刻をブレークポイントとして与え、指定時刻の解がなければ失敗にします。初期電圧は0Vです。
+1. Observe the actual PWM output over all clocks in Icarus and verify that it matches the independently calculated PWM and trigger events. The clock has a 10µs period, and one PWM period is 16 clocks (160µs).
+2. Convert the observed PWM to a piecewise linear voltage source with 0V/2.4V segments. Assuming each edge is at time T, the voltage source change begins at T and transitions to the new value with a 2 ns ramp. Solve the RC circuit with 1 kΩ and 47 nF/100 nF in ngspice.
+3. At each clock time, convert the capacitor voltage calculated by ngspice to the nearest integer microvolt. Re-run the RTL with the same PWM settings and reproduce the voltage at that time in the ADC. The ADC captures after 2 clocks from startup and outputs the code after an additional 4 clocks. 1 LSB is 12500 µV.
 
-## 期待値と検出する誤り
+SPICE time 0 is the rising edge of the first reset input line. The time handled by the ADC is expressed as the number of clocks elapsed from that point. What is read at T is the capacitor voltage immediately before charge/discharge begins due to the PWM update at that time. Provide the clock time as a breakpoint on the ngspice side, and fail if the solution at the specified time is not found. The initial voltage is 0V.
 
-- PWMと起動イベントは、周期内の位置から求めた期待値と全クロックで照合します。ADCコードは、実際に取り込むべき時刻の電圧から求め、結果の時刻・件数も照合します。
-- コンデンサー電圧の期待値は、PWMの理想値から求めます。2nsのランプ区間では一次RCの線形入力に対する解析解、平坦区間では指数応答を使います。全クロックでngspiceとの差を0.5mV以内とし、充電と放電の両方を観測します。
-- 同じPWM波形に対して、上りカウント1／5の起動を比較します。取り込みはそれぞれカウント相当3／7で、時間差は40µsです。両ケースのPWM波形が全周期で一致し、最後の変換コードが3以上離れることを要求します。
-- 別の試験では、周期境界でdutyと起動位置を変えます。seedで変化を再現できます。
-- 意図的に抵抗を2倍にすると `ANALOG_RC`、ADCへ1クロック前の電圧を再生すると `ADC_CODE` で失敗します。このラベルが一致する場合だけ、誤りを検出したと判定します。ツール異常やCSV欠損は回帰エラーです。
+## Expected values and detected errors
 
-標準試験の最後のPWM周期で、時定数47µsの変換コードは早い取り込みで144、遅い取り込みで81でした。時定数100µsでは113と89でした。3.2V相当の8bit変換モデル上の整数コードです。同じdutyでも、取り込み時刻によって結果が変わることを再現できます。
+- On every clock, compare the PWM output and the trigger event with the values expected at that point in the period. Derive the ADC code from the voltage at the time it should actually be sampled, and cross-check the resulting time and count.
+- Derive the expected capacitor voltage from the ideal PWM value. Use the analytical solution for a linear input to a first-order RC circuit during the 2ns ramp section, and use the exponential response during the flat section. At every clock, the result must be within 0.5 mV of the ngspice reference, with both charging and discharging observed.
+- For the same PWM waveform, startup with an up-count of 1 or 5 shall be compared. The two samples are taken at the equivalent of counts 3 and 7, respectively, 40 µs apart. It is required that the PWM waveforms of both cases match over all periods, and that the final conversion codes differ by 3 or more.
+- Another test changes the duty cycle and ADC trigger position at the period boundary. Changes can be reproduced with the seed.
+- Deliberately doubling the resistance fails `ANALOG_RC`. Replaying the voltage from one clock earlier to the ADC fails `ADC_CODE`. An error is determined to have been detected only if this label matches. Tool failures and CSV omissions are regression errors.
 
-## 実行と出力
+In the last PWM cycle of the standard test, the conversion code for a time constant of 47µs was 144 for early capture and 81 for late capture. For a time constant of 100µs, the values were 113 and 89. These are integer codes on an 8-bit conversion model equivalent to 3.2V. It reproduces the fact that results vary depending on the capture time even with the same duty cycle.
 
-Python 3、Icarus Verilog、vvp、[固定版ngspice共有ライブラリー](../../tools/ENVIRONMENT.md#ngspiceとspice協調例)を使います。配布された準備スクリプトで作成した `lsi-ngspice-config` を指定します。
+## Run instructions and output
+
+Uses Python 3, Icarus Verilog, vvp, and [Fixed ngspice shared library](../../tools/ENVIRONMENT.md#ngspice-and-the-spice-co-simulation-example). Specifies `lsi-ngspice-config` created with the provided preparation script.
 
 ```sh
 python3 examples/local-pwm-spice/run.py \
@@ -33,10 +35,10 @@ python3 tools/run_regression.py --example local-pwm-spice --profile nightly \
   --tool-bin artifacts/toolchains/ngspice/install/bin --out artifacts/pwm-spice-nightly
 ```
 
-2種類の時定数を実行します。smokeはPWM 12周期とduty変更1 seed、nightlyは24周期とduty変更3 seedです。構成ごとの目標・誤り注入・ツールとソースの確認を含め、JUnitはsmoke 15件／nightly 19件です。
+Runs two types of time constants. Smoke tests use 12 PWM cycles and 1 duty-change seed; nightly tests use 24 cycles and 3 duty-change seeds. JUnit includes 15 smoke tests and 19 nightly tests, covering goals, fault injection, tool and source verification for each configuration.
 
-- `rc47us/early/comparison.csv` と `rc47us/late/comparison.csv` で、PWM、起動、取り込み時刻、解析解、ngspice電圧、ADCコードを比較できます。たとえば `sample=1` の行で電圧を読み、4行後の `adc_valid=1` の行で結果を確認します。
-- `plant.cir` は生成した回路、`ngspice.csv` はクロック時刻ごとの解です。`--waves` を指定すると `pwm/trace.vcd` と `adc/trace.vcd` を保存します。
-- [run.py](run.py) が実行計画と判定、[solve.py](solve.py) がngspiceの実行、[model.py](model.py) が期待値、[pwm_spice_tb.sv](tb/pwm_spice_tb.sv) がRTLの入力・観測を担当します。[要求と目標](requirements.json)は3要求・6目標です。
+- `rc47us/early/comparison.csv` and `rc47us/late/comparison.csv` allow comparison of PWM, startup, capture time, analytical solution, ngspice voltage, and ADC code. For example, read the voltage on the row where `sample=1` and check the result four rows later, where `adc_valid=1`.
+- `plant.cir` is the generated circuit; `ngspice.csv` is the solution per clock time. Specifying `--waves` saves `pwm/trace.vcd` and `adc/trace.vcd`.
+- [run.py](run.py) handles the execution plan and judgment; [solve.py](solve.py) handles ngspice execution; [model.py](model.py) handles expected values; [pwm_spice_tb.sv](tb/pwm_spice_tb.sv) handles RTL input and observation. [Requirements and goals](requirements.json) lists 3 requirements and 6 targets.
 
-実行範囲は、ADCの結果がPWMへ戻らない一方向の接続です。ADCのサンプルホールド回路・入力負荷・ノイズや、実PWMの電力段の評価には、対応する回路モデルと測定が必要です。実行したツールと結果は[実行記録](../../PROVENANCE.md#pwm-spice)を参照してください。
+The execution scope is a unidirectional connection where ADC results do not return to the PWM. Evaluation of the ADC sample-and-hold circuit, input load, noise, and the power stage of a real PWM requires corresponding circuit models and measurements. Refer to [Run record](../../PROVENANCE.md#pwm-spice) for the executed tools and results.

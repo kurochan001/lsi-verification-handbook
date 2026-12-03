@@ -31,9 +31,10 @@ class SelectionTests(unittest.TestCase):
         selected=self.selected('examples/local-a/run.py');self.assertEqual(selected['examples'],['local-a','local-b']);self.assertEqual(selected['status'],'affected')
         self.assertEqual(self.selected('examples/local-c/run.py')['examples'],['local-c'])
     def test_docs_only_and_no_change_are_not_hardware_passes(self):
-        self.assertEqual(self.selected('docs/guide.md')['status'],'docs-only')
+        for name in ('docs/guide.md','examples/local-a/README.ja.md','examples/local-a/spec.ja.md','docs/templates/plan.ja.md'):
+            with self.subTest(name=name):self.assertEqual(self.selected(name)['status'],'docs-only')
         self.assertEqual(S.select(self.root,self.entries,[],self.catalog)['status'],'no-change')
-        for name in ('docs/templates/plan.md','tools/helper.py','requirements.txt','image.png'):
+        for name in ('docs/templates/plan.md','examples/local-a/spec.md','tools/helper.py','requirements.txt','image.png'):
             with self.subTest(name=name):self.assertEqual(self.selected(name)['status'],'full')
     def test_unknown_added_deleted_renamed_or_missing_base_runs_all(self):
         for status in ('D','R100','T','U'):

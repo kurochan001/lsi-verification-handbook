@@ -1,35 +1,37 @@
-# JTAGのシリアルスキャンからAPB転送を検証する
+# Verifying APB transfers initiated through JTAG serial scans
 
-教材用TAPで2ビットの命令とデータをLSB先頭でシフトし、APBの選択、アクセス、待ち、応答を照合します。TAPと8バイトの模擬ペリフェラルが同じTCKで動く構成です。信号の接続はRTLシミュレーション内で閉じています。
+[日本語](README.ja.md)
+
+The teaching TAP shifts two-bit instructions and data LSB first. The test checks APB selection, access, wait states, and responses. The TAP and an eight-byte mock peripheral share TCK. All signals are connected within the RTL simulation.
 
 ```mermaid
 flowchart LR
-  accTitle: スキャン要求とAPB応答の往復
-  accDescr: TDIからコマンドを設定し、APB完了後のデータまたはエラーを次のスキャンでTDOから読む。
-  A["TDI・TMS"] --> B["TAP・32ビットDR"]
+  accTitle: From a scan request to an APB response and back
+  accDescr: Shift a command in on TDI, then read the completed APB data or error on TDO during the next scan.
+  A["TDI and TMS"] --> B["TAP and 32-bit DR"]
   B --> C["SETUP → ACCESS"]
-  C --> D["8バイトの模擬ペリフェラル"]
-  D --> E["読出し値・エラー"]
+  C --> D["Eight-byte mock peripheral"]
+  D --> E["Read value and error"]
   E --> B
   B --> F["TDO"]
 ```
 
-## スキャン形式とAPBの契約
+## Scan format and APB contract
 
-- リセット時はIDCODE命令（1）を選択し、`0xB7071149` を読み出せます。命令2は1ビットのBYPASS、命令3はAPBアクセスです。命令0も1ビットをバイパスします。16状態のTAPを用い、TDOはシフト時の立上り直後に観測する教材用タイミングです。
-- この命令の割当ては教材独自で、IEEE 1149.1には従っていません。規格では、全ビットが1の命令（2ビットなら3）をBYPASSにすること、TDOをTCKの立下りで変えることが定められています。規格どおりの割当て（4ビットのIRで`1111`がBYPASS）と立下りでのTDOの更新は、[JTAG TAPの例](../local-jtag-tap/README.md)が扱います。この例を規格に合わせた製品のTAPへ読み替えるときは、APBアクセスの命令を全ビット1以外へ移します。
-- APB命令の32ビットDRは、31–24をアドレス、23–16を書込み値、2を書込み選択、1を開始、0を応答エラーとします。予約ビットは0を送ります。Update-DRで開始ビットが立ち、アイドルなら要求を受理します。Capture-DRでは前回の正常な読出しデータと保持中のエラーを返します。
-- APBは1サイクルのSETUPに続き、ACCESSでPREADYまで信号を保持します。模擬ペリフェラルは下位3ビットでアドレスを選び、最上位ビットが立った要求にはPSLVERRを返します。エラーは後続の正常な読出し値のbit 7が1のときに解除します。これは本教材の応答レジスタの規約です。
-- `w0` は固定待ち0サイクル、`w2` は2サイクルです。TBは追加の待ちを両構成で発生させます。Pythonはスキャンに入れたコマンド全体から期待するAPB転送を作り、独立したメモリ表から次のシリアル応答を予測します。リセット、IR、IDCODE、BYPASS、読書き、応答待ち、エラー保持と解除を含む13項目を観測します。[要求カタログ](requirements.json)
+- Reset selects the IDCODE instruction (1), allowing `0xB7071149` to be read. Instruction 2 selects a one-bit BYPASS register. Instruction 3 selects APB access. Instruction 0 also bypasses through one bit. The example uses a 16-state TAP. Its teaching timing samples TDO immediately after the rising shift edge.
+- These teaching instruction assignments differ from IEEE 1149.1. The standard assigns the all-ones instruction (3 for a two-bit IR) to BYPASS and changes TDO on the falling edge of TCK. The [JTAG TAP example](../local-jtag-tap/README.md) uses the standard assignment (`1111` is BYPASS for its four-bit IR) and updates TDO on the falling edge. To adapt this example to a standards-compliant product TAP, assign APB access to an opcode other than all ones.
+- In the APB instruction's 32-bit DR, bits 31–24 hold the address, 23–16 the write data, bit 2 selects a write, bit 1 starts the request, and bit 0 reports a response error. Transmit reserved bits as zero. At Update-DR, accept the request if start is set and the controller is idle. Capture-DR returns the last successful read data and the latched error.
+- APB performs one SETUP cycle, then keeps signals stable in ACCESS until PREADY. The mock peripheral uses the low three address bits for indexing and asserts PSLVERR for a request with the most significant address bit set. A later successful read with bit 7 set in the returned data clears the error. This is the response register contract for this example.
+- `w0` has zero fixed wait cycles and `w2` has two. The testbench introduces additional waits in both configurations. Python derives the expected APB transfer from the complete scanned command and predicts the following serial response from an independent memory table. The 13 observation goals include reset, IR, IDCODE, BYPASS, reads and writes, response waits, and error latching and clearing. [Requirements catalog](requirements.json)
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-1. Capture-DRで応答の代わりに直前のコマンドを返し、TDOの比較で `JAPB_TAP`。
-2. 完了後も1サイクルPENABLEを残し、転送フェーズの比較で `JAPB_ERR`。
-3. エラーを毎クロック解除し、保持条件で `JAPB_ERR`。
-4. 読出しもPWRITEを立て、データ・制御ピンの比較で `JAPB_DATA`。
+1. Capture-DR returns the previous command instead of the response. The TDO comparison reports `JAPB_TAP`.
+2. PENABLE remains asserted for one extra cycle after completion. The transfer phase comparison reports `JAPB_ERR`.
+3. The error clears every clock. The error-latching check reports `JAPB_ERR`.
+4. PWRITE asserts on reads as well as writes. The data and control pin comparison reports `JAPB_DATA`.
 
-## 実行と確認範囲
+## Running the example and verification scope
 
 ```sh
 python3 examples/local-jtag-apb/run.py --out artifacts/jtag-apb-smoke
@@ -37,4 +39,4 @@ python3 examples/local-jtag-apb/run.py --profile nightly --out artifacts/jtag-ap
 python3 -m unittest discover -s examples/local-jtag-apb/tests -v
 ```
 
-2026-11-23にIcarus Verilogで両構成を実行しました。各構成でsmokeは固定列＋20ランダム転送×1 seed＋変異4件、nightlyは80転送×3 seedです。全体は12／16実行、JUnitは14／18件、各構成13／13目標、各4／4変異を検出しました。セルフテスト6件には、待ち中のリセット、スキャンした誤IDCODEの検出も含みます。物理TAP、クロックドメイン交差、外部機器とのタイミング適合は対象外です。
+Both configurations were run with Icarus Verilog on 2026-11-23. For each configuration, smoke runs the directed sequence, 20 random transfers with one seed, and four mutants. Nightly uses 80 random transfers for each of three seeds. The totals were 12 smoke and 16 nightly runs, with 14 and 18 JUnit cases. Each configuration reached 13/13 goals and detected 4/4 mutants. The six self-tests include reset during a wait and detection of an incorrect scanned IDCODE. Physical TAP behavior, clock domain crossings, and timing compliance with external devices are outside scope.

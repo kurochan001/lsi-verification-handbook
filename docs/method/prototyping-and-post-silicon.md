@@ -1,102 +1,104 @@
-# 試作と実機評価：FPGA・エミュレーション・実チップでの検証
+# Prototyping and post-silicon validation with FPGAs, emulators and silicon
 
-シミュレーションで合格した回路を、FPGAの試作、エミュレーター、実チップで動かすと、シミュレーションでは起きなかった不具合が見つかることがあります。速く長く動かせる、実際の周辺回路とつながる、という利点の代わりに、回路の中が見えにくくなり、同じことを2度起こすのが難しくなります。この文書は、その違いと、観測の手段、見つけた不具合をシミュレーションの固定回帰へ持ち帰る流れを整理します。
+[日本語](prototyping-and-post-silicon.ja.md)
 
-このリポジトリでは、FPGA・エミュレーター・実チップでは何も実行していません。既存の実行例は、試作で使う仕組み（合成できる自己判定テストベンチ、トレースバッファ）をシミュレーションで確かめるものです。FPGA向けの合成からボード評価までを扱う[iCEBreakerの手動演習](../../examples/manual-fpga-icebreaker/README.md)も用意しています。専用CIで実機以外を自動判定しますが、ボードでの実行は未確認です。FPGAそのものを製品とする場合の資源・制約・実装・サインオフについては[FPGAの検証手順](fpga-verification.md)を参照してください。
+Circuits that pass simulation may reveal defects on FPGA prototypes, emulators, or actual chips that did not occur in simulation. Hardware can run quickly for extended periods and connect to real peripherals. Its internal state is harder to observe, and repeating the same event twice is more difficult. This guide explains the differences, what can be observed, and how to turn defects found on hardware into repeatable simulation regression tests.
 
-## 1. 環境ごとの違い
+At the time of this record, no example had been run on a physical FPGA, emulator or fabricated chip. Existing execution examples verify, in simulation, the mechanisms used in prototyping (a synthesizable self-checking testbench and trace buffer). We also provide [iCEBreaker manual exercise](../../examples/manual-fpga-icebreaker/README.md), which covers synthesis for FPGAs through board evaluation. Dedicated CI checks the stages through bitstream generation. Operation on the physical board remains unverified. For resources, constraints, implementation, and signoff when the FPGA itself is the product, see [FPGA verification workflow](fpga-verification.md).
 
-| 環境 | 速さの目安 | 回路の中の見え方 | 同じことを再び起こせるか | 主な用途 |
+## 1. Differences per environment
+
+| Environment | Speed reference | Appearance within the circuit | Whether the same thing can be reproduced again | Main uses |
 | --- | --- | --- | --- | --- |
-| RTLシミュレーション | 遅い | すべての信号 | できる（seedと入力を固定すれば同じ） | 機能の検証、回帰 |
-| エミュレーション | シミュレーションの数百倍以上 | 多くの信号を記録できるが、記録の深さと設定に限りがある | ほぼできる（環境の入力を記録すれば） | ソフトウェアを含む長い試行、性能 |
-| FPGAの試作 | 実時間に近い | 埋め込んだ観測の回路が拾うものだけ | 難しい（非同期の入力、実際の周辺回路） | ソフトウェアの開発、実際の周辺との接続、長時間の試行 |
-| 実チップ | 実時間 | ピン、デバッグの経路、試験回路だけ | 難しい（温度・電源・個体差も加わる） | 最終の確認、特性、量産の試験 |
+| RTL simulation | Slow | All signals | Possible (the same result is obtained if the seed and input are fixed) | Functional verification, regression |
+| Emulation | Hundreds of times faster than simulation | Can record many signals, but recording depth and settings are limited | Almost possible (if environment inputs are recorded) | Long trials including software, performance |
+| FPGA prototyping | Close to real time | Only what the embedded observation circuit captures | Difficult (asynchronous inputs, actual peripheral circuits) | Software development, connection to actual peripherals, long trials |
+| Actual chip | Actual time | Only pins, debug paths, and test circuits | Difficult (temperature, power supply, and device variations are also involved) | Final verification, characteristics, and production testing |
 
-速さの目安は環境と回路の大きさで大きく変わります。この表は傾向を示すもので、測った値ではありません。
+Speed estimates vary significantly depending on the environment and circuit size. This table shows trends, not measured values.
 
-## 2. シミュレーションとの違い
+## 2. Differences from simulation
 
-### 実機でだけ起きること
+### Things that occur only on actual hardware
 
-- **長い試行**：シミュレーションでは届かない回数・時間（カウンターの一周、何時間もの通信）に届きます。まれな並びの入力も、そこで初めて現れます。
-- **非同期の入力と初期値**：クロックの乗換え、外部の入力の到着の時刻、電源投入時の値は、シミュレーションでは決まった値になりがちです。実機では毎回違い、取込みの時刻の違いで結果が変わることがあります。
-- **実際の周辺回路**：メモリ、通信の相手、アナログの回路、ソフトウェアの実際の動作が加わります。仕様の読み違いが、ここで初めて分かることがあります。
+- **Long trials**: Reaches counts and durations unreachable in simulation (counter wraparounds, communications lasting hours). Rare input sequences appear there for the first time.
+- **Asynchronous inputs and initial values**: Clock switching, arrival times of external inputs, and power-on values tend to become fixed values in simulation. Actual hardware varies each time, and results may change due to differences in capture timing.
+- **Actual peripheral circuits**: The system now includes memory, communication peers, analog circuitry, and the actual behavior of the software. Misinterpretations of the specification may become apparent here for the first time.
 
-### 試作の回路は、製品の回路と同じではない
+### Prototype circuits are not the same as product circuits.
 
-FPGAの試作では、製品のRTLの一部を置き換えることがよくあります。メモリのマクロ、クロックの生成とゲーティング、PLL、リセットの回路、アナログの部分などです。置き換えた部分で起きた不具合や合格は、製品の回路での結果ではありません。どこを置き換えたかを、試作の版ごとに記録します。
+In FPGA prototyping, it is common to replace part of the product RTL. These include memory macros, clock generation and gating, PLLs, reset circuits, and analog sections. Defects or pass results occurring in the replaced parts are not results for the product circuit. Record which parts were replaced for each prototype version.
 
-### 観測の回路も回路の一部
+### Observation circuits are also part of the circuit.
 
-トレースバッファや自己判定の回路を埋め込むと、面積やタイミングが変わり、観測の回路そのものが誤ることもあります。観測の回路は、それ自体をシミュレーションで検証してから使います。合成で消されないこと（観測されない回路は合成で取り除かれる）も確かめます。
+Embedding trace buffers and self-checking circuits changes area and timing, and the observation circuit itself may also be incorrect. The observation circuit is verified by simulation before use. It is also confirmed that it is not removed by synthesis (circuits that are not observed are removed by synthesis).
 
-## 3. 観測の手段
+## 3. Observation methods
 
-| 手段 | 見えるもの | 費用と限界 | このリポジトリの例 |
+| Method | Visibility | Costs and limitations | Examples in this repository |
 | --- | --- | --- | --- |
-| 自己判定（刺激の生成と署名） | 合否の1ビットと、最終の署名 | どこで誤ったかは分からない。打ち消し合う複数の誤りは署名に残らないことがある | [合成できる自己判定テストベンチ](../../examples/local-synth-testbench/README.md)、[LBIST](../../examples/local-lbist/README.md) |
-| トレースバッファ | トリガーの前後の、選んだ信号の数十〜数千クロック | 記録の深さと幅だけのメモリが要る。トリガーをどこに置くかで、見える範囲が決まる | [トレースバッファ](../../examples/local-trace-buffer/README.md) |
-| スキャンの読出し | クロックを止めた時点の、全フリップフロップの値 | 止めた時点の1枚だけ。動作を止める必要がある | [内部スキャンとATPG](../../examples/local-scan-atpg/README.md) |
-| デバッグの経路 | CPUのレジスタやメモリ、停止・再開・1命令の実行 | ソフトウェアから見える状態だけ。止めると周辺の動作も変わる | [JTAG TAP](../../examples/local-jtag-tap/README.md)、[RISC-Vのデバッグ](../../examples/local-riscv-debug/README.md) |
-| 状態のレジスタと計数器 | エラーの回数、最後のエラーの種類、性能の計数 | 何を数えるかを、設計の時に決めておく必要がある | 各例のエラーの状態のレジスタ |
-| ソフトウェアのログ | ソフトウェアが見た結果と時刻 | ハードウェアの中の時刻の関係は分からない | — |
+| Self-checking (stimulus generation and signature) | A single bit for pass/fail and the final signature | It is not known where the error occurred. Multiple errors that cancel each other out may not appear in the signature | [Synthesizable self-checking testbench](../../examples/local-synth-testbench/README.md), [LBIST](../../examples/local-lbist/README.md) |
+| Trace buffer | Tens to thousands of clocks of selected signals before and after the trigger | Only memory for the depth and width of the record is required The visible range is determined by where the trigger is placed | [Trace buffer](../../examples/local-trace-buffer/README.md) |
+| Scan readout | The values of all flip-flops at the time the clock is stopped | Only one snapshot at the time it was stopped It is necessary to stop the operation | [Internal scan and ATPG](../../examples/local-scan-atpg/README.md) |
+| Debug path | CPU registers, memory, stop, resume, and single-step execution | Only the state visible from software. Stopping changes the behavior of surrounding logic | [JTAG TAP](../../examples/local-jtag-tap/README.md), [RISC-V debugging](../../examples/local-riscv-debug/README.md) |
+| State registers and counters | Error count, last error type, and performance counters | The metrics to count must be decided during design | Registers in the error state for each example |
+| Software logs | Results and timestamps observed by the software | The timing relationships within the hardware are unknown | — |
 
-1つの手段で全部は見えません。どの不具合のときに、どの手段で何を見るかを、試作の前に決めておきます。例えば、エラーの状態のレジスタを、トレースバッファのトリガーにつないでおけば、エラーが出た前後の入力を記録できます。
+A single method cannot reveal everything Decide in advance which method to use to observe what for each defect before prototyping For example, if the error state register is connected to the trace buffer trigger, inputs before and after the error can be recorded
 
-## 4. 不具合を持ち帰って固定回帰にする
+## 4. Take the defect back and fix it to prevent regression
 
 ```mermaid
 flowchart LR
-  accTitle: 実機の不具合をシミュレーションの固定回帰へ持ち帰る流れ
-  accDescr: 実機で不具合を観測したら、トレースや署名などの記録と、回路・ソフトウェア・ボードの版を残す。記録を、既知の状態から始まるシミュレーションの入力に直し、古い版の回路で同じ不具合が再現することを確かめる。原因を直した版で合格したら、その入力を固定の回帰へ加え、実機でも再び確かめる。
-  F["実機で不具合を観測"] --> K["記録と版を残す<br/>トレース・署名・設定"]
-  K --> C["入力に直す<br/>既知の状態から始める"]
-  C --> P["古い版で再現"]
-  P --> X["原因を直す"]
-  X --> R["固定の回帰へ加える"]
-  R --> B["実機で再び確かめる"]
+  accTitle: Flow for bringing hardware defects back to fixed regression in simulation
+  accDescr: When a defect is observed on hardware, preserve records such as traces and signatures, and retain the versions of the circuit, software, and board. Convert the records into inputs for a simulation starting from a known state, and verify that the same defect is reproduced with the older circuit version. If it passes with the version where the cause was fixed, add that input to the fixed regression and verify again on hardware.
+  F["Observe defect on hardware"] --> K["Preserve records and versions<br/>Trace, signature, settings"]
+  K --> C["Convert to inputs<br/>Start from a known state"]
+  C --> P["Reproduce with older version"]
+  P --> X["Fix the cause"]
+  X --> R["Add to the fixed regression"]
+  R --> B["Verify again on the actual hardware"]
 ```
 
-1. **記録を残す**：トレースのダンプ、署名、エラーの状態のレジスタを、そのまま保存します。読み出した後に手で編集しません。
-2. **版を固定する**：RTL、FPGAのビットストリーム、ソフトウェア、ツールの版、ボードと条件を記録します（下の節）。
-3. **既知の状態から始める**：記録の窓の先頭で、回路の中の状態は分かりません。リセットの直後や、状態が決まる事象（例：フレームの区切り）から再生を始めます。窓の中にそうした点がなければ、記録が短すぎて再生できません。トリガーの前に何クロック残すかは、試作の前に決める設計の判断です。
-4. **古い版で再現する**：再生の入力で、実機と同じ版の回路をシミュレーションし、同じ不具合が同じ位置で出ることを確かめます。再現しないときは、記録が足りないか、実機とシミュレーションの前提（初期値、非同期の入力、置き換えた回路）が違います。
-5. **原因を直し、固定の回帰に加える**：直した版で合格したら、その入力を毎回の回帰へ入れます。古い版では不合格になることも、変異として確かめておきます。そうすれば、回帰が実際にその不具合を見つけられることを示せます。
-6. **実機で再び確かめる**：シミュレーションでの合格は、記録した範囲の入力での合格です。実機でも、同じ条件で再発しないことを確かめます。
+1. **Keep records**: Save the trace dump, signature, and error status registers as-is. Do not manually edit after reading out.
+2. **Fix the version**: Record the RTL, FPGA bitstream, software, tool versions, board, and conditions (see the section below).
+3. **Start from a known state**: The internal circuit state is unknown at the beginning of the capture window. Begin playback immediately after reset or from an event that determines the state (e.g., frame boundaries). If there are no such points within the window, the recording is too short for playback. The number of clocks to reserve before the trigger is a design decision made before prototyping.
+4. **Reproduce with an older version**: Simulate the same circuit revision that ran on hardware, using the replayed inputs, and confirm the same failure appears at the same point. If it does not reproduce, the recording is insufficient, or the assumptions of the actual hardware and simulation (initial values, asynchronous inputs, replaced circuits) differ.
+5. **Fix the cause and add it to the fixed regression suite**: If the fixed version passes, include that input in every regression run. Verify as a mutation that the old version also fails. This demonstrates that the regression can actually detect the defect.
+6. **Verify again on the actual hardware**: A pass in simulation is a pass for the recorded range of inputs. Verify on silicon that it does not reoccur under the same conditions.
 
-再生で再現しない不具合を、「シミュレーションでは問題ない」として閉じてはいけません。再現しないこと自体を記録し、記録の手段や条件を見直します。不具合の切り分けの進め方は[失敗の解析](failure-analysis.md)にもあります。
+Do not close a defect that cannot be reproduced in replay as "no issue in simulation". Record the fact that it is not reproducible, and review the recording methods and conditions. The approach for isolating defects is also described in [Failure analysis](failure-analysis.md).
 
-## 5. 記録すべきこと
+## 5. Items to record
 
-| 項目 | 内容 |
+| Item | Description |
 | --- | --- |
-| 回路の版 | RTLのコミット、試作で置き換えた部分の一覧、パラメーター |
-| ビットストリームとツール | 合成・配置配線のツールの版、制約、ビットストリームのハッシュ |
-| ソフトウェア | ファームウェアとテストプログラムの版、設定値 |
-| ボードと条件 | ボードの個体、電源電圧、温度、クロックの周波数、つないだ周辺機器 |
-| 観測の設定 | トリガーの条件、記録の深さと位置（トリガーの前後のクロック数）、記録した信号 |
-| 観測の結果 | ダンプ、署名、状態のレジスタの値、再現の頻度（何回中何回） |
-| 再生 | 再生の入力の作り方、既知の状態の点、シミュレーションでの再現の有無と位置 |
+| Circuit revision | RTL commit, list of replaced parts in prototyping, and parameters |
+| Bitstream and tools | Revision of synthesis and place-and-route tools, constraints, and bitstream hash |
+| Software | Firmware and test program versions, configuration values |
+| Board and conditions | Board unit, supply voltage, temperature, clock frequency, connected peripherals |
+| Observation settings | Trigger conditions, recording depth and position (number of clocks before and after the trigger), recorded signals |
+| Observation results | Dumps, signatures, register values, reproduction frequency (how many out of how many times) |
+| Playback | How to create replay inputs, points of known state, and whether and where they are reproduced in simulation |
 
-## 6. 検証計画への組込み
+## 6. Integration into the verification plan
 
-- **何をどこで閉じるか**：機能の網羅はシミュレーションとフォーマルで閉じます。試作と実機では、長い試行、実際の周辺との接続、性能、シミュレーションで前提にした値（初期値、非同期の時刻）の確認を受け持ちます。どの要求をどの環境で確かめるかを、計画の表に書きます。
-- **実機の合格の意味**：実機での合格は、その版・その条件・その試行で観測した範囲の合格です。網羅の判断には使いません。
-- **観測の回路の検証**：埋め込む自己判定やトレースの回路も、要求と目標を持つ検証の対象です。合成した後も残ることを確かめます。
-- **サインオフ**：試作と実機で見つけた不具合と、その固定回帰を、サインオフの記録に残します（[サインオフの記録の雛形](../templates/signoff-record.md)）。
+- **What to close and where**: Close functional coverage using simulation and formal verification. Prototyping and silicon handle long runs, connections to actual peripherals, performance, and verification of values assumed in simulation (initial values, asynchronous timing). Write which requirements are verified in which environment in the plan table.
+- **Meaning of silicon pass**: A hardware pass covers what was observed on that revision, under those conditions, in that trial. Not used for coverage determination.
+- **Verification of observation circuits**: Embedded self-checks and trace circuits also need verification requirements and targets. Verify that they remain after synthesis.
+- **Sign-off**: Include defects found during prototyping and on hardware, along with the fixed regression cases that reproduce them, in the signoff record ([Sign-off record template](../templates/signoff-record.md)).
 
-## 7. このリポジトリの実行例
+## 7. Execution examples of this repository
 
-| 例 | 試作と実機評価との関係 |
+| Example | Relationship between prototyping and post-silicon evaluation |
 | --- | --- |
-| [合成できる自己判定テストベンチ](../../examples/local-synth-testbench/README.md) | 刺激・署名・合否をRTLで書き、Yosysで合成したネットリストでも同じ結果になることと、レジスタが残ることを確かめる。合否だけの見え方と、全部の見え方を比べる |
-| [トレースバッファ](../../examples/local-trace-buffer/README.md) | エラーをトリガーに入力を記録し、読み出した記録を既知の状態から始まる入力に直して、古い版での再現と固定回帰を示す |
-| [LBIST](../../examples/local-lbist/README.md) | 製造試験の自己試験。署名の別名の具体例 |
-| [内部スキャンとATPG](../../examples/local-scan-atpg/README.md) | スキャンでの状態の読み書き |
-| [JTAG TAP](../../examples/local-jtag-tap/README.md)、[RISC-Vのデバッグ](../../examples/local-riscv-debug/README.md) | 外からの停止・読み書きの経路 |
-| [合成後ネットリストのシミュレーション](../../examples/local-gate-sim/README.md) | 合成で動作が変わる誤りを、ネットリストのシミュレーションで見つける |
+| [Synthesizable self-checking testbench](../../examples/local-synth-testbench/README.md) | Write stimulus, signature, and pass/fail in RTL, and verify that the same results are obtained with the netlist synthesized by Yosys and that registers remain. Compare the view with only pass/fail against the view with all details |
+| [Trace buffer](../../examples/local-trace-buffer/README.md) | Trigger input capture on an error and turn the captured trace into a replay from a known state. Reproduce the failure on the old revision and retain it as a fixed regression case. |
+| [LBIST](../../examples/local-lbist/README.md) | Self-test of manufacturing tests A worked example of signature aliasing |
+| [Internal scan and ATPG](../../examples/local-scan-atpg/README.md) | Reading and writing states in scan |
+| [JTAG TAP](../../examples/local-jtag-tap/README.md), [RISC-V debugging](../../examples/local-riscv-debug/README.md) | Paths for external stop and read/write |
+| [Post-synthesis netlist simulation](../../examples/local-gate-sim/README.md) | Find errors that cause behavioral changes during synthesis by simulating the netlist |
 
-関連する手順は、[DFTの検証](dft-verification.md)、[ゲートレベルとタイミングの検証](gate-level-and-timing-verification.md)、[ハードウェアとソフトウェアの結合の検証](hw-sw-integration-verification.md)にあります。
+The related procedures are in [DFT verification](dft-verification.md), [Gate-level and timing verification](gate-level-and-timing-verification.md), and [Verifying hardware/software integration](hw-sw-integration-verification.md).
 
-この文書は、このリポジトリの実行例と、試作・実機評価の一般的な進め方を、自分の言葉でまとめたものです。特定の製品、ツール、規格の手順を写したものではありません。
+This document summarizes the execution examples in this repository and the general approach to prototyping and post-silicon evaluation in my own words. It does not reproduce the procedures of specific products, tools, or standards.

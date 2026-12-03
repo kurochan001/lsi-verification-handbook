@@ -1,46 +1,48 @@
-# DRAMのコマンド間隔・行管理・リフレッシュを検証する
+# DRAM command timing, row management, and refresh
 
-2バンク・各4行×4列・32ビットワードの、コマンドレベルのDRAM制御例です。行ヒット／行競合、書込み回復、読出しレイテンシ、リフレッシュと応答保持の関係を扱います。[LiteDRAMの行・列管理](https://github.com/enjoy-digital/litedram/blob/master/litedram/core/bankmachine.py)と[リフレッシュ制御](https://github.com/enjoy-digital/litedram/blob/master/litedram/core/refresher.py)を参照し、本教材の仕様と回路・メモリモデルを新規作成しました。
+[日本語](README.ja.md)
 
-## 抽象コマンドとタイミング
+This is an example of command-level DRAM control for 2 banks, each with 4 rows × 4 columns and 32-bit words. It handles the relationship between row hit/row conflict, write recovery, read latency, refresh, and response hold. We used [LiteDRAM row and column management](https://github.com/enjoy-digital/litedram/blob/master/litedram/core/bankmachine.py) and [Refresh control](https://github.com/enjoy-digital/litedram/blob/master/litedram/core/refresher.py) as references and developed the specification, circuit, and memory model for this example.
+
+## Abstract commands and timing
 
 ```mermaid
 flowchart LR
-  accTitle: 行競合とリフレッシュを含むDRAM制御
-  accDescr: 閉じたバンクをACTで開き、tRCD後に読書きする。行競合ではtRASとtWRを満たしてPRE、tRP後にACTする。リフレッシュ時は全バンクを閉じてREFを出しtRFC待つ。
-  C["閉じたバンク"] -- "ACT" --> A["行を開く"]
-  A -- "tRCD後" --> RW["READ / WRITE"]
-  RW -- "行競合・リフレッシュ" --> P["tRAS・tWR後にPRE"]
-  P -- "tRP後" --> C
-  C -- "全バンクが閉じた" --> R["REF"]
-  R -- "tRFC後" --> C
+  accTitle: DRAM control including row conflict and refresh
+  accDescr: Open a closed bank with ACT, and perform read/write after tRCD. In row conflicts, issue PRE after satisfying tRAS and tWR, then issue ACT after tRP. During refresh, close all banks, issue REF, and wait for tRFC.
+  C["Closed bank"] -- "ACT" --> A["Open row"]
+  A -- "After tRCD" --> RW["READ / WRITE"]
+  RW -- "Row conflict, refresh" --> P["Issue PRE after tRAS and tWR"]
+  P -- "After tRP" --> C
+  C -- "All banks are closed" --> R["REF"]
+  R -- "After tRFC" --> C
 ```
 
-要求は`req_valid && req_ready`で書込み／読出し、バンク・行・列・データを取り込みます。未完了は1件です。書込み応答はコマンド発行後にデータ0を返し、読出し応答は外部メモリモデルから返るワードを使います。`resp_valid && resp_ready`まで応答を保持し、その間は新しい要求を受けません。
+On `req_valid && req_ready`, latch the request's read/write operation, bank, row, column, and data. At most one request is outstanding. The write response returns data 0 after command issuance, and the read response uses a word returned from the external memory model. Responses are held until `resp_valid && resp_ready`, during which no new requests are accepted.
 
-コマンドはクロックごとに最大1個で、NOP=0、ACT=1、READ=2、WRITE=3、PRE=4、REF=5です。コマンド側にバックプレッシャーはありません。バンクが閉じていればACT、別の行が開いていればPREしてからACT、目的の行が開いていればREAD／WRITEを発行します。
+There is a maximum of one command per clock cycle, with NOP=0, ACT=1, READ=2, WRITE=3, PRE=4, and REF=5. There is no backpressure on the command side. If the bank is closed, issue ACT; if another row is open, issue PRE then ACT; if the target row is open, issue READ/WRITE.
 
-| パラメーター | この教材での最小間隔・意味 | fast | slow |
+| Parameters | Minimum intervals and their meanings in this material | fast | slow |
 | --- | --- | --- | --- |
-| TRCD | ACT→READ／WRITE | 2 | 3 |
-| TRP | PRE→ACT、および全PRE→REF | 2 | 3 |
-| TRAS | ACT→PRE | 3 | 5 |
-| TWR | WRITE→PRE | 6 | 8 |
-| TRFC | REF→次の非NOPコマンド | 5 | 7 |
-| CL | READからメモリの読出し応答まで | 2 | 3 |
-| TREFI | REF翌サイクルから、新規要求を止めるまでの周期 | 24 | 36 |
+| TRCD | ACT → READ / WRITE | 2 | 3 |
+| TRP | PRE→ACT, and all PRE→REF | 2 | 3 |
+| TRAS | ACT → PRE | 3 | 5 |
+| TWR | WRITE → PRE | 6 | 8 |
+| TRFC | REF→next non-NOP command | 5 | 7 |
+| CL | From READ to memory read response | 2 | 3 |
+| TREFI | Period from the cycle after REF until new requests are stopped | 24 | 36 |
 
-CLは外部メモリモデルの応答遅延で、コントローラーは`read_valid`を待ちます。
+CL is the response latency of the external memory model, and the controller waits for `read_valid`.
 
-間隔Nは、コマンドを受け取るクロックエッジ間の差がN以上であることを表します。RTLは減算カウンターで待ち、Pythonモデルとテストベンチのモニターは絶対サイクル番号で判定します。
+Interval N indicates that the difference between the clock edges receiving the command is N or more. The RTL waits with a decrementing counter, while the Python model and testbench monitor determine results using absolute cycle numbers.
 
-TREFIに達すると新規要求を止め、既に受理した1件を終えてから全バンクを閉じ、TRPも満たしてREFを発行します。**アプリケーションが応答を受理しなくてもリフレッシュを進めます。** REFの翌サイクルを起点に、次のREFまでの経過が`TREFI + TRAS + TWR + 3*TRP + CL + 8`を超えないことも監視します。この余裕は本回路の処理を待つための教材独自の上限で、JEDECの延期回数・保持時間の規定ではありません。
+Upon reaching TREFI, stop new requests, complete the one already accepted, close all banks, satisfy TRP, and issue REF. Starting from the cycle after **Refresh proceeds even if the application does not accept the response.** REF, also monitor that the elapsed time until the next REF does not exceed `TREFI + TRAS + TWR + 3*TRP + CL + 8`. This margin is a textbook-specific upper limit for waiting for this circuit's processing, not a JEDEC regulation on deferral count or retention time.
 
-リセットは同期・Low有効で、保留要求・応答を取り消します。テスト用メモリも同時に全ワードを0へ初期化します。実DRAMの内容がコントローラーのリセットで消えるという仕様ではなく、本テスト環境の初期化条件です。
+Reset is synchronous and active-low, canceling pending requests and responses. At the same time, initialize every word of the test memory to 0. This is an initialization condition of this test environment, not a specification that the actual DRAM content is cleared by the controller's reset.
 
-## 実行と判定
+## Running the example and interpreting results
 
-Python 3.10以上とIcarus Verilogを用い、リポジトリのルートで実行します。
+Use Python 3.10 or later and Icarus Verilog, and run from the repository root.
 
 ```sh
 python3 examples/local-dram/run.py
@@ -48,28 +50,28 @@ python3 examples/local-dram/run.py --profile nightly
 python3 -m unittest discover -s examples/local-dram/tests -v
 ```
 
-テストベンチは、実際のコマンド端子からバンクの開閉と発行時刻を記録し、タイミングと状態の違反を検査します。要求に対応するコマンドのバンク・行・列・書込みデータも検査します。別のメモリ配列も実コマンドで読み書きし、READのCLサイクル後にデータを返します。Python側の期待データは受理要求のメモリ操作から求めるため、誤った列の読出しを見逃しません。
+The testbench records bank open/close and issue times from actual command pins, and checks for timing and state violations. It also checks the bank, row, column, and write data of commands corresponding to requests. It also reads and writes to another memory array using actual commands, returning data after CL cycles of READ. Expected data on the Python side is derived from memory operations of accepted requests, so it does not miss reads from incorrect columns.
 
-固定シナリオでは全32ワードへ異なる値を書いて読み戻し、行ヒット・行競合、両バンク、tRCD／書込み回復の待ち、リフレッシュ中の停止、応答を保持したままのREF、途中リセットを含む18目標へ到達します。ランダムケースはアドレス・読書き・データ・応答待ちを変えます。終了時の未完了も検査します。
+In the fixed scenario, it writes different values to all 32 words and reads them back, reaching 18 targets including row hit, row conflict, both banks, wait for tRCD/write recovery, pause during refresh, REF while holding response, and reset in progress. Random cases vary address, read/write, data, and response wait. It also checks for incomplete items at the end.
 
-| 変異 | 誤り | 検出ラベル |
+| Mutation | Fault | Detection label |
 | --- | --- | --- |
-| 1 | tRCDを待たずREAD／WRITEを発行する | `DRAM_TIMING` |
-| 2 | 行が開いているのにREFを発行する | `DRAM_STATE` |
-| 3 | PRE前のtRAS／tWRの待ちを無視する | `DRAM_TIMING` |
-| 4 | 読出しの列アドレスだけを反転する | `DRAM_ADDRESS` |
+| 1 | Issue READ/WRITE without waiting for tRCD | `DRAM_TIMING` |
+| 2 | Issue REF while a row is open | `DRAM_STATE` |
+| 3 | Ignore the tRAS/tWR wait before PRE | `DRAM_TIMING` |
+| 4 | Invert only the column address of the read | `DRAM_ADDRESS` |
 
-セルフテスト7件には、全ワードの照合、長い応答待ち中の複数回のREF、WRITEから行競合への最小間隔、リセット時の取消しを含みます。通常ケースへの`--demo-bug 1..4`も失敗します。JUnitはsmoke 14件／nightly 18件で、証跡は[共通手順](../local-common/README.md)に従います。
+The seven self-tests include matching all words, multiple REFs during long response waits, the minimum interval from WRITE to row conflict, and cancellation at reset. `--demo-bug 1..4` also fails for the normal case. JUnit has 14 smoke and 18 nightly tests; the evidence follows [Shared procedure](../local-common/README.md).
 
-2026-10-31に両構成のsmoke／nightly、7セルフテスト、全構成・変異0〜4のVerilator lint、両構成のYosysによる読込み・`proc; opt; check -assert`を確認しました。
+On 2026-10-31, smoke/nightly for both configurations, 7 self-tests, Verilator lint for all configurations and mutations 0–4, and read and `proc; opt; check -assert` for both configurations were confirmed.
 
-## 確認範囲
+## Verification scope
 
-タイミング値はサイクル単位の教材用設定で、特定のSDRAM／DDRデバイスへの準拠を表しません。初期化シーケンス、モードレジスタ、バースト、tRTP・tCCD・tRRD・tFAW等の追加制約、読書きの方向転換、DQS・PHY・トレーニング、保持不良、温度、セルフリフレッシュ、実機の信号品質は対象外です。実デバイスへ接続するには、その仕様に沿う追加の回路と検証が必要です。
+Timing values are instructional settings in clock cycles and do not represent compliance with specific SDRAM/DDR devices. Initialization sequences, mode registers, bursts, additional constraints such as tRTP, tCCD, tRRD, and tFAW, read/write direction changes, DQS, PHY, training, retention failures, temperature, self-refresh, and actual signal quality are out of scope. Connecting to actual devices requires additional circuits and verification in accordance with their specifications.
 
-## ネイティブ機能カバレッジ
+## Native functional coverage
 
-[Verilatorによる計測例](../local-functional-coverage/README.md)で、実際のcoverpoint・crossとDBを確認できます。各構成18 binの全ヒットと、独立したイベント集計との件数一致を要求します。既存の`COVER`目標とは別の計測計画です。
+In [Measurement examples using Verilator](../local-functional-coverage/README.md), actual coverpoints, crosses, and the DB can be confirmed. It requires all hits for 18 bins per configuration and a count match with independent event aggregation. This is a measurement plan separate from the existing `COVER` targets.
 
 ```sh
 python3 examples/local-functional-coverage/run.py --example dram

@@ -1,167 +1,169 @@
-# 8b/10b符号の符号化・復号・ワード整列を、全数とフォーマルで確かめる
+# Exhaustive and formal verification of 8b/10b encoding, decoding, and word alignment
 
-8b/10b符号は、8ビットのデータを10ビットの符号にして送る方式です。0と1の数をそろえて直流成分をなくし、同じビットが長く続かないようにして、受信側がクロックを取り出せるようにします。この例は、符号器・復号器・コンマによるワード整列の3つの回路を対象に、次のことを確かめる教材です。
+[日本語](README.ja.md)
 
-- 全データ符号（256個）と全制御符号（12個）を、2つのランニングディスパリティ（それまでに送った1と0の差の符号）の両方で符号化した結果。
-- 10ビットの全1024通りを、両方のディスパリティで復号器へ入れた結果（受理、ディスパリティ違反、符号違反）。
-- 符号列の性質（符号ごとの1の数、累積の差、同じビットの連続、コンマの現れる位置）。
-- 「復号(符号化(x))＝x」と、その逆向きの「復号器が受理する符号は、符号器が送る符号だけ」の、帰納法による証明。
+8b/10b encoding is a method that transmits 8-bit data as 10-bit encoded symbols. It balances the number of 0s and 1s to eliminate DC components and prevents long sequences of identical bits, enabling the receiver to extract the clock. This example is instructional material that verifies three circuits: the encoder, the decoder, and word alignment using commas, by checking the following items.
 
-シリアル通信の物理層に近い例は、[CRC・ACK・再送リンク](../local-retry-link/README.md)（フレームと再送）と[UART](../local-uart/README.md)（ビットのサンプル）にあります。ライン符号そのものを扱う例は、これが最初です。
+- Results of encoding all data symbols (256) and all control symbols (12) with both running disparities (the sign of the difference between 1s and 0s transmitted so far).
+- Results of feeding all 1024 possible 10-bit combinations into the decoder with both disparities (accepted, disparity violation, code violation).
+- Properties of the code sequence (number of 1s per code, cumulative difference, consecutive identical bits, positions where commas appear).
+- Proof by induction that "decode(encode(x)) = x" and the reverse that "the codes accepted by the decoder are only those sent by the encoder."
 
-## 仕様
+Examples closer to the physical layer of serial communication are found in [Link with CRC, acknowledgments, and retransmission](../local-retry-link/README.md) (frames and retransmission) and [UART](../local-uart/README.md) (bit sampling). This is the first example that handles line codes themselves.
 
-ビットの名前は慣例に従います。8ビットのデータは`HGFEDCBA`（`A`がビット0）、10ビットの符号は`abcdei fghj`で、`a`を最初に送ります。この例では符号を`code[9:0]`に入れ、`code[9]`が`a`です。2進数で書いた符号は、そのまま送る順になります。下位5ビット（`EDCBA`、以下x）を6ビットに、上位3ビット（`HGF`、以下y）を4ビットにします。データ符号は`D.x.y`、制御符号は`K.x.y`と書きます。
+## Specification
 
-### 符号器（[`enc_8b10b_comb.sv`](rtl/enc_8b10b_comb.sv)、[`enc_8b10b.sv`](rtl/enc_8b10b.sv)）
+Bit names follow convention. 8-bit data is `HGFEDCBA` (`A` is bit 0), 10-bit code is `abcdei fghj`, and `a` is sent first. In this example, the code is placed in `code[9:0]`, and `code[9]` is `a`. The codewords are written in binary in transmission order. The lower 5 bits (`EDCBA`, hereinafter x) are expanded to 6 bits, and the upper 3 bits (`HGF`, hereinafter y) are expanded to 4 bits. Data codes are written as `D.x.y`, and control codes as `K.x.y`.
 
-- `valid`のサイクルに、`data`・`k`・現在のディスパリティから`code`を組合せ回路で出します。ディスパリティ`rd`（0がマイナス、1がプラス）は、リセットでマイナスになり、`valid`のサイクルの後に更新します。
-- 6ビットの部分は、1の数が3個（釣り合い）か、マイナスのとき4個・プラスのとき2個です。`D.7`だけは、釣り合った`111000`と`000111`を、ディスパリティで使い分けます。4ビットの部分も同じ考え方で、`D.x.3`が`1100`と`0011`を使い分けます。
-- `D.x.7`の4ビットは`1110`／`0001`ですが、6ビットの末尾と合わせて同じビットが5個続く場合は、代わりの`0111`／`1000`を使います（マイナスでxが17・18・20、プラスでxが11・13・14）。
-- 制御符号は`K.28.0`〜`K.28.7`と、`K.23.7`・`K.27.7`・`K.29.7`・`K.30.7`の12個です。それ以外の値で`k`を立てると、`k_err`を1にして`code`を0にし、ディスパリティを動かしません。
+### Encoder ([`enc_8b10b_comb.sv`](rtl/enc_8b10b_comb.sv), [`enc_8b10b.sv`](rtl/enc_8b10b.sv))
 
-### 復号器（[`dec_8b10b_comb.sv`](rtl/dec_8b10b_comb.sv)、[`dec_8b10b.sv`](rtl/dec_8b10b.sv)）
+- In the cycle of `valid`, `code` is output from `data`, `k`, and the current disparity using a combinational circuit. Disparity `rd` (0 is negative, 1 is positive) becomes negative on reset and updates after the `valid` cycle.
+- For the 6-bit part, the number of 1s is three (balanced), or four when negative and two when positive. Only `D.7` selectively uses `111000` and `000111` based on the disparity. The same logic applies to the 4-bit part, where `D.x.3` selectively uses `1100` and `0011`.
+- The four-bit part of `D.x.7` is normally `1110` or `0001`. If combining it with the end of the six-bit part would produce five equal bits in a row, use `0111` or `1000` instead (x = 17, 18, or 20 for negative disparity, and 11, 13, or 14 for positive disparity).
+- The control codes are `K.28.0` through `K.28.7` and `K.23.7`, `K.27.7`, `K.29.7`, `K.30.7`, totaling 12. For any other value with `k` asserted, set `k_err` to 1 and `code` to 0, and leave running disparity unchanged.
 
-- `valid`のサイクルに、`code`と現在のディスパリティから、`data`・`k`と2つの違反を組合せ回路で出します。
-- `code_err`：どちらのディスパリティでも、符号器が送ることのない符号です。`data`と`k`は0にします。
-- `disp_err`：符号としては存在するが、今とは逆のディスパリティのときにだけ送られる符号です。値は復号します。
-- ディスパリティは、受理したかどうかに関係なく、受け取った10ビットの1の数で更新します（6個以上ならプラス、4個以下ならマイナス、5個なら保持）。
+### Decoder ([`dec_8b10b_comb.sv`](rtl/dec_8b10b_comb.sv), [`dec_8b10b.sv`](rtl/dec_8b10b.sv))
 
-違反の後の扱い（ディスパリティの更新の仕方、`data`を0にすること）は、この教材が決めた仕様です。
+- In the `valid` cycle, `data` and `k` and two violations are output by the combinational circuit from `code` and the current disparity.
+- `code_err`: A code group the encoder never emits at either running disparity. Set `data` and `k` to 0.
+- `disp_err`: A valid code group that the encoder may send only at the opposite running disparity. Decode the value.
+- Update the disparity based on the number of 1s in the received 10 bits, regardless of whether it was accepted (6 or more is positive, 4 or less is negative, 5 is held).
 
-### ワード整列（[`comma_align.sv`](rtl/comma_align.sv)）
+The handling after a violation (how to update the disparity, setting `data` to 0) is the specification determined by this textbook.
 
-- 1サイクルに1ビット（`bit_valid`のとき`bit_in`）を受け取ります。直近の10ビットの先頭7ビットがコンマ（`0011111`または`1100000`）なら、その10ビットをワードの境界とします。
-- 境界が決まった後は、10ビットごとに`word`と1サイクルの`word_valid`を出します。今の境界と違う位置でコンマを見つけたら境界を移し、`realigned`を1サイクル出します。
-- `align_en`が0の間は、境界と違う位置のコンマを無視します。
-- リセットの後、受信が10ビットに満たない間は、コンマとして扱いません。
+### Word alignment ([`comma_align.sv`](rtl/comma_align.sv))
 
-## 構成と期待値の作り方
+- Receives 1 bit per cycle (`bit_valid` when `bit_in`) If the first 7 bits of the most recent 10 bits are a comma (`0011111` or `1100000`), treat those 10 bits as a word boundary.
+- After the boundary is determined, outputs `word` and a 1-cycle `word_valid` every 10 bits. If a comma is found at a position different from the current boundary, shift the boundary and output `realigned` for 1 cycle.
+- While `align_en` is 0, ignore commas at positions different from the boundary.
+- After reset, the receiver cannot recognize a comma until it has received at least 10 bits.
 
-期待値は、RTLとは別の書き方をした[Pythonのモデル](model.py)から作ります。
+## Configuration and how to create expected values
 
-| | 書き方 |
+The expected values are generated from [Python model](model.py) written in a style different from the RTL.
+
+| | Form |
 | --- | --- |
-| 符号器のRTL | 6ビットと4ビットの符号を、値ごとに書き並べた表 |
-| モデルの符号化 | 規則から符号を作る（1が3個ならそのまま0を付ける、2個なら1を付ける、1個・4個なら決まった形と補数、規則が当てはまらない6つの値だけ個別に指定） |
-| 復号器のRTL | 6ビットと4ビットを別々に復号し、2つをつなぐ規則（ディスパリティの整合、代わりの`.7`の条件、制御符号の条件）で受理を決める |
-| モデルの復号 | モデルの符号化を全文字・両ディスパリティについて実行し、10ビット符号から文字への対応表を作って引く |
+| Encoder RTL | A table listing the 6-bit and 4-bit codes for each value |
+| Model encoding | Generate code groups by rule. With three ones, append a zero. With two, append a one. With one or four, use the designated pattern and its complement. Only the six exceptions are listed individually. |
+| Decoder RTL | Decode the 6-bit and 4-bit groups separately. Accept the pair only if their disparities are consistent and the rules for alternate `.7` and control codes are satisfied. |
+| Model decoding | Encode every data and control character at both running disparities with the model. Build a lookup table from each 10-bit code group to its character, then use it to decode. |
 
-RTLの表もモデルの規則も、同じ人が同じ公知の符号を思い出して書いたものです。両者と独立な基準は、次の2種類です。
+Both the RTL table and the model rules were written by the same person recalling the same well-known encoding. The two independent references are the following two types.
 
-- **広く印刷されている3つの符号**：`K.28.5`が`0011111010`／`1100000101`、`D.21.5`が`1010101010`、`D.10.2`が`0101010101`。セルフテストがモデルと照合します。
-- **符号表そのものの性質**：どの符号も1の数が4・5・6個のどれかであること、1が多い符号はマイナスのときにだけ使われてディスパリティを反転させること、1つの10ビット符号が2つの文字に対応しないこと、同じビットの連続が全文字の全組合せで5以下であること、コンマが`K.28.1`・`K.28.5`・`K.28.7`の先頭にしか現れないこと。セルフテストが全数で確かめます。
+- **The three widely printed encodings**: `K.28.5` is `0011111010`/`1100000101`, `D.21.5` is `1010101010`, `D.10.2` is `0101010101`. The self-test cross-checks against the model.
+- **Properties of the encoding table itself** checks that every codeword has four, five, or six ones. A codeword with more ones than zeros is used only when the running disparity is negative and reverses its sign. Each 10-bit codeword identifies at most one character. Across all character combinations, runs of identical bits never exceed five, and a comma occurs only at the beginning of `K.28.1`, `K.28.5`, or `K.28.7`. Self-tests verify all cases.
 
-テストベンチ（[`linecode_tb.sv`](tb/linecode_tb.sv)）は、1行が1クロックのベクトルで3つの回路を動かし、毎サイクル、全出力をモデルの値と`!==`で比べます。これとは別に、モデルを使わない監視を2つ持ちます。符号器が送ったビット列について、同じビットの連続が5を超えないこと（`LC_RUN`）と、1と0の差の累積が±1に収まること（`LC_DISPARITY`）です。
+The testbench ([`linecode_tb.sv`](tb/linecode_tb.sv)) drives three circuits with one-clock-per-line vectors and compares all outputs to the model values every cycle using `!==`. Separately, there are two monitors that do not use the model. For the bit sequences sent by the encoder, there must be no more than five consecutive identical bits (`LC_RUN`), and the cumulative difference between 1s and 0s must remain within ±1 (`LC_DISPARITY`).
 
-構成は`codec`の1つです。固定シナリオ（4,549行）とランダム（smokeは1 seed、nightlyは3 seed）を実行します。
+The configuration is one of `codec`. Execute fixed scenarios (4,549 lines) and random tests (smoke uses 1 seed, nightly uses 3 seeds).
 
-## 要求と目標
+## Requirements and goals
 
-要求は7個、目標は23個です。目標はすべて固定シナリオだけで届くようにしてあり、ランダムには任せていません（セルフテストが確かめます）。
+There are 7 requirements and 23 targets. All targets are reachable using only fixed scenarios; random tests are not relied upon for this (self-tests verify this).
 
-| 要求 | 内容 | 目標 |
+| Requirement | Description | Goals |
 | --- | --- | --- |
-| `LC-ENCODE` | 全データ符号・全制御符号を両ディスパリティで符号化。制御符号でない制御要求は`k_err` | 全データ×両ディスパリティ（512通り）、全制御×両ディスパリティ（24通り）、不正な制御要求（244通り）、文字のないサイクルでの保持 |
-| `LC-BALANCE` | 符号のディスパリティと同じビットの連続 | `D.7`の両方の形、代わりの`.7`、符号の中での5連続、2つの符号にまたがる5連続 |
-| `LC-DECODE` | 全1024符号を両ディスパリティで復号 | 2048通り、符号違反、ディスパリティ違反 |
-| `LC-ERROR` | 伝送誤りの扱い | 全ビット位置の1ビット反転、違反の後の復号の継続、遅れて現れるディスパリティ違反 |
-| `LC-ALIGN` | コンマによる整列 | 10ビット未満ではコンマにしない、最初のコンマ、両方の極性、境界どおりのコンマ、再整列、ビットのないサイクル |
-| `LC-ALIGN-ENABLE` | 整列の停止 | 止めている間のコンマの無視、`K.28.7`の後ろにできる偽のコンマ |
-| `LC-RESET` | 動作中のリセット | ディスパリティと整列の状態の初期化 |
+| `LC-ENCODE` | Encode all data codes and all control codes with both disparities. Control requests that are not control characters: `k_err` | All data × both disparities (512 cases), all control × both disparities (24 cases), invalid control requests (244 cases), hold during cycles without characters |
+| `LC-BALANCE` | A run of bits equal to the sign disparity | Both forms of `D.7`, alternate `.7`, a run of five identical bits within one code group, and a run of five across two groups |
+| `LC-DECODE` | Decode all 1024 codes with both disparities | 2048 cases, code violations, disparity violations |
+| `LC-ERROR` | Handling of transmission errors | Single-bit inversion at all bit positions, continued decoding after a violation, delayed disparity violations |
+| `LC-ALIGN` | Alignment by comma | No comma for less than 10 bits, first comma, both polarities, boundary comma, realignment, cycles without bits |
+| `LC-ALIGN-ENABLE` | Stopping alignment | Ignoring commas while stopped, false comma that can appear after `K.28.7` |
+| `LC-RESET` | Reset during operation | Initialization of disparity and alignment state |
 
-符号器のディスパリティは、試したい側と違うときに、釣り合っていない符号（`D.3.0`）を1つ送って反転させます。復号器のディスパリティは、1が6個または4個の符号を1つ入れてそろえます。
+If the encoder's running disparity differs from the one to be tested, send one unbalanced code (`D.3.0`) to reverse it. Set the decoder's running disparity by feeding it one code group with either six ones or four ones.
 
-## 符号表から分かったこと
+## What was learned from the encoding table
 
-セルフテストが全数で数えた結果です。
+The self-test results were counted exhaustively.
 
-- 符号器が送る10ビット符号は464種類です（釣り合った符号のうち72種類は、両方のディスパリティで使われます）。
-- どちらのディスパリティでも、1024通りの内訳は、受理268、ディスパリティ違反196、符号違反560です。
-- **1ビットの誤りは、その場では3分の1ほど見つかりません。** 全文字×両ディスパリティ×10ビット位置の5,360通りのうち、符号違反が1,848、ディスパリティ違反が1,592で、残る1,920通り（約36%）は、別の文字として誤りなしで受理されます。この1,920通りは、すべて復号器のディスパリティを符号器とずらします。そのため、後の符号でディスパリティ違反として現れますが、どの符号が誤っていたかは分かりません。固定シナリオは、誤ったデータが違反なしで通り、3文字後に違反が出る場面を1つ含みます。
-- **コンマは、`K.28.7`の後ろにだけ、境界からずれた位置に現れます。** 全文字の全組合せで、2つの符号にまたがるコンマは、`K.28.7`の後ろの5ビット目から始まるものだけです（続く文字が`D.3.0`などの場合）。固定シナリオは、整列を許したままこの並びを受けると境界が誤った位置へ動くことと、整列を止めていれば動かないことを示します。通常の通信で`K.28.7`を使わない理由です。
+- The encoder emits 464 distinct 10-bit codes. Of the balanced codes, 72 are used with both running disparities.
+- For both disparities, the breakdown of the 1,024 possibilities is: 268 accepted, 196 disparity violations, and 560 code violations.
+- **About one third of single-bit errors go undetected at the point where they occur.** Of the 5,360 possibilities (all characters × both disparities × 10-bit positions), there are 1,848 code violations and 1,592 disparity violations; the remaining 1,920 possibilities (about 36%) are accepted without error as a different character. All 1,920 possibilities shift the decoder's disparity relative to the encoder's. Therefore, they appear as disparity violations in subsequent codes, but it is not known which code contained the error. The fixed scenario includes one case where incorrect data passes without violation and a violation occurs three characters later.
+- **Commas appear only after `K.28.7`, at positions shifted from the boundary.** Across every pair of characters, the only comma spanning two codewords starts at bit offset 5 in `K.28.7`, for example when the following character is `D.3.0`. The fixed scenario shows that if alignment is allowed, the boundary moves to an incorrect position when accepting this sequence, whereas if alignment is disabled, it does not move. This is the reason `K.28.7` is not used in normal communication.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 変異 | 回路 | 内容 | シミュレーションのラベル | フォーマルで破れる性質 |
+| Mutation | Circuit | Description | Simulation label | Property for which formal verification finds a counterexample |
 | --- | --- | --- | --- | --- |
-| 1 | 符号器 | `D.7`を使い分けず、常に`111000` | `LC_CODE` | `ap_roundtrip` |
-| 2 | 符号器 | `D.20.7`で代わりの`.7`を使わない | `LC_CODE` | `ap_roundtrip` |
-| 3 | 符号器 | ディスパリティの更新が4ビットの部分を見ない | `LC_ENC_RD` | `ap_rd_step` |
-| 4 | 符号器 | `K.28.1`・`.2`・`.5`・`.6`を、マイナスのとき補数にしない | `LC_CODE` | `ap_roundtrip` |
-| 5 | 復号器 | ディスパリティ違反を報告しない | `LC_DISP_ERR` | `ap_accept` |
-| 6 | 復号器 | 代わりの`.7`を、どのデータの後ろでも受理する | `LC_CODE_ERR` | `ap_other` |
-| 7 | 復号器 | 符号違反のとき、ディスパリティを更新しない | `LC_DEC_RD` | `ap_dec_rd` |
-| 8 | 整列 | `1100000`をコンマとして見ない | `LC_WORD` | 対象外 |
-| 9 | 整列 | `align_en`を無視する | `LC_WORD` | 対象外 |
+| 1 | Encoder | Always use `111000` for `D.7` instead of selecting between encodings | `LC_CODE` | `ap_roundtrip` |
+| 2 | Encoder | Do not use an alternative `.7` in place of `D.20.7` | `LC_CODE` | `ap_roundtrip` |
+| 3 | Encoder | Disparity update ignores the 4-bit portion | `LC_ENC_RD` | `ap_rd_step` |
+| 4 | Encoder | Do not use two's complement for `K.28.1`, `.2`, `.5`, and `.6` when negative | `LC_CODE` | `ap_roundtrip` |
+| 5 | Decoder | Does not report disparity violations | `LC_DISP_ERR` | `ap_accept` |
+| 6 | Decoder | Accepts an alternative `.7` after any data | `LC_CODE_ERR` | `ap_other` |
+| 7 | Decoder | Do not update running disparity on a code violation | `LC_DEC_RD` | `ap_dec_rd` |
+| 8 | Alignment | Do not treat `1100000` as a comma | `LC_WORD` | Out of scope |
+| 9 | Alignment | Ignore `align_en` | `LC_WORD` | Out of scope |
 
-シミュレーションは、9種類すべてを固定シナリオで検出します。変異を入れた実行は、カバレッジに数えません。
+The simulation detects all nine types with fixed scenarios. Executions with mutations are not counted in coverage.
 
-## フォーマル検証
+## Formal verification
 
-[`formal.py`](formal.py)は、[共通フォーマルランナー](../local-formal-common/README.md)で、[`linecode_formal.sv`](linecode_formal.sv)の性質を確かめます。対象は符号器と復号器で、ワード整列は含みません。タスクは12個です。
+[`formal.py`](formal.py) uses [Common formal runner](../local-formal-common/README.md) to verify the properties of [`linecode_formal.sv`](linecode_formal.sv). The targets are the encoder and decoder, and do not include word alignment. There are 12 tasks.
 
-| タスク | 方式 | 内容 |
+| Task | Method | Description |
 | --- | --- | --- |
-| `codec-proof` | k帰納法（深さ2） | 下の11個の性質を、すべての文字・両ディスパリティ・すべての文字の並び（文字のないサイクルとリセットを含む）について非有界に証明 |
-| `scenario-cover` | 到達 | 8個の到達目標（両方の極性のコンマ、`D.7`のプラスの形、代わりの`.7`、2つの符号にまたがる5連続、偽のコンマ、ディスパリティ違反、釣り合っているのに拒否される符号） |
-| `detect-mutation1`〜`7` | 有界 | 変異ごとに、表の性質の反例 |
-| `forward-misses-mutation5`〜`7` | k帰納法 | 復号器の変異を入れても、前向きの性質だけなら証明が成立することの記録 |
+| `codec-proof` | k-induction (depth 2) | Prove the eleven properties below without a depth bound for every character, both running disparities, and all character sequences, including idle cycles and reset. |
+| `scenario-cover` | Reachability | Eight coverage targets: commas of both polarities, the positive form of `D.7`, alternate `.7`, five identical bits spanning two code groups, a false comma, a disparity violation, and a balanced code group that is rejected. |
+| `detect-mutation1`〜`7` | Bounded. | For each mutation, an counterexample of the table property. |
+| `forward-misses-mutation5`〜`7` | k-induction | Record that the forward property holds even when mutations are injected into the decoder. |
 
-性質は、2つの向きに分かれます。
+The properties are divided into two directions.
 
-- **前向き（符号器→復号器）**：
-  - `ap_roundtrip`：符号器の出力を復号すると、元の`data`と`k`に戻り、違反は出ない。
-  - `ap_k_err`：`k_err`は、制御符号でない値に`k`を立てたときだけ。
-  - `ap_disparity`・`ap_rd_step`：符号の1の数は4・5・6個で、6個はマイナスのときだけ、4個はプラスのときだけ。ディスパリティはそれに従って動く。
-  - `ap_run`：同じビットの連続は、1つの符号の中でも、直前の符号とつないでも5以下。
-  - `ap_comma`：コンマは、3つの制御符号の先頭にだけ現れる。2つの符号にまたがるコンマは、直前が`K.28.7`のときだけ。
-- **後ろ向き（任意の10ビット→復号器→符号器）**：ハーネスの入力`free_code`と`free_rd`には制約を置かないので、全1024符号×両ディスパリティについての性質になります。
-  - `ap_accept`：復号器が違反なしで受理した符号は、復号した文字を同じディスパリティで符号化した結果と一致する。
-  - `ap_other`：ディスパリティ違反にした符号は、逆のディスパリティで符号化した結果と一致する。
-  - `ap_dec_rd`：復号器のディスパリティは、10ビットの1の数だけで決まる。
+- **Forward (encoder to decoder)**:
+  - `ap_roundtrip`: Decoding the encoder's output returns the original `data` and `k`, with no violations.
+  - `ap_k_err`: `k_err` is asserted only when `k` is asserted for an input that is not a valid control character.
+  - `ap_disparity` and `ap_rd_step`: A codeword contains four, five, or six ones. Six ones are possible only with negative running disparity and four only with positive running disparity. Disparity follows accordingly.
+  - `ap_run`: No run of identical bits exceeds five, whether it lies within one code group or spans the boundary with the previous group.
+  - `ap_comma`: Comma appears only at the beginning of the three control codes. A comma spanning two codes occurs only when the previous one is `K.28.7`.
+- **Backward (any 10-bit → decoder → encoder)**: The harness places no constraints on inputs `free_code` and `free_rd`, so the property covers all 1,024 codewords at both running disparities.
+  - `ap_accept`: The code accepted by the decoder without violation matches the result of encoding the decoded character with the same disparity.
+  - `ap_other`: The code with a disparity violation matches the result of encoding with the opposite disparity.
+  - `ap_dec_rd`: The decoder's disparity is determined solely by the number of 1s in the 10-bit code.
 
-2つの符号にまたがる性質を帰納法で証明するために、補助の性質を2つ置いています。`ai_previous`は、ハーネスが覚えている直前の符号と符号器の今のディスパリティが、直前の文字を符号化した結果と一致することです。`ai_rd_equal`は、符号器と復号器のディスパリティが一致することです。どちらも仮定ではなく、アサーションとして同時に証明します。仮定は、最初のサイクルのリセット（`as_initial_reset`）だけです。
+Two auxiliary properties are provided to prove the property spanning two codes by induction. `ai_previous` states that both the previous codeword saved by the harness and the encoder's current running disparity match the results of encoding the previous character. `ai_rd_equal` states that the disparities of the encoder and decoder match. Neither is an assumption; both are proven simultaneously as assertions. The only assumption is the reset at the first cycle (`as_initial_reset`).
 
-前向きの性質は、復号器へ「符号器が送る符号」しか入れません。そのため、復号器の変異5・6・7を入れても、前向きだけの証明は成立します。この3つのタスクは、「往復が証明できても、復号器が余計な符号を受理しないことは分からない」ことの記録です。後ろ向きの性質と、シミュレーションの全1024符号の試験が、それを確かめます。
+Forward properties feed only the "code sent by the encoder" to the decoder. Therefore, even with mutations 5, 6, and 7 injected into the decoder, proofs relying solely on forward properties hold. These three tasks record that "even if round-trip is proven, it is unknown whether the decoder rejects extra codes." Backward properties and the simulation test of all 1024 codes verify this.
 
-変異6は、反例の選び方しだいで`ap_accept`と`ap_other`のどちらも破れます。最初は、macOSで得られた`ap_other`の反例を予定にしていましたが、2026-11-21のLinuxのCIでは同じ固定版のツールが`ap_accept`の反例を選び、予定と違う性質の反例として不合格になりました。そこで、変異6のタスクだけは後ろ向きの性質のうち`ap_other`だけを有効にし（`SIDE=3`）、どの反例でも予定の性質が破れるようにしました。ほかのタスクと性質の内容は変えていません。
+Mutation 6 can violate either `ap_accept` or `ap_other` depending on how the counterexample is chosen. Initially, the plan was to use the `ap_other` counterexample obtained on macOS, but in the 2026-11-21 Linux CI, the same fixed version of the tool selected a `ap_accept` counterexample, resulting in a failure as a counterexample of an unexpected property. Therefore, for mutation 6's task only, `ap_other` among the backward properties was enabled (`SIDE=3`), ensuring that the planned property is violated by any counterexample. The content of the tasks and properties for the others has not been changed.
 
-## 実行
+## Run the example
 
 ```sh
-# シミュレーション（Icarus Verilog）
+# Simulation (Icarus Verilog)
 python3 examples/local-linecode-8b10b/run.py --out /tmp/linecode-smoke
 python3 examples/local-linecode-8b10b/run.py --profile nightly --out /tmp/linecode-nightly
 
-# フォーマル（YoWASP版Yosys・SBY、Z3）。フォーマル用のPython環境で実行する
+# Formal (YoWASP version of Yosys/SBY, Z3). Run in the Python environment for formal verification.
 python examples/local-linecode-8b10b/formal.py --out /tmp/linecode-formal
 
-# セルフテスト
+# Self-tests
 python3 -m unittest discover -s examples/local-linecode-8b10b/tests
 ```
 
-`--seed`でランダムの開始seed、`--iterations`でランダムの長さ（既定はsmoke 400、nightly 3000。行数はその約4倍）、`--demo-bug 1..9`で正常な試験に変異を入れて不合格になることを確かめられます（終了コード1）。出力先には、`manifest.json`、ケースごとのベクトル・ログ・波形、`coverage.json`、`summary.json`、`junit.xml`が残ります。JUnitは、シミュレーションがsmoke 12件／nightly 14件、フォーマルが12件です。セルフテストは21件です。
+`--seed` sets the random start seed, `--iterations` sets the random length (default is smoke 400, nightly 3000. The number of lines is about four times that), and `--demo-bug 1..9` can be used to inject mutations into normal tests to verify they fail (exit code 1). The output directory retains `manifest.json`, per-case vectors/logs/waveforms, `coverage.json`, `summary.json`, and `junit.xml`. JUnit reports 12 simulation cases for smoke and 14 for nightly, and 12 formal cases. There are 21 self-tests.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 符号表は、公知の8b/10b符号（WidmerとFranaszekの1983年の論文の方式。IEEE 802.3の1000BASE-Xの章にも同じ表があります）を、表を見ずに規則と記憶から書いたものです。論文や規格の表・節番号とは**照合していません**。外部の基準は、上に挙げた3つの符号と、符号表の性質だけです。規格への適合の確認ではありません。
-- 違反の後の復号器の動作（ディスパリティの更新、出力の値）は、この教材の仕様です。規格の受信側の規則とは照合していません。
-- ワード整列は、コンマを1回見つければ境界を決める最小の方式です。複数回の確認、同期の喪失の判定、符号違反の数による再同期は扱いません。
-- 整列回路と復号器をつないだ受信経路全体（シリアルのビットから文字まで）は、1つの試験としては確かめていません。符号器→復号器はワード単位、整列はビット単位で、別々に確かめています。
-- フォーマルの証明は、符号器と復号器だけです。整列回路の変異8・9は、シミュレーションだけが検出します。
-- シリアライザー、クロックの再生、ビットの誤り率、スクランブラーとの組合せ、64b/66bなどほかのライン符号は対象外です。
-- 単一クロック・同期リセットの回路です。
+- The encoding table implements the 8b/10b scheme described by Widmer and Franaszek in their 1983 paper. The 1000BASE-X clause of IEEE 802.3 contains the same table. The table in this example was written from the encoding rules and from memory, without consulting the published table. The tables and clause numbers in the papers and standards are **Not cross-checked**. The external references are limited to the three encodings listed above and the properties of the encoding table. This is not a verification of compliance with the standard.
+- The decoder's behavior after a violation (disparity update, output values) is specified by this instructional material. Not cross-checked against the standard's receiver-side rules.
+- Word alignment is the minimal method that determines boundaries upon finding a single comma. The example excludes repeated confirmation of alignment, loss-of-sync detection, and resynchronization based on a code-violation count.
+- The entire receive path connecting the alignment circuit and the decoder (from serial bits to characters) is not verified as a single test. The encoder-to-decoder path is verified on a word basis, and alignment is verified on a bit basis, separately.
+- Formal verification covers only the encoder and the decoder. Only simulation detects mutations 8 and 9 in the 8b/10b alignment circuit.
+- Serializers, clock recovery, bit error rate, combinations with scramblers, and other line codes such as 64b/66b are out of scope.
+- It is a single-clock, synchronous-reset circuit.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13（フォーマルは3.14）、Icarus Verilog 14.0開発版、YoWASP版Yosys 0.70とSBY、Z3 4.15.3で確かめました。
+On 2026-11-21, I verified with macOS arm64, Python 3.13 (formal is 3.14), Icarus Verilog 14.0 development version, YoWASP version Yosys 0.70 and SBY, and Z3 4.15.3.
 
-- シミュレーション：smoke（seed 17・3・5）とnightly（seed 17〜19）が合格し、23目標すべてに届きました。nightlyは、統合ランナーが渡すコマンド上限（`--timeout 60`）を付けて実行しています。`--demo-bug 3`は終了コード1でした。
-- フォーマル：12タスクが予定どおりの結果でした（証明1、到達1、反例7、前向きだけの証明が成立する記録3）。ほかの実行と重なって負荷の高い状態で、証明が約60秒、全体で約5分でした。負荷のない状態での時間は測っていません。
-- セルフテスト：21件が合格しました（Icarusとフォーマルのツールを使うテストを含みます）。
-- RTLの5モジュールは、Verilator 5.052の`--lint-only --Wall`で、変異0〜9のすべてについて警告0件でした。`check_tb_races.py`は、この例について候補0件でした。
-- 既存の変異とは別に、作業用の写しのRTLへ小さな誤りを13個入れ、smokeにかけました（符号器4、復号器4、整列3、ディスパリティのレジスタ2）。最初は12個が固定シナリオで不合格になり、1個（受信が9ビットの時点でコンマを検出する誤り）が合格のまま残りました。リセットの直後に、リセットで入った0と合わせるとコンマに見える9ビットを与える場面がなかったためです。この場面と目標`align/needs-ten-bits`を固定シナリオへ足し、13個すべてが固定シナリオで不合格になることを確かめました。
-- 作る途中で、組合せ回路の表を`always @*`の`case`で書いた版は、Icarusで、リセット後の最初の文字（値0）の符号がXになりました。入力が時刻0から変わらず、ブロックが一度も評価されなかったためと考えています。表を関数にして`assign`で使う形に直し、Xは出なくなりました。
+- Simulation: smoke (seeds 17, 3, 5) and nightly (seeds 17 to 19) passed, and all 23 targets were reached. Nightly is executed with the command limit (`--timeout 60`) passed by the integration runner. `--demo-bug 3` returned exit code 1.
+- All 12 formal tasks produced the expected outcomes: one proof, one reachability witness, seven counterexamples, and three cases where the forward-only proof still passed. Under high load overlapping with other executions, the proof took about 60 seconds and the total about 5 minutes. The time under no-load conditions has not been measured.
+- Self-test: 21 items passed (including tests using Icarus and formal tools).
+- The 5 RTL modules had 0 warnings for all mutations 0–9 using `--lint-only --Wall` in Verilator 5.052. `check_tb_races.py` had 0 candidates for this example.
+- We added 13 small errors to a working copy of the RTL, in addition to the existing mutations, and ran the smoke test. Four were in the encoder, four in the decoder, three in alignment, and two in the disparity registers. Initially, 12 failed in the fixed scenario, and 1 (an error detecting a comma when the receiver had 9 bits) remained passing. This was because there was no scenario providing 9 bits that would look like a comma when combined with the 0s introduced by reset immediately after reset. This scenario and the target `align/needs-ten-bits` were added to the fixed scenario, and it was confirmed that all 13 failed in the fixed scenario.
+- During development, using `case` inside `always @*` for the combinational lookup table caused Icarus to produce an X code for the first character after reset (value 0). This is believed to be because the input did not change from time 0, and the block was never evaluated. Converted the table into a function for use with `assign`, and X no longer appears.
 
-Linuxとkirimasimでは実行していません。統合ランナー（`tools/run_regression.py`）経由の実行は、登録の前なので行っていません。
+This example has not been run on Linux or with kirimasim. Execution via the integration runner (`tools/run_regression.py`) has not been performed because it predates registration.

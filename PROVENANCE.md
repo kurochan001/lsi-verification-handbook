@@ -1,76 +1,80 @@
-# 由来
+# Provenance and revision history
 
-このリポジトリの資料とツールの基礎は、[kirimasim-tests](https://github.com/kurochan001/kirimasim-tests)から複製したものです。最初の複製はコミット`c88b0c3`（2026-10-24）からで、その後に元で更新された資料は、表に示すコミットから複製し直しています。
-複製時には、Markdownの相対リンクを書き換えました。コピー先にある資料へのリンクは、新しい場所への相対リンクにしました。コピー先に無い資料へのリンクは、元のリポジトリの同じコミットへの固定リンクにしました。
-`README.md`、`docs/case-study-ieee1800/README.md`、`tools/README.md`、`PROVENANCE.md`、`.gitignore`、`docs/templates/`、`examples/`、`.gitlab-ci.yml`（2026-10-31に削除）は、このリポジトリで新しく書いたものです（後から収録したSoCLibの外部ソースを除きます）。一般化した手順書には、以下の追記・改訂があります。
+[日本語](PROVENANCE.ja.md)
 
-## 由来と現在の証跡を分ける
+The original material and tools in this repository were copied from [kirimasim-tests](https://github.com/kurochan001/kirimasim-tests). The first import used commit `c88b0c3` (2026-10-24). When upstream materials changed, we imported fresh copies from the commits listed in the table.
+We updated the relative Markdown links when copying the files. Links to material included here now use relative paths to its new location. Links to material outside this repository point to the corresponding commit in the upstream repository.
+`README.md`, `docs/case-study-ieee1800/README.md`, `tools/README.md`, `PROVENANCE.md`, `.gitignore`, `docs/templates/`, `examples/`, and `.gitlab-ci.yml` (removed 2026-10-31) were written for this repository, except for the external SoCLib sources added later. The generalized method guide includes the following additions and revisions.
 
-複製元の版、ローカルでの追加・修正、実行した版と範囲をそれぞれ記録します。
+## Upstream provenance and current verification evidence
+
+We record the revision copied from upstream, the additions and changes made locally, and the revision and scope of each verification run.
 
 ```mermaid
 flowchart TD
-  accTitle: 由来と現在の証跡を分ける
-  accDescr: 複製元の版、ローカルでの追加・修正、実行した版と範囲をそれぞれ記録します。
-  U["複製元のパス・コミット"] --> C["取り込んだ文書・参照ツール"]
-  N["本教材で新規作成した例"] --> L["ローカル追加・修正の記録"]
+  accTitle: Upstream provenance and current verification evidence
+  accDescr: We record the revision copied from upstream, the additions and changes made locally, and the revision and scope of each verification run.
+  U["Upstream path and commit"] --> C["Imported documents and reference tools"]
+  N["Examples written for this repository"] --> L["Record of local additions and changes"]
   C --> L
-  L --> R["実行したソース・構成・ツール版"] --> E["確認範囲・結果・残る制限"]
+  L --> R["Source, configuration, and tool versions used for the run"] --> E["Verification scope, results, and remaining limitations"]
 ```
 
-図は記録の関係です。過去の数値や成功記録は当時の版の結果として読み、現行版の再実行結果へ読み替えません。
+The diagram shows how these records relate. Historical measurements and pass records describe the revision tested at the time. They do not record a rerun on the current revision.
 
-## このリポジトリでの追記・改訂
+## Additions and revisions made in this repository
 
-- 2026-12-03に[FPGA専用CI](.github/workflows/fpga.yml)と[`run_fpga.py`](tools/run_fpga.py)を追加しました。既存の固定版OSS CAD Suiteの配布物を検証し、正常・変異のRTLとマップ後機能、誤実装の検出、2seedずつの配置配線、ビットストリームと証跡を自動判定します。依存関係台帳にもボード用ソースと既存自己判定回路への依存を追加しました。実機は未確認で、統合回帰やlintの件数は変更していません。新しい自動化の合否はActionsの実行履歴で確認します。
+- On 2026-12-04 the repository was renamed from `lsi-verification-method` to `lsi-verification-handbook`. The README, methodology guides, runnable examples, case studies and templates now have linked English and Japanese editions. Diagram labels and descriptions are available in both languages.
 
-- 2026-12-03に[FPGAの検証手順](docs/method/fpga-verification.md)と[iCEBreakerでの手動演習](examples/manual-fpga-icebreaker/README.md)を新規作成しました。既存のALU自己判定回路を再利用し、ボード用トップ、ピン・クロック制約、ボードピンからの判定用テストベンチ、正常・変異のFPGA向け実装と実機確認の手順を加えました。iCEBreakerの公式ボード資料、IceStormのピン情報、nextpnrの公式資料を参照し、ピン番号と期待署名を確認しました。新規RTLのシミュレーション、合成、配置配線、ビットストリーム生成、実機試験は未実行です。既存の回帰・lintの集計とは分けています。
+- We added [Dedicated FPGA CI](.github/workflows/fpga.yml) and [`run_fpga.py`](tools/run_fpga.py) on 2026-12-03. The workflow verifies the existing pinned OSS CAD Suite distribution, checks functional behavior at RTL and after mapping for the unmodified and mutated designs, checks detection of the faulty implementation, runs place-and-route with two seeds each, and checks the bitstreams and evidence. We added the board sources and their dependency on the existing self-checking circuit to the dependency ledger. The physical board had not been tested, and the integrated regression and lint counts were unchanged. The Actions run history shows whether the new automation passed.
 
-- `docs/method/spec-to-verification-method.md`は、下表のファイルを派生元として維持します。`3142ad7`で、製品開発の設計・検証・製造上の確認項目を14節に追加しました。
-- 2026-10-25の全体レビューで、機能カバレッジと正しさの判定、構成ごとの適用と集計、証跡とフォーマル検証の条件、仕様変更の影響確認、開発段階別のサインオフと例外承認を明確にしました。技術的な役割を確認した一次資料は、手順書の付録Cに示しています。これらは半導体仕様への適用実績ではなく、今後検証する運用案です。
-- `docs/templates/signoff-record.md`は、改訂した手順に沿って新設した雛形です。`tools/README.md`には、複製元での復元先・依存ファイル・検証方法を追記しています。
-- `docs/method/uvm-verification.md`は、このリポジトリで新しく書いたUVMへの適用案です。Accelleraの公式資料・参照実装を参照し、要求IDとの対応、RAL、テスト終了とリグレッションの判定を整理しました。一般化した手順書の9.7節と、サインオフ記録から参照します。UARTの記録例は説明用であり、実行済みの証跡ではありません。
-- `docs/method/feature-interaction-verification.md`は、このリポジトリで新しく書いた機能間クロス検証の運用案です。依存関係からの目標選定、同時・順序・中断の観測、高次の組み合わせ、到達と合格の計測を追記しました。UVMの実装説明とサインオフ記録も対応させています。NISTとAccelleraの一次資料を参考にしましたが、相互作用表と割り込みIPの12目標は本リポジトリの計画例であり、適用済みの実績ではありません。
-- `docs/method/constrained-random-verification.md`は、このリポジトリで新しく書いたランダム検証の運用案です。制約と探索方針、生成失敗、seedと再現性、リグレッション、未達の調整、失敗の縮小と完了条件を整理しました。AccelleraとVerilatorの一次資料を参照し、UVM・クロス検証・サインオフ記録も対応させています。割り込みの9実行は未実施の計画例です。
-- `docs/method/sva-verification.md`は、このリポジトリで新しく書いたSVAの運用案です。assert・assume・cover、サンプリング、リセット・vacuous pass、シミュレーション・フォーマル検証の記録と完了条件を整理しました。DVConの著者論文とYosysHQ・Verilatorの一次資料を参照しています。割り込みのチェッカーは本リポジトリで作成した説明用コードで、規格の例の転載や製品IPへの適用実績ではありません。
-- `docs/method/functional-coverage.md`は、このリポジトリで新しく書いたcovergroupの運用案です。機能一覧からのbin・crossの設計、サンプリング、除外と閾値、インスタンス・DBの集計、判定との対応を整理しました。Accellera・OpenTitan・Verilatorの一次資料を参照しています。基本動作の16目標を扱うコレクターは本リポジトリで作成した説明用コードです。
-- `docs/method/formal-verification.md`は、このリポジトリで新しく書いたフォーマル検証の運用案です。仮定・初期状態、抽象化と証明の分割、安全性・活性、有界検査と非有界の証明、反例・到達性、完了判定を整理しました。YosysHQ・YoWASPの一次資料を参照しています。割り込みの小さなモデル、証明設定と故障注入は本リポジトリで作成し、説明用モデルで動作確認したもので、製品IPへの適用実績ではありません。
-- `docs/method/verification-gap-review.md`と`docs/templates/verification-scope.md`は、このリポジトリで新しく書いた検証領域の点検手順と適用範囲の雛形です。既存資料で概要にとどまっていた領域を、lint、リセット・X伝搬、CDC/RDC、転送・異常・復帰、性能、低電力、セキュリティ、コードカバレッジ、等価性・統合などの試験・解析と完了条件へ展開しました。OpenTitan・Verilator・Accelleraの一次資料を参照しています。割り込みの追加試験案は未実施の計画で、製品への適用実績ではありません。
-- 同資料のCDC検証に、同期化レイテンシをランダムに変えるDynamic CDC／メタスタビリティ影響注入を追記しました。Siemensの著者解説とsemifyの公開モデルを参照し、クロックジッター・実行ごとのFF段数変更との区別、−1／0／＋1のモデル条件、再収束と観測・判定を整理しています。外部モデルの導入・転載・動作確認を行ったものではありません。
-- `docs/method/mutation-verification.md`は、このリポジトリで新しく書いたミューテーション検証の運用案です。YosysHQ MCYの一次資料を参照し、検証環境の検出力と安全機構への故障注入の区別、変異の選定、対照実行、未検出・等価性の分析、分類・集計・証跡を整理しました。割り込みの確認例は、既存のSVA・フォーマル検証資料に記録した説明用モデルの結果を参照しています。MCYの導入や製品での変異キャンペーンの実施を示すものではありません。
-- `docs/method/verification-reduction.md`は、このリポジトリで新しく書いた検証規模の縮退の運用案です。ASTQB・NISTの一次資料を参照し、同値分割・境界値、組み合わせの次数、代表構成、リグレッション・seed・変異の選択、抽象化、削減後の目標・検出力・証跡の確認を整理しました。3因子の例は組の選択を説明するためのもので、DUTの実行結果や既存の割り込み目標の削減を示すものではありません。
-- `docs/method/continuous-regression.md`は、このリポジトリで新しく書いた継続的リグレッションの運用案です。Cadence・GitLabの一次資料を参照し、vManager／Verisium ManagerとCIの役割、総費用、リグレッションの段階、manifestと分散実行、ライセンス・資源、判定・retry・カバレッジ・証跡を整理しました。本文は運用案であり、製品向けランナーや専用検証管理製品の導入・接続・実行実績ではありません。GitLab CI/CDの説明用実行例は次項に分けて記録しています。
-- `examples/local-irq-cdc/`と`.gitlab-ci.yml`は、本リポジトリで新しく実装した独立した最小例です。架空のIRQ回路、16基本動作・12時間関係・動作中リセット・CDC遅延モデル・ランダム操作列、4種類の変異・X注入、Pythonランナー、8要求・50目標の判定、JUnit・manifest、GitLab設定と実行手順を含みます。GitLab・Icarusの公式資料を参照し、ローカルの動作と異常時の判定を確認しています。2026-10-25にGitLabデモへ例を登録し、Linux RunnerとDebian・Icarus 11で通常リグレッション・夜間リグレッション、失敗時のJUnit・artifact保存、MRのマージ禁止と正常復帰を確認しました。検証後、同日にデモをPublicへ変更しました。URLと確認範囲は[例の実行記録](examples/local-irq-cdc/README.md#5-確認した範囲)に記載しています。上流のツールの汎用化、製品への適用、毎晩の継続運用の実績を示すものではありません。
-- ケーススタディの報告とツールのコードは、上流の履歴を示す資料・参照実装として扱います。一般化した手順書の追加項目が、そのまま現行ツールで検査できるという意味ではありません。
-- 2026-10-26のレビュー修正では、照合キットの`propose.py`・`merge.py`へ、このリポジトリ独自の承認時スナップショットを追加しました。照合案・テスト入力・関連要求の変更と、スナップショットのない旧形式の承認を検出し、未統合の承認に不備があれば台帳を書かずに停止します。`test_matching_kit.py`にリグレッションテストを追加し、README・手順書・Workflowの再レビュー手順も更新しました。過去の上流での承認・集計を、この修正で再検証したという意味ではありません。
-- 同日の文書修正では、SVA演算子表のエスケープ、動的配列の`new[3](d)`の復元、設計網羅率と実行確認率の区別、同期基準時点のテスト総数、ランダム検証例の実装状況、IRQ変異の個数を訂正しました。同期基準と下表の複製元コミットは維持し、これらをローカル改訂として記録します。
-- 同日に、README・一般化した手順書・GitLab実行例・照合キットの説明へMermaid図と補足表を追加しました。全体の流れ、UVMの接続、SVAの観測時点、到達と合格の分類、ランダムリグレッション・フォーマル検証・変異検証・縮退・CI・承認時の版照合を図示しています。CDCのタイミング表は、本リポジトリの説明用モデルと受信回路に対応する例です。図表は既存の説明・実装を整理したもので、新しい製品適用実績や未実装機能の追加を示すものではありません。
-- 同日に、`docs/glossary.md`と`docs/faq.md`を新規作成しました。既存の手順書・計測規則・実行例を参照し、用語の意味、検証方式の使い分け、指標・完了条件、実装済みの範囲を整理しています。用語の説明にはAccellera・YosysHQ・GitLabの公式資料も参照しています。新しい検証機能や製品での実績の追加ではありません。
-- 同日の日本語表現の見直しで、一般化文書・FAQ・用語集・実行例・ケーススタディの説明を推敲しました。検証部品やフォーマル検証の表記を統一し、検証完了、カバレッジ収束、独立レビュー、vacuous passなどの説明を明確にしました。用語表記の参考にしたCadence・Synopsysの日本語資料は用語集から参照できます。コード・実行条件・数値結果は変更していません。
+- We added [FPGA verification workflow](docs/method/fpga-verification.md) and [Hands-on iCEBreaker exercise](examples/manual-fpga-icebreaker/README.md) on 2026-12-03. We reused the existing self-checking ALU and added a board-level top, pin and clock constraints, a testbench that judges results at the board pins, and instructions for implementing the correct and mutated designs on an FPGA and checking them on hardware. We checked pin numbers and expected signatures against the official iCEBreaker board documentation, IceStorm pin data, and official nextpnr documentation. At the time of this entry, simulation of the new RTL, synthesis, place-and-route, bitstream generation, and physical board testing had not been run. These results are reported separately from the existing regression and lint totals.
 
-`examples/local-fifo/`は、2026-10-26に本リポジトリで新しく作成したFIFOのランダム検証例です。説明用の同期FIFO、独立した参照キューを使うテストベンチ、seed・全入力列の保存、構成別の要求・カバレッジ判定、3種類の変異の検出、GitLabの6構成matrixリグレッションとランナーのセルフテストを含みます。プロセス実行とログ判定は既存IRQ例の処理を再利用します。GitLabの公式matrix・JUnit資料を参照し、ローカルで全6構成のsmoke・nightlyを確認しました。GitLabの確認用MR !2でもDebian・Icarus 11.0で全6構成のsmokeとランナーのセルフテストが成功しています。URLと範囲は[FIFO例の実行記録](examples/local-fifo/README.md#7-保存する証跡と確認範囲)に記載しています。製品FIFOへの適用や非同期FIFOの検証実績を示すものではありません。
+- `docs/method/spec-to-verification-method.md` remains derived from the file identified in the table below. In `3142ad7` we added design, verification, and manufacturing checks for product development to Section 14.
+- The 2026-10-25 review clarified how to distinguish functional coverage from correctness, apply and aggregate results by configuration, document evidence and formal assumptions, assess specification changes, and handle signoff and exception approvals at each development stage. The primary sources confirming the technical roles are shown in Appendix C of the procedure manual. These are proposed procedures for future verification. They have not yet been demonstrated on a semiconductor specification.
+- `docs/templates/signoff-record.md` is a template newly created following the revised procedure. `tools/README.md` now lists the destination paths for restoring files upstream, their dependencies, and how to verify them.
+- `docs/method/uvm-verification.md` is an application plan for UVM newly written in this repository. By referring to Accellera's official documents and reference implementations, the mapping to requirement IDs, RAL, test completion, and regression determination were organized. Refer to Section 9.7 of the generalized procedure manual and the sign-off records. The UART record example is for explanation and is not evidence of execution.
+- `docs/method/feature-interaction-verification.md` is a proposed operational plan for cross-verification of newly written features in this repository. Added goal selection from dependencies, observation of concurrency, ordering, and interruption, higher-order combinations, and measurement of reachability and pass rates. Also mapped UVM implementation descriptions and sign-off records. The guide draws on primary sources from NIST and Accellera. The interaction table and the 12 interrupt-IP goals are planning examples developed for this repository, without a claim of prior application.
+- `docs/method/constrained-random-verification.md` is a proposed operational plan for random verification newly written in this repository. Organized constraints and search strategies, generation failures, seeds and reproducibility, regression testing, adjustment of uncovered items, failure minimization, and completion conditions. Referenced primary sources from Accellera and Verilator, and also mapped UVM, cross-verification, and sign-off records. The 9 interrupt executions are planned examples that have not yet been implemented.
+- `docs/method/sva-verification.md` is a proposed operational plan for SVA newly written in this repository. Organized assertions, assumptions, coverage, sampling, reset and vacuous pass, and records and completion conditions for simulation and formal verification. The sources include the authors' DVCon paper and primary documentation from YosysHQ and Verilator. We wrote the interrupt checker here as an instructional example. It neither reproduces an example from the standard nor documents use on production IP.
+- `docs/method/functional-coverage.md` is a proposed operational plan for covergroup newly written in this repository. Organized the design of bins and crosses from the feature list, sampling, exclusions and thresholds, aggregation of instances and DB, and mapping to judgments. References include primary sources from Accellera, OpenTitan, and Verilator. The collector handling the 16 goals of basic operation uses explanatory code created in this repository.
+- `docs/method/formal-verification.md` is a newly written formal verification operational plan for this repository. The material documents assumptions and initial states, abstraction and proof decomposition, safety and liveness, bounded checks and unbounded proofs, counterexamples and reachability, and completion criteria. References primary sources from YosysHQ and YoWASP. This repository supplies the small interrupt model, proof setup, and fault injection. We verified them on the teaching model. These results do not establish their use on product IP.
+- We wrote `docs/method/verification-gap-review.md` and `docs/templates/verification-scope.md` for this repository as a procedure for reviewing verification gaps and a template for documenting scope. Expanded areas previously limited to overviews in existing documents into tests, analysis, and completion criteria for lint, reset and X-propagation, CDC/RDC, forwarding, error and recovery, performance, low power, security, code coverage, equivalence, and integration. References primary sources from OpenTitan, Verilator, and Accellera. The additional interrupt tests are an unexecuted plan. No product application is claimed.
+- Added dynamic CDC and metastability effect injection that randomly vary synchronization latency to the CDC verification in the same document. We consulted the Siemens author's explanation and semify's public model to distinguish this technique from clock jitter and from changing the number of flip-flop stages between runs. The notes cover the −1/0/+1 model conditions, reconvergence, observations, and checks. The team did not install, reproduce, or test the external model.
+- `docs/method/mutation-verification.md` is a proposed operation plan for mutation verification newly written in this repository. Using YosysHQ’s primary MCY documentation, we distinguished testing a verification environment’s detection capability from injecting faults into a safety mechanism. We documented mutation selection, control runs, analysis of missed detections and equivalence, classification, counting, and the evidence to retain. The interrupt confirmation example refers to results from explanatory models recorded in existing SVA and formal verification documents. This does not document an MCY installation or a mutation campaign on a product.
+- `docs/method/verification-reduction.md` is a proposed operation plan for verification-scale reduction newly written in this repository. Referenced primary sources from ASTQB and NIST, and organized equivalence partitioning, boundary value analysis, combinatorial strength, representative configurations, regression seed and mutation selection, abstraction, and post-reduction verification of objectives, detection power, and evidence. The three-factor example explains how combinations are selected. It does not report DUT results or a reduction in existing interrupt coverage goals.
+- `docs/method/continuous-regression.md` is a newly written operational plan for continuous regression in this repository. Using primary documentation from Cadence and GitLab, we described the roles of vManager/Verisium Manager and CI, total cost, regression stages, manifests and distributed execution, licensing and resources, verdicts, retries, coverage, and evidence. This document proposes an operating procedure. It does not report installing, connecting, or running a production runner or a dedicated verification management product. The GitLab CI/CD explanatory execution examples are recorded in the next section.
+- `examples/local-irq-cdc/` and `.gitlab-ci.yml` are independent minimal examples newly implemented in this repository. The example includes an illustrative IRQ circuit, 16 basic behaviors, 12 timing relationships, reset during operation, a CDC delay model, random operation sequences, four mutations, X injection, and a Python runner. It checks eight requirements and 50 goals and includes JUnit results, a manifest, GitLab configuration, and run instructions. Refers to official GitLab and Icarus documentation to verify local operation and judgment in error cases. Registered the example in the GitLab demo on 2026-10-25, and confirmed normal regression and nightly regression with Linux Runner and Debian/Icarus 11, JUnit and artifact storage on failure, MR merge prohibition, and normal recovery. After verification, changed the demo to Public on the same day. The URL and scope of verification are described in [Execution records of the examples](examples/local-irq-cdc/README.md#5-scope-of-verification). These results do not establish a general-purpose version of the upstream tools, application to a product, or sustained nightly operation.
+- Treats the case study report and tool code as documentation and reference implementation indicating upstream history. Adding generalized procedure manual items does not mean they can be directly inspected by the current tool.
+- In the review revision on 2026-10-26, we added this repository's own snapshot at approval to the matching kit's `propose.py` and `merge.py`. Detect changes in matching proposals, test inputs, and related requirements, and approvals in the old format without snapshots; if there are defects in unmerged approvals, stop without writing to the ledger. Added regression testing to `test_matching_kit.py`, and also updated the review procedure for the README, manual, and Workflow. This correction did not revalidate historical upstream approvals or totals.
+- In the document revision on the same day, we corrected the escaping of SVA operators, restoration of `new[3](d)` for dynamic arrays, the distinction between design coverage and execution-confirmed coverage, the total number of tests at the synchronization reference point, the implementation status of random verification examples, and the number of IRQ mutations. The synchronization baseline and source commits in the table below are unchanged. We record these edits as local revisions.
+- On the same day, we added Mermaid diagrams and supplementary tables to the README, generalized manual, GitLab execution examples, and the matching kit description. The diagrams cover the overall workflow, UVM connections, SVA sampling, reached versus passed goals, random regression, formal verification, mutation testing, regression reduction, CI, and revision checks at approval. The CDC timing table is an example corresponding to the explanatory model and receiver circuit in this repository. The figures and tables organize existing descriptions and implementations. They do not document new product applications or implement previously missing features.
+- On the same day, `docs/glossary.md` and `docs/faq.md` were newly created. Existing manuals, measurement rules, and execution examples are referenced to organize the meaning of terms, selection of verification methods, metrics and completion conditions, and the implemented scope. Official documents from Accellera, YosysHQ, and GitLab are also referenced in the term explanations. This does not involve adding new verification features or product application results.
+- As part of the review of Japanese expressions on the same day, the explanations for general documentation, FAQ, glossary, execution examples, and case studies were revised. Notation for verification components and formal verification was unified, and explanations for verification completion, coverage closure, independent review, and vacuous pass were clarified. References to Cadence and Synopsys Japanese documentation used for terminology can be found in the glossary. Code, execution conditions, and numerical results have not been changed.
 
-`examples/local-fifo-formal/`は、2026-10-26に新規作成したオープンソースツールによるFIFOのフォーマル検証例です。既存の同期FIFOを対象に、制御の非有界証明、データの有界検査、6目標の到達性、3種類の変異の反例、過剰なリセット仮定の診断を実装しています。YoWASP・YosysHQの公式資料を参照し、ツール版、実際に読み込んだassert・assume・cover、状態・ログ・トレースを記録します。ローカルとGitLabのMR !3で動作を確認し、ツールの自動準備を含む実行範囲は[確認記録](examples/local-fifo-formal/README.md#7-実行確認の記録)に記載しています。幅8・深さ1／3の説明例であり、非有界のデータ整合性証明や製品FIFOへの適用を示すものではありません。
+`examples/local-fifo/` is a random verification example of a FIFO newly created in this repository on 2026-10-26. It includes a synchronous FIFO for explanation, a testbench using an independent reference queue, saving of seeds and all input sequences, requirement and coverage judgment by configuration, detection of three types of mutations, GitLab's 6-configuration matrix regression, and runner self-test. Process execution and log judgment reuse the processing of the existing IRQ example. Referencing GitLab's official matrix and JUnit documentation, smoke and nightly tests for all 6 configurations were confirmed locally. In the GitLab verification MR !2, smoke tests for all 6 configurations and runner self-tests also succeeded with Debian and Icarus 11.0. The URL and scope are documented in [Execution log of the FIFO example](examples/local-fifo/README.md#7-evidence-to-save-and-scope-of-verification). These results do not establish use on a production FIFO or verification of an asynchronous FIFO.
 
-## 最新版との照合
+`examples/local-fifo-formal/` is a formal verification example of a FIFO using an open-source tool newly created on 2026-10-26. The existing synchronous FIFO example includes an unbounded control proof, bounded data checks, reachability checks for six goals, counterexamples for three mutations, and a diagnostic for an overly restrictive reset assumption. Refer to official YoWASP and YosysHQ documentation, and record the tool version, actually loaded assert/assume/cover statements, states, logs, and traces. Operation was confirmed locally and in GitLab MR !3; the execution scope, including automatic tool preparation, is documented in [Verification record](examples/local-fifo-formal/README.md#7-record-of-execution-verification). This instructional FIFO is eight bits wide and has depths of one and three. The example does not establish unbounded data integrity or use on a production FIFO.
 
-2026-10-25の同期時に上流を取得し、その時点の最新`main`の[`3faf239af2614fd8d65cf31c54b0f297108704dd`](https://github.com/kurochan001/kirimasim-tests/commit/3faf239af2614fd8d65cf31c54b0f297108704dd)に対して、当時の対象32ファイルを照合しました。変更のあったツール4ファイルを更新しました。内容が変わっていないファイルは、従来の複製元コミットを残しています。その後の一般化文書の追記・改訂は上記に分けて記録しています。
+## Cross-checking with the latest version
 
-今回のツール更新には、指摘番号が付いた保留判定の重複登録防止、テスト作成・独立検証時の注意事項の追加、計測対象シミュレータのLyraへの更新、環境変数`IEEE1800_SOURCE`による規格資料の参照先指定を含みます。
-また、`simulator-differences.md`で過去のリンク書き換えが配列の説明とコード例に入り込んでいた2箇所を、上流の記述に戻しました。
-2026-10-25の公開前整備では、同資料の6.20.5（module-body specparam）の説明を、このリポジトリ独自の表現へ書き直しました。新規作成物と複製・改訂物のライセンス適用範囲もREADMEに明記しています。
+At the 2026-10-25 synchronization, we fetched upstream and checked the 32 files then in scope against [`3faf239af2614fd8d65cf31c54b0f297108704dd`](https://github.com/kurochan001/kirimasim-tests/commit/3faf239af2614fd8d65cf31c54b0f297108704dd), the latest commit on `main` at the time. The 4 tool files with changes were updated. Files whose contents did not change retain their previously recorded upstream commit. Later additions and revisions to the general methodology documents are recorded separately above.
 
-### 文書と集計の更新（2026-10-26）
+This tool update prevents duplicate registration of deferred verdicts with issue numbers, adds guidance for test creation and independent verification, changes the simulator under measurement to Lyra, and allows `IEEE1800_SOURCE` to select the standards-document location.
+In `simulator-differences.md`, we also restored the upstream wording at two places where an earlier link rewrite had inadvertently changed an array description and a code example.
+In pre-release preparation on 2026-10-25, the explanation for 6.20.5 (module-body specparam) in that document was rewritten to this repository's unique expression. The README also specifies how licensing applies to newly authored work and to material copied or adapted from upstream.
 
-本リポジトリの`3fb116a`で、kirimasim-testsの[`0da4f2fc`](https://github.com/kurochan001/kirimasim-tests/commit/0da4f2fc247bfcee27fc407b8ef0cd8d8f768dfc)からケーススタディ文書5件を取り込みました。対象は元の手順書、計測規則、照合レビューの累積、シミュレータ差異、未登録テストの照合報告です。下表はその追加を含む33ファイルの由来を示します。参照ツールの同期基準は`3faf239`のままです。
+### Documentation and totals update (2026-10-26)
 
-今回の文書更新では、上流の[`b2de3bc5`の集計](https://github.com/kurochan001/kirimasim-tests/blob/b2de3bc5ef17071be53d44c6742700c03b1b12a7/coverage/behavior-summary.json)を読み、READMEの概要値と計測規則のテスト本数を更新しました。本文1〜40章の値は同JSONの章別件数を合計して算出しています。上流の台帳・テスト・ツール一式をこの版へ同期したものではありません。過去の報告は、当時の版・数値の記録として保持します。
+In the `3fb116a` of this repository, five case study documents were imported from the [`0da4f2fc`](https://github.com/kurochan001/kirimasim-tests/commit/0da4f2fc247bfcee27fc407b8ef0cd8d8f768dfc) of kirimasim-tests. The review covers the original procedure, measurement rules, accumulated mapping reviews, simulator differences, and the mapping report for unregistered tests. The table below gives the provenance of 33 files, including those additions. The synchronization baseline for the reference tool remains `3faf239`.
 
-GitLabではMR !2・!3のmainへのマージと、mainのCI #2988462019の12ジョブ・JUnit 90件の成功を確認しました。各実行例とREADMEへその状態を反映しています。コード、検証条件、CI設定は今回変更していません。
+In this document update, the upstream [Aggregation of `b2de3bc5`](https://github.com/kurochan001/kirimasim-tests/blob/b2de3bc5ef17071be53d44c6742700c03b1b12a7/coverage/behavior-summary.json) was read, and the README summary values and the number of test files for measurement rules were updated. The values for chapters 1 through 40 in the main text are calculated by summing the per-chapter counts in the same JSON. The upstream ledger, tests, and tool suite have not been synchronized to this version. Earlier reports retain the revisions and figures recorded at the time.
 
-## ファイルごとの複製元・派生元
+In GitLab, we confirmed the merge of MRs !2 and !3 into main, and the success of 12 jobs and 90 JUnit tests in main CI #2988462019. Each execution example and README reflect that state. We did not change code, verification conditions, or CI configuration in this update.
 
-| このリポジトリ | kirimasim-tests（複製元のコミット） |
+## Upstream source or basis for each file
+
+| This repository | kirimasim-tests (source commit) |
 | --- | --- |
 | `docs/method/spec-to-verification-method.md` | [`docs/spec-to-verification-method.md`](https://github.com/kurochan001/kirimasim-tests/blob/0ccbd37/docs/spec-to-verification-method.md) |
 | `docs/case-study-ieee1800/requirements-to-tests-method.md` | [`docs/requirements-to-tests-method.md`](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/docs/requirements-to-tests-method.md) |
@@ -106,569 +110,569 @@ GitLabではMR !2・!3のmainへのマージと、mainのCI #2988462019の12ジ�
 | `tools/reference/suite_results.py` | [`tools/suite_results.py`](https://github.com/kurochan001/kirimasim-tests/blob/c88b0c3/tools/suite_results.py) |
 | `LICENSE` | [`LICENSE`](https://github.com/kurochan001/kirimasim-tests/blob/c88b0c3/LICENSE) |
 
-## APBレジスタ検証例の追加（2026-10-26）
+## Addition of APB register verification examples (2026-10-26)
 
-`examples/local-apb/`は、このリポジトリ向けに新規作成した説明用RTL・テストベンチ・ランナーです。ArmのAPB仕様を参照し、独自のレジスタマップ、W1Cのイベント優先、エラー時の状態保持、同期リセットを定義しました。待ち状態0／1／3の独立判定、seed付き入力、3種類の変異、要求・カバレッジとJUnitを実装し、既存FIFO例のランナー構成とIRQ例のプロセス実行・終了判定処理を再利用しています。APB仕様書の本文・図・コードの転載ではありません。実行範囲と確認結果は[APB例](examples/local-apb/README.md)を参照してください。
+`examples/local-apb/` contains teaching RTL, a testbench, and a runner written for this repository. Using Arm's APB specification as a reference, we defined our own register map, event priority over a W1C clear, state retention on errors, and synchronous reset. The implementation adds independent checks for zero, one and three wait states, seeded inputs, three mutation types, requirements and coverage tracking, and JUnit. It reuses the FIFO example's runner structure and the IRQ example's process execution and exit checks. The example does not reproduce the APB specification's text, figures, or code. See [APB example](examples/local-apb/README.md) for the run scope and results.
 
-APB追加のMR !4はGitLab CI #2988642917で全16ジョブ成功、JUnit 108件・失敗／エラー0件を確認しました。mainへのマージとschedule全例の129件の実行は今回行っていません。
+APB addition MR !4 succeeded in all 16 jobs in GitLab CI #2988642917, confirming 108 JUnit cases with 0 failures/errors. This work did not include a merge to main or execution of the full 129-item scheduled suite.
 
-## APBと割り込みの結合検証例の追加（2026-10-26）
+## Addition of APB and interrupt integration verification example (2026-10-26)
 
-`examples/local-apb-irq/`は既存APB RTLを再利用し、下位4ビットのマスクとイベント保持状態から割り込みを出力する説明用結合回路です。ランナー・チェッカーはAPB例を基に拡張し、IRQ例のプロセス実行・終了判定処理も利用します。4要因×マスク×クリア×イベントの32クロスに、順序・同時動作・複数要因・待ち・エラー・リセットを加えました。構成ごとの44／45目標と3種類の変異を判定し、証跡を保存します。単一要因の`irq_pending`を二重に接続せず、既存APB内のPENDINGを保持状態として使っています。
+`examples/local-apb-irq/` reuses the existing APB RTL in an instructional integration circuit. It drives an interrupt from the low four mask bits and the latched event state. The runner and checker extend the APB example and also reuse the IRQ example's process execution and exit checks. Order, simultaneous operation, multiple factors, wait, error, and reset were added to the 32 cross combinations of 4 factors × mask × clear × event. For each configuration, evaluate its 44 or 45 goals and three mutation types, and save the evidence. The design uses PENDING in the existing APB peripheral to hold state, avoiding a duplicate connection to the single-source `irq_pending`.
 
-併せて、APB単体例のMR !4がmainへマージされ、CI #2988663611で全16ジョブ・JUnit 108件が成功した状態を確認しました。今回の結合検証追加後の構成は20ジョブ・通常JUnit 126件、scheduleは153件を予定します。製品割り込みシステムや実ソフトウェアへの適用を示すものではありません。
+Additionally, MR !4 of the standalone APB example was merged into main, and it was confirmed that all 16 jobs and 108 JUnit cases succeeded in CI #2988663611. After adding these integration checks, the plan contains 20 jobs with 126 JUnit cases for ordinary runs and 153 for scheduled runs. This does not demonstrate use in a production interrupt system or with real application software.
 
-結合検証のMR !5でCI #2988726525の全20ジョブ・JUnit 126件が成功し、保存済み証跡でも各構成の44／45目標と3種類の変異の検出を確認しました。nightly全3構成はローカルで確認し、GitLabのschedule全例153件は今回実行していません。MR !5のmainへのマージは行っていません。
+For integration verification MR !5, all 20 jobs and 126 JUnit cases passed in CI #2988726525. The archived evidence confirms the respective configurations' 44 and 45 goals and detection of three mutation types. We verified all three nightly configurations locally. This run did not include the full 153-item GitLab scheduled suite. We did not merge MR !5 into main.
 
-## ready/valid通信のランダム検証例の追加（2026-10-26）
+## Addition of a random verification example for ready/valid communication (2026-10-26)
 
-`examples/local-stream/`は、新規の説明用ready/validバッファと、FIFO例を基に拡張したランナー・チェッカーです。IRQ例のプロセス実行・終了判定処理を利用します。LaForestのready/valid設計資料を参照し、データ保持、満杯時の入替え、同期リセットによる破棄をこの回路の仕様として定めました。外部資料のRTLや図の転載ではありません。深さ1／3×幅8／16で必須25／29目標と3種類の変異を判定し、最後の排出、受理数・受信数・リセット破棄数を照合します。
+`examples/local-stream/` is a runner and checker extended based on a new explanatory ready/valid buffer and a FIFO example. This example uses the IRQ example's process execution and exit checks. We consulted LaForest’s ready/valid design notes and specified this circuit’s data-holding behavior, replacement when full, and discarding of pending data on synchronous reset. The example does not reproduce RTL or figures from external sources. For depths 1 and 3 crossed with widths 8 and 16, the runs check the mandatory 25/29 goals and three mutation types. They also verify final draining and compare the numbers accepted, received, and discarded on reset.
 
-併せて、APBと割り込みの結合検証のMR !5がmainへマージされ、CI #2988757915で全20ジョブ・JUnit 126件が成功した状態を確認しました。今回のready/valid追加後は25ジョブ・通常JUnit 150件、scheduleは185件を予定します。AXI全体への適合性や任意の待ち時間に対する活性を証明した結果ではありません。
+Additionally, confirm that MR !5 for the APB and interrupt integration verification has been merged into main, and that all 20 jobs in CI #2988757915 succeeded with 126 JUnit cases. After the ready/valid additions, the plan has 25 jobs and 150 ordinary JUnit cases, or 185 scheduled cases. This does not prove full AXI conformance or liveness under arbitrary stalls.
 
-ready/validのMR !6でCI #2989066110の全25ジョブ・JUnit 150件が成功し、保存済み証跡でも各構成の25／29目標、3種類の変異の検出、転送数の照合を確認しました。nightly全4構成はローカルで確認し、GitLabのschedule全例185件は今回実行していません。MR !6のmainへのマージは行っていません。
+For ready/valid MR !6, all 25 jobs and 150 JUnit cases passed in CI #2989066110. The archived evidence confirms the respective configurations' 25 and 29 goals, detection of three mutation types, and matching transfer counts. We verified all four nightly configurations locally. This round did not include the full 185-item GitLab scheduled suite. We did not merge MR !6 into main.
 
-## SVAの実行例の追加（2026-10-26）
+## Addition of SVA execution examples (2026-10-26)
 
-`examples/local-sva/`は、既存IRQ RTLとプロセス実行・終了判定処理を利用して作成したSVA実行例です。要求6件に対応する並行アサーション6個・カバー12目標を接続し、RTL変異3件とチェッカー入力の違反3件、前件不足の診断を実装しました。Verilatorの公式資料を参照し、カバーログとネイティブカウンター、接続先・ソースを照合します。最後の観測クロックでは新規の1サイクル後件の開始だけを抑止します。本文の説明用SVAコードを基に、使用ツールに合わせた記法へ展開しています。
+`examples/local-sva/` is a runnable SVA example built on the existing IRQ RTL and its process execution and exit-status handling. We connected six concurrent assertions and 12 cover goals to six requirements, and implemented three RTL mutations, three checker-input violations, and a diagnostic for missing antecedent stimulus. Refer to Verilator's official documentation to cross-check coverage logs, native counters, connection destinations, and sources. At the final observation clock, only the start of the new 1-cycle post-condition is suppressed. Based on the explanatory SVA code in the main text, it is expanded into syntax adapted to the tool in use.
 
-GitLabのMR !6が未マージのため、SVAのMR !7はそのソースブランチを宛先として追加しました。SVAを含む設定は27ジョブ・通常JUnit 160件、scheduleは197件を予定し、ランナーのセルフテスト78件は別枠です。2値シミュレーションであり、X/ZやSVA全構文の対応、形式証明を示すものではありません。
+GitLab MR !6 was still open, so the new SVA MR !7 targeted its source branch. The configuration with SVA called for 27 jobs, 160 regular JUnit cases, and 197 scheduled cases. The 78 runner self-tests are counted separately. The example uses two-state simulation. It does not establish X/Z handling, support for the full SVA syntax, or a formal proof.
 
-SVAのMR !7でCI #2989571313の全27ジョブ・JUnit 160件が成功しました。Verilator 5.006のネイティブDBの形式差に対応し、5.052と同じラベル・ソース・階層・件数の検査を行います。保存済み証跡でも要求6件・12目標、感度確認6件、診断1件、予定ケースの完了を確認しました。nightlyはローカルで実行し、GitLabのschedule全例197件は今回実行していません。MR !6・!7のマージは行っていません。
+In MR !7 of SVA, all 27 jobs and 160 JUnit cases of CI #2989571313 succeeded. The checker handles the Verilator 5.006 native database format and applies the same checks on labels, sources, hierarchy, and counts as for 5.052. The saved evidence also confirmed six requirements, 12 goals, six sensitivity checks, one diagnostic, and completion of all planned cases. We ran nightly locally. This round did not include the full 197-item GitLab scheduled suite. We did not merge MR !6 or !7.
 
-## リグレッションの縮退の比較例の追加（2026-10-26）
+## Addition of a comparison example of regression reduction (2026-10-26)
 
-`examples/local-reduction/`は、新規の比較ランナー・テストベンチ・履歴依存変異のラッパーです。既存IRQ RTLと3種類の変異、プロセス実行・終了判定処理を再利用します。正常な全候補の観測で貪欲に選択し、全件・目標だけの選択・ストレス保持を新たに実行します。19目標の維持と検査サイクル数、3基本変異、選択に検出結果を使わない追加の履歴依存変異を比較します。縮退の一般的な検出率や製品の妥当性を示す実績ではありません。
+`examples/local-reduction/` is a new comparison runner, testbench, and wrapper for history-dependent mutations. The example reuses the existing IRQ RTL, three mutation types, and the process-launch and exit-status handling. Choose cases greedily using observations from all candidates on the correct design. Then run the full set, the goal-only selection, and the selection that retains stress cases afresh. We compare retention of the 19 goals, checking cycles, detection of three baseline mutations, and detection of an added history-dependent mutation whose detection outcome played no part in selection. This result does not establish a general mutation detection rate for regression reduction or validate it for a product.
 
-併せて、SVAのMR !7がready/validのブランチへ取り込まれ、そのMR !6もmainへマージされたことと、mainのCI #2989619450が全27ジョブ・JUnit 160件で成功したことを確認しました。縮退例追加後は29ジョブ・通常JUnit 178件、scheduleは215件を予定します。ランナーのセルフテスト89件は別枠です。
+Additionally, it was confirmed that SVA MR !7 was merged into the ready/valid branch, MR !6 was also merged into main, and main CI #2989619450 succeeded with all 27 jobs and 160 JUnit cases. After adding degeneracy examples, there are 29 jobs and 178 normal JUnit cases, with the schedule planned for 215 cases. The runner's self-test of 89 cases is in a separate category.
 
-縮退比較のMR !8でCI #2989712015の全29ジョブ・JUnit 178件が成功し、保存済み証跡でも19目標の維持、233／42／47検査サイクル、基本変異3件の検出と履歴依存変異の検出差を確認しました。初回の既存ジョブの失敗はRunner準備時の認証エラーで、検証コードを変更せず再実行しました。nightlyはローカルで確認し、GitLabのschedule全例215件とMR !8のマージは今回行っていません。
+For reduced-suite comparison MR !8, all 29 jobs and 178 JUnit cases passed in CI #2989712015. The archived evidence confirms retention of all 19 goals, the respective 233, 42, and 47 check cycles, detection of three baseline mutations, and the difference in detection of the history-dependent mutation. An existing job initially failed during runner setup because of an authentication error. We reran it without changing the verification code. We verified nightly locally. This round did not run the full 215-item GitLab scheduled suite or merge MR !8.
 
-## アービタの検証例の追加（2026-10-26）
+## Addition of arbiter verification examples (2026-10-26)
 
-`examples/local-arbiter/`は新規の説明用ラウンドロビンRTL・テストベンチと、FIFO例を基に拡張したランナーです。IRQ例のプロセス実行・終了判定処理を再利用します。要求元2／3／4で排他制御、受信待ち中の選択保持、受理順序と条件付き公平性を検査し、21／31／49目標を構成ごとに判定します。受理数と待ちの記録、受信停止の診断、3種類の変異、順序比較を無効にした専用構成での独立した公平性モニターの違反検出も実装しました。任意の無限の要求列や製品への適用を実証した結果ではありません。
+`examples/local-arbiter/` is a runner extended based on a new explanatory round-robin RTL and testbench, and FIFO examples. The runner reuses process execution and exit-status handling from the IRQ example. The configurations with two, three, and four requesters check mutual exclusion, a stable selection while the receiver waits, acceptance order, and conditional fairness. Their respective coverage targets number 21, 31, and 49. The implementation also records acceptances and waits, diagnoses a stalled receiver, tests three mutation types, and verifies that an independent fairness monitor detects a violation in a dedicated configuration with order comparison disabled. These results do not establish correctness for arbitrary infinite request sequences or demonstrate use in a product.
 
-併せて、縮退比較のMR !8がmainへマージされ、CI #2989744619で全29ジョブ・JUnit 178件が成功したことを確認しました。アービタ追加後は33ジョブ・通常JUnit 199件、scheduleは242件を予定します。ランナーのセルフテスト102件は別枠です。
+Additionally, confirmed that the MR !8 for degradation comparison was merged into main, and all 29 jobs and 178 JUnit cases succeeded in CI #2989744619. After adding the arbiter, the plan called for 33 jobs, 199 regular JUnit cases, and 242 scheduled cases. The runner's self-tests (102 cases) are in a separate category.
 
-アービタのMR !9でCI #2989838991の全33ジョブ・JUnit 199件が成功しました。保存済み証跡でも構成ごとの21／31／49目標、3種類の変異、停止診断、受理数と待ちの照合を確認しました。nightlyはローカルで実行し、GitLabのschedule全例242件とMR !9のマージは今回行っていません。
+In the arbiter's MR !9, all 33 jobs and 199 JUnit cases of CI #2989838991 succeeded. The archived evidence also confirms the respective configurations' 21, 31, and 49 coverage goals, three mutation types, stall diagnostics, and the checks of accepted transactions and wait cycles. Nightly was run locally. The 242-case GitLab scheduled suite and the merge of MR !9 were outside this run.
 
-## UARTのランダム検証例の追加（2026-10-26）
+## Addition of random verification examples for UART (2026-10-26)
 
-`examples/local-uart/`のRTLとシリアル刺激・波形比較テストベンチは、この教材用に作成しました。ランナーと自己セルフテストはFIFO例を基に拡張し、IRQ例のプロセス実行・終了判定を再利用しています。フレーム形式と受信エラーの基本事項はREADMEに記載したMicrochipの一次資料を参照し、特定製品のRTLや検証IPを転載したものではありません。開始パルス、エラー通知、リセットなどは教材独自の仕様です。
+We wrote the RTL, serial stimulus, and waveform-comparison testbench in `examples/local-uart/` for this example. The runner and self-self-tests were extended based on the FIFO example, reusing the process execution and termination judgment of the IRQ example. The README cites primary Microchip documentation for frame formats and receive errors. The example does not reproduce RTL or verification IP from a particular product. Start pulses, error notifications, resets, etc. are specifications unique to this educational material.
 
-8N1／8E1／8O1と分周数8／16の6構成、独立した送受信照合、代表パターン、エラー注入、偽スタート、転送中リセットと復帰、21／22目標と3／4種類の変異を実装しました。ローカルでsmoke全6構成、13テスト、および各構成3 seed×1000ランダム操作を確認しました。周波数誤差、ノイズ耐性、アナログCDC安全性、製品UARTの規格適合性の実証ではありません。
+We implemented six configurations (8N1, 8E1, and 8O1 at divisors 8 and 16), independent transmit and receive checks, representative patterns, error injection, false starts, reset and recovery during a transfer, 21/22 goals, and three/four mutation types. Locally confirmed smoke tests across all 6 configurations, 13 tests, and 1000 random operations per configuration with 3 seeds. The results do not establish behavior under frequency error or noise, physical CDC safety, or standards compliance of a production UART.
 
-併せてMR !9のmainへのマージと、CI #2989957235の全33ジョブ・JUnit 199件成功を確認しました。UART追加後は40ジョブ・通常JUnit 239件、scheduleは294件を予定し、ランナーのセルフテスト115件は別枠です。
+Additionally, confirmed the merge of MR !9 into main and the success of all 33 jobs and 199 JUnit cases in CI #2989957235. After adding UART, there are 40 jobs, 239 regular JUnit cases, and 294 cases scheduled; the runner's self-tests of 115 cases are in a separate category.
 
-UARTのMR !10で[CI #2990037734](https://gitlab.com/kurochan001/lsi-verification-method-ci-demo/-/pipelines/2990037734)の全40ジョブ・JUnit 239件が成功しました。保存済み証跡でも構成ごとの目標達成、変異検出、完了数、ソースハッシュと実行コミットを照合しました。GitLabのschedule全例294件とMR !10のマージは今回行っていません。
+In UART MR !10, all 40 jobs and 239 JUnit cases of [CI #2990037734](https://gitlab.com/kurochan001/lsi-verification-handbook-ci-demo/-/pipelines/2990037734) succeeded. Using the archived evidence, we also checked each configuration’s coverage goals, mutation detections, completion count, source hashes, and the commit used for the run. This work did not run the full 294-item GitLab scheduled suite or merge MR !10.
 
-## APB・UART・割り込みの結合検証例の追加（2026-10-26）
+## Addition of APB, UART, and interrupt integration verification examples (2026-10-26)
 
-`examples/local-apb-uart/`は既存UARTをそのまま使い、UART用APBレジスタと割り込み保持回路を新規に作成した教材です。APBの待ち・完了処理とマスク・W1Cの考え方は既存例を引き継ぎ、ランナー・自己セルフテストはUART例を基に拡張しました。IRQ例のプロセス実行・終了判定を再利用しています。刺激生成と予定受信は独立したPythonで作成し、実装内部のUART出力・イベントを期待値に使いません。
+`examples/local-apb-uart/` reuses the existing UART and adds a new APB register block and interrupt-latching logic for it. Inherited the existing examples for APB wait and completion processing and the concepts of masking and W1C, and extended the runner and self-test based on the UART example. The example reuses the IRQ example’s process runner and exit-status checks. Independent Python code generates the stimulus and expected receive events. The expected values do not use internal UART outputs or events.
 
-9構成で実際の送受信、エラー、バス応答、割り込み、W1C・マスク更新・受信読出しの競合を確認し、60／61／69／70目標と5種類の変異を判定します。OpenTitanのUARTテスト計画・操作例は観点の参考で、コードやレジスタ仕様の転載ではありません。受信保持は1バイト、レジスタと優先順位は教材独自の仕様で、CPU・実ドライバ・異なるクロック間の結合を検証した結果ではありません。
+Nine configurations exercise actual transmission and reception, errors, bus responses, interrupts, and races involving W1C, mask updates, and receive reads. The applicable configurations check 60, 61, 69, or 70 goals and five mutation types. OpenTitan's UART test plan and operation examples informed the choice of test scenarios. We did not reproduce its code or register specification. The receiver holds one byte, and the registers and priorities follow a specification defined for this example. The results do not cover a CPU, a real driver, or integration across different clocks.
 
-ローカルでランナー14テストとnightly全9構成（seed 17〜19を各128シナリオ）を確認しました。併せてUARTのMR !10がmainへマージされ、CI #2990074629で全40ジョブ・JUnit 239件が成功したことを確認しました。結合例を加えると50ジョブ・通常JUnit 311件、scheduleは384件を予定し、ランナーのセルフテスト129件は別枠です。
+Locally, I confirmed 14 tests on the runner and all 9 configurations in nightly (128 scenarios each for seeds 17 through 19). Additionally, I confirmed that the UART MR !10 was merged into main and that all 40 jobs succeeded with 239 JUnit entries in CI #2990074629. With the integration examples, the plan totals 50 jobs and 311 ordinary JUnit cases, or 384 scheduled cases. The 129 runner self-tests are counted separately.
 
-結合例のMR !11で[CI #2990155891](https://gitlab.com/kurochan001/lsi-verification-method-ci-demo/-/pipelines/2990155891)の全50ジョブ成功とJUnit 311件をGitLab画面で確認しました。保存済みの全9構成のsummary・coverageでも必須目標、5種類の変異、全7ケースの完了と適用除外を照合しました。GitLabのschedule全例384件は今回行っていません。その後MR !11のmainへのマージと、[mainのCI #2990167574](https://gitlab.com/kurochan001/lsi-verification-method-ci-demo/-/pipelines/2990167574)の全50ジョブ成功・JUnit 311件・失敗／エラー0件を確認しました。
+For merge request !11 in the integration example, the GitLab UI showed that all 50 jobs in [CI #2990155891](https://gitlab.com/kurochan001/lsi-verification-handbook-ci-demo/-/pipelines/2990155891) passed and reported 311 JUnit cases. Using the saved summaries and coverage for all nine configurations, we also checked the required goals, the five mutation types, completion of all seven cases, and the documented exclusions. We did not run the 384-case GitLab scheduled suite on this occasion. Subsequently, the merge of MR !11 to main and the success of all 50 [CI #2990167574 on main](https://gitlab.com/kurochan001/lsi-verification-handbook-ci-demo/-/pipelines/2990167574) jobs were confirmed, with 311 JUnit cases and 0 failures/errors.
 
-## 現行ドキュメントの再照合（2026-10-26）
+## Re-cross-checking of the current document (2026-10-26)
 
-kirimasim-testsの公開main [`5fb3c45d`](https://github.com/kurochan001/kirimasim-tests/commit/5fb3c45d73e4946d99690389752b82c86eecaa50)を確認し、[同版の集計JSON](https://github.com/kurochan001/kirimasim-tests/blob/5fb3c45d73e4946d99690389752b82c86eecaa50/coverage/behavior-summary.json)と集計文書から、READMEの概要値と計測規則のテスト本数・参照先を更新しました。12,319要求中の対応済み10,209・実行成功5,639、7,144テスト中の対応登録4,730・未登録2,414です。本文1〜40章は章別件数を合計し、9,486要求中7,833対応・3,765実行成功と算出しました。分母が未承認の暫定値で、複数環境の実行成功の和集合です。文書の取り込み基準`0da4f2fc`、参照ツールの同期基準`3faf239`を変更したものではありません。
+Confirmed the public main [`5fb3c45d`](https://github.com/kurochan001/kirimasim-tests/commit/5fb3c45d73e4946d99690389752b82c86eecaa50) of kirimasim-tests, and updated the README summary values and test counts/references based on [The aggregate JSON of the same version](https://github.com/kurochan001/kirimasim-tests/blob/5fb3c45d73e4946d99690389752b82c86eecaa50/coverage/behavior-summary.json) and the aggregate document. Of the 12,319 requirements, 10,209 are mapped and 5,639 have successful execution; of the 7,144 tests, 4,730 are registered for mapping and 2,414 are unregistered. Summing the chapter-level counts for chapters 1–40 gave 9,486 requirements, of which 7,833 were mapped to tests and 3,765 had evidence of a passing run. The denominator is provisional and unapproved. The figure is the union of successful runs across multiple environments. These changes leave the documentation import baseline `0da4f2fc` and the reference-tool synchronization baseline `3faf239` unchanged.
 
-GitLabでは確認記録のMR !12のmainへの取り込みと、main `ec594de7`の[CI #2990241122](https://gitlab.com/kurochan001/lsi-verification-method-ci-demo/-/pipelines/2990241122)の成功を確認しました。MR !12のCI #2990210417は全50ジョブ・JUnit 311件・失敗／エラー0件です。現行手順に残っていた12ジョブ・90件の記述を50ジョブ・311件へ修正し、過去の実行記録の数値はその時点の値として明記しました。ランナーのセルフテスト129件とschedule予定384件も区別しています。RTL、検証条件、CI設定の変更やリグレッションの再実行は今回行っていません。
+In GitLab, confirmed the merge of MR !12 of the confirmation record into main and the success of [CI #2990241122](https://gitlab.com/kurochan001/lsi-verification-handbook-ci-demo/-/pipelines/2990241122) of main `ec594de7`. CI #2990210417 of MR !12 has 50 jobs in total, 311 JUnit items, and 0 failures/errors. We corrected the counts in the current procedure from 12 jobs and 90 cases to 50 jobs and 311 cases, and marked historical run counts as the values at the time. The record distinguishes the 129 runner self-tests from the 384 cases planned for the scheduled suite. We did not change the RTL, verification conditions, or CI configuration, or rerun the regression on this occasion.
 
-## 全体レビューによる修正（2026-10-27）
+## Corrections by overall review (2026-10-27)
 
-ドキュメント、実行例、CI設定、参照ツールを照合し、次の2点を修正しました。
+Cross-checked the document, execution examples, CI settings, and reference tools, and corrected the following two points.
 
-- アービタ例で`+WAVE`の引数を受け取っていなかったため、VCDを生成していませんでした。テストベンチへ波形保存を追加し、既存の3構成確認で正常・変異・停止診断の全ケースのVCDファイルとヘッダを検査します。
-- SVA例では要求カタログのアサーション名とカバーの対応を検査していませんでした。未実装のアサーション名でもリグレッションが成功することを再現し、固定した6アサーション・12カバーとの照合と、誤記・重複・対応違い・欠落のセルフテストを追加しました。正常カタログのネイティブSVAリグレッションも再確認しました。
+- The arbiter example did not accept the `+WAVE` argument, so VCD files were not generated. The testbenches now save waveforms. The existing three-configuration checks verify the VCD file and header for every normal, mutation, and stall-diagnostic case.
+- The SVA example did not check the mapping between assertion names and cover statements in the requirements catalog. Reproduced and fixed the issue where regression succeeded even with unimplemented assertion names; added self-tests to cross-check the fixed six assertions and twelve coverage items for typos, duplicates, incorrect mappings, and omissions. Re-verified native SVA regression for the normal catalog.
 
-SVAランナーのセルフテストは11から12テストとなり、実行例全体の確認は130テストです。ジョブ数と通常／scheduleのJUnit予定件数は50ジョブ・311／384件のままです。今回の修正と確認はローカルで行い、既存のGitLabのCI記録は対象コミットの実行結果として保持します。参照ツールは同期基準`3faf239`の追跡済みファイルを一時ディレクトリへ復元し、本リポジトリの写しを対応先へ重ねた環境で89テストの成功を確認しました。
+The SVA runner's self-test count increased from 11 to 12 tests, and the total execution example covers 130 tests. The plan still contains 50 jobs and expects 311 JUnit cases in normal runs and 384 in scheduled runs. These fixes and checks were performed locally. Existing GitLab CI records were retained as evidence for the specific commits on which they ran. For the reference tool, we restored the tracked files from synchronization baseline `3faf239` into a temporary directory and overlaid this repository’s copies at their corresponding paths. All 89 tests passed in that environment.
 
-実行例のセルフテストは修正後の合計130件が成功し、アービタは4要求元のnightlyでも49目標と3種類の変異・波形保存を確認しました。SVAはVerilatorで12ネイティブカバーと6種類の違反検出が成功し、不正カタログが終了コード1になることを確認しました。固定版の一時フォーマル環境でFIFOの深さ1・3の計16タスクと、文書から保存したIRQコード例のbmc・prove・coverも成功しました。図20件の構文、ローカル参照先434件と見出し参照も確認しました。これらは記載範囲のローカル確認で、製品への適用やGitLabでの修正後のCI実行を示すものではありません。
+All 130 example self-tests passed after the fix. The four-requester arbiter also reached all 49 goals in nightly, detected all three mutation types, and saved the waveforms. With Verilator, the SVA example met all 12 native cover targets and detected six types of violation. An invalid catalog produced exit code 1 as expected. In a temporary environment with pinned formal tools, all 16 tasks at FIFO depths 1 and 3 passed. The bmc, prove, and cover tasks also passed on the IRQ example saved from the documentation. Confirmed syntax for 20 figures, 434 local references, and heading references. These local checks covered only the stated scope. They do not establish product use or a post-fix GitLab CI run.
 
-## ローカル専用の3例の追加（2026-10-27）
+## Addition of three examples for local use only (2026-10-27)
 
-`examples/local-ecc/`、`examples/local-spi/`、`examples/local-timer-watchdog/`のRTL・テストベンチ・刺激生成・要求カタログ・セルフテストは、この教材用に作成しました。`examples/local-common/`は新規の共通ランナーで、既存IRQ例のプロセス実行・タイムアウト・終了判定処理を再利用します。3例とも商用IPや製品のRTL・検証IPを転載したものではありません。
+The RTL, testbenches, stimulus generation, request catalogs, and self-tests for `examples/local-ecc/`, `examples/local-spi/`, and `examples/local-timer-watchdog/` were created for this instructional material. `examples/local-common/` is a new common runner that reuses process execution, timeout, and termination judgment logic from existing IRQ examples. None of the three examples reproduces commercial IP, product RTL, or product verification IP.
 
-ECCは短縮拡張ハミング(13,8)の全256データと0／1／2ビット誤り23,552パターンを、コードブックと最小距離による独立した期待値で照合します。SECDEDの用語はREADME記載のMicrochip一次資料を参照し、符号配置・出力仕様は教材独自です。3ビットの誤訂正と4ビットの無通知誤りの2例は保証範囲外の診断で、正常検証の97目標へ算入しません。
+ECC cross-checks all 256 data patterns of shortened extended Hamming (13,8) and 23,552 patterns of 0/1/2-bit errors against independent expected values derived from a codebook and minimum distance. Refer to the Microchip primary source documented in the README for SECDED terminology; the symbol placement and output specifications are unique to the course materials. The two examples of a three-bit miscorrection and an undetected four-bit error are diagnostics outside the guarantee. They do not count toward the 97 goals for the unmodified design.
 
-SPIのCPOL／CPHAの対応はREADME記載のMicrochip一次資料を参照しました。4モード×2分周の8構成で、予定時刻から独立に駆動・照合し、各16目標を判定します。開始・完了・CS保持期間は教材独自です。タイマー・ウォッチドッグも独自の同期仕様で、幅4／8の2構成、各20目標を、enableの仮想時刻と満了予定時刻を使う参照モデルで照合します。ウォッチドッグはリセット要求だけを出力し、自動でシステムをリセットするモデルではありません。
+For the SPI CPOL/CPHA mapping we consulted the primary Microchip documentation cited in the README. Each of the eight configurations (four modes × two divisors) independently drives and checks signals against the scheduled times and evaluates 16 goals. The start, completion, and CS hold periods are unique to the course materials. The timer and watchdog also use a custom synchronous specification. A reference model based on virtual time advanced by enable and on scheduled expiration times checks the 4- and 8-bit configurations against 20 goals each. The watchdog only raises a reset request. The model leaves system reset to external logic.
 
-全11構成でsmoke／nightly、計44件の構成と変異の組み合わせの検出、ECC診断2件をローカルで確認しました。正常時JUnitは全構成合計smoke 79件／nightly 101件です。追加のセルフテストは共通14＋ECC 6＋SPI 4＋タイマー・ウォッチドッグ6＝30件で、既存GitLab例のランナーのセルフテスト130件とは別枠です。確認環境はPython 3.14.7、Icarus Verilog 14.0開発版です。任意入力列の証明、実デバイスのタイミング・物理特性や製品の安全性の確認ではありません。
+Local runs covered smoke and nightly for all 11 configurations, detected all 44 configuration/mutation combinations, and checked two ECC diagnostics. For normal cases, JUnit totals 79 smoke and 101 nightly runs across all configurations. The additional self-tests total 30 runs (14 common + 6 ECC + 4 SPI + 6 timer watchdog) and are separate from the 130 self-test runs of the existing GitLab example runners. The verification environment uses Python 3.14.7 and the Icarus Verilog 14.0 development version. This is not a proof for arbitrary input sequences or verification of physical device timing, physical characteristics, or product safety.
 
-ルートのGitLab CI設定と既存例のCI設定は変更せず、GitLabへの追加・CI起動は行っていません。既存のGitLab集計50ジョブ・通常JUnit 311件・schedule予定384件はそのままです。README・FAQと継続リグレッション・ミューテーション検証の文書へ、ローカル専用であることと実行先のリンクを追加しました。
+The root GitLab CI configuration and the existing examples' CI configurations were unchanged. We did not add these examples to GitLab or start CI. The existing GitLab totals of 50 jobs, 311 normal JUnit cases, and 384 scheduled cases remain unchanged. Added to the README, FAQ, and continuous regression and mutation verification documentation that these are local-only and included links to the execution destinations.
 
-## 非同期FIFO・I²C・APBタイマー結合例の追加（2026-10-27）
+## Added examples of asynchronous FIFO, I²C, and APB timer integration (2026-10-27).
 
-`examples/local-async-fifo/`、`examples/local-i2c/`、`examples/local-apb-timer/`のRTL・テストベンチ・刺激／期待値生成・要求カタログ・セルフテストは、この教材用に作成しました。前2例は新規RTL、APB結合例は既存`local-timer-watchdog/rtl/timer_watchdog.sv`を変更せずに接続する新規ラッパーです。既存のローカル共通ランナーを利用し、製品IPや外部の検証コードの転載は行っていません。
+The RTL, testbenches, stimulus and expected-value generators, requirements catalogs, and self-tests for `examples/local-async-fifo/`, `examples/local-i2c/`, and `examples/local-apb-timer/` were created for these exercises. The first two examples are new RTL, and the APB integration example is a new wrapper that connects without modifying the existing `local-timer-watchdog/rtl/timer_watchdog.sv`. The examples use the existing local common runner and do not reproduce production IP or external verification code.
 
-非同期FIFOは深さ4／8×同期段数2／3の4構成で、参照キューと遅延させた絶対累計によりデータ・フラグを照合し、各17目標を判定します。送信元Grayポインターの変化も検査します。2種類のクロック比、同周期、離散ジッター−1／0／＋1、共通リセットを含みます。Alteraの一次資料は物理的なCDC制約の必要性の参照先で、物理遅延やメタステーブルを再現するモデルではありません。
+The asynchronous FIFO exercises four configurations combining depths of 4 and 8 with two and three synchronizer stages. A reference queue and delayed absolute running counts check data and flags, with 17 coverage goals per configuration. Also inspect changes in the source Gray-coded pointer. Includes two clock ratios, same period, discrete jitter of -1, 0, or +1, and a common reset. Altera's primary sources are references for the necessity of physical CDC constraints, not models that reproduce physical delays or metastability.
 
-I²Cは7ビットアドレスの1バイトターゲットと独立したコントローラーBFMで、2構成・各18目標を判定します。ACK／NACK、Repeated START、ストレッチ、途中リセットを信号線で検査します。バスの基本手順はREADME記載のNXP UM10204 Rev.7.0を参照し、レジスタ・拒否入力・リセット仕様は教材独自です。複数コントローラーの仲裁や電気的タイミングの適合性は対象外です。
+The I²C example checks a single-byte target with a seven-bit address against an independent controller BFM, with 18 goals in each of two configurations. Checks ACK/NACK, Repeated START, stretching, and mid-operation reset via signal lines. Refer to NXP UM10204 Rev.7.0 for the bus basic procedures; register, rejection input, and reset specifications are unique to the course materials. The scope excludes arbitration among multiple controllers and conformance with electrical timing requirements.
 
-APB結合例は幅4／8×待ち状態0／2の4構成・各24目標です。レジスタの受付規則と仮想時刻・満了予定による独立モデルで、バス完了、満了とclear／kick／load、IRQマスク、リセット中断を照合します。バス転送の基本手順はArmのAPB一次資料を参照し、レジスタ構成と優先順位は教材独自です。ウォッチドッグはリセット要求の出力だけで、システムのリセット配線はモデル化していません。
+The APB combined example has four configurations (width 4 or 8 × wait states 0 or 2), each with 24 targets. Cross-checks bus completion, expiration and clear/kick/load, IRQ masking, and reset interruption using an independent model based on register acceptance rules, virtual time, and expiration schedules. Refer to Arm's primary APB documentation for the basic bus transfer procedure; register configuration and priority are unique to the course material. The watchdog outputs only a reset request and does not model the system reset wiring.
 
-新しい10構成のsmoke／nightly、各4種類の変異（構成との組合せ40件）とセルフテスト18件が、Python 3.14.7・Icarus Verilog 14.0開発版でローカル成功しました。追加分のJUnitはsmoke 70件／nightly 90件です。既存3例と合わせたローカル6例は21構成、JUnit合計149／191件、共通を含むセルフテスト48件となります。README・FAQ・共通手順・継続リグレッション・ミューテーション検証のリンクと現行の集計を更新しました。
+The ten new configurations passed smoke and nightly locally with Python 3.14.7 and an Icarus Verilog 14.0 development build. Four mutation types per configuration (40 combinations) and 18 self-tests also produced the expected results. The additional JUnit tests are 70 for smoke and 90 for nightly. The 6 local examples combined with the existing 3 total 21 configurations, 149/191 JUnit tests in total, and 48 self-tests including common ones. Updated the links for README, FAQ, common procedures, continuous regression, and mutation verification, as well as the current summary statistics.
 
-GitLabへの登録・CI起動と既存CI設定の変更は行っていません。既存GitLab例の50ジョブ・通常JUnit 311件・schedule予定384件・ランナーのセルフテスト130件へ、ローカル例の数値を合算しません。
+We did not register the examples in GitLab, start CI, or change the existing CI configuration. The local example values are not added to the existing GitLab example's 50 jobs, 311 normal JUnit tests, 384 scheduled tests, and 130 runner self-tests.
 
-## AHB-Lite・AXI4-Liteのローカル例の追加（2026-10-27）
+## Addition of AHB-Lite and AXI4-Lite local examples (2026-10-27)
 
-`examples/local-ahb/`と`examples/local-axi/`のRTL・テストベンチ・刺激／期待値生成・要求カタログ・セルフテストを、この教材用に作成しました。既存ローカル共通ランナーの実行・判定・証跡保存を利用します。バスの基本事項は各READMEに記載したArm一次資料IHI 0033AとIHI 0022Eを参照し、規格本文や外部のRTL・検証コードの転載は行っていません。
+The RTL, testbenches, stimulus and expected-value generators, requirements catalogs, and self-tests for `examples/local-ahb/` and `examples/local-axi/` were created for these exercises. Uses the existing local common runner for execution, judgment, and evidence storage. The bus descriptions refer to Arm’s primary documents IHI 0033A and IHI 0022E, as cited in the respective READMEs. No text from the standards or third-party RTL or verification code was reproduced.
 
-AHB-Liteは32ビットの信号サブセットで、待ち状態0／1／3の3構成・各21目標です。アドレスとデータのパイプライン、3サイズのバイトレーン、SINGLE／INCR4・BUSY、2サイクルのERROR、次アドレスの取消しとリセットを、バイト記憶領域と絶対時刻の完了予定による独立モデルで照合します。非整列・過大HSIZEは不正要求を意図した負のテストです。複数マスターやAHB全体の適合性は対象外です。
+The AHB-Lite example uses a 32-bit signal subset and three configurations with zero, one, or three wait states. Each configuration has 21 goals. An independent model with byte-addressed storage and absolute completion times checks address and data pipelining, byte lanes for three transfer sizes, SINGLE, INCR4 and BUSY, two-cycle ERROR responses, cancellation of the next address, and reset. Misaligned and oversized HSIZE are negative tests intended to check for invalid requests. The scope excludes multiple masters and full AHB conformance.
 
-AXI4-Liteは32ビット・各方向1件に受付を制限した回路で、応答生成の追加遅延0／2の2構成・各39目標です。AW／Wの別キューと応答予定時刻で、先行順序、全16通りのWSTRB、B／Rの保持、同一エッジの読書き、保留読出し中の更新、半要求・応答のリセットを照合します。全WSTRB反映、AR受理時スナップショット、エラー方針と固定遅延は教材独自の仕様です。AXI4のバースト・ID・アウトオブオーダーやAXI4-Streamの例ではありません。
+The 32-bit AXI4-Lite implementation accepts at most one outstanding transaction in each direction. Both configurations, with zero and two cycles of extra response-generation latency, have 39 goals each. Separate AW and W queues and scheduled response times let the model check which channel leads, all 16 WSTRB patterns, B and R stability under stall, simultaneous reads and writes, updates with a read outstanding, and reset with half a write or a response pending. Reflecting all WSTRBs, snapshots at AR acceptance, error policies, and fixed delays are specifications unique to this instructional material. This example excludes AXI4 bursts, IDs, out-of-order completion, and AXI4-Stream.
 
-新しい5構成のsmoke／nightly、各4種類の変異（構成との組合せ20件）、AHB 8＋AXI 8のセルフテスト16件がPython 3.14.7・Icarus Verilog 14.0開発版で成功しました。追加分のJUnitはsmoke 35件／nightly 45件です。既存分を含めたローカル8例は26構成、JUnit合計184／236件、共通を含むセルフテスト64件となります。README、共通手順、FAQ、継続リグレッションとミューテーション検証へ導線と適用範囲を追記しました。
+Five new configurations of smoke and nightly tests, each with four types of mutations (20 combinations with configurations), and 16 self-tests for AHB 8 and AXI 8 succeeded on Python 3.14.7 and the Icarus Verilog 14.0 development version. The additional JUnit tests consist of 35 smoke tests and 45 nightly tests. The eight local examples, including the existing ones, span 26 configurations. JUnit reports 184 smoke and 236 nightly cases. There are 64 self-tests including the shared ones. We added navigation and scope notes to the README, common procedure, FAQ, continuous-regression guide, and mutation-verification guide.
 
-GitLabへの登録・CI起動と既存CI設定の変更は行っていません。GitLab例の50ジョブ・通常JUnit 311件・schedule予定384件・ランナーのセルフテスト130件は、ローカル例と分けて保持します。
+We did not register the examples in GitLab, start CI, or change the existing CI configuration. Keep the GitLab example's 50 jobs, 311 normal JUnit cases, 384 scheduled cases, and 130 runner self-tests separate from the local examples.
 
-## AHB／AXIのランダム拡張とフォーマル例（2026-10-27）
+## AHB/AXI random extensions and formal examples (2026-10-27)
 
-AHB-Liteのランダム生成にSINGLE／INCR4、BUSY、転送中リセットを、AXI4-Liteには長めのチャネル遅延・応答待ちと、AWのみ／Wのみ／B保留／R保留でのリセットを加えました。seedと生成ベクトルを保存する既存の実行・判定方式を維持し、追加2テストを含めてシミュレーション・共通の確認は66件です。リグレッションのJUnit予定数184／236件は変わりません。
+The randomized AHB-Lite tests now include SINGLE and INCR4 transfers, BUSY cycles, and reset during a transfer. The AXI4-Lite tests now include longer channel delays and response waits, plus resets after only AW or only W has arrived, or while B or R is pending. The runner still preserves the seeds and generated vectors and applies the same pass criteria. The simulation and common checks total 66, including the two added tests. The regression still expects 184 and 236 JUnit cases for the two profiles.
 
-`examples/local-bus-formal/`は新規のローカル専用ハーネス・ランナー・セルフテストです。既存IRQ例のプロセス実行処理と既存FIFOフォーマル例の固定版ツール群を利用します。入力の保持・初回リセット以外に公平性やAW／W同時到着を仮定せず、2値・単一クロック・サンプリング時のリセットというモデルで検査します。SBY／Yosysの一次資料とArmの仕様は各READMEへ記載し、外部のコードは転載していません。
+`examples/local-bus-formal/` is a new local-only harness, runner, and self-test. Use the process execution handling of existing IRQ examples and the fixed toolset of existing FIFO formal examples. The checks use a two-state, single-clock model with reset sampled on the clock. The only assumptions are input stability and an initial reset. They assume neither fairness nor simultaneous arrival of AW and W. Each README cites the primary SBY/Yosys documentation and the Arm specification. The examples do not reproduce external code.
 
-AHBでは応答タイミング・ERROR・リセットの3プロパティ、AXIでは受付・応答・保持・因果関係・リセットと補助条件の11プロパティを非有界に証明します。AXI RTLへFORMAL専用のassertを4個加え、参照モデルの補助条件1個と併せて帰納法を強めました。入力を制約するassumeではなく、補助条件も検証対象です。通常シミュレーションの動作は変えません。任意の定数で選んだ1ワードを追跡してデータ比較し、AHB計4・AXI計12プロパティのデータ検査は深さ12のBMCとして扱います。
+AHB: three properties (response timing, ERROR, reset); AXI: eleven properties (acceptance, response, hold, causality, reset, and auxiliary conditions) are proved unbounded. We added four FORMAL-only assertions to the AXI RTL. Together with an auxiliary condition in the reference model, they strengthen the induction argument. Auxiliary conditions are also verification targets, not just assume constraints on inputs. Normal simulation behavior is unchanged. One word selected with an arbitrary constant is tracked and compared for data; AHB (4 properties) and AXI (12 properties) data checks are treated as BMC with depth 12.
 
-固定版ツールとPython 3.14.7で、AHB 3構成27タスクとAXI 2構成18タスク、計45タスクが予定どおりに判定されました。正常coverは8×3＋12×2の48目標、変異は4×5の20反例です。全5構成で、常時リセットの過剰な仮定による証明PASSと正常cover未達も確認しました。AHBのdemo-bug 1では、安全性証明がPASSしてもデータBMCでFAILし、リグレッション全体の終了コードが1になりました。
+With the fixed tool and Python 3.14.7, AHB (3 configurations, 27 tasks) and AXI (2 configurations, 18 tasks), totaling 45 tasks, were judged as expected. The unmodified designs have 48 cover goals (8 × 3 + 12 × 2). The mutants produce 20 counterexamples (4 × 5). In all five configurations, forcing reset to remain asserted made the proof pass while the normal cover target remained unreachable. In AHB demo-bug 1, safety proof passed but data BMC failed, resulting in a regression exit code of 1.
 
-判定・証跡テスト12件を追加し、ローカル確認は66＋12＝78件です。ランダム拡張後のAHB／AXI全5構成のsmoke／nightlyも成功しました。README・各例の手順・FAQ・継続リグレッション・フォーマル文書へ実行方法と保証範囲を追記しています。GitLabへの登録・CI起動と既存CI設定の変更は行っていません。既存GitLab例の50ジョブ・311／384件・ランナーのセルフテスト130件へ合算しません。
+Added 12 judgment/evidence tests; local verification totals 66 + 12 = 78 tests. Smoke and nightly runs for all five AHB/AXI configurations after random extension also succeeded. We added the execution instructions and scope of the guarantees to the README, individual example procedures, FAQ, continuous regression guide, and formal documentation. We did not register the examples in GitLab, start CI, or change the existing CI configuration. These results are separate from the existing GitLab example's 50 jobs, 311/384 cases, and 130 runner self-tests.
 
-## AHB／AXIの追加検査・APBブリッジ・AXI4（2026-10-27）
+## AHB/AXI additional checks, APB bridge, AXI4 (2026-10-27)
 
-`examples/local-bus-validation/`に、ポートだけを使う独立チェッカー、ネイティブSVA、明示的なクロス目標、4値X検査、クロック間の短パルスリセット、性能・長時間応答待ち、lint・line／toggle収集を追加しました。既存AHB／AXI-Liteテストベンチの追加計測は`BUS_VALIDATION`定義時だけ有効です。元のRTL・通常リグレッション・フォーマルの対象は変えません。AHBのクロスは各12、AXI-Liteは各22目標です。
+`examples/local-bus-validation/` now includes an independent port-only checker, native SVA, named coverage crosses, four-state X checks, a short reset pulse between clock edges, performance and long response stalls, lint, and line/toggle coverage collection. Additional measurements of the existing AHB/AXI-Lite testbench are valid only at `BUS_VALIDATION` definition time. The original RTL, normal regression, and formal targets remain unchanged. The target for AHB cross is 12 each, and for AXI-Lite is 22 each.
 
-チェッカーには意図した各違反を加え、予定の検出ラベルと異常終了を照合します。Icarusの4値とVerilatorの2値を分け、無効ペイロードのXを誤検出しないこと、クロック間のリセットで保持義務を取り消すことも確認します。ネイティブSVAの取消しには非同期リセット世代の変化も使用します。実DUTへの幅1ns・位相3種類のリセットはデジタル動作の試験であり、RDCやrecovery／removalの物理検証ではありません。
+Add each intended violation to the checker and cross-check against the expected detection label and abnormal termination. Check Icarus in four-state mode and Verilator in two-state mode separately. Verify that X in an invalid payload raises no false positive and that a reset between clock edges cancels the hold requirement. Cancellation of native SVA also uses changes in the asynchronous reset epoch. Reset with a width of 1ns and three phase variations applied to the actual DUT is a test of digital operation, not physical verification of RDC or recovery/removal.
 
-`examples/local-bus-bridge/`は新規のAHB-Lite／AXI4-Lite→APB3ブリッジです。既存のAPBレジスタ・APBタイマー・タイマー／ウォッチドッグRTLを接続し、上位応答とAPB・周辺状態を独立モデルで照合します。2バス×APB待ち0／2の4構成・各18目標・4種類の変異です。部分書込みを対応外、ゼロWSTRBを割当領域内のno-opとする方針を明記しました。既存のPythonタイマー参照モデルも使うため、共通ランナーに任意の`EXTRA_INPUTS`のハッシュ記録を加えました。
+`examples/local-bus-bridge/` is a new AHB-Lite/AXI4-Lite to APB3 bridge. Connect the existing APB registers, APB timer, and timer/watchdog RTL, and cross-check the upper-level response and APB/peripheral status with an independent model. The four configurations combine two buses with zero or two APB wait cycles. Each configuration has 18 goals and four mutation types. Explicitly stated the policy of excluding partial writes and treating zero WSTRB as a no-op within the allocated area. Since the existing Python timer reference model is also used, arbitrary `EXTRA_INPUTS` hash recording was added to the common runner.
 
-`examples/local-axi4/`は、Liteとは別の新規メモリRTLです。32ビット・INCR 1〜4ビート・2ビットID・読書き各2件までの未完了転送に限定し、バイト配列の期待値でBID・RID・RESP・RLAST・データを照合します。同一IDの順序、部分／ゼロストローブ、合法な4KiB境界直前・直後と不正な境界越え、応答保持、W先行、読書きの重なり、リセットを26目標・4種類の変異で確認します。アウトオブオーダーやバースト交互返却は実装せず、全AXI4規則の適合性やフォーマル証明としては扱いません。
+`examples/local-axi4/` is a new memory RTL distinct from Lite. Limit to 32-bit, INCR 1–4 beats, 2-bit ID, and up to 2 uncompleted transfers per read/write, and cross-check BID, RID, RESP, RLAST, and data against byte array expected values. The 26 goals and four mutation types cover ordering within an ID, partial and zero strobes, legal transfers immediately before and after a 4 KiB boundary, illegal boundary crossings, stable responses during stalls, early W data, overlapping reads and writes, and reset. The implementation does not return responses out of order or interleave burst responses. These results neither establish full AXI4 conformance nor constitute a formal proof.
 
-バス規則は各READMEに記載したArm IHI 0033A・IHI 0022E、計測はVerilatorの一次資料を参照しました。RTL・チェッカー・期待値・試験・要求カタログは教材用の新規作成または本リポジトリ内の再利用であり、外部IPや規格本文の転載は行っていません。
+Bus rules are documented in each README, referencing Arm IHI 0033A and IHI 0022E; measurements refer to Verilator's primary sources. The RTL, checkers, expected results, tests, and requirements catalogs were written for these examples or reused from this repository. They do not reproduce external IP or text from the standards.
 
-Python 3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052で追加検査のsmoke／nightlyが成功しました。親JUnitは64件、子はブリッジ28／36件とAXI4 7／9件です。性能ケースは各構成で書込み・読出し各512／4096件を照合しました。lintの既知警告は理由を残し、コードカバレッジは未到達も保存して、100%合格とは扱いません。既存RTLのフォーマル45タスクの結果を新規ブリッジ・AXI4へ拡張しません。
+The additional smoke and nightly checks passed with Python 3.14.7, an Icarus Verilog 14.0 development build, and Verilator 5.052. The parent JUnit has 64 items; children are 28/36 for the bridge and 7/9 for AXI4. In each configuration, the performance cases checked 512/4,096 writes and the same number of reads. We documented the reason for each known lint warning and retained unreached points in the code coverage record. We did not report this as a 100% pass. Formal verification results for existing RTL (45 tasks) are not extended to new bridges or AXI4.
 
-追加のセルフテストはブリッジ9・AXI4 6・追加検査6の21件です。既存78件も含む計99件が成功しました。共通ランナーのシミュレーションは10例31構成、JUnitは219／281件となります。追加検査からも同じ子リグレッションを呼べるため、親判定と子結果を同一の件数として二重計上しません。
+Additional self-tests total 21 items: 9 for the bridge, 6 for AXI4, and 6 for additional verification. A total of 99 tests, including the existing 78, passed. The common runner simulation has 10 examples and 31 configurations; JUnit has 219/281 tests. The extra checks can invoke the same child regression, so parent verdicts and child results are counted separately.
 
-README・共通手順・AHB／AXIの手順・FAQ・継続リグレッション・フォーマル・ミューテーションの文書へ導線と対象範囲を追記しました。GitLabへの登録・CI起動・CI設定変更は行っていません。既存GitLab例の50ジョブ・JUnit 311／384件・ランナーのセルフテスト130件と分けて管理します。
+Added links and scope to the README, common procedures, AHB/AXI procedures, FAQ, continuous regression, formal, and mutation documentation. We did not register the examples in GitLab, start CI, or change the CI configuration. Managed separately from the existing GitLab examples: 50 jobs, JUnit 311/384 tests, and runner self-tests: 130 tests.
 
-## 結合・復旧・低電力・等価性の7例（2026-10-27）
+## Seven examples (2026-10-27): integration, recovery, low power, and equivalence.
 
-`examples/local-dma/`、`local-interconnect/`、`local-cdc-bridge/`、`local-recovery/`、`local-power/`をローカル専用のシミュレーション教材として追加しました。RTL・独立期待値・要求カタログ・変異検出・セルフテストを用意し、既存のローカル共通ランナーで実行します。外部IPや検証コードの転載はありません。
+Added `examples/local-dma/`, `local-interconnect/`, `local-cdc-bridge/`, `local-recovery/`, and `local-power/` as local-only simulation teaching materials. The examples supply RTL, independent expected results, a requirements catalog, mutation detection, and self-tests, and run through the existing local common runner. No external IP or verification code was reproduced.
 
-DMAはAPB設定とAXI4メモリ間コピー、割り込みを実接続し、境界分割・部分的な書込みの残存・中断・エラー・リセットを2構成各12目標で照合します。インターコネクトは2マスター×2 RAMターゲット、各方向の所有者・ID・ラウンドロビン・応答保持を1構成12目標で確認します。いずれも既存`local-axi4/rtl/axi4_ram.sv`を利用します。
+The DMA example connects APB configuration, AXI4 memory-to-memory transfers, and an interrupt. In each of two configurations it checks 12 goals covering splits at boundaries, which partial writes persist, aborts, errors, and reset. Verify the interconnect with 2 masters × 2 RAM targets, owner, ID, round-robin, and response hold for each direction with 12 targets for 1 configuration. Both use the existing `local-axi4/rtl/axi4_ram.sv`.
 
-非同期APBブリッジは、既存非同期FIFOを基にしたワイドパケットFIFOと既存APBレジスタを接続します。元のFIFOは変更せず、新しいFIFOの幅・ドメイン別リセットを教材内で拡張しました。2つのクロック構成で各7目標を照合し、どちらかのリセットで両方向を破棄する契約を明記しています。
+The asynchronous APB bridge connects a wide-packet FIFO based on the existing asynchronous FIFO and existing APB registers. The original FIFO is unchanged; the width and domain-specific resets of the new FIFO are extended in the instructional material. The example checks seven goals in each of two clock configurations and states that asserting either reset discards transfers in both directions.
 
-復旧例は4／8クロックの期限と古いtagの排除、上位応答保持、tag枯渇を各10目標で検査します。tagは周回させず、再利用には下位応答も破棄する協調リセットを要求します。低電力例は2構成各10目標で、排出・隔離・保持・復帰を検査し、OFF中の内部Xが外へ漏れないことを確認します。UPFや物理検証の結果としては扱いません。
+Recovery examples check 10 targets each for a 4/8-clock deadline, old tag elimination, upper response hold, and tag exhaustion. Tags do not wrap. Reuse requires a coordinated reset that also discards any downstream responses. The low-power example has ten goals for each of two configurations. It checks draining, isolation, retention, and resumption, and verifies that internal X values do not escape while the domain is off. These results do not establish UPF behavior or physical verification.
 
-`examples/local-axi4-formal/`と`local-equivalence/`を追加しました。共通の`local-formal-common/runner.py`で、ソースの写し・ハッシュ、実際のプロパティ／仮定の名前・数、ツール終了・status・エンジン完了、VCD・witnessを照合します。UNKNOWN、TIMEOUT、別のassertだけの違反、証跡欠落を成功にしません。ツールは既存の固定版YoWASP・Z3で、`memory_map`による論理回路への展開を使用します。
+Added `examples/local-axi4-formal/` and `local-equivalence/`. In the common `local-formal-common/runner.py`, cross-check source copies, hashes, actual property/assumption names and counts, tool exit, status, engine completion, VCD, and witness. Do not treat UNKNOWN, TIMEOUT, violations from other asserts only, or missing evidence as success. The tool uses existing fixed versions of YoWASP and Z3, and employs `memory_map` for expansion to logic circuits.
 
-AXI4 RTLへメモリ容量パラメーターを追加し、既定8KiBのシミュレーション動作は維持しました。`FORMAL`専用の補助assertと読出し値の過大近似も追加しています。16／32バイト・1／2ビートの制御／件数11条件を非有界に証明し、実メモリを使う直列入力のデータ比較等15条件を深さ12でBMCします。並行受付を含む9到達目標は別タスクで扱います。各構成9タスクで計18件、正常到達18目標・変異8反例です。8KiB・4ビートや任意の並行データ列まで証明したとは扱いません。
+Added a memory capacity parameter to the AXI4 RTL, maintaining the default 8 KiB simulation behavior. Added auxiliary assertions specific to `FORMAL` and overapproximation of read values. For 16/32 bytes and one/two beats, we prove 11 control and count conditions without a depth bound. We use BMC at depth 12 for 15 conditions, including data comparisons for serialized inputs with actual memory in the model. Nine reachability goals including concurrent acceptance are handled in a separate task. The two configurations have nine tasks each (18 total), with 18 normal reachability goals and eight mutation counterexamples. The proof does not extend to an 8 KiB, four-beat configuration or arbitrary concurrent data streams.
 
-等価性例は4ビット・深さ2／4のシフト方式とリング方式をSBY miterで比較します。5条件の非有界証明、各5到達目標、4種類の変異、過剰な仮定の診断で計16タスクです。EQYを起動した結果ではなく、合成後ネットリストの等価性でもありません。参照実装の仕様適合性は別の機能検証・レビューが必要と明記しました。
+The equivalence example compares shift and ring methods at 4 bits and depths 2/4 using SBY miter. The 16 tasks cover unbounded proofs under five conditions, five reachability goals each, four mutation types, and a diagnostic for overly restrictive assumptions. It is not the result of launching EQY, nor is it equivalence of the post-synthesis netlist. We clarified that conformance of the reference implementation to its specification requires separate functional verification and review.
 
-`examples/local-system-regression/`は全7例を呼ぶ親ランナーです。子の成功・終了コードと予定／結果の件数を確認し、親の7件の集約判定と子の詳細JUnitを分けて保存します。追加シミュレーション9構成のJUnitは63／81件、フォーマルは18＋16件です。既存のリグレッションと同じ試験を二重集計しません。
+`examples/local-system-regression/` is the parent runner that invokes all seven examples. Check the child success and exit codes along with the expected and actual counts, and separately save the parent's aggregated judgment for the seven items and the child's detailed JUnit results. The JUnit results for the nine additional simulation configurations are 63/81 items, and the formal results are 18+16 items. Do not double-count the same tests as the existing regression.
 
-Python 3.14.7、Icarus Verilog 14.0開発版、固定版YoWASP・Z3で、全7例の通常リグレッション・各構成4種類の変異、5例のnightlyが成功しました。元のAXI4のsmoke／nightlyも再確認しました。追加の確認はシミュレーション28、共通フォーマル8、AXI4計画3、等価性計画2、親ランナー3の計44テストで、既存99件を含む143件が成功しました。共通シミュレーションは15例40構成、JUnit 282／362件です。
+With Python 3.14.7, Icarus Verilog 14.0 development version, and fixed versions of YoWASP and Z3, the normal regression for all seven examples, four types of mutations for each configuration, and nightly runs for five examples succeeded. The original AXI4 smoke/nightly tests were also re-confirmed. Additional checks succeeded in 143 tests, including 99 existing ones, across 28 simulations, 8 common formal, 3 AXI4 plans, 2 equivalence plans, and 3 parent runners, totaling 44 tests. Common simulations cover 15 examples with 40 configurations, and JUnit has 282/362 entries.
 
-README、各例・共通手順、FAQ、継続リグレッション・フォーマル・ミューテーションの導線と保証範囲を更新しました。Arm AXI仕様、YosysHQ SBY・EQY、AMDの仲裁に関する一次資料を参照し、対象・制約・方針は各READMEに記載しています。GitLabへの登録・CI起動・CI設定変更は行っていません。既存GitLab例の50ジョブ・JUnit 311／384件・ランナーのセルフテスト130件へ合算しません。
+We updated the README, example guides, common procedures, and FAQ, along with navigation and the stated scope of the continuous regression, formal verification, and mutation testing guides. Referenced primary sources for Arm AXI specifications, YosysHQ SBY/EQY, and AMD arbitration; targets, constraints, and policies are described in each README. We did not register the examples in GitLab, start CI, or change the CI configuration. These local results do not count toward the existing GitLab example’s 50 jobs, its 311/384 JUnit cases, or the runner’s 130 self-tests.
 
-## パケット・C・数値演算・差分・完了期限の7例（2026-10-27）
+## Seven examples: Packet, C, Numerical Operations, Differential, and Completion Deadline (2026-10-27)
 
-`examples/local-axis/`、`local-dsp/`、`local-memory-order/`、`local-c-driver/`、`local-cocotb/`、`local-differential/`、`local-progress/`を追加しました。いずれもローカル専用で、外部IPや検証コードの転載はありません。既存のRTL・テストベンチ・プロセス実行機構を再利用した範囲は、各READMEに記載しています。
+Added `examples/local-axis/`, `local-dsp/`, `local-memory-order/`, `local-c-driver/`, `local-cocotb/`, `local-differential/`, and `local-progress/`. Both are local-only examples. Neither reproduces external IP or verification code. The scope of reuse of existing RTL, testbenches, and process execution mechanisms is documented in each README.
 
-AXI4-Streamは新規の32ビットパケットFIFOです。深さ2／4で、TLAST・TKEEP・停止・同時入出力・途中パケット破棄の各11目標を照合します。固定小数点例は新規の2タップFIRで、FRAC 3／4と待ち時間を組み合わせた2構成・各10目標です。Pythonの商・余りによる丸めとRTLの広い整数演算を照合し、符号・上下限ちょうど・丸め・飽和・履歴・保持を確認します。
+AXI4-Stream is a new 32-bit packet FIFO. With depths of 2 or 4, it cross-checks the 11 targets for TLAST, TKEEP, backpressure, simultaneous input/output, and mid-packet discard. The fixed-point example is a new 2-tap FIR, with two configurations combining FRAC 3 or 4 and latency, each with 10 targets. Cross-check Python rounding via quotient and remainder against RTL wide integer arithmetic, verifying sign, exact upper/lower bounds, rounding, saturation, history, and hold.
 
-同一領域の競合例は、既存インターコネクトとAXI4 RAMを変更せず使います。実際のW受理とRスナップショットの予定時刻に基づくバイト参照メモリを新設し、ターゲットと要求元の両方でデータを照合します。同時エッジの読出しは更新前の値という本RAMの契約です。1構成9目標で、応答先・デコード・WデータのRTL変異3件と、誤った同時エッジ優先順位の期待値側変異1件を実行します。要求元へ戻るRDATAを破損させるセルフテストも追加しました。全AXIマスター間の一般的なメモリモデルの証明ではありません。
+For the contention example in the same region, existing interconnect and AXI4 RAM are used without modification. A byte-reference memory is newly created based on the scheduled times for actual W acceptance and R snapshots, cross-checking data at both the target and the requester. Concurrent edge reads return the pre-update value, as per the contract of this RAM. One configuration covers nine goals. It exercises three RTL mutations affecting response routing, address decoding, and W data, plus one mutation that gives the reference model the wrong priority when edges coincide. Added a self-test that corrupts RDATA returning to the requestor. This is not a proof of a general memory model across all AXI masters.
 
-CドライバはC11としてコンパイルし、オブジェクトをVerilatorの実行ファイルへリンクします。MMIOコールバックがAPB信号を駆動し、既存DMA RTLの設定・コピー・IRQ・エラー・中断後の再実行を照合します。メモリ側はC++のバイトモデルです。CPU命令や実機MMIOの検証ではありません。1構成8目標、ワード数・完了判定・IRQ・エラー判定のCコード側4種類の変異を検出します。
+Compile the C driver as C11 and link the object into the Verilator executable. MMIO callbacks drive the APB signals. The example checks configuration of the existing DMA RTL, copying, IRQ, errors, and rerunning after an abort. The memory side is a C++ byte model. This does not verify CPU instructions or MMIO on physical hardware. The single configuration has eight goals. It detects four C-code mutations affecting word count, completion status, the IRQ, and error handling.
 
-cocotbは2.1.0と依存パッケージを専用の一時仮想環境へ固定しました。既存APB RTLをPythonのコルーチンで駆動し、SETUP／ACCESS・待ち・読出しと更新状態をレジスタ参照モデルで照合します。待ち0／2の各6目標、RTL変異3件と誤った期待IDの診断1件を実行し、生JUnitとFSTも照合します。誤った期待値で正しいRTLも失敗する診断を、RTL変異検出率へ含めません。
+cocotb was pinned to 2.1.0 and its dependent packages in a dedicated temporary virtual environment. The existing APB RTL is driven by Python coroutines, and SETUP/ACCESS, wait, read, and update states are cross-checked against the register reference model. For each of wait=0 and wait=2, we exercised six goals, three RTL mutations, and one diagnostic with an incorrect expected ID. We also checked the raw JUnit and FST outputs. A diagnostic that makes correct RTL fail by supplying an incorrect expected value is excluded from the RTL mutation detection rate.
 
-差分例はDSP・Streamの全4構成へ同じ入力を与え、IcarusとVerilatorの各参照モデル照合を要求してから、正規化した有効観測を比較します。各3目標です。期待値比較を無効にして片側だけデータを反転する診断と、Icarusだけの有効X入力診断を別に実行します。無効入力のXを誤比較しない正常ケースも含めます。X/Zや欠落・重複・壊れた観測を一致扱いにせず、診断は通常実行のカバレッジへ加算しません。
+For the difference cases, the same input is applied to all four DSP/Stream configurations, and after requesting cross-checking of the reference models for both Icarus and Verilator, normalized valid observations are compared. Three targets each. A diagnostic that disables expected-value comparison and inverts data on only one side, and a diagnostic with valid X inputs for Icarus only, are executed separately. Normal cases that do not miscompare X for invalid inputs are also included. Do not treat X/Z, missing, duplicate, or corrupted observations as matches, and do not add diagnostics to the normal run coverage.
 
-完了期限は新規の2要求元サーバーで、READYの連続停止長を制限した受付・完了期限、保持・所有者と補助条件12個を非有界に証明します。安全性だけなら進行条件を外しても証明できることと、READY停止時には完了期限へ違反する反例も別に確認します。2構成各8タスク、正常到達14目標、RTL変異8反例、環境反例2件です。一般のLTL活性やシステム全体のデッドロックの証明ではありません。共有フォーマル判定へ、予定した環境反例の分類を追加しました。
+The completion-deadline example uses a new server with two requesters. With a bound on consecutive cycles of READY stalls, it proves the acceptance and completion deadlines, holding and ownership properties, and 12 supporting conditions without a search-depth bound. Separate checks show that the safety property still holds without a progress assumption and produce a deadline-violation counterexample when READY remains low. The two configurations have eight tasks each. The results cover 14 positive cover goals, eight RTL mutation counterexamples, and two environment counterexamples. This does not prove general LTL liveness properties or system-wide deadlock freedom. We added a category for expected environment counterexamples to the shared formal verdict logic.
 
-`local-host-common/`はC・cocotb・差分の厳密な終了・件数・要求・証跡を集計し、`local-advanced-regression/`は全7例を起動します。親7件、シミュレーション子72／96件、完了期限16件のJUnitを階層別に保存します。このうち共通シミュレーション3例は35／45件、ホスト3例は37／51件で、同じ試験を二重計上しません。
+`local-host-common/` aggregates exit-status, count, requirement, and evidence checks for C, cocotb, and differential runs. `local-advanced-regression/` launches all seven examples. Saves JUnit for 7 parent cases, 72/96 simulation child cases, and 16 completion deadline cases by hierarchy. The three shared simulation examples contribute 35 smoke and 45 nightly checks. The three host examples contribute 37 and 51, respectively. Each test appears only once.
 
-Python 3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052、固定版cocotb・YoWASP・Z3で、全7例の通常リグレッションとシミュレーション6例のnightlyが成功しました。追加確認はStream 6・DSP 6・競合6・ホスト共通8・Cドライバ4・cocotb 5・差分5・完了期限3・親3・共有フォーマルへの追加1の47件です。既存143件と合わせ190件が成功しました。共通シミュレーションは18例45構成、JUnit 317／407件になりました。
+With Python 3.14.7, Icarus Verilog 14.0 development version, Verilator 5.052, and fixed versions of cocotb, YoWASP, and Z3, all 7 normal regression cases and 6 nightly simulations succeeded. The additional checks are 47 items: Stream 6, DSP 6, contention 6, common host 8, C driver 4, cocotb 5, difference 5, completion deadline 3, parent 3, and addition to shared formal 1. A total of 190 items, including the existing 143, succeeded. The common simulation consists of 18 cases with 45 configurations, resulting in 317/407 JUnit items.
 
-README・共通手順・FAQ・継続リグレッション・フォーマル・ミューテーションと既存接続例の導線を更新し、Arm AXI、AMD Stream、cocotb、YosysHQの一次資料を参照しました。GitLab登録・CI起動・CI設定変更は行っていません。既存GitLabの50ジョブ・JUnit 311／384件・ランナーのセルフテスト130件とは別集計です。
+Updated the guides for README, common procedures, FAQ, continuous regression, formal, mutation, and existing connection examples, and referenced primary sources from Arm AXI, AMD Stream, cocotb, and YosysHQ. We did not register the examples in GitLab, start CI, or change its configuration. This is a separate tally from the existing GitLab's 50 jobs, JUnit 311/384 items, and runner self-tests of 130 items.
 
-## 失敗の縮小・収束・幅変換・保護・ECCメモリ・クロック・UVM（2026-10-27）
+## Failure minimization, convergence, width conversion, protection, ECC memory, clock, UVM (2026-10-27)
 
-`examples/local-failure-reduction/`、`local-coverage-feedback/`、`local-width-converter/`、`local-access-control/`、`local-ecc-memory/`、`local-clock-reset/`、`local-uvm/`の7例と、共通証跡補助`local-exploration-common/`、集約ランナー`local-workflow-regression/`を追加しました。教材RTL・テストベンチ・参照モデル・探索コードは本リポジトリで新規に作成し、既存Stream、SECDED、APB、共通ランナーを再利用しています。
+Added seven examples: `examples/local-failure-reduction/`, `local-coverage-feedback/`, `local-width-converter/`, `local-access-control/`, `local-ecc-memory/`, `local-clock-reset/`, `local-uvm/`, along with the common evidence aid `local-exploration-common/` and the aggregate runner `local-workflow-regression/`. The instructional RTL, testbenches, reference model, and exploration code were created anew in this repository, reusing existing Stream, SECDED, APB, and common runners.
 
-失敗の縮小はStreamのデータ反転変異を対象に、同じ違反ラベルを維持して操作列を削り、値の単純化、再実行、正常RTLでの合格、単一操作削除の極小性まで確認します。seed 17のsmoke 25操作・nightly 101操作は各1操作へ縮小し、RTL試行は各9／11回でした。固定の初期化・排出条件を含む教材であり、未知の不具合の発見能力や全候補中の最短性の評価ではありません。Hypothesisの一次資料を参考にしましたが、同ツールを起動した例ではありません。
+The failure-reduction example removes operations while preserving the original failure label for a stream data-inversion mutant. It also simplifies values, replays the result, checks that the correct RTL passes, and verifies that removing any one remaining operation loses the failure. The smoke 25 operations and nightly 101 operations for seed 17 were minimized to one operation each, with RTL trials conducted 9 and 11 times, respectively. The example fixes initialization and drain conditions. Its results do not establish the ability to discover unknown defects or that the selected sequence is shortest among all candidates. Referenced primary sources from Hypothesis, but did not launch that tool.
 
-刺激調整はStreamの実観測11目標を使い、未達に対応する操作を次のバッチへ入れます。固定分布のランダム方式も同じ故障・リセット条件を生成可能です。各方式のサイクル予算をsmoke 384、nightly 768×3 seedにそろえました。今回のseed 17／18／19では両方式とも最終的に11目標へ到達し、フィードバックによる次バッチの選択も記録しました。一般的な性能優位を示す結果とは扱いません。
+Stimulus adjustment uses 11 observed targets in Stream, placing operations that are not yet covered into the next batch. Fixed-distribution random methods can also generate the same fault and reset conditions. Cycle budgets for each method were aligned to smoke 384 and nightly 768×3 seed. For seeds 17, 18, and 19 in this instance, both methods ultimately reached 11 targets, and selections for the next batch via feedback were also recorded. These results do not establish a general performance advantage.
 
-幅変換はAXI4-Lite 64→32ビット・8バイト整列・単一操作の教材で、下位アクセスを独立に照合します。2アクセスの原子性やエラー時のロールバックは提供せず、既に完了した書込みとリセット後の再読出しを確認します。待ち0／2の各15目標と4種類の変異です。Arm AXI仕様を参照し、対応範囲・エラー集約等は教材の方針として定めました。
+Width conversion uses AXI4-Lite 64→32-bit, 8-byte aligned, single-operation instructional material, cross-checking lower accesses independently. It does not provide atomicity for two accesses or rollback on errors; it verifies already-completed writes and re-reads after reset. The zero- and two-wait configurations each have 15 goals and four mutation types. We referenced the Arm AXI specification and defined the supported subset, error aggregation, and other choices for this teaching example.
 
-アクセス保護はAPBのPPROTと設定ロックを使い、許可／拒否の応答、禁止読出しの0応答、拒否書込みの無副作用を照合します。待ち0／2の各14目標・4種類の変異です。OpenTitanのREGWENの一次資料を参考にした独自実装で、外部RTLの転載や上位要求元の認証を行った例ではありません。
+Access protection uses APB PPROT and configuration lock, cross-checking allowed/denied responses, zero responses for prohibited reads, and side-effect-free denied writes. Each of the 14 targets for wait 0/2 has 4 types of mutations. We wrote this implementation using OpenTitan's REGWEN primary documentation as a reference. It does not reproduce external RTL or authenticate an upstream requester.
 
-ECCメモリは既存の符号回路と独立した符号語集合を使い、読出し修復・巡回訂正・通知・通常書込み優先を照合します。深さ4／8の各11目標・4種類の変異です。単体のECC全数検査と区別し、特定のSRAMマクロ・単一ポート実装・MBIST・機能安全適合の評価ではありません。
+The ECC memory checks read repair, background scrubbing, notifications, and normal-write priority using the existing codec and an independently derived set of codewords. Depths 4 and 8 each have 11 goals and four mutation types. Distinguish from full single-unit ECC inspection; this is not an evaluation of a specific SRAM macro, single-port implementation, MBIST, or functional safety compliance.
 
-クロック・リセットは常時動作側と停止可能側の動作モデルで、排出・実クロックエッジ数・再開・非同期リセットのアサートとワーククロックによる同期解除を確認します。解除2／3段の各10目標・4種類の変異です。物理的なグリッチ・メタステーブル・STA・CDC/RDC・UPFの保証とは区別しています。
+Clock and reset use operating models for always-active and stoppable sides, confirming drain, actual clock edge count, resumption, asynchronous reset assertion, and deassertion synchronized by the work clock. Each of the 10 targets for 2/3-stage deassertion has 4 types of mutations. Distinguish from physical glitches, metastability, STA, CDC/RDC, and UPF guarantees.
 
-UVMは既存APBをSystemVerilogのagent・sequencer・driver・monitor・独立したスコアボード・adapter・RALで駆動します。frontdoorの戻りstatus、auto prediction、ハードウェアイベント後の明示的な予測、実読出しによるミラー照合、DUTとモデルの別々のリセットを扱います。待ち0／2の各9目標、3種類のRTL変異と誤った期待IDの診断を確認します。seed付きデータ列は独自の固定アルゴリズムで、SVの制約付きrandomizeは使いません。ネイティブcovergroup DBや本文のUART UVMの実装ではありません。
+UVM drives existing APB using SystemVerilog agents, sequencers, drivers, monitors, independent scoreboards, adapters, and RAL. Handles frontdoor return status, auto prediction, explicit prediction after hardware events, mirror matching via actual reads, and separate resets for the DUT and model. Both APB configurations (zero and two wait states) must meet nine goals each. The checks also cover three RTL mutations and a diagnostic using a wrong expected ID. Data sequences with seeds use their own fixed algorithm and do not use SV constrained randomize. This does not implement a native covergroup database or the UART UVM environment described in the main text.
 
-AccelleraのUVM 2020-3.2公式アーカイブは外部の一時ディレクトリへダウンロードし、SHA-256を固定しました。配布物は変更せず、LICENSE・NOTICE・DEVIATIONSを保持し、本リポジトリへは転載していません。実行時にはsrc全ファイルのハッシュを保存します。Verilator 5.052、UVM_NO_DPI構成で実行し、既知の2警告を明示、UVM_FATALを非ゼロ終了へ変換し、件数・native summary・VCDを照合します。
+Downloaded the official Accellera UVM 2020-3.2 archive to an external temporary directory and fixed the SHA-256. We used the distribution unchanged, retained its LICENSE, NOTICE, and DEVIATIONS files, and did not copy it into this repository. At execution time, hashes of all src files are saved. Run with Verilator 5.052 in UVM_NO_DPI configuration, explicitly acknowledge the two known warnings, convert UVM_FATAL to a non-zero exit, and cross-check the count, native summary, and VCD.
 
-Python 3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052で、全7例のsmoke／nightlyが成功しました。親JUnitは各7件の合否判定、子の合計は83／111件です。4回路・8構成の56／72件、縮小6件、刺激調整8／16件、UVM 13／17件を含みます。探索中の実行数は別記録です。追加セルフテスト40件もすべて成功し、各子マニフェストのソースハッシュが現行ソースと一致することを確認しました。既存190件と合わせたローカルセルフテストの計画は230件で、今回の実行は追加40件です。
+With Python 3.14.7, Icarus Verilog 14.0 development version, and Verilator 5.052, all 7 smoke/nightly cases succeeded. The parent JUnit has pass/fail judgments for 7 cases each, and the child total is 83/111 cases. This includes 56/72 cases across four circuits and eight configurations, six reduction cases, 8/16 stimulus-tuning cases, and 13/17 UVM cases. The number of executions during exploration is recorded separately. All 40 additional self-tests also succeeded, and it was confirmed that the source hashes of each child manifest match the current source. The plan for local self-tests combined with the existing 190 cases is 230 cases, and this execution adds 40 cases.
 
-共通シミュレーションの計画は22例・53構成、JUnit 373／479件です。README・共通手順・FAQ・UVM・ランダム・カバレッジ・継続リグレッション・ミューテーションの導線を更新しました。GitLabの登録・CI起動・CI設定変更は行っていません。既存GitLabの50ジョブ・JUnit 311／384件・ランナーのセルフテスト130件へ合算しません。
+The common simulation plan covers 22 examples and 53 configurations, with 373 smoke and 479 nightly JUnit cases. Updated the guidelines for README, common procedures, FAQ, UVM, randomization, coverage, continuous regression, and mutation. We did not register the examples in GitLab, start CI, or change its configuration. These results are counted separately from the existing 50 GitLab jobs, 311/384 JUnit cases, and 130 runner self-tests.
 
-## 全体レビュー：幅変換の判定・観測と停止処理（2026-10-27）
+## Overall review: width conversion judgment, observation, and stop processing (2026-10-27)
 
-全体の文書・実行例・共通判定・参照ツールを見直し、次の問題を再現して修正しました。製品への適用や全機能の正しさを保証するレビューではなく、本リポジトリの教材・説明・判定の整合性を確認したものです。
+We reviewed the documentation, runnable examples, shared checks, and reference tools across the repository and reproduced and fixed the following issues. The review checked consistency between the exercises, explanations, and acceptance criteria. It did not validate product applications or guarantee correctness of every function.
 
-- 幅変換のテストベンチは、読出しにB応答を返す誤実装でも終了コード0になりました。要求種別と応答チャネルを照合し、書込みにR応答を返す逆方向の誤りも検出するようにしました。
-- 上位半分だけに有効なWSTRBがあり、最初の下位応答後にリセットする正常操作を、期待メモリの更新誤りで失敗させていました。最初に実行する有効ストローブ側を期待メモリへ反映するようにしました。
-- AW/Wの先行順を入力の開始予定時刻からカバーしていました。実際のVALID/READYの成立エッジから計測し、Wを先に提示しても受付が後ならW先行へ加算しません。
-- リセット復帰のカバーを固定番地への読出しだけで記録していました。先行する途中リセットと、その領域の再読出しの成功を要求するようにしました。
-- 共通プロセス停止処理で`os.killpg()`がエラーになると、その例外で集計・JUnit保存前に中断しました。子プロセスへの停止を試み、最終待ちに上限を設け、停止失敗も実行エラーとして保存します。プロセスグループ全体の停止を確認できない場合を、成功や変異検出へ読み替えません。
+- The width conversion testbench returned exit code 0 even with an erroneous implementation that returns a B response for reads. The checker now matches the request type to the response channel. It also detects the reverse error of returning an R response for a write.
+- A bug in the expected-memory update made a valid operation fail when WSTRB enabled only the upper half and reset followed the first downstream response. Updated the expected memory to reflect the valid strobe side executed first.
+- Covered the AW/W precedence order starting from the planned input start time. Measurement uses the actual VALID/READY handshake edges. Presenting W first does not count as a W-first transfer if its acceptance occurs later.
+- The test used to credit reset recovery whenever it saw a read from a fixed address. Required success in re-reading the region after a preceding mid-operation reset.
+- When `os.killpg()` failed in the common process-termination code, the exception interrupted the run before aggregation and saving JUnit. Attempts to stop child processes, sets an upper limit on the final wait, and saves stop failures as execution errors. A run cannot count as a pass or a mutation detection if the harness could not confirm that the entire process group had terminated.
 
-リグレッションテストは幅変換4件、共通停止処理2件を追加しました。幅変換の確認は9件、IRQは14件となり、ローカル例234件・GitLab向け132件の計366件がすべて成功しました。スキップはありません。UVMを含む最新7例のsmoke／nightlyも成功し、親JUnit各7件・子83／111件、現行ソースのハッシュ一致を確認しました。既存のリグレッションJUnit計画や50個のGitLabジョブ数は変更していません。
+Added four width conversion cases and two common stop processing cases to regression testing. Width conversion checks total 9 cases, IRQs 14 cases, and all 366 cases (234 local examples and 132 GitLab examples) succeeded. There are no skips. Smoke and nightly tests for the latest 7 cases including UVM also succeeded, and hash consistency was confirmed for 7 parent JUnit cases and 83/111 child cases in the current source. The existing regression JUnit plan and its 50 GitLab jobs were unchanged.
 
-参照ツールは、同期基準`3faf239`の追跡済みtools・coverage・tests・generators・READMEを一時ディレクトリへ復元し、本リポジトリの写しを対応先へ重ねて89テストの成功を確認しました。元の上流チェックアウトや本リポジトリの参照コードには変更を加えていません。この確認は参照ツールの単体テストであり、上流シミュレータ全スイートの再実行ではありません。
+The reference tool restored the tracked tools, coverage, tests, generators, and README for synchronous reference `3faf239` to a temporary directory, overlaid the copy of this repository onto the target, and confirmed the success of 89 tests. No changes were made to the original upstream checkout or the reference code in this repository. This verification is a unit test of the reference tool, not a re-execution of the full upstream simulator suite.
 
-examplesとtoolsのPython 121ファイルの構文、要求カタログのJSON、文書81件のローカルリンク673件、差分の空白を確認しました。README・実行手順・継続リグレッションの現在のテスト件数を更新し、以前のGitLab上の実行記録は当時の版として保持しています。GitLabへの登録・push・CI起動は行っていません。今回の動作変更は検証・実行管理側で、教材RTLの機能は変更していません。
+Checked the syntax of 121 Python files in examples and tools, the JSON of the requirement catalog, 673 local links across 81 documents, and whitespace in diffs. We updated the current test counts in the README, execution instructions, and continuous regression guide. The earlier GitLab run records retain the counts for the versions tested at the time. We did not register the examples in GitLab, push to GitLab, or start CI. The behavioral changes this time are on the verification and execution management side; the functional RTL of the instructional material was not changed.
 
-## UVMランダム化・仕様生成・反例再現・結合検証の7例（2026-10-27）
+## Seven examples covering UVM randomization, specification-based generation, counterexample replay, and integration testing (2026-10-27)
 
-`examples/local-uvm-random/`、`local-register-spec/`、`local-formal-replay/`、`local-priority-irq/`、`local-descriptor-dma/`、`local-credit-link/`、`local-cache-dma/`と集約ランナー`local-soc-regression/`を追加しました。教材のRTL・テストベンチ・参照モデル・生成器は本リポジトリで作成しています。既存APB・UVM agent／scoreboard、DMAコア、AXI RAM、FIFOペアとフォーマルハーネス、共通ランナー・証跡補助を再利用しています。外部RTLや検証IPの転載はありません。
+Added `examples/local-uvm-random/`, `local-register-spec/`, `local-formal-replay/`, `local-priority-irq/`, `local-descriptor-dma/`, `local-credit-link/`, `local-cache-dma/`, and the aggregate runner `local-soc-regression/`. The instructional RTL, testbench, reference model, and generator are created in this repository. We reused the existing APB implementation and UVM agent/scoreboard, DMA core, AXI RAM, FIFO pair and formal harness, common runners, and evidence utilities. No external RTL or verification IP was reproduced.
 
-UVM例では実際のSV制約付きランダム化とネイティブcovergroupを実行します。各待ち構成・各通常実行で24 binを要求し、独立したスコアボード、合法性、同一seedの再現、充足不能な制約と収集無効化、3種類のRTL変異を確認します。固定境界操作も含むため、ランダム方式の収束性能を評価した結果ではありません。Accellera UVM 2020-3.2は既存の固定アーカイブを外部一時ディレクトリへ展開したものを使い、変更・転載せずsrcのハッシュを保存します。
+The UVM examples execute actual SV constraint-based randomization and native covergroup. Each wait configuration and each normal run requests 24 bins, and checks independent scoreboard, legality, reproducibility with the same seed, unsatisfiable constraints with collection disabled, and three types of RTL mutations. Because it includes fixed-boundary operations, it is not a result of evaluating the convergence performance of the random approach. We used the existing pinned Accellera UVM 2020-3.2 archive, unpacked into a temporary directory outside the repository. We retained the src hash without modifying or redistributing the archive contents here.
 
-レジスタ生成は実SystemRDLコンパイラー1.30.1と依存パッケージを固定し、RTL・Cヘッダー・UVM RAL・メタデータを生成します。手書きの独立契約で全ビューに共通する誤りを検出し、RTLの実行、C11のコンパイルと定数照合、UVM参照実装のRALの属性照合を行います。生成RALからRTLへのフロントドアアクセスは実装していません。反例再現は既存FIFOの4種類の変異×深さ2／4で新しいwitnessを生成し、トップ入力だけで同じ違反を再現して正常RTLの合格も確認します。内部状態の強制や、証明範囲の拡大は行いません。
+Register generation fixes the actual SystemRDL compiler 1.30.1 and its dependency packages, and generates RTL, C header, UVM RAL, and metadata. Handwritten independent contracts detect errors common to all views, performing RTL execution, C11 compilation and constant matching, and UVM reference implementation RAL attribute matching. Front-door access from the generated RAL to the RTL is not implemented. The counterexample-replay example generates new witnesses for four mutations of the existing FIFO at depths 2 and 4. It reproduces the same violation using only top-level inputs and checks that the unmodified RTL passes. We did not force internal state or extend the proof scope.
 
-4回路はそれぞれ2構成です。優先順位付き割り込みはclaim／completeとイベントの競合、リング式DMAは記述子取得・コピー・エラー・中断・IRQ、クレジット通信は2チャネルの受付・送信・返却・保持、小規模キャッシュは1ワードのラインと部分書込み・保守操作・DMAの可視性を検査します。キャッシュ例は直列要求のモデルで、実CPU・OSやハードウェアコヒーレンシの検証ではありません。各回路4種類の変異を確認し、故障注入以外の診断と区別しています。
+Each of the four circuits has two configurations. The priority interrupt example checks claim/complete operations coinciding with events. The ring DMA checks descriptor fetches, copies, errors, aborts, and IRQ. The credit-based link checks acceptance, transmission, credit return, and stalls on two channels. The small cache checks one-word lines, partial writes, maintenance operations, and DMA visibility. The cache example uses a serial request model and does not verify actual CPUs, OS, or hardware coherence. Each circuit was tested against four mutation types. Diagnostics unrelated to fault injection are recorded separately.
 
-Python 3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052、固定版SystemRDL・SBY・YoWASP・Z3で、7例のsmoke／nightlyが成功しました。親JUnitは各7件、直下の子は113／137件です。内訳は4回路56／72件、UVM17／21件、生成16／20件、反例再現24件です。反例生成の入れ子BMC 8件を二重計上しません。新しいセルフテスト36件もすべて成功しました。既存234件を加えたローカル確認の計画は270件で、今回の実行は新規36件です。
+With Python 3.14.7, Icarus Verilog 14.0 development version, Verilator 5.052, and fixed versions of SystemRDL, SBY, YoWASP, and Z3, the 7 smoke/nightly cases succeeded. The parent JUnit has 7 cases each, and the direct child cases have 113/137 cases. The four circuits account for 56 smoke and 72 nightly checks, UVM for 17 and 21, and generation for 16 and 20. Counterexample replay adds 24 to each. The 8 nested BMC cases for counterexample generation are not double-counted. All 36 new self-tests also succeeded. The plan for local verification, including the existing 234 cases, totals 270 cases, and this execution covers 36 new cases.
 
-共通シミュレーションの計画は26例・61構成、JUnit429／551件です。一次資料はVerilator、Accellera SystemRDL、SystemRDL Compiler、YosysHQ、OpenTitan、RISC-V PLICの公式資料を参照し、各READMEへ対象範囲と出典を記載しました。GitLabの登録・push・CI起動・CI設定変更は行っていません。既存GitLabの50ジョブ・JUnit311／384件・ランナーのセルフテスト132件へ合算しません。
+The common simulation plan covers 26 examples, 61 configurations, and 429/551 JUnit cases. Each README identifies its scope and primary sources, including official documentation for Verilator, Accellera SystemRDL, SystemRDL Compiler, YosysHQ, OpenTitan, and the RISC-V PLIC. We did not register the examples in GitLab, push to GitLab, start CI, or change the CI configuration. These results are counted separately from the existing 50 GitLab jobs, 311/384 JUnit cases, and 132 runner self-tests.
 
-最終確認では、SystemRDL生成器が未対応の階層や追加属性を読み飛ばさず拒否することも確認しました。修正後に生成例のsmoke／nightlyと確認5件、空白調整後に4回路のsmoke／nightlyを再実行し、該当する現行ソースのハッシュ一致を確認しています。UVM・反例再現と集約の保存済みハッシュも現行版と一致しました。examples・toolsのPython138ファイルの構文、JSON41件、文書91件のローカルファイル参照754件、追加・変更ファイルの空白を確認しました。
+In the final confirmation, also verified that the SystemRDL generator does not skip but rejects unsupported hierarchies and additional attributes. After the fix, we reran smoke and nightly for the generation example and five additional checks. After the whitespace adjustment, we reran smoke and nightly on the four circuits and verified that the relevant source hashes matched the current files. The saved hashes for UVM, counterexample reproduction, and aggregation also matched the current version. We checked the syntax of 138 Python files in examples and tools, 41 JSON files, 754 local file references in 91 documents, and whitespace in added or modified files.
 
-## ドキュメントの図表整備（2026-10-27）
+## Documentation figure/chart organization (2026-10-27)
 
-README、手法11資料、用語集・FAQ、適用範囲・サインオフの雛形、ケーススタディの一部、実行例と共通手順、ツール案内の計74文書を更新しました。Mermaid図74件と表47件を追加し、文字だけの構成図やAHBのタイミング表も置き換えています。図表は本リポジトリの本文・実装・確認記録を基に作成し、外部資料の図表は転載していません。
+We updated 74 documents, including the README, 11 method guides, the glossary and FAQ, scope and sign-off templates, parts of the case study, example and common procedures, and tool guides. Added 74 Mermaid diagrams and 47 tables, and replaced structure diagrams consisting only of text and AHB timing tables. The figures and tables were prepared from this repository's text, implementation, and verification records. None were reproduced from external sources.
 
-図ではデータ経路と期待値の経路、サンプリングと状態更新、IRQ通知とclaim、キャッシュ保守前後の可視性、証明・BMC・到達性、集約側の合否判定と子リグレッションの関係を分けました。ケーススタディの数値は当時の版の要約と明記し、概念図の省略や各教材の制約は注記しています。
+The diagrams distinguish the data and reference paths, sampling and state updates, IRQ notification and claim, visibility before and after cache maintenance, proofs versus BMC and cover, and parent verdicts versus the child regressions they aggregate. We marked the case-study figures as a summary of the revision examined at the time, and annotated simplifications in the diagrams and limitations of the individual examples.
 
-文書91件すべてに図または表があります。Mermaid 11.17.2で全95図の構文、Markdownの全212表の列数、ローカルリンク782件・見出し参照98件、コードフェンスと空白を確認しました。変更した文書の実行コード・コマンド113ブロックは追記前と同一であることを照合しています。今回の確認は図表・文書構造の検査です。
+All 91 documents have diagrams or tables. Checked syntax for all 95 diagrams in Mermaid 11.17.2, column counts for all 212 tables in Markdown, 782 local links, 98 heading references, code fences, and whitespace. We checked that the 113 executable code and command blocks in the edited documents were identical to those before the additions. This check covered figures, tables, and document structure.
 
-## 全体レビュー：SystemRDLのイベント仕様・RAL属性・リグレッション集約（2026-10-27）
+## Overall review: SystemRDL event specifications, RAL attributes, and regression aggregation (2026-10-27)
 
-文書、図表、実行例、判定・集約処理を見直し、次を修正しました。
+We reviewed the documents, figures and tables, examples, and verdict and aggregation logic, then made the following corrections.
 
-- SystemRDLのPENDINGは、原本に保持方式・競合優先順位の指定がなく、生成RTLだけがイベント保持・イベント優先になっていました。原本へ`stickybit; precedence=hw;`を明示し、対応しない方針や省略した定義を生成器で拒否します。SystemRDL 2.0の9.9.1・9.10節と実コンパイラーの解釈を確認し、独立契約にも更新方式・優先順位を加えました。
-- 生成RALがハードウェア更新可能なPENDINGまで非volatileにしていました。コンパイラーのアクセス属性からvolatileを生成し、UVM参照実装のオブジェクトで照合します。volatile属性だけを破損するネガティブテストを追加しました。生成RALは引き続き構造・属性の照合で、生成RTLへのフロントドアアクセスはありません。
-- 4つの集約ランナーで、一覧の結果数が予定数と一致すれば、同じIDの重複結果でも成功できました。修正前の受理を再現し、空でない一意のID、結果の要素型と合否を確認するよう修正しました。保存済みの実際の子結果21件も新しい判定で受理することを確認しました。
-- 小規模キャッシュの説明で、キャッシュラインを「ワードライン」と呼んでいました。「1ワードを1ラインとする1／2ライン構成」へ訂正しました。実行手順と集計の件数も更新しました。
+- SystemRDL PENDING had no specification for retention method or conflict priority in the original, so only the generated RTL had event retention and event priority. Explicitly specify `stickybit; precedence=hw;` in the original, and reject undefined or omitted definitions in the generator. We checked Sections 9.9.1 and 9.10 of SystemRDL 2.0 and how the compiler interprets them, then added the update rules and their priority to the independent contract.
+- The generated RAL had PENDING, which is hardware-updatable, set to non-volatile. Generate volatile from the compiler's access attributes and cross-check with the UVM reference implementation objects. Added a negative test that corrupts only the volatile attribute. The generated RAL continues to be verified by structural and attribute matching, with no front-door access to the generated RTL.
+- With four aggregate runners, duplicate results with the same ID were accepted as successful if the number of listed results matched the expected count. We reproduced the pre-fix acceptance and modified the process to verify non-empty unique IDs, result element types, and pass/fail status. We confirmed that the 21 previously saved actual child results are also accepted with the new judgment.
+- In the description of the small cache, cache lines were referred to as "word lines." Corrected to "a 1/2 line configuration where 1 word constitutes 1 line." We also updated the run instructions and aggregate counts.
 
-リグレッション確認はSystemRDL1件・4集約ランナー各1件の計5件を追加し、ローカル275件・GitLab向け132件の計407テストが成功しました。原本を最終化した後のSystemRDL確認6件も再実行しています。7例のsmoke／nightlyは親各7件の合否判定、子114／138件が成功しました。SystemRDL例のvolatile診断追加で子は17／21件となり、他のリグレッション計画は維持しています。原本の最終化後には生成例の両プロファイルを再実行し、対応する現行ソースのハッシュも確認しました。
+Regression verification added 1 SystemRDL item and 1 item each for the 4 aggregate runners, totaling 5 items; 407 tests in total (275 local and 132 for GitLab) succeeded. We also reran the six SystemRDL checks after finalizing the source specification. The seven examples passed seven parent checks in both smoke and nightly, plus 114 child checks in smoke and 138 in nightly. With the addition of volatile diagnostics to the SystemRDL examples, the child count became 17/21, and other regression plans are maintained. After finalizing the original, both profiles of the generated examples were re-executed, and the hashes of the corresponding current source were also verified.
 
-Python138ファイル・JSON41件・YAML12件、Mermaid95図・Markdown212表、文書のローカルリンク782件・見出し参照98件、差分の空白を確認しました。過去の確認結果・件数は当時の版の記録として保持しています。GitLabの登録・CI起動は行っていません。
+We checked 138 Python files, 41 JSON files, 12 YAML files, 95 Mermaid diagrams, 212 Markdown tables, 782 local document links, 98 heading references, and whitespace in the diff. Earlier verification results and case counts are preserved as records of their respective revisions. We did not register the examples in GitLab or start CI.
 
-## RALとRTLの接続・AXI応答順序・DMA所有権・Stream DMA・CRC・カウンター・MBIST（2026-10-27）
+## RAL and RTL connections, AXI response order, DMA ownership, Stream DMA, CRC, counters, MBIST (2026-10-27)
 
-`examples/local-generated-ral/`、`local-axi-reorder/`、`local-dma-ownership/`、`local-stream-dma/`、`local-packet-crc/`、`local-counter-snapshot/`、`local-mbist/`と集約ランナー`local-extension-regression/`を追加しました。新規RTL・テストベンチ・独立モデル・教材の図表は本リポジトリで作成しています。既存のSystemRDL原本・生成器・独立契約、UVM agent・adapter・monitor、AXI4 RAM、リング制御・DMAコア、Stream FIFOと共通ランナーを再利用しました。外部IPや検証コードは転載していません。
+Added `examples/local-generated-ral/`, `local-axi-reorder/`, `local-dma-ownership/`, `local-stream-dma/`, `local-packet-crc/`, `local-counter-snapshot/`, `local-mbist/`, and the aggregate runner `local-extension-regression/`. New RTL, testbenches, independent models, and textbook figures were created in this repository. Existing SystemRDL originals, generators, independent contracts, UVM agents, adapters, monitors, AXI4 RAM, ring control and DMA cores, Stream FIFOs, and common runners were reused. We did not reproduce external IP or verification code.
 
-生成RALは実APBへフロントドアアクセスで接続し、独立したスコアボード、UVM_CHECK、W1Cとイベント後の仕様値予測、DUTとモデルの別々のリセットを確認します。各待ち構成の通常実行で9目標、RTL3変異と誤ったミラー値の診断1件です。PENDINGはvolatileのまま使い、既知のミラー警告3件とDPIなしの2警告だけを許可します。Accellera UVMは既存の固定版を外部へ展開したものを変更せず使い、src全ファイルのハッシュを保存しています。
+The generated RAL uses frontdoor access to the actual APB. The tests check an independent scoreboard, UVM_CHECK, prediction of the specified values after W1C writes and events, and separate resets for the DUT and the model. For each wait configuration, the normal run has nine goals. The checks include three RTL mutations and one diagnostic that supplies an incorrect mirror value. PENDING remains volatile. The only permitted warnings are three known mirror warnings and two associated with running without DPI. Accellera UVM is used without modification, as it is an existing fixed version expanded externally, and hashes of all src files are saved.
 
-AXI4応答順序は共有RAMへ各方向2／4トランザクションのバッファを追加し、ID内の順序、ID間の入替え、保持を各10目標で確認します。release_enableは教材のスケジューリング入力で、選択済みVALIDを撤回しません。Rはバースト単位で処理し、インターリーブや任意のAXI属性を扱うモデルではありません。
+AXI4 response order is verified by adding buffers for 2 or 4 transactions per direction to shared RAM, checking order within IDs, swapping between IDs, and holding, with 10 targets each. release_enable is a scheduling input in the teaching material and does not retract the selected VALID. The model processes R responses one burst at a time. It does not support interleaving or arbitrary AXI attributes.
 
-DMA所有権は内部記述子RAMの公開・処理・完了返却・回収と、処理中追加・周回・IRQを、実際の既存DMAコピーと併せて各11目標で確認します。共有DRAM上のCPUキャッシュ・バリアや動的tailを実装したものではありません。Stream DMAは既存RAM・FIFOへつなぎ、0〜32バイトの一方向転送、KEEP・LAST、エラー位置に応じた残存範囲を各12目標で確認します。メモリ側は単一ビート・未完了1件という限定です。
+For DMA ownership, each configuration checks 11 goals alongside actual copies by the existing DMA. They cover publishing, processing, completing, and reclaiming descriptors in the internal RAM, adding descriptors during processing, ring wraparound, and IRQ. The example does not implement CPU cache handling or barriers for shared DRAM, or a dynamic tail pointer. The stream DMA connects to the existing RAM and FIFO. Each configuration has 12 goals covering one-way transfers of 0–32 bytes, KEEP and LAST, and the data left after an error at each position. The memory side is limited to a single beat and one incomplete transaction.
 
-CRCはpoly 0x07、初期値0／0xFF、反転・最終XORなしの8ビットエンジンです。Pythonのメッセージ全体の多項式除算と既知ベクトル、受信CRCの比較、境界・初期化・保持を各8目標で確認します。CRCは別フィールドの出力で、ペイロードへ直列挿入する回路ではありません。64ビットカウンターは32ビットAPBのスナップショット、分割書込みの一括反映、桁上がり、比較とW1Cの競合を各10目標で検査する教材独自の仕様です。
+CRC is an 8-bit engine with polynomial 0x07, initial values of 0 or 0xFF, and no inversion or final XOR. Polynomial division of the entire Python message, known vectors, comparison with received CRC, boundaries, initialization, and retention are verified with 8 targets each. The CRC is a separate output field. This circuit does not serialize it into the payload. The 64-bit counter uses a custom specification. Each configuration has 10 goals covering snapshots over 32-bit APB, atomic application of split writes, carries, and simultaneous compare and W1C events.
 
-MBISTは8／16個のビットセルでMarch C−の10N操作、最初の失敗位置、固着・遷移・別名化・特定の反転結合モデル、待ち・途中リセットを各9目標で検査します。Pythonの予定操作・独立セルモデルと、SVの実操作・故障モデルを照合します。実SRAM、ワード指向化、製造故障全体の網羅、ATPGや機能安全認証の評価は行っていません。
+For 8- and 16-bit-cell configurations, the MBIST example uses nine goals each to check the 10N operations of March C−, the first failing location, stuck-at, transition, aliasing, and a specified inversion-coupling fault model, as well as stalls and reset during a test. Cross-check Python's planned operations and independent cell models against SV's actual operations and fault models. The example does not evaluate physical SRAMs, word-oriented tests, coverage of all manufacturing faults, ATPG, or functional safety certification.
 
-Python 3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052、SystemRDL Compiler 1.30.1、UVM 2020-3.2で、全7例のsmoke／nightlyが成功しました。親各7件の合否判定、子99／127件（6回路12構成84／108件＋生成RAL15／19件）で、各構成の変異と通常実行のカバレッジ目標を別判定しています。新規セルフテスト36件もすべて成功しました。既存407件は今回再実行した本数へ加算せず、確認計画は全443件（ローカル311＋GitLab向け132）です。実行時マニフェストのソースと、外部UVM srcのハッシュ一致を確認しました。
+With Python 3.14.7, Icarus Verilog 14.0 development version, Verilator 5.052, SystemRDL Compiler 1.30.1, and UVM 2020-3.2, all 7 smoke/nightly tests succeeded. Each parent reports seven verdicts. The children report 99/127 cases: 84/108 from 12 configurations of six circuits plus 15/19 from the generated RAL. Each configuration reports mutation detections separately from normal-run coverage goals. All 36 new self-tests also succeeded. The existing 407 tests are not added to the count of tests re-executed this time; the verification plan covers a total of 443 tests (311 local + 132 for GitLab). Confirmed that the hash of the source in the execution manifest matches the hash of the external UVM src.
 
-共通シミュレーションの計画は32例・73構成、JUnit513／659件です。README、各手順と既存例、FAQ、UVM・継続リグレッション・クロス・検証領域の案内を更新しました。Arm AXI、AMD Stream、CRC RevEng、Microchip March C−の一次資料を参照し、教材の選択方針と対応範囲を明記しています。GitLabへの登録・CI起動・CI設定変更は行っていません。
+The common simulation plan covers 32 examples, 73 configurations, and 513/659 JUnit cases. Updated the README, each procedure and existing examples, FAQ, and guidance on UVM, continuous regression, cross-verification areas. Referenced primary sources for Arm AXI, AMD Stream, CRC RevEng, and Microchip March C−, and clearly specified the selection policy and scope of correspondence for the instructional materials. We did not register the examples in GitLab, start CI, or change the CI configuration.
 
-最終確認ではPython154ファイル・JSON47件、文書99件のMermaid103図・Markdown220表、ローカルリンク833件・見出し参照98件、追加・変更ファイルの空白を確認しました。各実行のVCDと生成物ハッシュも照合しています。
+The final checks covered 154 Python files and 47 JSON files, 103 Mermaid diagrams and 220 Markdown tables across 99 documents, 833 local links, 98 heading references, and whitespace in added or modified files. Also cross-check the VCD and generated artifact hashes for each execution.
 
-## 追加7例のレビュー修正（2026-10-28）
+## Review corrections for 7 additional examples (2026-10-28)
 
-追加したRTL・テストベンチ・独立モデル・集約・説明を見直し、次を修正しました。
+We reviewed the new RTL, testbenches, independent models, aggregation, and documentation and made the following corrections.
 
-- DMA所有権の内部記述子読出しと外部データ読出しを、番地だけで振り分けていました。転送元を6144番地からにすると完了しないことを再現し、記述子用ID=0とコピー用ID=1も含めて判定するよう修正しました。深さ2／4の固定ケースとセルフテストへ追加しています。
-- 同例の初期メモリは256バイト周期で、コピー元と先が最初から同じデータになる場合がありました。上位アドレスも初期値へ混ぜ、コピーによって最終メモリが変わることを確認しました。返却数は8ビットで256で折り返す点も明記しました。
-- AXI応答順序の符号付き通し番号を桁あふれ直前にすると、同一IDのRデータ順序が崩れることを再現しました。未返却バッファ内の相対順位に変更し、返却時に順位を詰めるため、通し番号の桁あふれは発生しません。リセットを挟まない連続バッチのスロット再利用試験も追加しました。
-- Stream DMAのAW番地チェッカーがWの受理数を使っており、合法なW先行で誤って失敗しました。AW専用のカウンターへ修正し、1ビートのテスト用バッファでW先行を発生させる固定・ランダム試験を追加しました。各構成の目標は12から13へ更新しています。
-- 同例ではB応答を待たずに完了する不良RTLが正常扱いになることを再現しました。終了時のAR・R・AW・W・BおよびStream入出力の件数を照合し、不良RTLを拒否するセルフテストを追加しました。
-- カウンターの上位値が変わるだけで桁上がり目標を加算しており、停止中のLOADでも目標へ到達できました。有効な加算による実際の桁上がり・全体折り返しだけを数え、LOADによる変化では加算しない確認を追加しました。
+- In the DMA ownership example, the address alone determined whether a read went to internal descriptor memory or external data memory. We reproduced the failure to complete when a transfer started at source address 6144. We fixed the routing decision to use the ID as well: ID=0 for descriptors and ID=1 for copy data. Added to fixed-depth cases of depth 2 and 4, and to self-tests.
+- In this example, the initial memory pattern repeated every 256 bytes, so the source and destination could already contain identical data. We incorporated upper address bits into the initial values and verified that the copy changed the final memory contents. Also specified that the return count is 8-bit and wraps around at 256.
+- Reproduced the issue where the R-data order for the same ID is disrupted when the signed sequence number of the AXI response order overflows just before the overflow point. The fix tracks relative rank among outstanding buffer entries and closes the gap whenever an entry is returned. This avoids sequence-number overflow. Added a slot reuse test for continuous batches without reset.
+- The Stream DMA AW address checker used the W acceptance count, causing a false failure with valid W-first behavior. Modified to an AW-only counter and added fixed and random tests that generate W-first behavior with a 1-beat test buffer. The number of goals increased from 12 to 13 per configuration.
+- Reproduced a case where a defective RTL that completes without waiting for a B response is treated as normal. Added a self-test that cross-checks the counts of AR, R, AW, W, and B at the end, as well as Stream input/output, to reject defective RTL.
+- Only the upper value of the counter changed, and the carry target was incremented, allowing the target to be reached even during a stopped LOAD. Added checks that count only a carry or full-width wrap caused by an enabled addition. A change caused by LOAD does not increment the count.
 
-AW／Wの独立性と同一IDの応答順序は、[Arm AXI仕様](https://documentation-service.arm.com/static/602a9df190ee6824a1e02b98)のA3.3・A6章を参照しました。各READMEと共通手順、ルートREADME、継続リグレッションの件数・確認範囲も更新しています。
+Referenced [Arm AXI specification](https://documentation-service.arm.com/static/602a9df190ee6824a1e02b98) sections A3.3 and A6 for AW/W independence and response ordering for the same ID. Updated counts and verification scopes for each README, common procedures, root README, and continuous regression.
 
-追加7例の確認は5件増えて41件です。既存例を含む67スイート・全448件（ローカル316＋GitLab向け132）が成功しました。全7例のsmoke／nightlyも再実行し、親各7件の合否判定、子99／127件が成功しました。通常実行のカバレッジとネガティブテストの判定は分けたまま、実行したソース、生成物、外部UVM srcのハッシュを照合しています。
+The count of added 7 examples increased by 5 to 41. All 67 suites including existing examples, totaling 448 cases (316 local + 132 for GitLab), passed. We also reran smoke and nightly for all seven examples. Both parent runs passed seven checks, and the children passed 99 smoke and 127 nightly cases. Kept coverage for normal runs and negative test judgments separate, and cross-checked hashes of executed sources, artifacts, and external UVM src.
 
-Python154ファイル・JSON48件（examples内47件とtools内1件）・YAML12件、文書99件のMermaid103図・Markdown220表、ローカルリンク833件・見出し参照98件、差分の空白を確認しました。GitLabへの登録・CI起動・CI設定変更は行っていません。上の追加時点の記録は当時の版の結果として保持しています。
+We checked 154 Python files, 48 JSON files (47 in examples and one in tools), and 12 YAML files. Across 99 documents we checked 103 Mermaid diagrams, 220 Markdown tables, 833 local links, and 98 heading references. We also checked whitespace in the diff. We did not register the examples in GitLab, start CI, or change the CI configuration. The figures recorded above when the example was introduced are retained as results for that revision.
 
-## 追加7例と集約手順への図表追加（2026-10-28）
+## Figures and tables added to seven examples and the aggregation procedure (2026-10-28)
 
-生成RAL・AXI応答順序・DMA所有権・Stream DMA・CRC・カウンター・MBISTの7例と集約手順、計8件のREADMEへ、Mermaid図8点・補足表8点を追加しました。既存の構成図に加え、PENDINGの予測と実読出し、ID別の具体的な返却順、IRQ ACKと回収、5バイト転送とW先行、CRCのバイト順と結果保持、桁上がり前後のスナップショット、故障検出後の全操作継続、親の集約判定と証跡の見方を説明しています。
+We added eight Mermaid diagrams and eight supplementary tables to eight READMEs: the seven examples for generated RAL, AXI response ordering, DMA ownership, stream DMA, CRC, counters, and MBIST, plus the aggregate procedure. Alongside the existing architecture diagrams, the new material explains predicted and observed PENDING reads, concrete response order by ID, IRQ acknowledgment and reclamation, five-byte transfers and W-first handshakes, CRC byte order and held results, snapshots across a carry, continuing all operations after fault detection, and how to read parent verdicts and evidence.
 
-新しい8図をSVG・PNGへ描画し、日本語ラベルと配置を確認しました。Mermaid 11.17.2で文書全99件・図111点の構文、Markdown全228表の列数、ローカルリンク833件・見出し参照98件、コードフェンスと差分の空白を確認しています。既存の図と実行コマンド、文書以外の管理対象342ファイルは追記前と一致しています。AXIの返却順とCRCの数値例は既存の独立Pythonモデルでも照合しました。今回の確認範囲は図表と文書構造です。
+The new eight diagrams were drawn in SVG and PNG, and Japanese labels and placement were confirmed. With Mermaid 11.17.2, I am checking the syntax of all 99 document items and 111 diagrams, the number of columns in all 228 Markdown tables, 833 local links and 98 heading references, and whitespace in code fences and diffs. The existing diagrams, execution commands, and 342 tracked files outside the documentation matched their contents before the additions. We also checked the AXI response order and numerical CRC examples against the existing independent Python models. The scope of this review is the figures and document structure.
 
-## 検証領域を補う6例（2026-10-28）
+## Six examples (2026-10-28) supplementing the verification coverage
 
-`examples/local-secure-lifecycle/`、`local-performance-monitor/`、`local-cdc-handshake/`、`local-jtag-tap/`、`local-address-map/`、`local-lockstep-monitor/`と集約ランナー`local-gap-regression/`を追加しました。教材のRTL・テストベンチ・独立モデル・図表は本リポジトリで作成しています。既存の共通ランナー、証跡補助、Icarus実行の流れを再利用し、外部RTLや検証IPは転載していません。
+Added `examples/local-secure-lifecycle/`, `local-performance-monitor/`, `local-cdc-handshake/`, `local-jtag-tap/`, `local-address-map/`, `local-lockstep-monitor/`, and the aggregate runner `local-gap-regression/`. The RTL, testbenches, standalone models, and figures in the instructional materials were created in this repository. We reused the existing common runner, evidence utilities, and Icarus execution flow. We did not reproduce external RTL or verification IP.
 
-6例は、検証領域の点検で挙がった次の範囲をデジタル動作の教材として補います。
+The six examples supplement the following areas identified in the verification coverage inspection as instructional materials for digital behavior.
 
-- セキュリティ・ライフサイクル：セキュア／非セキュア属性、ロック、デバッグ鍵の試行制限、タンパー時の鍵消去、W1CのIRQ。鍵は確認用にセキュア読出しを許す教材で、実製品の鍵管理ではない。
-- 性能モニター：タグ付き要求のアウトスタンディング数、完了数、レイテンシ最大値、測定区間の完了数・経過サイクル、不正応答。8ビットの最大値とシミュレーションサイクルに限定。
-- CDCハンドシェイク：複数ビットの4相req/ack、toggleによるパルス同期、非同期アサート・同期デアサートのリセット。2／3段の同期と3種類のクロック比、ジッターを扱う。メタスタビリティの物理特性は扱わない。
-- JTAG TAP：16状態のTAP、IR/DR、IDCODE、BYPASS、SAMPLE/PRELOAD、EXTEST、8ビット境界走査。IEEE 1149.1の全命令・全必須動作の適合証明ではない。
-- アドレスマップ：RAM・タイマー・GPIOのデコード、別名、未割当アクセス、バイトストローブ、2ビットのIRQ集約とW1C。単純なゼロ待ちバスで、実APBや実SoCのアドレス変換ではない。
-- ロックステップ監視：2コアの比較、1ビット故障注入、安全状態、復帰時の再同期、不正命令。実CPUのロックステップや安全認証ではない。
+- Security lifecycle: secure/insecure attributes, locking, debug key attempt limits, key erasure on tamper, and W1C IRQs. This example permits secure reads of the key for checking. Its key-handling rules are specific to the teaching design.
+- Performance monitor: outstanding transaction count of tagged requests, completion count, maximum latency, completion count and elapsed cycles in the measurement interval, and error responses. Limited to 8-bit maximum values and simulation cycles.
+- CDC handshake: 4-phase req/ack for multi-bit signals, pulse synchronization via toggle, and asynchronous assertion and synchronous deassertion of reset. Handles 2/3-stage synchronization, three types of clock ratios, and jitter. Does not address the physical characteristics of metastability.
+- JTAG TAP: 16-state TAP, IR/DR, IDCODE, BYPASS, SAMPLE/PRELOAD, EXTEST, and 8-bit boundary scanning. This does not establish conformance with every IEEE 1149.1 instruction and mandatory behavior.
+- Address map: decoding of RAM, timer, and GPIO, aliases, unassigned accesses, byte strobes, 2-bit IRQ aggregation, and W1C. Simple zero-wait bus, not address translation of a real APB or real SoC.
+- Lockstep monitoring: two-core comparison, 1-bit fault injection, safe state, resynchronization upon recovery, illegal instructions. The example does not demonstrate lockstep operation on a physical CPU or establish safety certification.
 
-各例は2構成・4種類の変異を持ち、通常実行のカバレッジ目標はセキュリティ15、性能13、CDC14、JTAG12、アドレスマップ13、ロックステップ12です。固定シナリオとランダム刺激を別に用意し、ネガティブテストの観測を通常実行のカバレッジへ加算しません。PythonはRTLのビット割当やシフトレジスタを写さず、レジスタ・要求・応答・状態遷移を別に保持します。
+Each example has two configurations and four mutation types. The normal-run coverage goals number 15 for security, 13 for performance, 14 for CDC, 12 for JTAG, 13 for the address map, and 12 for lockstep. Fixed scenarios and random stimuli are prepared separately, and negative test observations are not added to the normal run coverage. Python does not replicate RTL bit assignments or shift registers; it separately maintains registers, requests, responses, and state transitions.
 
-2026-10-28にPython 3.14.7、Icarus Verilog 14.0開発版で、6例のsmoke／nightlyが成功しました。親JUnitは各6件、子はsmoke 84件／nightly 108件です。6例のセルフテストは33件（セキュリティ5、性能5、CDC6、JTAG6、アドレスマップ6、ロックステップ5）で、集約ランナーの4件を加えると37件です。既存の316件へ37件を加えたローカル確認の計画は353件、GitLab向け132件を含む全体は485件です。今回実行した確認は新規37件で、既存316件は再実行していません。既存例の実行結果を新規例へ流用していません。
+On 2026-10-28, with Python 3.14.7 and Icarus Verilog 14.0 development version, 6 examples of smoke/nightly succeeded. The parent JUnit has 6 items each; the children have 84 smoke items and 108 nightly items. The six self-tests total 33 items (5 security, 5 performance, 6 CDC, 6 JTAG, 6 address map, 5 lockstep); adding the 4 items from the aggregate runner yields 37 items. The local verification plan, which adds 37 items to the existing 316 items, totals 353 items; the overall total, including 132 items for GitLab, is 485 items. We ran the 37 new checks. We did not rerun the 316 existing checks on this occasion. The execution results of the existing examples were not reused for the new examples.
 
-README、共通手順、検証領域の点検へ、各例の対象範囲・一次資料・実行コマンド・限界を追記しました。GitLabの登録・CI設定変更・CI起動は行っていません。
+The README, common procedures, and verification-scope checklist now identify each example’s scope, primary sources, run commands, and limitations. We did not register the examples in GitLab, change the CI configuration, or start CI.
 
-## 追加6例のレビュー・図表・再発防止（2026-10-29）
+## Review, figures/charts, and recurrence prevention for the 6 added examples (2026-10-29)
 
-`bc0aee7`で追加した6例と集約手順を見直し、RTL・期待値・チェッカー・カバレッジの次の点を修正しました。
+We reviewed the six examples and aggregate procedure added in `bc0aee7` and corrected the following issues in the RTL, expected values, checkers, and coverage.
 
-- 性能モニターはSLOTS=2でもタグ2／3を受理し、アウトスタンディング数に含まれない要求を作れました。有効タグを0〜SLOTS−1へ制限し、範囲外応答は不正応答にします。300サイクルの待ちが下位8ビットへ切り詰められることも再現しました。最大値を255での飽和と明記し、RTLは要求ごとの飽和経過値、Pythonは幅制限のない時刻差から計算します。応答の入替えカバレッジは独立した受付順で判定します。
-- CDCはクロックエッジ以外でも受理・パルスの目標を加算し、単一パルスで連続パルス目標を満たせました。送受信の立上りでのみ計数し、実際の待ちエッジと2つのパルスを発生させる刺激へ修正しました。データと送信数・受信数・リセット破棄数、パルスの残数をサイクルモデルと別に照合し、終了前に排出します。RTLとサイクル期待値へ同じデータ破損を入れても、独立照合で拒否することを確認しました。ジッターのprofile3も必須とし、各構成14から15目標へ更新しています。
-- JTAGは通常モードのピン値がUpdate-DRまで反映されず、PRELOADの出力保持段もありませんでした。Capture/Shift段と出力保持段を分離し、IRと出力保持段をUpdate状態の立下りで更新します。EXTEST選択時にPRELOAD値を駆動し、シフト中は保持します。未実装IRを1ビットBYPASSへ振り分け、LSB先行のランダムIDCODE命令を訂正しました。偶数の試験IDはLSB=1の0x12345679へ変更し、JEDEC登録された製品IDではないことを明記しています。PythonはLSB先頭のビット列で予測し、TMS=1を5回与える復帰を全16状態から実RTLでも検査します。PRELOADの2目標を追加し、各構成12から14目標です。
-- アドレスマップはGPIO出力を直接比較しておらず、出力を常に0にする不良RTLを短い通常ケースが受理しました。ピン値を毎サイクル比較し、最終書込み後にはRAM全64ワードを読み戻します。最後のワード・別名、ゼロストローブ、タイマー／GPIOイベントとW1Cの競合も固定ケースとセルフテストへ追加しました。
-- ロックステップはerror_codeの比較を直前のopが不正命令のときに限定し、最終操作後の状態も未観測でした。全サイクルでcodeを比較し、最終操作後に観測を置きます。LOAD結果を常に0にする不良RTLの最終操作を見逃すことを再現し、修正後の拒否を確認しました。復帰と再検出のカバレッジも、recoverの提示時点ではなく実際の状態を確認します。
-- セキュリティはタンパー時の鍵消去を更新エッジ直後にも比較し、鍵書込みとの競合を追加しました。非セキュアSCRATCH読出しをセキュア読出しの目標へ加算しないよう修正しています。SCRATCHもタンパー入力中は書けないこと、DEBUGの鍵はwdataでなく専用入力であること、lifecycle=1〜3の違いは未実装であることを説明しました。認証成功履歴はLOCK／タンパーで消去されず、実デバッグポートの認可出力ではないという実装範囲も明記しています。
+- The performance monitor accepted tags 2 and 3 even with SLOTS=2, creating requests not included in the outstanding transaction count. Valid tags range from 0 to SLOTS−1. A response outside that range is invalid. We reproduced the case where a 300-cycle wait is truncated to the lower 8 bits. Specify saturation at a maximum value of 255; the RTL computes the saturation elapsed value per request, and Python computes it from the time difference without width limitation. Response interleaving coverage is determined by independent reception order.
+- The CDC adds the target for pulses accepted and pulses even outside clock edges, allowing a single pulse to satisfy the continuous pulse target. We changed the stimulus to count only rising edges on the transmitting and receiving clocks and to produce real wait edges and two pulses. Cross-check data, transmission count, reception count, reset discard count, and remaining pulse count against the cycle model separately, and flush them before completion. The independent comparison still rejected the result when the same data corruption was injected into both the RTL and the cycle-by-cycle expected values. Jitter profile3 is also made mandatory, and the target for each configuration is updated from 14 to 15.
+- In JTAG, the pin values in normal mode were not reflected until Update-DR, and there was no PRELOAD output hold stage. Capture/Shift and output hold use separate stages. The IR and the output-hold stage update on the falling clock edge in their respective Update states. When EXTEST is selected, the PRELOAD value is driven and held during shifting. Unimplemented IRs are redirected to 1-bit BYPASS, and the LSB-first random IDCODE instruction is corrected. We changed the even-valued test ID to 0x12345679 so its LSB is 1. The documentation identifies it as a test value without a JEDEC product registration. Python predicts using LSB-first bit sequences, and recovery by applying TMS=1 five times is also checked in the actual RTL from all 16 states. Add two PRELOAD targets, making 12 to 14 targets per configuration.
+- The address map does not directly compare GPIO outputs, and the short normal-case accepted buggy RTL that always sets outputs to 0. Compare pin values every cycle, and read back all 64 words of RAM after the final write. Added the last word alias, zero strobe, timer/GPIO events, and W1C conflicts to fixed cases and self-tests.
+- Lockstep limited error_code comparison to when the previous operation was an illegal instruction, and the state after the final operation was also unobserved. Compare code every cycle, and place observations after the final operation. Reproduced the oversight of the final operation of buggy RTL that always sets LOAD results to 0, and confirmed rejection after the fix. Recovery and re-detection coverage also verify the actual state, not the point at which recover is presented.
+- Security also compares key erasure during tampering immediately after the update edge, adding a conflict with key writes. The coverage check now excludes nonsecure SCRATCH reads from the secure-read goal. Explained that SCRATCH cannot be written during tamper input, the DEBUG key is a dedicated input rather than wdata, and the differences for lifecycle=1 to 3 are unimplemented. We also documented the limits of the implementation. LOCK and tamper do not clear the history of successful authentication, and this history does not authorize access to an actual debug port.
 
-パルス間隔の説明は[AMDのXPM_CDC_PULSE](https://docs.amd.com/r/en-US/pg382-xpm-cdc-generator/XPM_CDC_PULSE)、JTAGのIDCODEとPRELOAD・立下り更新は[AMD UG570](https://docs.amd.com/r/en-US/ug570-ultrascale-configuration/Device-Identification-IDCODE-Register)と[Intelの境界走査資料](https://cdrdv2-public.intel.com/820039/ug-ag-jtagbst-820038-820039.pdf)を参照しました。外部マクロの間隔・リセット条件や命令番号を、そのまま教材の仕様にしたものではありません。
+We used [AMD XPM_CDC_PULSE](https://docs.amd.com/r/en-US/pg382-xpm-cdc-generator/XPM_CDC_PULSE) for pulse spacing and [AMD UG570](https://docs.amd.com/r/en-US/ug570-ultrascale-configuration/Device-Identification-IDCODE-Register) and [Intel's boundary scan documentation](https://cdrdv2-public.intel.com/820039/ug-ag-jtagbst-820038-820039.pdf) for JTAG IDCODE, PRELOAD, and falling-edge updates. Did not directly use the intervals, reset conditions, or instruction numbers of external macros as the training material specifications.
 
-再発防止を12件追加し、今回の確認は49件（6例45＋親4）で全件成功しました。smoke／nightlyも全6例・12構成が成功し、子JUnitは84／108件、親は各6件の合否判定です。各構成の4種類の変異を予定したチェッカーで検出し、通常実行のカバレッジへ混ぜていません。両プロファイルのソースハッシュ各40項目を現行ファイルと照合しました。全体の確認計画は497件（ローカル365＋GitLab向け132）ですが、今回の確認実行数へ既存448件を加算していません。
+Added 12 recurrence prevention items, and this confirmation of 49 items (6 examples 45 + parent 4) all succeeded. Smoke and nightly passed for all six examples and 12 configurations. Child JUnit reports list 84 smoke and 108 nightly cases. The parent records six verdicts in each profile. In each configuration, the expected checkers detected all four mutation types. Those runs were excluded from normal-run coverage. We checked all 40 source hashes from each profile against the current files. The overall verification plan has 497 items (365 local + 132 for GitLab), but did not add the existing 448 items to the number of verifications performed this time.
 
-各例と集約手順の計7件へMermaid図7点・表7点を追加し、性能モニターの既存構成図も修正しました。新規・修正の8図を描画して確認し、文書106件のMermaid125図・Markdown255表、ローカルリンク875件・見出し参照98件、Python168ファイル・JSON54件、コードフェンスと差分の空白を確認しました。実行コマンドとJUnitの階層を保ち、各例の前提・対象外を更新しました。GitLabの登録・CI設定変更・CI起動は行っていません。
+Added 7 Mermaid diagrams and 7 tables to the 7 items consisting of each example and the aggregation procedure, and also modified the existing configuration diagram of the performance monitor. We rendered and inspected the eight new or revised figures. Checks covered 125 Mermaid diagrams and 255 Markdown tables in 106 documents, 875 local links, 98 heading references, 168 Python files, 54 JSON files, code fences, and whitespace in the diff. We retained the execution commands and JUnit hierarchy and updated each example's assumptions and exclusions. We did not register the examples in GitLab, change the CI configuration, or start CI.
 
-## 日本語表現と用語の見直し（2026-10-29）
+## Review of Japanese expressions and terminology (2026-10-29)
 
-日本語文書106件を確認し、92件の本文・見出し・図中ラベルを推敲しました。バス操作の「取引」は「トランザクション」、変更後の再検証は「リグレッション」、「直接テスト」は「ディレクテッドテスト」にそろえています。「負の試験」は「ネガティブテスト」とし、標準RTLで要求動作を確認する通常実行、意図した不具合や不正な検証条件の検出確認、検証環境のセルフテストを用語集で区別しました。通常実行にもDUTの異常応答の検証を含むため、これらを一律に「異常系テスト」へ置き換えてはいません。
+Reviewed 106 Japanese documents and revised the body text, headings, and figure labels of 92 items. Standardized "transaction" for bus operations as "Transaction", post-change re-verification as "Regression", and "direct test" as "Directed test". The glossary now uses “negative test” and distinguishes normal runs that verify required behavior on the reference RTL, checks that detect deliberate faults or invalid verification conditions, and self-tests of the verification environment. Since normal runs also include verification of DUT abnormal responses, these have not been uniformly replaced with "error case tests".
 
-集約処理の「ゲート」は「合否判定」と説明し、回路・言語仕様のゲート配列、ゲート付きクロック、クロックのゲート制御は原表記を維持しました。アウトスタンディング数、測定区間、スコアボード、フロントドアアクセスなども、対象や処理が分かる表現へ整理しています。カウンターの「上位の生値読出し」は、保存値ではなく現在値を返す変異だと明記しました。用語集の古いUVM未実装の記述は、現在の実行例への参照へ更新し、ランダム検証手順の未実装の計画例と実装済みのUVM例も区別しています。
+The documentation explains an aggregation “gate” as a pass/fail check. It retains the established terminology for gate arrays, gated clocks, and clock gating in descriptions of circuits and language features. Organized terms such as outstanding transaction count, measurement interval, scoreboard, and front-door access into expressions that clarify the target and processing. We clarified that the counter mutation called “raw upper-word read” returns the current upper word instead of its saved value. Updated obsolete UVM-unimplemented descriptions in the glossary to references for current execution examples, and distinguished between unimplemented plans for random verification procedures and implemented UVM examples.
 
-表記の参考には、Cadenceの[機能カバレッジ・アサーション・リグレッションの日本語解説](https://www.cadence.com/japan/archive/soconline/vol22/tech/tech_1.html)と[トランザクションを使う性能検証の日本語解説](https://www.cadence.com/ja_JP/home/for-testing-only/newsoc/2021/may/volume34/issue2.html)、Synopsysの[日本語の検証製品説明](https://www.synopsys.com/ja-jp/verification.html)を参照しました。用語集の定義には、本リポジトリ内の実行区分や集計規則も明示しています。
+For notation references, refer to Cadence's [Japanese explanation of functional coverage, assertions, and regression testing](https://www.cadence.com/japan/archive/soconline/vol22/tech/tech_1.html) and [Japanese explanation of performance verification using transactions](https://www.cadence.com/ja_JP/home/for-testing-only/newsoc/2021/may/volume34/issue2.html), and Synopsys's [Japanese description of verification products](https://www.synopsys.com/ja-jp/verification.html). The glossary definitions also explicitly state the execution categories and aggregation rules within this repository.
 
-文書以外の管理対象374ファイルのハッシュ、Mermaid以外のコードブロック163個、インラインの識別子・API・コマンドが変更前と一致することを確認しました。従来の仕様値・件数・実行結果を表す数値も維持しています。見出し名を変更した参照先を更新し、文書106件のローカルリンク878件・見出し参照98件、Mermaid125図の構文とMarkdown255表の列数、コードフェンス、差分の空白を確認しました。ラベルを変更した30図はSVG・PNGへ描画して配置も確認しています。今回の確認範囲は文書表現と構造です。
+We verified that hashes of the 374 tracked non-document files, the 163 non-Mermaid code blocks, and inline identifiers, APIs, and commands all matched their pre-change versions. The recorded specification values, counts, and run results were also preserved. Updated references with changed heading names, and verified 878 local links and 98 heading references across 106 documents, the syntax of 125 Mermaid diagrams, the column counts of 255 Markdown tables, code fences, and diff whitespace. The 30 figures with changed labels are drawn as SVG/PNG, and their placement is also verified. The scope of this review is document expression and structure.
 
-## 機能クロス網羅の提案の取り込み（2026-10-29）
+## Incorporation of the functional cross-coverage proposal (2026-10-29)
 
-提供された`docs/feature-interaction-coverage-proposal.md`を検討記録として残し、機能間クロス検証・検証規模の縮退・機能カバレッジ・一般化した検証手順へ運用案を反映しました。設定に加えて事前状態・受理・時間関係をモデル化し、必要な次数と重点群をレビューし、既存テストの実観測・判定から未達への追加を選びます。計画上の充足、観測した到達、判定付きの合格を別々に記録します。
+The provided `docs/feature-interaction-coverage-proposal.md` is retained as a review record, and the operational plan is reflected in cross-verification between functions, reduction of verification scale, functional coverage, and generalized verification procedures. In addition to configurations, model prior state, acceptance, and relative timing. Review the required interaction strength and priority groups, then select additions for unhit goals using actual observations and verdicts from existing tests. The records distinguish coverage promised by the plan, coverage actually observed, and a pass supported by a correctness check.
 
-`docs/templates/interaction-coverage-plan.md`を新設し、モデル・対象集合・証跡・未達・比較コスト・採用判断の記入欄を設けました。サインオフ・適用範囲・FAQ・用語集・READMEから対応する説明へつなぎます。4因子3水準の9行が54件の2因子目標を覆う数学的な説明と、禁止行の削除だけでは合法な目標を失う例も追加しました。RTLテスト数や製品の削減効果を示す実測値ではありません。
+We added `docs/templates/interaction-coverage-plan.md` with fields for the model, target set, evidence, missed targets, comparison cost, and adoption decision. Links are established from Sign-off, scope of application, FAQ, glossary, and README to corresponding explanations. We added a derivation showing how nine rows for four factors at three levels cover 54 pairwise goals, and an example in which deleting forbidden rows alone also loses legal goals. These figures are not measured counts of RTL tests or measurements of savings on a product.
 
-APB＋割り込みの32クロスは、対象ビットの事前PENDINGが1で有効なW1C転送が完了した場合に記録することを既存テストベンチと照合し、試行計画へ明記しました。wait=0の44目標、wait=1／3の45目標と構成別判定を維持し、計画例の12目標と合算しません。比較試行・生成器・自動コレクターの実装、RTL・ランナー・既存カタログ・GitLab CIの変更は行っていません。
+We checked the existing testbench and documented in the trial plan when it samples the 32 APB/interrupt crosses: the target bit's PENDING value before the transfer must be 1, and a valid W1C transfer must complete. The per-configuration checks retain 44 goals for wait=0 and 45 goals for wait=1 or 3. These are counted separately from the 12 goals in the planning example. We did not implement the comparative trial, generator, or automated collector, or change the RTL, runners, existing catalogs, or GitLab CI.
 
-参照した一次資料は、提案書にあるAccellera UVM 1.2 User's Guide 4.10.1〜4.10.2、NIST SP 800-142、NIST IR 7878、次数選択と事象列の指針です。手順・雛形は本リポジトリ向けの運用案であり、引用元が本提案やLSIのサインオフ基準を実証したという意味ではありません。
+The primary references cited are the Accellera UVM 1.2 User's Guide sections 4.10.1–4.10.2, NIST SP 800-142, NIST IR 7878, and guidelines for order selection and event sequences. The procedures and templates are operational proposals for this repository and do not mean that the cited sources have demonstrated this proposal or LSI sign-off criteria.
 
-新規の提案書・記録雛形を含む108文書の相対リンク・見出し参照、127個のMermaid構文、274表の列数を検査しました。4因子3水準の表は、81行の全組合せに対し9行で54件の2因子目標を覆うこと、3因子は各27件中9件にとどまること、禁止行の削除で成立可能な目標が失われることを独立した列挙で確認しました。管理対象の非Markdown 374ファイルと、既存の実行コードブロックは変更していません。
+Checked the relative links and heading references for 108 documents including new proposals and record templates, 127 Mermaid syntax instances, and the column counts of 274 tables. For the 4-factor 3-level table, it was independently confirmed that 9 rows cover 54 two-factor targets out of the 81-row full combination, that three-factor coverage is limited to 9 out of each 27 cases, and that deleting prohibited rows causes achievable targets to be lost. The 374 tracked non-Markdown files and the existing executable code blocks were unchanged.
 
-## APB＋割り込みへのクロスモデルの適用（2026-10-29）
+## Application of the cross model to APB + interrupts (2026-10-29)
 
-`examples/local-apb-irq-coverage/`を新設し、機能クロス網羅の提案を既存のAPB＋割り込み教材へ適用しました。要因ごとに事前PENDING・マスク・W1Cクリア・イベントの2因子96目標、事前PENDING=1の重点32目標、イベントとW1Cの-1／0／+1エッジの時間関係48目標を別に計測します。既存カタログの44／45目標を保持し、4因子64目標は診断として別表示します。通常のRTL2ファイルと既存カタログは変更していません。
+Created `examples/local-apb-irq-coverage/` and applied the functional cross coverage proposal to the existing APB + interrupts teaching material. For each interrupt source, measure separately the 96 two-factor goals involving prior PENDING, the mask, W1C clear, and the event, the 32 priority goals with prior PENDING = 1, and the 48 timing goals with the event one edge before, coincident with, or one edge after W1C. The 44/45 targets of the existing catalog are retained, and the 4-factor 64 targets are displayed separately as diagnostics. The two normal RTL files and the existing catalog were unchanged.
 
-既存のAPB＋割り込みテストベンチに任意のTRACE出力とREGISTER_MUTATION（既定0）を追加しました。更新前後の実信号とサイクル単位の判定から観測を収集し、計画上の充足と実際の到達、全チェック完了後の合格を分けます。通常のコマンド・COVER・JUnit件数は維持し、既存APB＋割り込みの12テストが成功しました。プロセス実行・終了判定、greedy選択、集約証跡の処理は既存の共通ランナーを再利用します。
+Arbitrary TRACE output and REGISTER_MUTATION (default 0) were added to the existing APB + interrupts testbench. Collect observations from pre- and post-update real signals and cycle-level judgments, separating planned satisfaction, actual reach, and pass status after all checks are complete. The existing 12 APB and interrupt tests passed with the usual command, COVER output, and JUnit count preserved. Reuse the existing common runner for process execution and termination judgment, greedy selection, and aggregated evidence processing.
 
-候補は、既存の境界・ランダム2／4ケース、状態64ケース、時間関係48ケースの計114／116ケースです。合格した学習実績から、既存ケースを保持して不足を補う候補を選び、全候補と選択後を新しく実行します。マスク中の保存欠落、マスク無視、IRQ保持、クリア優先順位、SETUPでの早期書込み、不正書込みの副作用の6種類を、各方式に含まれる固定順のケースで最初の予定検出まで確認します。変異の観測を通常の合格に加算しません。
+The candidates are 114/116 cases in total: existing boundary cases, 2/4 random cases, 64 state cases, and 48 timing relation cases. From the passed learning results, retain existing cases, select candidates to fill gaps, and newly execute all candidates and post-selection cases. Verify up to the first scheduled detection for each method using fixed-order cases included in each method, covering six types: missing saves during masking, mask ignoring, IRQ holding, clear priority, early writes in SETUP, and side effects of illegal writes. Mutation observations do not count toward positive-run passes.
 
-Icarus Verilog 14.0開発版でwait=0／1／3のsmoke・nightlyを実行し、各61件の集約判定が成功しました。seed=17・既定操作数で、smokeの全候補114ケースからwait=0／1は36、wait=3は30ケースを選択し、検査サイクル数は1847→1124、2512→1556、3823→2284でした。nightlyは116ケースから6／9／12ケースを選び、15911→14874、22315→20987、35230→33317サイクルでした。各構成・両方式で2因子96・重点32・時間関係48・既存44／45目標と6種類の検出を維持しました。
+Execute smoke and nightly tests with wait=0/1/3 on the Icarus Verilog 14.0 development version; all 61 aggregated judgments succeeded. With seed=17 and default operands, 36 cases with wait=0/1 and 30 cases with wait=3 were selected from all 114 smoke candidates; the number of check cycles was 1847→1124, 2512→1556, and 3823→2284. Nightly selected 6/9/12 cases from 116 cases, resulting in 15911→14874, 22315→20987, and 35230→33317 cycles. In every configuration, both methods retained 96 pairwise goals, 32 priority goals, 48 timing goals, the existing 44 or 45 goals, and detection of all six error types.
 
-新規セルフテスト16件が成功し、観測欠落・重複・X・入力不一致、異なる時間窓、通常実行の誤実装、未達目標、追加候補の省略、ビルド失敗、既存出力の上書きを合格にしないことも確認しました。現在のローカルセルフテストの計画は365＋16＝381件（GitLab例132件とは別）で、全件を今回再実行したという意味ではありません。
+All 16 new self-tests passed. They also verified that the checks reject missing, duplicate, or unknown observations, input mismatches, wrong time windows, incorrect implementations on normal runs, unreached goals, omitted additional candidates, build failures, and attempts to overwrite existing outputs. At this point the local self-test plan contained 365 + 16 = 381 cases, separate from the 132 GitLab example cases. This entry does not record a rerun of all 381.
 
-測定には学習・準備・版取得・ビルド・再実行・変異検出の負担を残します。nightlyのサイクル削減は約5〜7%で、ケース数の削減率をそのまま費用削減へ読み替えません。商用ライセンス使用量、計測の最大メモリ、手作業の解析コストは未測定です。検査サイクルは観測した入力列の数で、計測区間外の初期クロックを含みません。元のAPBリグレッションを短縮したという比較や、製品での削減効果・全プロトコルへの適合性を示すものではありません。
+The measurements include the cost of learning, preparation, version discovery, builds, reruns, and mutation detection. Nightly used about 5–7% fewer cycles. The reduction in case count cannot by itself establish cost savings. Commercial license usage, peak memory during measurement, and the cost of manual analysis were not measured. The checked-cycle count is the number of observed input rows. Initial clock cycles outside the measurement interval are excluded. These results do not compare run times with the original APB regression, establish savings on a product, or demonstrate full protocol compliance.
 
-READMEの一覧、提案の状態、機能間クロス・機能カバレッジ・縮退の手順、記録雛形・FAQ・既存APB例から新しい実行例へ案内を追加しました。GitLabのCI設定・ジョブの追加・CI起動は行っていません。実行したソースハッシュをsmoke・nightlyのマニフェストと現行ファイルで照合し、各ケースの波形・観測・合否とともに保存しています。
+Added guidance from the README list, proposal status, functional cross-functional coverage and degradation procedures, record templates, FAQs, and existing APB examples to new execution examples. We did not change the GitLab CI configuration, add jobs, or start CI. We cross-checked the hashes of the sources actually run against the smoke and nightly manifests and the current files. We saved them with each case's waveforms, observations, and pass/fail result.
 
-## 文書全体のレビューと全検証例の動作確認（2026-10-30）
+## Review of the entire document and operational confirmation of all verification examples (2026-10-30)
 
-管理対象のMarkdown 109件を確認し、技術説明・集計・実行条件・日本語表現を修正しました。機能検証の実行数を減らす意味の「縮退」は「削減」とし、ATPGの「故障縮退」と区別しました。「優先度付き割り込み」「シミュレータ」などの表記、メモリへの書込みの反映時点、CRCの誤り見逃し、異常系入力と変異検出の説明も整理しています。本書の過去の作業記録は当時の表記を保持します。
+We reviewed 109 tracked Markdown documents and corrected technical descriptions, counts, run conditions, and Japanese wording. Defined "degradation" meaning reduction of functional verification executions as "reduction" and distinguished it from ATPG "fault degradation." We clarified terminology such as “prioritized interrupt” and “simulator,” when a write becomes visible in memory, which errors the CRC can miss, and how the tests handle invalid inputs and detect mutations. Historical work records in this document retain the terminology used at the time.
 
-技術面では、SVAのPreponedでのサンプリングと、NBA更新後のObservedでの評価を混同した図を訂正しました。UVMの実時間上限による判定不能と、仕様の応答期限違反による失敗を区別し、非有界の等価性証明の説明も明確にしています。SVAの掲載チェッカーをVerilatorでコンパイル・実行し、通常動作の合格・競合後のカバー到達と、クリア優先へ変えた場合の`IRQ_SET_WINS`による検出を確認しました。
+Technically, corrected a diagram that confused SVA sampling in Preponed with evaluation in Observed after NBA updates. We distinguish an inconclusive UVM run that hits the wall-clock time limit from a test failure caused by a missed response deadline in the specification. We also clarify the scope of the unbounded equivalence proof. Compiled and executed the SVA checker included in the book with Verilator, confirmed pass for normal operation, coverage reach after contention, and detection via `IRQ_SET_WINS` when changing to clear priority.
 
-IEEE 1800ケーススタディには、記録時点と複製元のディレクトリ構成を前提とすることを明記しました。未登録テスト照合報告は当時の上流コミット・台帳と照合し、45本の内訳、保留512本・803判断・1,198ペア、実行確認4,153行へ訂正しました。要求の解釈保留を解消しても同じ節に別の未解決論点が残る場合は、節が`in_progress`のままであることも修正しています。照合手順の入力digestに関する古い説明は、本リポジトリの承認時スナップショットを照合する実装に合わせました。シミュレータ差異の資料では、URLへの変換で壊れていた動的配列生成など3か所の記述を復元しています。
+The IEEE 1800 case study now states the date of its records and its dependence on the upstream directory layout. We checked the report on matching unregistered tests against the upstream commit and ledger from that date. We corrected the breakdown of 45 tests, the pending totals of 512 tests, 803 decisions, and 1,198 pairs, and the 4,153 rows checked by execution. We corrected the record to show that resolving one requirement interpretation leaves the clause `in_progress` if a different issue in that clause remains open. The outdated description of the input digest for the matching procedure has been aligned with the implementation that matches the snapshot at approval of this repository. In the simulator differences documentation, three descriptions, including dynamic array generation that was broken during URL conversion, have been restored.
 
-動作確認はPython 3.13.15、Icarus Verilog 14.0開発版、Verilator 5.052で実行しました。フォーマル検証・SystemRDL・cocotbは各例で固定した依存パッケージを専用の仮想環境に導入し、UVMは既存の準備スクリプトで取得・ハッシュ照合した1800.2-2020.3.2を使っています。
+The operational verification was executed using Python 3.13.15, Icarus Verilog 14.0 development version, and Verilator 5.052. For formal verification, SystemRDL, and cocotb, fixed dependency packages for each example were installed in dedicated virtual environments; for UVM, the 1800.2-2020.3.2 package was obtained using existing preparation scripts and its Hash was verified.
 
-- 全75ディレクトリのセルフテスト513件が成功しました。内訳はGitLab向け132件、ローカル381件です。SystemRDLの6件は、依存パッケージ未導入の初回実行を合格に数えず、専用環境で再実行して成功を確認しました。
-- 集約ランナーを含む全71個の`run.py`を、直接または親から実行しました。GitLab向けの全構成とローカル例のsmoke／nightly、フォーマル検証を含む109回の起動がすべて成功しました。生成された211個のJUnitには失敗・エラー・スキップがなく、211個のマニフェストに記録されたソース282ファイルのハッシュも現行ファイルと一致しました。親の合否判定と子のテスト件数は合算していません。
-- 参照用照合キットは、上流の配置を一時ディレクトリへ再現し、承認スナップショット9件と節分割1件の計10件が成功しました。複製元の要求台帳・テストスイート・規格資料を必要とする全検査は、このリポジトリ単体の確認には含めていません。
-- 文書109件の相対リンク952件・見出し参照139件、Markdown 280表の列数、コードフェンス、Mermaid 128図の構文と`git diff --check`を確認しました。
+- All 513 self-tests across 75 directories succeeded. The breakdown is 132 tests for GitLab and 381 tests for local execution. The initial run of six SystemRDL cases lacked the required packages and was not counted as a pass. We reran them in a dedicated environment and confirmed that they passed.
+- All 71 `run.py`s, including the Aggregate runner, were executed directly or from a parent. All 109 runs, including smoke/nightly for GitLab and formal verification, succeeded. The 211 generated JUnit files had no failures, errors, or skips, and the hashes of the 282 source files recorded in the 211 manifests matched the current files. The parent verdicts and the numbers of child tests are counted separately.
+- The reference matching kit reproduced the upstream layout in a temporary directory, and 10 items succeeded: 9 approved snapshots and 1 section split. Checks that require the original requirements ledger, test suite, or standards documents were outside the scope of verification using this repository alone.
+- Verified 952 relative links and 139 heading references across 109 documents, column counts in 280 Markdown tables, code fences, syntax in 128 Mermaid diagrams, and `git diff --check`.
 
-今回の変更は文書のみです。確認範囲で追加修正が必要なRTL・Python・C/C++の明らかな誤りは見つかりませんでした。GitLab向けジョブもローカルで実行した結果であり、GitLab側のCIは起動していません。コマンド・ログ・JUnit・マニフェストと検査結果は、git管理外の`artifacts/review-20261030/`へ保存しています。
+This change involves documents only. Within the scope reviewed, we found no clear errors in the RTL, Python, or C/C++ that required further changes. Jobs for GitLab were also executed locally; GitLab CI was not started. Command logs, JUnit, manifests, and inspection results are saved to `artifacts/review-20261030/`.
 
-## Qiita・mxfp4の仕様と回路の取り込み（2026-10-30）
+## Incorporation of Qiita and mxfp4 specifications and circuits (2026-10-30)
 
-[Qiita設計仕様記事](https://qiita.com/sukimaengineer/items/ead428dd5487ae3cd7da)とmxfp4リポジトリ（非公開）から、`examples/local-mxfp4/`を追加しました。取り込み元は`347edbb8e45454e84945a13c1815e08937feff3f`に固定し、仕様書Rev.1.0〜1.3・付録・図・RTL・SV/UVM検証環境・再現ケース・Makefileなど106ファイルを保存しています。元ファイルのSHA-256と取得元は`upstream.json`へ記録しました。（追記：取り込み元が公開されていないため、2026-11-13にRTLとプレーンSVのテストベンチの28ファイルへ絞りました。[対応の記録](#external-review-20261113)を参照してください。）取り込み元にLICENSEファイルはなく、元ファイルへ新たなライセンス表記は追加していません。
+Added `examples/local-mxfp4/` from [Qiita design specification article](https://qiita.com/sukimaengineer/items/ead428dd5487ae3cd7da) and the mxfp4 repository (private). The source of incorporation is fixed to `347edbb8e45454e84945a13c1815e08937feff3f`, and 106 files such as specification Rev.1.0–1.3, appendices, figures, RTL, SV/UVM verification environment, reproducers, and Makefile are saved. The SHA-256 of the original files and their acquisition sources were recorded in `upstream.json`. (Addendum: Since the source was not publicly available, the scope was narrowed to 28 files of RTL and plain SV testbenches on 2026-11-13.) See [Record of correspondence](#external-review-20261113). ) The upstream source had no LICENSE file. We did not add a new license notice to the original files.
 
-記事の説明だけから作り始めた試作は採用せず、実装済みのRev.1.3を基準にしました。MXFP4のブロック内積・4×4 GEMM・FP32からの量子化、FIFO、near/far、gradual underflow、3/4スケーリングを実行できます。付録BのFP16/MXFP8拡張は仕様のみで、元のRTLには実装されていません。付録AのUVM環境も取り込みましたが、今回の成功にUVM・Ghost・商用シミュレータの実行は含めていません。
+We used the implemented Rev.1.3 as the reference. A prototype begun from the article’s description alone was set aside. It can execute MXFP4 block dot product, 4×4 GEMM, quantization from FP32, FIFO, near/far, gradual underflow, and 3/4 scaling. Appendix B specifies the FP16/MXFP8 extensions. The original RTL does not implement them. The UVM environment in Appendix A was also incorporated, but execution with UVM, Ghost, and commercial simulators is not included in this success.
 
-取り込み時には次を修正・追加しました。
+The following were corrected or added during incorporation:
 
-- 参照モデルの`x/y`と`X/Y`の名前を整理し、Verilator 5.052のSIMILARNAME警告を解消しました。クラスの乱数要素配列は同じ要素配置のpacked配列へ変更し、生成される一時配列のUNDRIVEN警告を回避しています。制約とランダム化の成功確認は維持しました。
-- 元のSVテストはエラー表示後も終了コード0になり得たため、不一致・シミュレーション時間切れを`$fatal`で非ゼロ終了にしました。Makefileの絶対パスのビルド先と、Verilator実行ファイルの指定も修正しました。
-- GEMMのテストを構成変更可能にし、4×4・KBLK=4、4×4・KBLK=1、2×3・KBLK=3で検査しました。全出力、完了サイクル、done前の出力保持、処理中リセットによる取消し、入力バッファを保持した再起動を確認します。KBLK=1を非対応としていた仕様と幅0になり得る骨格の宣言も、実装と確認結果に合わせました。
-- 独立したPython有理数モデルとSVテストベンチを追加しました。拡張指数の項を加算前にFP32へ切り詰めず、各累積ステップで丸めます。全256通りの要素積、全7中点と隣接値・正負、特殊値の全入力位置、極端なスケール、順序依存、ランダム列を照合します。誤った期待ビットによる`BDP_DATA`の検出も別に確認します。
-- 仕様の「realによる厳密計算」という説明、全列を合計して最後だけ丸める方式との違い、量子化バイアスの向き、確率的丸めを前提とする不偏性とRNEの違い、UVMの実装状況を整理しました。旧版も含むMarkdownの誤リンク化・表内の未エスケープの縦棒を修正しました。演算RTLの機能変更は行っていません。
+- Cleaned up the names of the reference model's `x/y` and `X/Y`, resolving the SIMILARNAME warning in Verilator 5.052. The class's random-element array was changed to a packed array with the same element layout, avoiding UNDRIVEN warnings for the generated temporary array. Verification of constraint and randomization success was maintained.
+- The original SV test could report an error and still exit with code 0. We changed mismatches and simulation timeouts to exit nonzero via `$fatal`. The build destination absolute path in the Makefile and the specification of the Verilator executable were also corrected.
+- The GEMM test is now configurable. We tested 4 × 4 with KBLK=4, 4 × 4 with KBLK=1, and 2 × 3 with KBLK=3. Verify all outputs, completion cycles, output hold before done, cancellation by reset during processing, and restart while holding the input buffer. The specification that had KBLK=1 as unsupported and the skeleton declaration that could result in a width of 0 were aligned with the implementation and verification results.
+- An independent Python rational-number model and an SV testbench were added. Terms with extended exponents retain their range until addition. The model rounds at each accumulation step. Cross-check all 256 element products, all 7 midpoints with adjacent values and signs, all input positions for special values, extreme scales, order dependence, and random sequences. We also check independently that an incorrect expected bit triggers `BDP_DATA`.
+- Organized the specification's explanation of 'exact calculation using real', the difference from the method of summing all columns and rounding only at the end, the direction of quantization bias, the difference between unbiasedness assuming probabilistic rounding and RNE, and the UVM implementation status. Fixed incorrect Markdown links and unescaped vertical bars in tables, including in the old version. We made no functional changes to the arithmetic RTL.
 
-Python 3.14.7、Verilator 5.052とPATH上のZ3で、smoke・nightlyの各19件の合否判定が成功しました。nightlyの12回のSV実行では合計4,649,535チェック・エラー0です。独立した有理数照合は4構成で各7,259入力サイクル、各BDP 1,548結果・エンコーダ1,144結果を比較しました。親子のJUnitやネイティブcovergroupの達成率へ読み替えていません。新規セルフテスト8件と既存の共通ランナー14件も成功しています。全セルフテストの現在の計画は521件（GitLab向け132件・ローカル389件）ですが、既存全件を今回再実行したという意味ではありません。
+Pass/fail judgments for 19 smoke and 19 nightly tests succeeded using Python 3.14.7, Verilator 5.052, and Z3 on the PATH. In 12 nightly SV executions, there were a total of 4,649,535 checks and 0 errors. Independent rational matching compared 7,259 input cycles across 4 configurations, yielding 1,548 results per BDP and 1,144 results per encoder. These counts do not represent parent or child JUnit counts or a native covergroup coverage percentage. The 8 new self-tests and 14 existing common runners also succeeded. The current plan for all self-tests is 521 items (132 for GitLab, 389 local), but this does not mean all existing items were re-executed this time.
 
-根拠・ログ・JUnit・VCD・有理数ベクトルはGit管理外の`artifacts/qiita-gemm-20261030/`に保存しています。READMEの検証例一覧と共通手順から案内し、GitLab CIへの追加・起動や取り込み元への書込みは行っていません。
+Evidence, logs, JUnit, VCD, and rational vectors are saved in `artifacts/qiita-gemm-20261030/`, which is outside Git management. The README example index and common procedure link to the example. We did not add it to or run it on GitLab CI, or write to the upstream repository.
 
-## FP16／MXFP8拡張の実装（2026-10-30）
+## Implementation of FP16/MXFP8 extensions (2026-10-30)
 
-上記取り込み後の依頼により、付録Bの案Aを基に`examples/local-mxfp4/rtl/`へFP16・MXFP8（E4M3）・MXFP4の内積、GEMM、FP32からの変換を実装しました。要素配置は136ビットの共通バス、1拍の要素数は8／16／32です。既存のMXFP4回路を保持し、FP32加算器コアを共有します。実装仕様、入出力契約、丸め位置、実行手順は`MULTIPRECISION.md`へ記載しました。E5M2・BF16、UVM環境の3モード対応、合成・STA・PPA評価は実施範囲に含めていません。
+Per the request after the above ingestion, implemented FP16, MXFP8 (E4M3), and MXFP4 dot products, GEMM, and conversions from FP32 in `examples/local-mxfp4/rtl/` based on Appendix B, Option A. Element layout uses a 136-bit common bus, with 8/16/32 elements per cycle. Retains the existing MXFP4 circuit and shares the FP32 adder core. Implementation specifications, I/O contracts, rounding positions, and execution procedures are described in `MULTIPRECISION.md`. The scope excludes E5M2 and BF16, three-mode support in the UVM environment, synthesis, STA, and PPA evaluation.
 
-実装・仕様レビューで次を修正しました。
+The implementation and specification review led to the following corrections.
 
-- FP16の有限値の積は厳密なFP32値へ変換し、8→4→2→1の平衡加算ツリーの各段と、拍ごとのアキュムレータ加算でRNEします。草案にあった「FP32逐次和」の参照モデル説明を修正し、逐次加算と結果が異なる例を検査しました。
-- E4M3は2拍の32項を符号付き42ビットで厳密に積和し、ブロック末のFP32化とアキュムレータ加算を別々の丸め点として実装・照合します。指数補正はsa+sb−272です。
-- E4M3エンコーダの「相対指数−10以下なら0」という誤りを修正しました。非正規化域は2^-9刻みでRNEし、半LSBのタイとその直上を区別します。最大指数でNaNコードへ丸まり得る場合も448へ飽和させます。FP16変換は非正規化数、Inf、正規化NaNに対応します。
-- MXFP8の前半拍のスケールを受理時に保持し、入力休止を挟んでも後半拍と正しく比較します。不一致時は診断を立て、前半のスケールを採用します。途中mode変更とFP16の非ゼロヘッダも診断し、捕捉したmodeで演算します。予約modeを拒否し、出力停止時にはデータと制御情報を保持します。
-- 元の長方形GEMMでも、共通アドレスポートとA/B個別バッファの添字幅が異なる箇所を修正しました。アドレスの範囲を全幅で検査してから幅を絞り、範囲外の書込みを無視します。有効なアドレスの数値演算は変えません。
+- The product of finite FP16 values is converted to an exact FP32 value, and RNE is performed at each stage of the balanced addition tree (8→4→2→1) and at the accumulator addition per cycle. We corrected the draft description of the reference model as a “sequential FP32 sum” and checked an example whose result differs from sequential addition.
+- E4M3 accumulates 32 products exactly across two beats in a signed 42-bit value. The implementation and its checks treat the block-end conversion to FP32 and the subsequent accumulator addition as separate rounding points. The exponent correction is sa + sb − 272.
+- We fixed an E4M3 encoder bug that incorrectly returned zero for every relative exponent of −10 or lower. Denormalized values are rounded with RNE in steps of 2^-9, distinguishing the halfway tie and the value immediately above it. Even when rounding to a NaN code at the maximum exponent, saturate to 448. FP16 conversion handles denormalized numbers, Inf, and normalized NaNs.
+- Retain the scale of the first half-cycle of MXFP8 upon acceptance, and correctly compare it with the second half-cycle even if an input idle period intervenes. When a mismatch occurs, generate a diagnosis and adopt the scale of the first half-cycle. The checks also diagnose a mid-operation mode change and a nonzero FP16 header. Computation uses the captured mode. Rejects reserved mode, and retains data and control information when output is stopped.
+- Fixed the mismatch in index widths between the common address port and the A/B individual buffers in the original rectangular GEMM. Check the full-width address before narrowing it and ignore out-of-range writes. Does not change the numerical calculation of valid addresses.
 
-独立したPython有理数モデルとSVテストベンチで、3モードの積和・変換・GEMM、出力停止、処理中リセットと再起動、誤った期待値での異常終了を確認しました。FP4は既存BDP／GEMMのビット列とサイクル、既存エンコーダの変換結果も直接比較します。GEMMは4×4・KBLK=4、4×4・KBLK=1、2×3・KBLK=3です。
+An independent Python rational-number model and a SystemVerilog testbench checked multiply-accumulate, conversion, and GEMM in three modes, output stalls, reset and restart during processing, and a nonzero exit for an incorrect expected value. For FP4, directly compares the bit sequences and cycles of the existing BDP/GEMM and the conversion results of the existing encoders. GEMM configurations are 4×4 with KBLK=4, 4×4 with KBLK=1, and 2×3 with KBLK=3.
 
-Python 3.14.7、Verilator 5.052、Z3で、既存部分を含むsmoke／nightlyの各26件、要求15群の対応、セルフテスト18件がすべて成功しました。nightlyはE4M3の全65,536要素ペアと全65,536 FP16コードのFP32経由の変換を含み、拡張BDP 67,289結果、エンコーダ2,481入力・9,193出力拍、GEMM各134回を照合しました。NaNの変換は規定の正規化NaNと比較します。全FP16要素ペアや全FP32入力の網羅を示すものではありません。全セルフテストの現在の計画は531件（GitLab向け132件・ローカル399件）で、今回の18件とは区別します。
+With Python 3.14.7, Verilator 5.052, and Z3, all 26 smoke/nightly tests including existing parts, the mapping for 15 requirement groups, and 18 self-tests succeeded. The nightly run included conversions via FP32 for all 65,536 element pairs of E4M3 and all 65,536 FP16 codes, resulting in 67,289 BDP results, and cross-checked 2,481 encoder inputs, 9,193 encoder outputs, and 134 GEMM operations each. NaN conversions are compared against normalized NaNs as specified. The results do not establish coverage of every pair of FP16 elements or every possible FP32 input. The current plan for all self-tests comprises 531 tests (132 for GitLab and 399 local), which is distinct from the 18 tests in this instance.
 
-両プロファイルのマニフェストに記録した96ソースのハッシュは現行版と一致しました。文書125件のローカルリンク1,026件・見出し参照139件、Markdown483表、コードフェンス、Mermaid130図の構文と差分の空白も確認しました。証跡はGit管理外の`artifacts/multiprecision-20261030/`へ保存しています。GitLab CIへの追加・起動や、取り込み元リポジトリへの書込みは行っていません。
+The hashes of the 96 sources recorded in the manifests for both profiles matched the current version. I also verified the syntax and whitespace differences for 1,026 local links across 125 documents, 139 heading references, 483 Markdown tables, code fences, and 130 Mermaid diagrams. Evidence is stored in `artifacts/multiprecision-20261030/`, which is outside Git management. We did not add jobs to or start GitLab CI, or write to the upstream repository.
 
-## FP16／MXFP8拡張のレビューと検証補強（2026-10-30）
+## Review and verification reinforcement of FP16/MXFP8 extensions (2026-10-30)
 
-`b3cd107`の追加内容をレビューし、数値規約・パイプライン・入出力制御・独立モデル・合否判定を確認しました。確認範囲で算術・制御RTLの新たな不具合は見つからず、RTLの変更はありません。検証側では次を修正しました。
+Reviewed the additions to `b3cd107`, and confirmed numerical conventions, pipeline, input/output control, independent models, and pass/fail criteria. We found no new defects in the arithmetic or control RTL within the reviewed scope and made no RTL changes. The verification side made the following corrections.
 
-- 構成変更可能なGEMMテストベンチの期待値が512ビット固定で、16出力を超える構成では切り詰められる問題を修正しました。期待値の幅を32×ROWS×COLSへ変更しています。
-- GEMMのランナーが完了回数を照合する一方、比較件数を合格条件に含めていませんでした。完了前の出力保持、最終値、既存回路との比較、リセット取消し、起動拒否を含む予定比較件数との一致を要求するよう修正しました。
-- FP16の全コード往復だけでは丸めの中点を検査できないため、nightlyに隣接する非負有限値31,743組すべての中点と前後のFP32値を追加しました。正負を合わせ190,458要素です。期待値は変換モデルを流用せず、隣接FP16コードと仮数の偶奇で決めます。smokeにも各指数の桁上がりと非正規化数／正規数の境界を追加しました。
-- MXFP8のブロック末と累積の2段階丸めを省略すると結果が変わる例、全モードの途中mode変更、エンコーダの最初の出力時点を明示的に検査します。FP4の既存回路比較も入力modeの誤変更に引きずられないよう修正しました。
-- 長方形GEMMでは表現可能な全範囲外アドレスへ書き込み、後続の行列結果が保たれることを検査します。予約modeの起動拒否についても、既存の非ゼロ結果を保持することを追加しました。
+- The configurable GEMM testbench used a fixed 512-bit expected value that truncated results for configurations with more than 16 outputs. We fixed the width. Changed the expected value width to 32×ROWS×COLS.
+- The GEMM runner checked the completion count but did not require the expected number of comparisons to pass. The updated check requires the observed number of comparisons to match the plan, including output stability before completion, the final result, comparison with the existing circuit, cancellation on reset, and rejection of a start request.
+- Round-tripping every FP16 encoding does not test how ties are rounded. For each of the 31,743 adjacent pairs of nonnegative finite FP16 values, the nightly suite now tests the midpoint and the FP32 values immediately below and above it. There are 190,458 elements in total, combining positive and negative. The expected result is derived independently of the conversion model from adjacent FP16 codes and the parity of their significands. We added carry-over for each exponent and the boundary between denormalized and normalized numbers to smoke.
+- We explicitly check examples where the result changes when the two-stage rounding at the end of an MXFP8 block and in accumulation is omitted, mid-mode changes across all modes, and the initial output timing of the encoder. We also corrected the existing FP4 circuit comparison so an unintended change to the input mode could not change the reference in the same way.
+- For rectangular GEMM, write to every representable out-of-range address and verify that subsequent matrix results remain intact. We added a check to ensure that existing non-zero results are retained even when the reserved mode startup is rejected.
 
-Python 3.14.7、Verilator 5.052、Z3で、既存MXFP4を含むsmoke（seed 42）／nightly（seed 17）の各26件と要求15群、セルフテスト19件が成功しました。nightlyは全65,536 E4M3要素ペアと全FP16コードの変換に加え、上記の中点検査を含みます。エンコーダは8,429入力・32,985出力拍を照合しました。GEMMの追加構成は1×1・KBLK=1、3×2・KBLK=3、5×4・KBLK=1を各22回実行し、すべて成功しました。3×2構成のBバッファの範囲検査を外す変異は、ビルド成功後に`MP_GEMM_DATA`で検出されました。これら追加構成と変異の確認は、既定ランナーの26件とは別のレビュー時の実行です。
+With Python 3.14.7, Verilator 5.052, and Z3, 26 smoke (seed 42) and 26 nightly (seed 17) tests each, 15 groups of requirements, and 19 self-tests including existing MXFP4 all passed. The nightly tests include conversion of all 65,536 E4M3 element pairs and all FP16 codes, in addition to the midpoint checks above. The encoder checks covered 8,429 inputs and 32,985 output beats. The additional GEMM configurations of 1×1 with KBLK=1, 3×2 with KBLK=3, and 5×4 with KBLK=1 were each executed 22 times, all successfully. In the 3×2 configuration, the mutation removing the B-buffer bounds check built successfully and was detected by `MP_GEMM_DATA`. Confirmation of these additional configurations and mutations was performed during a review run separate from the 26 tests of the default runner.
 
-両プロファイルの96ソースのハッシュ一致、文書125件のローカルリンク1,026件・見出し139件、Markdown483表、Mermaid130図、Python構文・JSON・差分の空白も確認しました。全セルフテストの現在の計画は532件（GitLab向け132件・ローカル400件）です。コマンド・ログ・JUnit・VCD・追加構成と変異の確認スクリプトは、Git管理外の`artifacts/mp-review-20261030/`へ保存しています。
+Hash matches for 96 source files across both profiles, 1,026 local links and 139 headings in 125 documents, 483 Markdown tables, 130 Mermaid diagrams, and whitespace in Python syntax, JSON, and diffs were all verified. The current plan for all self-tests comprises 532 tests (132 for GitLab and 400 local). Command logs, JUnit results, VCDs, additional configurations, and mutation verification scripts are saved to `artifacts/mp-review-20261030/`, which is not under Git management.
 
-## 全体レビュー：APBのリセット応答と検証の抜けの補強（2026-10-30）
+## Overall review: Strengthening APB reset response and verification gaps (2026-10-30)
 
-全検証例のRTL、テストベンチ、ランナー、文書をレビューしました。仕様と異なるRTLは、APBレジスタ2回路のリセット中の応答だけでした。それ以外は、READMEや要求に書かれた動作へ誤実装を入れても合格してしまう、検証側の抜けです。各項目は、作業用コピーへ誤実装を注入して修正前の計画で合格することを再現し、修正後に予定した検査ラベルで失敗することを確認しました。
+Reviewed the RTL, testbenches, runners, and documentation for all verification examples. The only RTL differing from the specification was the reset response for two APB registers. Otherwise, there were verification gaps where the design would pass even with incorrect implementations of the behavior described in the README or requirements. For each item, we injected a fault into a working copy and confirmed that it passed under the original plan, then failed at the expected check label after the plan was corrected.
 
-RTLでは次を修正しました。
+The following were fixed in the RTL:
 
-- `local-apb/rtl/apb_regs.sv`と`local-apb-uart/rtl/apb_uart.sv`は、リセット中のACCESSでPREADY=1を返し、不正番地ではPSLVERR=1も返していました。「リセット中は転送を受理しない」「PSLVERRは完了サイクルのみ」の仕様に合わせ、後発の`local-access-control`などと同じくPREADYを`rst_n`でゲートしました。APB、APB＋割り込み、APB＋UARTのテストベンチに、リセット中のPREADY・PSLVERRの検査を追加しています。`apb_regs`を再利用する`local-bus-bridge`・`local-cdc-bridge`・`local-apb-irq-coverage`も成功しました。
+- `local-apb/rtl/apb_regs.sv` and `local-apb-uart/rtl/apb_uart.sv` returned PREADY=1 during ACCESS in reset and also returned PSLVERR=1 for invalid addresses. Aligned with the specification that transfers are not accepted during reset and PSLVERR occurs only in the completion cycle; gated PREADY with `rst_n`, same as `local-access-control` and others. Added checks for PREADY and PSLVERR during reset to the APB, APB+interrupt, and APB+UART testbenches. `local-bus-bridge`, `local-cdc-bridge`, and `local-apb-irq-coverage`, which reuse `apb_regs`, also passed.
 
-検証側では次を補強しました。
+The following were strengthened on the verification side.
 
-- UART：低いストップビットの直後にラインをhighへ戻していたため、ライン復帰の待機を省く誤実装が合格していました。2ビット分lowを保つ刺激へ変更しました（APB＋UARTも同様）。パリティ誤りと低いストップビットの同時発生も追加し、パリティ有効時は9要求・23目標です。
-- APB＋UART：境界ケースでエラーフレームの受信後にSTATUSを読んでおらず、エラービットの固定故障がパリティなしのsmokeで合格していました。フレーミング誤り（パリティ有効時はパリティ誤りも）の後にSTATUSを読みます。
-- APB＋割り込みのクロス網羅：`selected/fresh`は呼出し側が付けた段階名を照合するだけで、`selected/mandatory`は`selection`と同じ条件でした。前者を、学習時のトレースのSHA-256と判定付き目標を再実行で再現することの照合へ変更し、後者を削除しました。JUnitは全3構成で58件、1構成で20件です。
-- MXFP4拡張：内積とエンコーダのテストベンチが出力する、出力停止中の保持サイクル数をランナーが照合していませんでした。予定値との一致を合格条件に加えました。
-- バス・アドレス：アドレスマップの未割当範囲と上位番地、AHBの0x14〜0x1Fのエラー境界、アクセス保護の下位5ビットだけが既存レジスタと一致する番地を追加しました。AXI4はWLAST受理前のBVALIDと、不正書込み先の読み戻しを検査します。AXI応答順序入れ替えは、RESPのXも失敗にします。
-- 受付後の保持：幅変換、複数マスター接続、同一領域のアクセス競合では、AW・W・ARの受付後に上位側の値を反転し、受付時の値を保持して使うことを確認します。幅変換は前回の応答コードが残るだけの誤りも検出するよう、固定操作を36件にしました。
-- 時間関係・競合：CDCハンドシェイク（要求中に別の次データを提示）、非同期APBブリッジ（SETUP・待ち数、片側リセットによるレジスタ初期化）、DSP（処理中・出力待ち中の入力VALID）、クレジット方式（満杯のチャネルの送信と同じエッジの返却）、64ビットカウンター（enable中のLOAD_HI・COMPARE_HI）、低電力（sleep_req受付時に取り込むretain）を追加しました。
-- DMA・メモリ：DMA（IRQクリア後の状態、拒否した書込み、startとabortの同時指定）、リング式ディスクリプタDMA（完了前のIRQ）、DMAリングの所有権（毎クロックのIRQ）、キャッシュ（DMAが書き換えた番地のcleanな古い行のclean・追い出し）を検査します。
-- その他：MBIST（busy中のstart、doneの保持とbusy解除、失敗後の再startによる記録の消去）、優先度付き割り込み（ROレジスタへの書込み）、SPI（アイドル中のMOSI保持）、セキュリティ・ライフサイクル（リセットによる鍵スロットの消去をsmokeで確認）、アクセス保護（`reset/reconfigure`をロック後のリセットだけで達成）を追加しました。
-- cocotb：`access/wait-policy`を無条件に出力していたため、設定どおりの待ち数でPREADYを観測した場合だけに変更しました。固定試験に非整列番地を入れ、READMEの「3要求」を2要求へ訂正しました。cocotbが未導入の環境だったため、この例は実行していません。CDCハンドシェイクのREADMEの目標数も15へ訂正しました。
+- UART: Because the line was returned to high immediately after a short stop bit, an erroneous implementation that omitted waiting for line recovery passed. Changed to stimulus that keeps low for 2 bits (APB+UART is similar). We also added a case in which a parity error coincides with a low stop bit. The parity-enabled configuration has 9 requirements and 23 goals.
+- In the APB and UART boundary test, the testbench did not read STATUS after receiving a frame with an error. As a result, the smoke run with parity disabled missed a stuck-at fault on the error bit. Read STATUS after a framing error (including a parity error when parity is enabled).
+- APB and interrupt cross coverage: `selected/fresh` checked only the stage name supplied by the caller, and `selected/mandatory` used the same condition as `selection`. We changed the first check to verify that a rerun reproduces both the training trace's SHA-256 and the checked goals. We removed the second check. JUnit has 58 cases in all 3 configurations and 20 cases in 1 configuration.
+- The MXFP4 extension's runner had not checked the output-stall cycle counts reported by the dot-product and encoder testbenches. Added match with the planned value as a pass condition.
+- The bus and address tests now exercise unmapped ranges and high addresses in the address map, AHB error responses at the 0x14–0x1F boundaries, and access protection at addresses whose low five bits match an existing register. AXI4 checks BVALID before WLAST acceptance and read-back of an invalid write destination. AXI response reordering also causes failures for RESP X.
+- Post-reception hold: In width conversion, multiple master connections, and access conflicts within the same region, confirm that the upper-side values are inverted after AW, W, and AR are received, and the values at the time of reception are retained and used. We expanded the width-conversion example to 36 directed operations so it also detects a stale response code when nothing else changes.
+- New timing and contention cases cover the CDC handshake (present different next data while a request is active), the asynchronous APB bridge (SETUP, wait counts, and register initialization on a one-sided reset), DSP (input VALID during processing or while output waits), credit flow (a send on a full channel coincident with credit return), the 64-bit counter (LOAD_HI and COMPARE_HI while enabled), and low power (capture retain when accepting sleep_req).
+- DMA and memory checks cover DMA state after IRQ clear, rejected writes, and simultaneous start and abort. They also cover a ring-descriptor DMA interrupt before completion, the ownership ring’s IRQ on each clock, and cleaning or evicting a clean, stale cache line after DMA changes the backing address.
+- The additional cases cover MBIST (start while busy, holding done and clearing busy, and clearing the record by restarting after failure), prioritized interrupts (a write to a read-only register), SPI (holding MOSI during idle), and the security lifecycle (a smoke test for clearing a key slot on reset). For access protection, only a reset after locking can earn credit for `reset/reconfigure`.
+- cocotb: Previously `access/wait-policy` was reported unconditionally. It is now reported only when PREADY is observed after the configured number of wait cycles. We added an unaligned address to the directed tests and corrected the README's requirement count from three to two. We did not run this example because cocotb was not installed in the environment. Also corrected the target count in the CDC handshake README to 15.
 
-Python 3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052、Z3で、変更した例のsmoke／nightly、共通ランナー38例と差分検証のsmoke（JUnit 613件）、変更したGitLab向け4例（APB、APB＋割り込み、APB＋UART、UART）の全構成、MXFP4の26件、6つの集約ランナーのシミュレーション段階（`core`／`simulation`）が成功しました（`local-advanced-regression`内の`local-cocotb`だけは依存ツールの不足により失敗）。全セルフテスト532件は、systemrdl未導入の`local-register-spec`の3件を除いて成功し、件数は変わりません。共通ランナーのJUnit計画（smoke 597件／nightly 767件）とGitLab CIの予定件数（311件／384件）も変わりません。UVM、cocotb、SBY、systemrdlを使う例は、依存ツールがないため実行していません。GitLab CIへの反映・実行は行っていません。
+With Python 3.14.7, Icarus Verilog 14.0 development version, Verilator 5.052, and Z3, the modified examples for smoke/nightly, 38 common runners, smoke for differential verification (613 JUnit cases), 4 examples modified for GitLab (APB, APB + interrupt, APB + UART, UART) in all configurations, 26 MXFP4 cases, and the simulation phase of six aggregate runners (`core`/`simulation`) succeeded (only `local-cocotb` within `local-advanced-regression` failed due to missing dependent tools). Of the 532 self-tests, all except three `local-register-spec` tests passed. Those three lacked the systemrdl dependency. The total test count did not change. The JUnit plan for common runners (smoke 597 cases / nightly 767 cases) and the scheduled case counts for GitLab CI (311 cases / 384 cases) also remain unchanged. We did not run examples requiring UVM, cocotb, SBY, or systemrdl because their dependencies were unavailable. We did not apply or run this change in GitLab CI.
 
-## 外部ツールを使う例の実行確認（2026-10-30）
+## Execution confirmation of examples using external tools (2026-10-30)
 
-前節のレビュー時には依存ツールがなく実行できなかった、UVM、cocotb、SBY、SystemRDLを使う例を確認しました。ツールはシステム全体へ入れず、一時的な作業領域へ用意しています。
+At the time of the review in the previous section, examples using UVM, cocotb, SBY, and SystemRDL, which could not be executed due to missing dependent tools, were confirmed. Tools are prepared in a temporary working area rather than being installed across the entire system.
 
-- フォーマル：`local-bus-formal/tools-requirements.txt`の固定版（YoWASP Yosys 0.70.0.0.post1259とSBY、wasmtime 47.0.1、z3-solver 4.15.3.0）を仮想環境へ導入しました。
-- UVM：`local-uvm/setup_uvm.py`でAccellera UVM 2020-3.2を取得し、アーカイブのSHA-256の一致を確認しました。
-- cocotb 2.1.0、systemrdl-compiler 1.30.1：各`tools-requirements.txt`の固定版を、それぞれ別の仮想環境へ導入しました。
+- Formal: Introduced a fixed version of `local-bus-formal/tools-requirements.txt` (YoWASP Yosys 0.70.0.0.post1259 and SBY, wasmtime 47.0.1, z3-solver 4.15.3.0) into the virtual environment.
+- UVM: we fetched Accellera UVM 2020-3.2 using `local-uvm/setup_uvm.py` and verified the archive’s SHA-256 digest.
+- cocotb 2.1.0, systemrdl-compiler 1.30.1: Introduced fixed versions of each `tools-requirements.txt` into separate virtual environments.
 
-Python 3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052で、次がすべて予定どおり成功しました。JUnit件数は各READMEの記載と一致しています。
+With Python 3.14.7, Icarus Verilog 14.0 development version, and Verilator 5.052, all of the following succeeded as planned. The number of JUnit items matches the descriptions in each README.
 
-- フォーマル：FIFO（深さ1／3、各8件）、AHB／AXI-Liteの45タスク、AXI4の18件、FIFO等価性の16件、完了期限の16件、反例再現の24件（smoke／nightly）。
-- UVM：APBのUVM・RALの13／17件、UVMの制約付きランダムの17／21件、生成RTL＋UVM RALの15／19件、SystemRDLによる仕様生成の17／21件（smoke／nightly）。
-- cocotb：14／18件（smoke／nightly）。前節で変更した`access/wait-policy`の条件付き出力も、実際のcocotb実行で確認しました。
-- セルフテスト：SystemRDLの6件と、`COCOTB_PYTHON`を指定したcocotbの5件（実際のcocotb実行2件を含む）が成功しました。これで全セルフテスト532件が成功しています。`tools/matching_kit`はkirimasim-testsの構成が前提のため対象外です。
-- 集約ランナー：6つの全段階（smoke）が成功しました。子のJUnitは、system 97件（シミュレーション63件、AXI4 18件、等価性16件）、workflow 83件、soc 114件、extension 99件、gap 84件、advanced 88件（シミュレーション72件、完了期限16件）です。前節で依存ツールの不足により失敗していた、cocotbを含むadvancedも成功しました。
+- Formal checks in smoke and nightly include FIFO depths 1 and 3 (eight checks each), 45 AHB/AXI-Lite tasks, 18 AXI4 checks, 16 FIFO equivalence checks, 16 completion deadline checks, and 24 counterexample replays.
+- UVM smoke/nightly totals were 13/17 for APB UVM and RAL, 17/21 for constrained-random UVM, 15/19 for generated RTL with UVM RAL, and 17/21 for SystemRDL-based specification generation.
+- cocotb: 14/18 items (smoke/nightly). An actual cocotb run also verified the conditional output for `access/wait-policy` changed in the preceding section.
+- Self-tests: 6 SystemRDL items and 5 cocotb items with `COCOTB_PYTHON` specified (including 2 actual cocotb executions) succeeded. All 532 self-tests are now successful. `tools/matching_kit` is out of scope because it requires the kirimasim-tests layout.
+- Aggregate runner: All 6 stages (smoke) succeeded. Child JUnit reports: system 97 items (63 simulations, 18 AXI4, 16 equivalence), workflow 83 items, soc 114 items, extension 99 items, gap 84 items, advanced 88 items (72 simulations, 16 completion deadlines). Advanced, which previously failed due to missing dependent tools in the previous section, including cocotb, also succeeded.
 
-GitLab CIでの実行は行っていません。
+We did not run this on GitLab CI.
 
-## AI用回路の5例と集約手順（2026-10-30）
+## Five examples of AI circuits and aggregation procedure (2026-10-30)
 
-`examples/local-systolic-array/`、`local-requantize/`、`local-activation/`、`local-conv-window/`、`local-topk/`と集約ランナー`local-ai-regression/`を追加しました。RTL・テストベンチ・独立モデル・図表は本リポジトリで作成しています。外部のRTLや検証IPは転載していません。既存の共通ランナー（Icarus・フォーマル）と証跡補助を再利用しています。ルートREADMEの検証例一覧に「AI用回路」の節を設け、既存のFP16／MXFP8／MXFP4の例をそこへ移しました。
+Added `examples/local-systolic-array/`, `local-requantize/`, `local-activation/`, `local-conv-window/`, `local-topk/`, and the aggregate runner `local-ai-regression/`. This repository supplies the RTL, testbenches, independent models, figures, and tables. We did not reproduce external RTL or verification IP. The examples reuse the common Icarus and formal runners and the evidence helpers. A section for "AI circuits" was added to the verification example list in the root README, and existing FP16, MXFP8, and MXFP4 examples were moved there.
 
-- INT8シストリックアレイ：重み固定方式、N=2／4。入力のずらしとそろえ直し、全体停止、処理中の重み書込みの待機、累算幅。N=2で16ビットを超える和は全要素-128の1通りだけで、乱数（seed 17〜19、96ベクトル）は累算幅の変異を見逃すことをセルフテストで確認。
-- 再量子化：INT32→INT8、チャネルごとの倍率・シフト・ゼロ点。丸め規則は[gemmlowpの固定小数点関数](https://github.com/google/gemmlowp/blob/master/fixedpoint/fixedpoint.h)（`SaturatingRoundingDoublingHighMul`と`RoundingDivideByPOT`）の丸め方を書き下した。gemmlowpやTensorFlow Liteのコードは実行・転載していない。Pythonの期待値は有理数の整数演算で、gemmlowpと同じ整数手順との一致をセルフテストで照合。
-- 活性化関数：区分線形近似のsigmoid（Q3.8）・tanh（Q2.9）、64区間。表の値は倍精度で計算した定数。期待値は`math.exp`・`math.tanh`による正確な値で、上限1.25 LSBで判定。実測の最大誤差は237/256・272/256 LSB。上限2.5 LSBの診断で、1 LSB程度の変異2種が合格してしまうことを示す。
-- 畳み込みのラインバッファ：3×3窓、ゼロパディング、ストライド1／2、W+1回の排出。上端・下端の0埋めを外す変異は、排出とリセットが0を流すこの設計では出力を変えない等価変異であることを、設計の説明とセルフテストで示す。
-- Top-K選択：奇偶転置ソートによる安定な上位K個（N=4・K=2、N=8・K=3）。6つのassertをk-induction（深さ4）で証明し、4変異はBMCの反例で検出。別にIcarusとPythonの安定ソートで小規模な全数・同点の多い乱数を照合。
+- INT8 systolic array: fixed-weight scheme, N=2/4. Input shifting and alignment, global stop, waiting for weight writes during processing, and accumulation width. At N=2, the only sum outside the signed 16-bit range occurs when every element is -128. A self-test confirmed that random testing (96 vectors, seeds 17–19) misses the accumulator-width mutation.
+- Requantization: INT32 to INT8, with per-channel scale, shift, and zero point. Rounding rules: [gemmlowp fixed-point functions](https://github.com/google/gemmlowp/blob/master/fixedpoint/fixedpoint.h) (`SaturatingRoundingDoublingHighMul` and `RoundingDivideByPOT`) rounding methods are listed. We neither ran nor reproduced code from gemmlowp or TensorFlow Lite. Python computes the expected values with exact rational arithmetic on integers. The self-tests check agreement with the integer procedure used by gemmlowp.
+- Activation functions: piecewise linear approximations of sigmoid (Q3.8) and tanh (Q2.9), with 64 segments. The table values are constants computed in double precision. The reference uses `math.exp` and `math.tanh`, and the pass limit is 1.25 LSB. The measured maximum errors were 237/256 and 272/256 LSB. A diagnostic with a 2.5 LSB upper bound shows that two mutations of about 1 LSB can escape detection.
+- Convolution line buffer: 3×3 window, zero padding, stride 1/2, and output every W+1 cycles. The design explanation and self-test demonstrate that removing zero padding at the top and bottom edges is an equivalent mutation. Draining and reset already shift zeros through this design, so the output does not change.
+- Top-K selection: stable top K elements via odd-even transposition sort (N=4, K=2; N=8, K=3). We proved six assertions with k-induction at depth 4 and detected four mutations with BMC counterexamples. Separately, cross-check with small-scale exhaustive and highly-tied random numbers using stable sorts in Icarus and Python.
 
-2026-10-30に、Python 3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052、YoWASP版Yosys・SBY・Z3（`local-bus-formal/tools-requirements.txt`の固定版）で確認しました。集約ランナーの全段階のsmoke／nightlyが成功しています。
+Confirmed on 2026-10-30 with Python 3.14.7, Icarus Verilog 14.0 development version, Verilator 5.052, and YoWASP versions of Yosys, SBY, and Z3 (fixed version of `local-bus-formal/tools-requirements.txt`). All smoke and nightly stages of the Aggregate runner have succeeded.
 
-- 子のJUnitは、smoke 98件（Icarusの4例60件、Top-K 12件、MXFP4 26件）、nightly 114件（同76件・12件・26件）です。親の合否判定は各6件です。
-- 通常実行の目標数は、シストリックアレイ18、再量子化19、活性化関数14、ラインバッファ17です。Top-Kのcoverは6目標です。どの例も、両構成とも固定シナリオだけで全目標に達します。
-- 新しい確認テストは39件（シストリックアレイ7、再量子化9、活性化関数7、ラインバッファ7、Top-K 4、集約5）で、すべて成功しました。
-- 既存の400件へ39件を加えたローカル確認の計画は439件、GitLab向け132件を含む全体は571件です。件数はテストの読み込みで数えました。今回実行した確認は新規の39件で、既存の400件は再実行していません。
-- 共通シミュレーションランナーの計画は42例・93構成、JUnitはsmoke 657件／nightly 843件になります。
+- The child JUnit reports 98 smoke cases (60 from Icarus examples, 12 from Top-K, 26 from MXFP4) and 114 nightly cases (76, 12, and 26 respectively). The parent pass/fail determination consists of 6 cases each.
+- The target counts for normal runs are 18 for the systolic array, 19 for requantization, 14 for the activation function, and 17 for the line buffer. Top-K coverage has 6 targets. For all examples, both configurations reach all targets using only fixed scenarios.
+- There are 39 new verification tests (7 systolic array, 9 requantization, 7 activation function, 7 line buffer, 4 Top-K, 5 aggregate), all of which succeeded.
+- The local verification plan adds 39 cases to the existing 400, totaling 439 cases; the overall total, including 132 cases for GitLab, is 571 cases. The count was determined by loading the tests. This run covered the 39 new checks. The 400 existing checks were not rerun.
+- The common simulation runner plan comprises 42 examples and 93 configurations; JUnit comprises 657 smoke items and 843 nightly items.
 
-変更した文書8件について、ローカルリンク・見出し参照・表の列数を確認しました。図10点の構文は、Mermaid 11.17.2（jsdom上の`mermaid.parse`）で確認しています。GitLabの登録・CI設定変更・CI起動は行っていません。
+For the eight changed documents, we checked local links, references to headings, and table column counts. The syntax of the 10 figures was verified using Mermaid 11.17.2 (`mermaid.parse` on jsdom). We did not register the examples in GitLab, change the CI configuration, or start CI.
 
-## 補足表の追加（2026-10-30）
+## Addition of supplementary table (2026-10-30)
 
-文章だけでは追いにくい箇所に、表を7点追加しました。図は追加していません。既存の図表で足りている資料には手を入れていません。
+Tables were added at 7 points in sections that are difficult to follow with text alone. No figures were added. We left documents alone where the existing figures and tables were sufficient.
 
-- ケーススタディの手順：段階A〜Gごとの成果物、次へ進める条件、詳細の章を1つの表にしました。
-- 要求抽出の未解決事項：46論点を、保留が続く19論点と解消した27論点の表に分けました。各論点の節にある「2026-10-24の再検討」の記載から機械的に作成し、件数が本文の19／27と一致することを確認しています。
-- 機能クロスの提案：通常範囲・重点範囲・時間関係の対象、選び方、達成とみなさないことを表にしました。
-- AI用回路の3例：
-  - シストリックアレイ：1ベクトルを各PEが処理するエッジ（N=2）
-  - 再量子化：2段階の丸めと、1回だけ丸めた場合との計算例
-  - ラインバッファ：処理の番号ごとに届く画素と、そろう窓の中心
-  - 数値は各例のPython期待値モデルで求めました。
+- Case study procedure: The deliverables for each stage A through G, the conditions for proceeding to the next stage, and the detailed chapters were consolidated into a single table.
+- Open questions in requirements extraction: We split the 46 issues into tables of 19 still pending and 27 resolved. These were created mechanically from the "2026-10-24 re-review" entries in the section for each issue, and the count was verified to match the 19/27 figures in the main text.
+- The functional cross-coverage proposal now tabulates the normal, priority, and timing targets, how to select cases for each, and what does not qualify as coverage.
+- Three examples of AI circuits:
+  - Systolic array: An edge where each PE processes one vector (N=2)
+  - Requantization: worked examples with two rounding steps and with a single rounding step
+  - Line buffer: pixels arriving for each processing sequence and the center of the aligned window
+  - The numerical values were calculated with each example's Python reference model.
 
-変更した6文書のローカルリンク、見出し参照、表の列数、図5点の構文を確認しました。新しい見出しリンク53件は、GitHubが表示している同じ文書の見出しIDとも一致しています。
+We checked local links, heading references, table column counts, and the syntax of five diagrams in the six changed documents. The 53 new heading links also match the heading IDs for the same document displayed by GitHub.
 
-## 検証手法を補う4例（2026-10-31）
+## Four examples supplementing the verification method (2026-10-31)
 
-既存の例になかった検証手法を扱う4例を追加しました。RTL・テストベンチ・期待値モデル・生成スクリプトは本リポジトリで作成しています。外部のRTLや検証IPは転載していません。
+I added four examples handling verification methods not present in the existing examples. The RTL, testbench, expected-value model, and generation scripts were created in this repository. We did not reproduce external RTL or verification IP.
 
-- SoCの接続性（`examples/local-connectivity/`）：接続表（CSV）とYosysで読み出した端子一覧から検査回路を生成し、8ブロックを端子だけのブラックボックスにした上位配線を証明します。オープンソース版YosysのVerilog読込みは`bind`も階層参照も扱えないため、平坦化したSoCの内部端子を`expose`で取り出します。そのため、[共通フォーマル手順](examples/local-formal-common/README.md)に読込み手順を差し替える`prepare`フックと、パラメーターを照合するモジュールを指定する`PARAMETER_MODULE`を加えました。生成時には、表の漏れ・重複・幅の不一致・未使用の出力を検出します。
-- 合成後ネットリストのシミュレーション（`local-gate-sim/`）：同じテストベンチを、RTLと、YoWASP版Yosys 0.70で合成したネットリスト（`simcells.v`のセル、リセットなしのフリップフロップ、初期値なし）で実行します。`translate_off`、`parallel_case`、初期値による起動時リセット、別ブロックのブロッキング代入の4変異は、RTLでは合格し、ネットリストでだけ失敗します。[共通Icarus手順](examples/local-common/README.md)に、構成・変異ごとのソースを準備する`build_sources`フックと、オプションを追加する`add_arguments`フックを加えました。変異4のRTLでの合格がIcarusの実行順に依存することは、ブロックの順序を入れ替えるセルフテストで確認しています。
-- 多サイクル除算器（`local-divider/`）：特別な場合の結果は[RISC-VのM拡張](https://github.com/riscv/riscv-isa-manual/blob/main/src/unpriv/m-st-ext.adoc)の定義に合わせました。32・8ビットはシミュレーション、4・8ビットはフォーマルで、Verilogの`/`・`%`との一致を全入力について証明します。補助不変条件がない場合に帰納法が閉じる最小の深さはW+2（W=4で6、W=8で10）、補助不変条件があればW=8で深さ2でした。W=16はどちらの方法でも10分以内に終わりませんでした。
-- RISC-VコアとISSの逐次比較（`local-riscv-iss/`）：5段パイプラインのRV32Iコア（ワード単位のロード・ストアと演算・分岐・ジャンプの32命令）の退出を、PythonのISSの記録と1命令ずつ比べます。アセンブラの命令語は、固定の命令列とランダムな命令列2本について、LLVM 23.1.4の`llvm-mc`の出力と一致することをセルフテストで確認しています。データメモリの待ちの間に転送元がWBから退出する場面は、設計時に見つけて対処しました。この対処を外した変異4は、待ちを入れない比較では検出できません。
+- SoC connectivity (`examples/local-connectivity/`). The example generates the checker from a CSV connection table and a Yosys-extracted port list, then proves the top-level wiring with each of the eight blocks represented as a port-only black box. Because the open-source version of Yosys cannot handle `bind` or hierarchical references, `expose` is used to extract the flattened SoC internal terminals. Therefore, a `prepare` hook that substitutes the reading procedure into [Shared formal verification procedure](examples/local-formal-common/README.md) and `PARAMETER_MODULE` specifying the module for cross-checking parameters were added. At generation time, it detects table omissions, duplicates, width mismatches, and unused outputs.
+- Simulation of the post-synthesis netlist (`local-gate-sim/`): the same testbench is run with the RTL and the netlist synthesized with YoWASP version Yosys 0.70 (`simcells.v` cells, flip-flops without reset, and without initial values). Four mutations passed RTL simulation and failed only in netlist simulation: `translate_off`, `parallel_case`, startup reset via an initial value, and a blocking assignment in a separate block. A `build_sources` hook to prepare sources for each configuration and mutation, and a `add_arguments` hook to add options were added to [Common Icarus procedure](examples/local-common/README.md). It is confirmed by a self-test that swaps block orders that the pass in the RTL for mutation 4 depends on the execution order of Icarus.
+- Multi-cycle divider (`local-divider/`): Results for special cases were aligned with the definition of [RISC-V M extension](https://github.com/riscv/riscv-isa-manual/blob/main/src/unpriv/m-st-ext.adoc). 32-bit and 8-bit designs are simulated, while 4-bit and 8-bit designs are verified formally to match Verilog `/` and `%` for all inputs. The minimum depth at which induction closes without auxiliary invariants is W+2 (6 for W=4, 10 for W=8); with auxiliary invariants, the depth was 2 for W=8. W=16 did not complete within 10 minutes using either method.
+- Sequential comparison of the RISC-V core and ISS (`local-riscv-iss/`): Retirement of the 5-stage pipeline RV32I core (32 instructions for word-unit load/store, arithmetic, branch, and jump) is compared one instruction at a time with the Python ISS trace. Self-tests confirm that assembler instruction words match the output of LLVM 23.1.4 `llvm-mc` for both a fixed instruction sequence and two random instruction sequences. Scenarios where the transfer source retires from WB during data memory wait states were identified and addressed during design. Mutation 4 removes this handling. A comparison with no wait states cannot detect it.
 
-2026-10-31に、Python 3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052、YoWASP版Yosys・SBY・Z3（`local-bus-formal/tools-requirements.txt`の固定版）で確認しました。
+Confirmed on 2026-10-31 with Python 3.14.7, Icarus Verilog 14.0 development version, Verilator 5.052, and YoWASP versions of Yosys, SBY, and Z3 (fixed version of `local-bus-formal/tools-requirements.txt`).
 
-- 接続性：6タスクが成功しました（各約2秒）。証明のタスクに4変異を入れると、どれもFAILになりました。
-- 合成後ネットリスト：smoke／nightlyが成功し、JUnitは14／18件、目標は9です。
-- 多サイクル除算器：シミュレーションはsmoke／nightlyが成功し、JUnitは14／18件、目標は16です。フォーマルは12タスクが成功しました（約2分）。
-- RISC-VコアとISS：smoke／nightlyが成功し、JUnitは7／9件、目標は16です。
-- 4例とも、固定シナリオだけで全目標に達し、4変異をすべて予定どおり検出しました。新しいRTLは、Verilatorの`--lint-only -Wall`で確認しました。合成後ネットリストの例だけは、変異の書き方そのものへの警告が残ります（READMEに記載）。
-- 新しい確認テストは33件です（接続性9、合成後ネットリスト6、除算器8、RISC-V 8、共通フォーマル手順1、共通Icarus手順1）。すべて成功しました。
-- 既存の439件へ33件を加えたローカル確認の計画は472件、GitLab向け132件を含む全体は604件です。件数はテストの読み込みで数えました。既存のテストのうち、変更した2つの共通手順のテスト（15件・10件）は再実行し、ほかは再実行していません。
-- 共通Icarus手順の変更後に、この手順を使う45例すべてのsmokeを実行し、成功しました。JUnitは実測で692件・98構成です。nightlyの888件は、既存の843件に新しい3例の実測45件を加えた値です。共通フォーマル手順の変更後には、FIFOの等価性の例を再実行し、成功しました。
+- Connectivity: 6 tasks succeeded (approximately 2 seconds each). Injecting 4 mutations into the proof tasks resulted in all of them failing.
+- Post-synthesis netlist: smoke/nightly succeeded; JUnit results were 14/18, target is 9.
+- Multi-cycle divider: simulation smoke/nightly succeeded; JUnit results were 14/18, target is 16. Formal verification: 12 tasks succeeded (approximately 2 minutes).
+- RISC-V core and ISS: smoke/nightly succeeded; JUnit results were 7/9, target is 16.
+- In each of the four examples, the directed scenarios alone hit every goal and all four mutations were detected as expected. The new RTL was verified with Verilator `--lint-only -Wall`. For the post-synthesis netlist example only, warnings remain regarding the mutation writing itself (documented in the README).
+- The new verification tests total 33 items (connectivity 9, post-synthesis netlist 6, divider 8, RISC-V 8, common formal procedure 1, common Icarus procedure 1). All succeeded.
+- The local verification plan, adding 33 items to the existing 439, totals 472 items; the overall total, including 132 items for GitLab, is 604 items. The count was determined by loading the tests. Of the existing tests, we reran the 15 and 10 tests for the two modified common procedures. The other tests were not rerun.
+- After modifying the common Icarus procedure, smoke tests were executed for all 45 examples using this procedure, and all succeeded. JUnit has 692 tests and 98 configurations in actual measurement. The nightly total of 888 combines the existing 843 cases with 45 cases measured for the three new examples. After changing the shared formal procedure, we reran the FIFO equivalence example and it passed.
 
-GitLabの登録・CI設定変更・CI起動は行っていません。
+We did not register the examples in GitLab, change the CI configuration, or start CI.
 
-## GitLabからの撤退と初期の11例の改名（2026-10-31）
+## Withdrawal from GitLab and renaming of the initial 11 examples (2026-10-31)
 
-GitLab CIでの実行をやめました。各例はもともと、このリポジトリを取得した手元の環境で実行できます。GitLabの無料枠の制約で、READMEの同期だけのMRでも月替わりまでマージできない状態になり、CIを維持する手間に見合わないと判断しました。
+Stopped execution in GitLab CI. Each example can originally be executed in the local environment where this repository was obtained. GitLab's free-tier limits prevented even a README-only sync MR from merging until the next month. We concluded that maintaining the CI was no longer worth the effort.
 
-- [公開GitLabデモ](https://gitlab.com/kurochan001/lsi-verification-method-ci-demo)は実行をやめ、アーカイブして当時の実行記録を残します。READMEを同期するMR !14は取り込みません。
-- ルートの`.gitlab-ci.yml`と、各例の`gitlab-ci.yml`（計12ファイル）を削除しました。各ランナーのマニフェストからは、CI設定ファイルのハッシュとCIの識別子（`CI_COMMIT_SHA`・`CI_PIPELINE_ID`・`CI_JOB_ID`）を外しました。
-- `gitlab-*`の11例を次のとおり改名しました。リポジトリ内の参照は、この記録より前の記録も含めて新しい名前に置き換えています。GitLabのデモの中のパスは、デモ側の名前のままです。
+- We retired [Public GitLab demo](https://gitlab.com/kurochan001/lsi-verification-handbook-ci-demo) from execution and archived it with its historical run records. MR !14, which synchronizes the README, will not be merged.
+- We removed the root `.gitlab-ci.yml` and the per-example `gitlab-ci.yml` files (12 files total). From each runner's manifest, the hash of the CI configuration file and the CI identifiers (`CI_COMMIT_SHA`, `CI_PIPELINE_ID`, `CI_JOB_ID`) have been removed.
+- The 11 examples of `gitlab-*` have been renamed as follows. References in the repository, including records prior to this record, have been replaced with the new names. The paths in the GitLab demo remain with the demo-side names.
 
-| 旧名 | 新しい名前 |
+| Old names | New name |
 | --- | --- |
 | `gitlab-regression` | `local-irq-cdc` |
 | `gitlab-fifo` | `local-fifo` |
@@ -682,1188 +686,1196 @@ GitLab CIでの実行をやめました。各例はもともと、このリポ�
 | `gitlab-uart` | `local-uart` |
 | `gitlab-apb-uart` | `local-apb-uart` |
 
-- 文書では、GitLabを前提にした手順（CIへの登録、パイプライン変数、schedule、アーティファクトの保持期間、マージ条件）を、手元での実行と、CI一般での注意に置き換えました。ルートREADMEの付録は「初期の11例の構成と過去のCI実行記録」に改めました。各例の日付付きのCI実行記録は残しています。製品としてのGitLab CI/CDに触れる方法論の記述（検証管理ツールとの役割分担、費用、公式資料）も残しています。
-- セルフテストの区分「GitLab向け132件」は「初期の11例の132件」と呼びます。件数は変わりません。
+- The document replaces GitLab-specific procedures (registration with CI, pipeline variables, schedules, artifact retention periods, and merge conditions) with instructions for local execution and general CI considerations. We retitled the root README appendix “Configurations of the first 11 examples and historical CI runs.” CI execution records with dates for each example are retained. Methodological descriptions regarding GitLab CI/CD as a product (role division with verification management tools, costs, and official documentation) are also retained.
+- The self-test category "132 items for GitLab" is renamed to "132 items of the initial 11 examples." The count does not change.
 
-2026-10-31に、全86ディレクトリのセルフテスト604件が成功しました。SystemRDLの6件は、専用のPython環境で実行しています。改名した11例のsmoke（フォーマルは深さ1）も成功しました。
+On 2026-10-31, all 604 self-tests across 86 directories passed. We ran the six SystemRDL cases in a dedicated Python environment. Smoke passed for all 11 renamed examples, with formal runs at depth 1.
 
-## GitLabのプロジェクトの削除（2026-10-31）
+## Deletion of the GitLab project (2026-10-31)
 
-前項ではデモのプロジェクトをアーカイブとしていましたが、方針を改め、プロジェクトを削除することにしました。この項より前の記録にあるgitlab.comへのリンク（MR・パイプライン・コミット）は開けなくなります。記録の本文は、当時の経緯としてそのまま残します。
+In the previous section, the demo project was archived, but the policy was changed to delete the project. Links to gitlab.com (MRs, pipelines, commits) in records prior to this section will no longer open. We retained the original account of the work as a historical record.
 
-- READMEからはGitLabへの言及をすべて外しました。各例の過去のCI実行記録の段落は削除し、Debian・Icarus Verilog 11.0（SVAはVerilator 5.006、フォーマルはPython 3.11.17）の環境でも成功したという結果だけを、日付とともに残しています。IRQ・CDCの例では、この環境でCDCモデルの`input integer`がコンパイルエラーになり、修正したことも残しました。
-- ルートREADMEの付録は「初期の11例の構成」に改めました。
-- README以外の文書では、デモと過去の記録への案内を外しました。製品としてのGitLab CI/CDに触れる方法論の記述（検証管理ツールとの役割分担、費用、公式資料へのリンク）と、用語集のMR・PRの説明は残しています。
+- We removed all mentions of GitLab from the README. We removed each example's historical CI run narrative. Its dated result now records that it also passed on Debian with Icarus Verilog 11.0, Verilator 5.006 for SVA, and Python 3.11.17 for formal verification. We also documented that the CDC model's `input integer` declaration failed to compile in this environment in the IRQ/CDC example, and that we fixed the issue.
+- The appendix of the root README was revised to 'the initial 11 examples of configuration'.
+- Links to the demonstration and historical records were removed from documents other than the README. Descriptions of how to engage with GitLab CI/CD as a product (role division with verification management tools, costs, links to official documentation) and explanations of MRs and PRs for the glossary are retained.
 
-## 全体レビューと修正（2026-10-31）
+## Overall review and corrections (2026-10-31)
 
-この日の3コミット（4例の追加、GitLabからの撤退と改名、READMEからのGitLabの削除）を、観点を分けた3つの独立したレビューで点検しました。観点は、新しい4例の正しさ、共通ランナーと改名の影響、文書の正確さです。指摘は実際に再現してから直しています。
+The three commits on this day (addition of 4 examples, withdrawal from GitLab and renaming, removal of GitLab from the README) were inspected in three independent reviews with distinct perspectives. The perspectives are the correctness of the new 4 examples, the impact of the common runner and renaming, and the accuracy of the documentation. Issues were fixed after being reproduced.
 
-- 多サイクル除算器：受理した除算が結果を出さずに消えても、証明が通る抜けがありました。`ap_latency`は結果が出たときの時点しか見ていなかったためです。取消しもリセットもなければ結果が必ず出ることを表す`ap_completion`と、補助不変条件`ai_pending`を加え、assertは13個になりました。両方とも負の除算の結果を捨てる誤りで、証明がFAILになることを確かめています。補助不変条件がない場合に帰納法が閉じる最小の深さはW+3（W=4で7、W=8で11）に変わり、表を測り直しました。
-- 接続性：
-  - 表だけを変えて検査回路を再生成し忘れても、証明が通っていました。生成物の先頭に表とRTLのSHA-256を書き込み、`run.py`は一致しなければ証明を始めずに止まるようにしました。
-  - 表の検査を強めました。使わない出力の検査はポート単位からビット単位にし、SoCの入力も対象に加えました。`from`・`when`・`reset`には、ブロックの出力とSoCの入力しか書けないようにしています。
-  - 証明の深さを2から3にしました。深さ2では、レジスタを通すCPUへの割り込みの行の誤りが、FAILではなくUNKNOWNになっていました。
-  - セルフテストは9件から12件に増えました。
-- RISC-VコアとISS：
-  - 待っているアクセスをはさんだ転送の印が、ジャンプの直後（転送が起きない）や、転送値が古い値と同じ場合（誤りが見えない）にも付いていたので、条件を絞りました。
-  - pc+4へ成立した分岐が「不成立」と数えられていたので、ISSが評価した条件で決めるようにしました。
-  - `--iterations`の上限で命令列がテストベンチのメモリを超え、正しいコアでも失敗していたので、メモリを16384に広げ、超える場合はベクトルの生成でエラーにしました。
-  - セルフテストは8件から10件に増えました。
-- 合成後ネットリスト：
-  - `builds.json`に、準備（合成）の結果、Yosysの版、使った`simcells.v`の場所、実際にコンパイルしたファイルのSHA-256を残すようにしました。
-  - `simcells.v`は、`--yosys`で指定したYosysに付属するものを使います。
-  - 準備が失敗したときは、実在するログを案内します。
-  - 要求カタログの説明のバースト間隔を正しました（2サイクル）。
-  - Verilatorの警告は、変異の書き方への警告のほかに、優先度付き`casez`への`CASEOVERLAP`・`CASEINCOMPLETE`も出ます。どちらも意図した書き方で、この日の前の項の記載を補います。
-- 共通手順のテスト：フォーマル手順の`prepare`の手順が実際にSBYの設定へ入ること、準備の失敗時に全ケースの結果がそろうことを確かめるようにしました。
-- 文書：
-  - FAQなどに残っていた、CIの設定がある前提の記述を直しました。
-  - フォーマル手順の既定値の説明に、Top-K・接続性・除算器を加えました。
-  - 共通Icarus手順のREADMEでは、題名を改め、テストのコマンド一覧に不足していた14例を加え、セルフテストの総数を「ランナー自体の確認」の節へ移しました。
-- セルフテストは、ローカルで472件から478件、全体で604件から610件になりました。
+- Multi-cycle divider: There was a loophole where proofs passed even if accepted divisions disappeared without producing results. This was because `ap_latency` was only checked at the point when results were available. We added `ap_completion`, which requires an eventual result if neither cancellation nor reset occurs, and the auxiliary invariant `ai_pending`. This brings the assertion count to 13. Both were errors that discarded the results of negative division, and we verified that the proof fails. The minimum depth required for induction to close in the absence of auxiliary invariants changed to W+3 (7 for W=4, 11 for W=8), and the table was remeasured.
+- Connectivity:
+  - The proof could still pass when someone changed only the table and forgot to regenerate the checker. The SHA-256 hashes of the table and RTL were written to the beginning of the artifact, and `run.py` stops without starting the proof if they do not match.
+  - Table checks were strengthened. Inspection of unused outputs was changed from port-level to bit-level, and SoC inputs were added as targets. `from`, `when`, and `reset` are restricted so that only block outputs and SoC inputs can be written.
+  - The proof depth was increased from 2 to 3. At depth 2, errors in the CPU interrupt line passing through registers resulted in UNKNOWN instead of FAIL.
+  - The number of self-tests increased from 9 to 12.
+- RISC-V core and ISS:
+  - We tightened the tag for forwarding across a stalled access. It had also been set immediately after a jump, where no forwarding occurs, and when the forwarded value equaled the old value, where incorrect forwarding would be invisible.
+  - Branches that established at pc+4 were counted as "not established," so the decision was changed to use the conditions evaluated by the ISS.
+  - With the upper limit of `--iterations`, the instruction sequence exceeded the testbench memory, causing failures even in the correct core; therefore, the memory was expanded to 16384, and an error is generated in vector generation when exceeded.
+  - The number of self-tests increased from 8 to 10.
+- Post-synthesis netlist:
+  - `builds.json` now records the results of preparation (synthesis), the Yosys version, the location of the used `simcells.v`, and the SHA-256 of the actually compiled file.
+  - `simcells.v` uses the ones provided with Yosys specified by `--yosys`.
+  - When preparation fails, it points to the existing log.
+  - Corrected the burst interval in the requirement catalog description (2 cycles).
+  - Alongside warnings about how the mutations are written, Verilator reports `CASEOVERLAP` and `CASEINCOMPLETE` for the priority `casez`. Both warnings reflect intentional coding choices. This adds detail to the earlier entry for the same date.
+- Common procedure test: I ensured that the `prepare` procedure of the formal procedure actually enters the SBY configuration, and that results for all cases are available when preparation fails.
+- Document:
+  - Fixed descriptions in the FAQ and elsewhere that assumed the existence of CI configuration.
+  - Added Top-K, connectivity, and divider to the description of the default values for the formal procedure.
+  - We retitled the common Icarus workflow README, added 14 missing examples to its test-command list, and moved the total self-test count to the section on checking the runner itself.
+- The number of self-tests increased from 472 to 478 locally, and from 604 to 610 overall.
 
-直していない指摘もあります。
-- フォーマル手順の`prepare`は、ホスト連携の手順の`prepare`と同じ名前ですが、別のランナーが呼ぶため衝突しません。
-- 撤退で`ci`の項目を外したマニフェストの`schema_version`は、読む側がないため上げていません。
+There are also points that have not been fixed.
+- The formal procedure's `prepare` has the same name as the host-integration procedure's `prepare`. Different runners invoke the two, so their names do not conflict.
+- Removing the `ci` field when retiring the integration did not require a bump to the manifest's `schema_version` because the manifest had no consumers.
 
-修正後に次を確認しました。
-- 全86ディレクトリのセルフテスト610件が成功しました。SystemRDLとcocotbは専用の環境で実行し、cocotbの2件は`COCOTB_PYTHON`を設定していないためスキップしています。
-- 共通Icarus手順を使う45例のsmokeが成功しました（JUnit 692件・98構成）。
-- 除算器のフォーマル12タスク（約1分半）と接続性の6タスクが成功しました。
-- RISC-Vのnightlyと`--iterations 10000`のsmokeが成功しました。
-- 合成後ネットリストのsmokeが、YoWASP版とHomebrew版のYosysの両方で成功しました。
-- 文書のリンク・見出し参照・表の列数と、図の構文に問題はありません。
+After the fix, the following were confirmed.
+- All 610 self-tests across 86 directories succeeded. SystemRDL and cocotb were executed in dedicated environments; the 2 cocotb cases were skipped because `COCOTB_PYTHON` was not set.
+- 45 smoke tests using the common Icarus procedure succeeded (692 JUnit cases, 98 configurations).
+- The divider's 12 formal tasks (about 90 seconds) and all six connectivity tasks passed.
+- RISC-V nightly and `--iterations 10000` smoke tests succeeded.
+- The post-synthesis netlist smoke test succeeded with both the YoWASP and Homebrew versions of Yosys.
+- The document checks found no problems with links, heading references, table column counts, or diagram syntax.
 
-## プロセッサの例の追加：RISC-Vの命令デコーダ（2026-10-31）
+## New processor example: RISC-V instruction decoder (2026-10-31)
 
-`examples/local-riscv-decoder/`を追加しました。手で書いたRV32Iのデコーダが、公式の命令表から生成した期待値と、全2^32命令語で一致することをフォーマルに証明します。
+Added `examples/local-riscv-decoder/`. The formal proof checks that the handwritten RV32I decoder matches expected values generated from the official instruction table for all 2^32 instruction words.
 
-- 期待値の元は、RISC-V Internationalの[riscv-opcodes](https://github.com/riscv/riscv-opcodes)のコミット`f24ac23ec9fa947011781a09cd6fd25a7c36dc45`の`extensions/rv_i`・`extensions/rv32_i`です。BSD-3-ClauseのLICENSEとともに`upstream/`へ変更せずに取り込み、取り込み元とSHA-256を`upstream.json`に記録しました。RV32Iは、`rv_i`の疑似命令以外の37行と、`rv32_i`がRV32の形で定義するシフト3命令の、計40命令です。
-- FENCEの`rs1`・`rd`を無視することと、予約された命令語の動作が規定されていないことは、[ISAマニュアル](https://github.com/riscv/riscv-isa-manual/blob/main/src/unpriv/rv32.adoc)の本文で確かめました。この例のデコーダは、表にない命令語をすべて不正とします。
-- 4変異（RV64の形のシフト量、FENCEの予約フィールドの拒否、funct7のビット30だけでの判定、分岐の即値のビット11）は、どれも反例の命令語とともに検出しました。ISSとの比較の例が作る命令列ではどれも見えず、一様な乱数10万語でも変異1を見逃すseedがあることを、Icarus Verilogで確かめています。
-- 証明のタスクに`--demo-bug 1`を入れると、帰納ステップの途中の反例（witnessなし）が残り、共通フォーマル手順がFAILではなくERRORにしていました。帰納ステップの反例は到達できない状態から始まることがあり、実際の反例ではありません。そこで共通フォーマル手順では、これを保存はするものの、witnessを要求せず、反例にも数えないようにしました（確認テスト1件を追加）。
+- The expected values originate from the [riscv-opcodes](https://github.com/riscv/riscv-opcodes) commit `f24ac23ec9fa947011781a09cd6fd25a7c36dc45` in `extensions/rv_i` and `extensions/rv32_i`. The files were imported unchanged into `upstream/` with their BSD-3-Clause LICENSE. `upstream.json` records their origin and SHA-256 hashes. RV32I consists of 37 lines excluding pseudo-instructions in `rv_i`, plus 3 shift instructions defined in RV32 form by `rv32_i`, totaling 40 instructions.
+- The text of [ISA manual](https://github.com/riscv/riscv-isa-manual/blob/main/src/unpriv/rv32.adoc) confirms that FENCE ignores `rs1` and `rd` and that the behavior of reserved instruction encodings is unspecified. The decoder for this example treats all instruction words not in the table as invalid.
+- All four mutations produced a counterexample instruction word: accepting an RV64-style shift amount, rejecting reserved FENCE fields, deciding funct7 solely from bit 30, and using the wrong bit 11 of a branch immediate. Icarus Verilog confirmed that none of these faults is exposed by the instruction sequences generated for the ISS comparison example. Even with 100,000 uniformly random instruction words, some seeds miss mutation 1.
+- Adding `--demo-bug 1` to a proof task left an intermediate counterexample from the induction step without a witness. The common formal runner classified it as ERROR instead of FAIL. An induction-step counterexample can start from an unreachable state, in which case it is not a genuine counterexample from reset. The common formal procedure now archives this output without requiring a witness or counting it as a counterexample. One self-test was added for this case.
 
-2026-10-31に、Python 3.14.7とYoWASP版Yosys・SBY・Z3で6タスク（全体で約16秒）、セルフテスト9件（Icarus Verilog 14.0開発版、LLVM 23.1.4の`llvm-mc`）が成功しました。証明のタスクに4変異を入れると、どれもFAILになりました。共通フォーマル手順の変更後に、FIFOの等価性と接続性の例も再実行し、成功しました。セルフテストは、ローカルで478件から488件、全体で610件から620件になりました。
+On 2026-10-31, 6 tasks (approximately 16 seconds total) with Python 3.14.7 and the YoWASP versions of Yosys, SBY, and Z3, along with 9 self-tests (Icarus Verilog 14.0 development version, LLVM 23.1.4 with `llvm-mc`), succeeded. Injecting 4 mutations into the proof tasks resulted in all of them failing. After changing the shared formal procedure, we also reran the FIFO equivalence and connectivity examples. Both passed. The local self-test count increased from 478 to 488, and the overall count from 610 to 620.
 
-## プロセッサの例の追加：分岐予測器（2026-10-31）
+## Add processor example: branch predictor (2026-10-31)
 
-`examples/local-branch-predictor/`を追加しました。ISSとの比較の例のRV32Iコアに、`PREDICT`パラメーター（0：予測しない、1：JALと後ろへの分岐を成立と予測、2：16個の2ビット飽和カウンター）と、性能カウンター`perf_ctrl`・`perf_flush`を加えています。既定の0では従来と同じ動作で、ISSとの比較の例の回帰とセルフテストは成功のままです。
+Added `examples/local-branch-predictor/`. We added the `PREDICT` parameter to the RV32I core in the ISS comparison example: 0 disables prediction, 1 predicts JAL and backward branches taken, and 2 uses sixteen two-bit saturating counters. We also added performance counters `perf_ctrl` and `perf_flush`. The default value of 0 preserves the original behavior. The ISS comparison regression and its self-tests continued to pass.
 
-- テストベンチに、カウンターの期待値の行（種別4、`ISS_PERF`で照合）と、2つの網羅の印（ループの出口、予測外れの2つ後ろでの予測）を加えました。ISSとの比較の例のベクトルには種別4の行がないので、その例ではカウンターを照合しません。
-- ランダムな命令列の生成器に、回数を数えるループを作るオプション（既定は無効）を加えました。無効のときの生成結果が変わらないことを、変更前の生成器と比べて確かめています。
-- コアの変異5〜8は予測器の誤りです。予測しない構成では何も変えず、動的予測では性能の誤り（変異6・7）が見えないことを、診断として確かめています。固定の命令列の初版は、初期化していないレジスタを読んでいました。コアのレジスタは不定値、ISSは0として扱うため、テストベンチが不一致として検出し、命令列を直しました。
+- The testbench now reads expected-counter rows (type 4, checked by `ISS_PERF`) and records two coverage tags: a loop exit and a prediction two instructions after a misprediction. The ISS comparison example's vectors contain no type-4 rows, so that example does not check the counters.
+- Added an option to the random instruction sequence generator to create a loop that counts iterations (disabled by default). Verified that the generation result does not change when disabled, by comparing with the pre-change generator.
+- Core mutations 5 through 8 introduce errors in the predictor. The diagnostic confirmed that the no-prediction configuration was unchanged and that dynamic prediction did not expose the performance errors in mutations 6 and 7. The initial version of the fixed instruction sequence read uninitialized registers. Since core registers hold undefined values and the ISS treats them as 0, the testbench detected mismatches and corrected the instruction sequence.
 
-2026-10-31に、Python 3.14.7、Icarus Verilog 14.0開発版で、3構成のsmoke／nightly（JUnit 21／27件）、10目標、変異の検出6件と診断6件、セルフテスト6件が成功しました。Verilator 5.052の`--lint-only -Wall`では、`PREDICT`0〜2と変異0〜8のどの組合せでも警告はありません。共通シミュレーションランナーの計画は46例・101構成、JUnit 713／915件、セルフテストはローカル494件、全体626件になります。
+On 2026-10-31, smoke and nightly passed for three configurations using Python 3.14.7 and the Icarus Verilog 14.0 development build (21 and 27 JUnit cases). The runs met 10 goals, detected six mutations, and passed six diagnostics and six self-tests. In Verilator 5.052 `--lint-only -Wall`, there are no warnings for any combination of `PREDICT`0 to 2 and mutations 0 to 8. The plan for the common simulation runner is 46 cases and 101 configurations, JUnit 713/915 cases, with 494 local self-tests and 626 total self-tests.
 
-## プロセッサの例の追加：ロード・ストア（2026-10-31）
+## Addition of processor example: Load/Store (2026-10-31)
 
-`examples/local-load-store/`を追加しました。ISSとの比較の例のRV32Iコアに、バイト・ハーフワードのロード・ストア（LB・LH・LBU・LHU・SB・SH）と、データメモリへのバイト単位の書込み許可`dmem_be`を加えています。テストベンチは、書込み許可のあるバイトだけを書き換えます。
+Added `examples/local-load-store/`. The RV32I core example for comparison with the ISS includes byte/halfword load/store (LB, LH, LBU, LHU, SB, SH) and byte-unit write permission to the data memory `dmem_be`. The testbench modifies only the bytes that are permitted to be written.
 
-- ISSとアセンブラに6命令を加えました。追加した命令の番号は従来の32命令の後で、ISSはサブワードのストアで該当するバイトだけを書き換えます。全命令の目標が求める命令の一覧はベクトルで渡すようにし、ISSとの比較の例は従来の32命令を求めます。ISSとの比較の例の命令列と期待値は変わりません。
-- ランダムな命令列の生成器に、ロード・ストアのサイズも選ぶオプション（既定は無効）を加えました。無効のときの生成結果が変わらないことを、変更前の生成器と比べて確かめています。
-- コアの変異9〜12は、ロード・ストアの誤り（ゼロ拡張、書込みレーン、読出しレーン、転送路だけの拡張漏れ）です。
-- 固定の命令列は、最初はロード・ストアの命令だけで、全命令の目標にランダムな命令列でしか届きませんでした。ISSとの比較の例の固定の命令列を前に置き、固定の命令列だけで全目標に届くようにしました。
+- Six instructions were added to the ISS and the assembler. The added instructions follow the conventional 32 instructions, and the ISS rewrites only the corresponding bytes for subword stores. Pass the list of instructions required by the goal for all instructions as a vector; the example for comparison with the ISS requires the conventional 32 instructions. The instruction sequence and expected values for the example compared with the ISS remain unchanged.
+- Added an option to the random instruction sequence generator to select load/store sizes (disabled by default). Verified that the generation result does not change when disabled, by comparing with the pre-change generator.
+- Core mutations 9–12 affect loads and stores: incorrect zero extension, incorrect write lane, incorrect read lane, and missing extension only on the forwarding path.
+- Initially, the directed program contained only loads and stores. Only random programs reached the goals for all instructions. We prepended the directed instruction stream from the ISS comparison example so the directed instructions alone reach all goals.
 
-2026-10-31に、Python 3.14.7、Icarus Verilog 14.0開発版で、smoke／nightly（JUnit 7／9件）、11目標、4種類の変異、セルフテスト8件が成功しました。6命令の符号化は、LLVM 23.1.4の`llvm-mc`の出力と一致しています。Verilator 5.052の`--lint-only -Wall`では、`PREDICT`0〜2と変異0〜12のどの組合せでも警告はありません。ISSとの比較の例と分岐予測器の例の回帰・セルフテストも成功のままです。共通シミュレーションランナーの計画は47例・102構成、JUnit 720／924件、セルフテストはローカル502件、全体634件になります。
+On 2026-10-31, with Python 3.14.7 and an Icarus Verilog 14.0 development build, smoke and nightly passed (7/9 JUnit cases), as did the checks for 11 goals, four mutation types, and eight self-tests. The encoding of the 6 instructions matches the output of `llvm-mc` from LLVM 23.1.4. Verilator 5.052 reports no warnings with `--lint-only -Wall` for any combination of `PREDICT` settings 0–2 and mutation settings 0–12. The ISS comparison and branch predictor regressions and their self-tests continued to pass. The common simulation runner plan covers 47 examples and 102 configurations, with 720/924 JUnit items, 502 local self-tests, and 634 overall self-tests.
 
-## プロセッサの例の追加：例外と割り込み（2026-10-31）
+## Processor example addition: exceptions and interrupts (2026-10-31)
 
-`examples/local-riscv-traps/`を追加しました。ISSとの比較の例のRV32Iコアに、`TRAPS`パラメーターと割り込み線`irq`を加えています。`TRAPS=1`では、機械モードのCSR（mstatusのMIE・MPIE、mieのMEIE、直接モードのmtvec、mscratch、mepc、mcause、mtval、mip）、4種類の同期例外（不正な命令、ECALL、境界に合わないロード・ストア）、外部割り込み、MRETが動きます。トラップ・CSRの書込み・MRETはMEM段で確定するので、例外は精密です。既定の`TRAPS=0`では従来と同じ動作です。
+Added `examples/local-riscv-traps/`. The RV32I core for ISS comparison examples includes the `TRAPS` parameter and the interrupt line `irq`. With `TRAPS=1`, machine-mode CSRs (MIE and MPIE in mstatus, MEIE in mie, mtvec, mscratch, mepc, mcause, mtval, mip in direct mode), four types of synchronous exceptions (illegal instruction, ECALL, misaligned load/store), external interrupts, and MRET operate. Trap CSR writes and MRET are committed in the MEM stage, so exceptions are precise. The default `TRAPS=0` preserves the existing behavior.
 
-- 不正な命令の判定には、命令デコーダの例で証明した`rv32i_decoder`をコアに組み込んで使います。そのため、ISSとの比較の例のソースにデコーダのRTLを加えました。ISSも、同じriscv-opcodesの命令表で判定します。
-- ISSに、トラップを有効にするオプション（既定は無効）と8つのCSR、ECALL・MRET・CSR命令を加えました。テストベンチは、データメモリの最後のワードへのストアで割り込み線を動かし、トラップを退出の記録の種別3（mcause、mtval）として照合します。割り込みは、線が立って許可された後、最初にMEMへ進む命令の前で受け付けます。ISSも次の命令の前で受け付けるので、退出の列を1命令ずつ比べられます。外から任意の時刻に割り込むコアでは、DUTに合わせる比較が必要なことをREADMEに書きました。
-- コアの変異13〜16は、mepcの誤り、MIEを見ない割り込み、境界に合わないロードのrdへの書込み、CSRの値を読んだ直後の待ち忘れです。
-- 作成中に次の問題を見つけ、直しました。ランダムな命令列に事象を差し込む処理が、AUIPCとJALRの間に命令を入れ、計算した飛び先がずれて命令列の外へ出ていました（nightlyで発見）。CSRを読んで使う事象が、生成器のレジスタ初期化より前に入り、初期化していないレジスタを読んでいました（コアは不定値、ISSは0として扱うため、テストベンチが不一致として検出）。また、CSRを読んだ直後の命令がその値を使っておらず、変異16をランダムな命令列だけでは300命令で検出できていませんでした。どれも差し込む位置と内容を直し、セルフテストで前提を確かめています。固定の命令列には、ロード直後の使用を加えました。
+- The core uses `rv32i_decoder`, proved in the instruction-decoder example, to identify illegal instructions. Therefore, decoder RTL was added to the source for the ISS comparison example. The ISS also uses the same riscv-opcodes instruction table for determination.
+- Options to enable traps (disabled by default), eight CSRs, and ECALL, MRET, and CSR instructions were added to the ISS. The testbench drives the interrupt line with a store to the last word of the data memory and cross-checks the trap as a retirement record type 3 (mcause, mtval). Interrupts are accepted after the line rises and is enabled, before the first instruction to proceed to MEM. Since the ISS also accepts before the next instruction, the retirement columns can be compared one instruction at a time. The README states that comparison must be aligned with the DUT for cores that interrupt at arbitrary times from outside.
+- Core mutations 13–16 introduce an incorrect mepc, accept an interrupt without observing MIE, write rd on a misaligned load, and omit the stall immediately after a CSR read.
+- The following issues were found and fixed during creation. The process of inserting events into a random instruction sequence inserted an instruction between AUIPC and JALR, causing the calculated branch target to shift and exit the instruction sequence (discovered in nightly builds). An event that reads and uses a CSR occurred before the generator's register initialization, reading an uninitialized register (the core treats it as an undefined value, while the ISS treats it as 0, causing the testbench to detect a mismatch). The instruction immediately after the CSR read did not use the value it returned. The random instruction sequences alone therefore failed to detect mutation 16 in 300 instructions. The insertion positions and contents were corrected for all, and the prerequisites were verified in self-tests. A usage immediately after a load was added to the fixed instruction sequence.
 
-2026-10-31に、Python 3.14.7、Icarus Verilog 14.0開発版で、2構成のsmoke／nightly（JUnit 14／18件）、10目標、変異の検出8件、セルフテスト9件が成功しました。seed 1〜12と20〜25の2000命令でも合格し、seed 17〜19のランダムな命令列だけで、変異13〜16を300命令ですべて検出しました。Verilator 5.052の`--lint-only -Wall`では、`PREDICT`0〜2、`TRAPS`0〜1、変異0〜16のどの組合せでも警告はありません。ISSとの比較・分岐予測器・ロード・ストアの例の回帰とセルフテスト、命令デコーダの例も成功のままです。共通シミュレーションランナーの計画は48例・104構成、JUnit 734／942件、セルフテストはローカル511件、全体643件になります。
+On 2026-10-31 with Python 3.14.7 and an Icarus Verilog 14.0 development build, both configurations passed smoke and nightly (14/18 JUnit cases). We verified ten goals, eight mutation detections, and nine self-tests. The 2,000-instruction runs also passed for seeds 1–12 and 20–25. The random programs for seeds 17–19 alone detected every mutation from 13 through 16 in just 300 instructions. In Verilator 5.052 with `--lint-only -Wall`, there are no warnings for any combination of `PREDICT`0 to 2, `TRAPS`0 to 1, and mutations 0 to 16. The ISS comparison, branch predictor, and load/store regressions and self-tests continued to pass, as did the instruction decoder example. The common simulation runner plan covers 48 cases and 104 configurations, with 734/942 JUnit entries; self-tests total 511 locally and 643 overall.
 
-## PMP・キャッシュコヒーレンシ・内部スキャンの追加（2026-10-31）
+## Addition of PMP, cache coherence, and internal scan (2026-10-31)
 
-既存のアクセス保護・キャッシュとDMA・JTAG TAPでは扱っていなかった、次の3例を追加しました。RTL・期待値モデル・テストベンチ・セルフテストは、本リポジトリ向けの新規作成です。
+Added the following three cases that were not handled in existing access protection, cache and DMA, and JTAG TAP. The RTL, reference model, testbench, and self-tests were written specifically for this repository.
 
-- [`local-riscv-pmp`](examples/local-riscv-pmp/README.md)：[RISC-V特権仕様 v20260120](https://docs.riscv.org/reference/isa/v20260120/priv/machine.html)を参照した、4エントリーの縮小モデルです。TOR／NA4／NAPOT、最小番号の優先順位、アクセス全体の包含、Mモードの権限、設定ロックとTOR下限のロックを、バイト単位の所属を調べるPythonモデルと照合します。仕様上の実装数は0・16・64で、この回路はPMP全体の準拠実装ではありません。16／18ビットの2構成・16目標です。
-- [`local-cache-coherence`](examples/local-cache-coherence/README.md)：2クライアントが1ワードずつのキャッシュを持ち、MSIを簡略化した中央の回路が要求を直列に処理します。[gem5の公式教材](https://www.gem5.org/documentation/learning_gem5/part3/cache-intro/)を状態の考え方の参照先とし、応答と全有効ラインを、キャッシュのないメモリモデルの最新値と比較します。無効化、dirtyデータの受渡し、追出し時の書戻し、応答保持を確認します。遅延1／3の2構成・12目標です。
-- [`local-scan-atpg`](examples/local-scan-atpg/README.md)：[OpenROADのDFT資料](https://openroad.readthedocs.io/en/latest/main/src/dft/README.html)を参照し、明示的な内部スキャン回路を作りました。4フリップフロップの状態16通りと一次入力4通りの計64入力について、7ノードの計14単一縮退故障を全数調査し、貪欲法で3パターンを選びます。検出可能な13故障をRTLのシリアル出力で観測し、残る1故障は冗長として区別します。両シフト方向の2構成・10目標です。セルフテストでは、64入力×14故障を両構成のRTLで照合します。
+- [`local-riscv-pmp`](examples/local-riscv-pmp/README.md): A reduced model with 4 entries, referencing [RISC-V Privileged Specification v20260120](https://docs.riscv.org/reference/isa/v20260120/priv/machine.html). A Python model checks which region contains each byte of an access. It covers TOR/NA4/NAPOT, lowest-numbered-region priority, containment of the entire access, M-mode permissions, configuration locking, and locking the TOR lower bound. The specification permits 0, 16, or 64 implemented entries. This circuit does not claim conformance with the full PMP specification. Two configurations with 16/18 bits and 16 targets.
+- [`local-cache-coherence`](examples/local-cache-coherence/README.md): Two clients each hold a one-word cache, and a central circuit that simplifies MSI processes requests serially. [gem5 official tutorial](https://www.gem5.org/documentation/learning_gem5/part3/cache-intro/) provides the reference for the cache states. Compare responses and every valid line with the latest values in an uncached memory model. Verify invalidation, transfer of dirty data, write-back on eviction, and response holding. Two configurations with latency 1/3 and 12 targets.
+- [`local-scan-atpg`](examples/local-scan-atpg/README.md): We built an explicit internal scan circuit using [OpenROAD DFT documentation](https://openroad.readthedocs.io/en/latest/main/src/dft/README.html) as a reference. For all 64 input combinations (16 states of four flip-flops and four primary inputs), thoroughly investigate 14 single stuck-at faults across seven nodes and select three patterns using a greedy algorithm. Observe all 13 detectable faults at the RTL serial output. Classify the remaining fault separately as redundant. Two configurations for both shift directions, totaling 10 targets. The self-tests check the RTL in both configurations across all combinations of 64 inputs and 14 faults.
 
-作成中に、スキャンの故障注入関数が故障入力だけの変化で再評価されず、sa1のキャプチャ値が期待値と一致しない問題をIcarusで検出しました。故障入力も関数の引数として渡すように直しています。
+During development, Icarus exposed a scan fault-injection function that was not reevaluated when only its fault input changed. As a result, the captured value for sa1 differed from the expected value. Fixed to pass fault inputs as function arguments as well.
 
-各例に4変異と7セルフテストを設けました。スキャンの変異4は検証用故障モデルの接続漏れです。3例とも固定シナリオだけで全目標へ到達します。READMEの一覧・共通手順・検証領域の点検資料へ案内を追加し、PMPのコア統合、分散コヒーレンシ、物理DFTなどの対象外も明記しました。
+Each example includes 4 mutations and 7 self-tests. Mutation 4 for scan is a missing connection in the verification fault model. All three examples reach every goal with the directed scenarios alone. We added links from the README index, common procedure, and verification-area checklist. We also documented exclusions such as PMP integration into the core, distributed coherence, and physical DFT.
 
-確認結果（Python 3.14.7、Icarus Verilog 14.0開発版）：
+Confirmation results (Python 3.14.7, Icarus Verilog 14.0 development version):
 
-- 共通シミュレーション51例・110構成のsmokeが成功しました（JUnit 776件）。追加3例のnightlyも成功しました（JUnit 54件）。全51例のnightly 996件は計画上の件数で、この追記時点で再実行したnightlyは追加3例です。
-- 93ディレクトリのセルフテスト664件が、失敗・スキップなく成功しました。SystemRDL・cocotbは既存の専用環境を使い、cocotbの実行環境を明示して確認しました。追加21件により、ローカルの計画は532件、共通シミュレーションとそのランナーは350件です。
-- Verilator 5.052の`--lint-only -Wall`で、新規RTLの全6構成×変異0〜4の30組合せが警告なく成功しました。Yosysで全6構成を読み込み、`proc; opt; check -assert`も成功しました。
-- 文書142ファイルのリンク・表と、Mermaid図146件の構文に問題はありません。全smoke・追加nightly・下記の命令デコーダの証明の55実行について、マニフェストのソースハッシュ373件が現在のソースと一致しています。
+- The common smoke simulation passed for 51 examples and 110 configurations (776 JUnit cases). The 3 additional nightly tests also passed (54 JUnit entries). The 996 nightly cases across 51 examples are a plan total. At the time of this entry, only the three added examples had been rerun in nightly.
+- All 664 self-tests across 93 directories passed without failures or skips. SystemRDL and cocotb used the existing dedicated environment, and the cocotb execution environment was explicitly specified for confirmation. With the 21 additional entries, the local plan has 532 entries, and the common simulations and their runners have 350 entries.
+- In Verilator 5.052 `--lint-only -Wall`, all 6 configurations of the new RTL combined with 0 to 4 mutations (30 combinations) passed without warnings. Loaded all 6 configurations in Yosys, and `proc; opt; check -assert` also succeeded.
+- Checks found no problems with links and tables in 142 documents or with the syntax of 146 Mermaid diagrams. All 373 source hashes in the manifests matched the current sources across 55 runs, covering the complete smoke suite, the additional nightly cases, and the instruction decoder proofs below.
 
-## 命令デコーダ用のオープンソース環境の導入（2026-10-31）
+## Introduction of an open-source environment for the instruction decoder (2026-10-31)
 
-`artifacts/toolchains/formal-venv`へ専用のPython仮想環境を作り、既存の固定requirementsからYoWASP版Yosys・SBY・Z3を導入しました。`/tmp`を使わず、OSの一時ファイル削除の対象にならない場所へ置きます。環境と証跡はGit管理外です。[共通手順](examples/local-formal-common/README.md)と[命令デコーダの手順](examples/local-riscv-decoder/README.md)に、初回準備と次回以降の実行方法を記載しました。
+Created a dedicated Python virtual environment for `artifacts/toolchains/formal-venv` and installed YoWASP version Yosys, SBY, and Z3 from existing fixed requirements. Do not use `/tmp`; place it in a location that is not subject to OS temporary file deletion. The environment and run evidence are stored outside Git. [Shared procedure](examples/local-formal-common/README.md) and [Instruction decoder procedure](examples/local-riscv-decoder/README.md) now document initial setup and the steps for subsequent runs.
 
-配布物は`yowasp-yosys==0.70.0.0.post1259`、`yowasp-runtime==1.96`、`wasmtime==47.0.1`、`z3-solver==4.15.3.0`です。Yosysは0.70（`28ba3cb92`）、Z3は4.15.3です。SBYの版表示は`unknown SBY version`であり、同梱するYoWASP配布物の固定版で識別します。商用EDAライセンスは使いません。
+The distribution files are `yowasp-yosys==0.70.0.0.post1259`, `yowasp-runtime==1.96`, `wasmtime==47.0.1`, and `z3-solver==4.15.3.0`. Yosys is 0.70 (`28ba3cb92`), and Z3 is 4.15.3. SBY reports its own version as `unknown SBY version`. We identify the build by the pinned version of the YoWASP distribution that includes it. No commercial EDA license is used.
 
-この環境で命令デコーダの6タスクが成功しました（各SBYタスクの実行時間の合計は約18秒）。全2^32命令語の一致の証明、6個のcoverの到達、4変異の予定したassertの反例と波形・witnessを確認しています。さらに、証明対象へ`--demo-bug 1..4`を入れた4実行はすべて証明FAIL・終了コード1になりました。セルフテスト9件は、上記の664件にも含まれます。
+All six instruction-decoder tasks passed in this environment. Their combined SBY runtime was about 18 seconds. We checked the equivalence proof for all 2^32 instruction words, confirmed all six cover goals were reached, and verified the expected assertion counterexamples, waveforms, and witnesses for four mutations. All four runs with `--demo-bug 1..4` injected into the proof target reported a failed proof and exit code 1. The 9 self-tests are also included in the 664 items mentioned above.
 
-## 仮想記憶・情報の流れ・静的タイミング解析の追加（2026-10-31）
+## Addition of virtual memory, information flow, and static timing analysis (2026-10-31)
 
-前の3例の追加後も手薄だった領域を見直し、次の3例を新規作成しました。各READMEに実行手順・合格条件・対象外を記載し、ルートREADMEと検証領域の点検資料から案内しています。
+Reviewed areas that remained weak even after adding the previous three examples, and created the following three examples as new. Each README lists the execution steps, pass conditions, and exclusions. The root README and the verification-area checklist link to the examples.
 
-- [`local-sv32`](examples/local-sv32/README.md)：[RISC-V特権仕様 v20260120のSv32](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)に基づく、単独の2段ページテーブルウォーカーです。4KiB／4MiBページ、34ビットのPTE読出し先と物理アドレス、U／S・SUM・MXR、PTEの妥当性、Svade方式のA／D不足、アクセスフォルトとページフォルトを、トランザクション単位のPythonモデルと比較します。待ち0／2の2構成・17目標・4変異・7セルフテストです。CPU・OS・TLBへの統合は含みません。
-- [`local-constant-time`](examples/local-constant-time/README.md)：秘密値の比較を全バイトにわたり実行する回路です。独立した秘密入力を持つ2回路へ公開入力を共有させ、公開ポートの値とサイクル数が一致することを証明します。比較結果の公開は明示的に許し、各回路の受理時の値と結果が一致することも確認します。2／4バイトの2構成、assert 5個・assume 1個・cover 7個で、証明・cover・4変異を合わせて12タスクです。Icarusのセルフテストは6件です。物理的な電力・電磁放射や実機のサイドチャネルは対象外です。
-- [`local-sta`](examples/local-sta/README.md)：OpenSTAへ自作の架空Liberty・ゲートネットリスト・SDCを読み込み、実際にSTAを行います。3経路のsetup／holdの6スラックを別の手計算と照合し、制約漏れと必須経路の消失も判定します。2条件の正常解析と4種類の誤りの10解析、版取得・ソースハッシュの証跡検査1件で、JUnitは11件です。セルフテスト9件には、期待値の配列が空で照合が省略されることの拒否も含みます。実PDK・配線寄生・配線後STA・サインオフは対象外です。
+- [`local-sv32`](examples/local-sv32/README.md): A standalone two-stage page table walker based on [Sv32 of the RISC-V Privileged Specification v20260120](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html). Compares 4KiB/4MiB pages, 34-bit PTE read destinations and physical addresses, U/S, SUM, MXR, PTE validity, Svade-style A/D insufficiency, access faults, and page faults with a Python model on a per-transaction basis. Two configurations with zero and two wait states, 17 goals, four mutations, and seven self-tests. Does not include integration with the CPU, OS, or TLB.
+- [`local-constant-time`](examples/local-constant-time/README.md): A circuit that performs secret value comparison across all bytes. Share public inputs across two circuits with independent secret inputs, and prove that the public port values and cycle counts match. Explicitly allow the disclosure of comparison results, and also verify that the values and results at acceptance in each circuit match. The two- and four-byte configurations use five assertions, one assumption, and seven cover statements. The proofs, cover runs, and four mutant cases total 12 tasks. Icarus has 6 self-tests. The scope excludes physical power consumption, electromagnetic emissions, and side channels on hardware.
+- [`local-sta`](examples/local-sta/README.md): Load custom fabricated Liberty, gate netlist, and SDC files into OpenSTA, and perform actual STA. Cross-check the 6 slacks for setup/hold across 3 paths with separate manual calculations, and also detect constraint omissions and missing critical paths. JUnit reports 11 cases. Ten analyses cover the normal case and four kinds of error under two conditions. One additional case checks the recorded tool versions and source hashes. The nine self-tests also include rejection of cases where the expected-value array is empty and matching is skipped. The scope excludes a physical PDK, wiring parasitics, post-route STA, and sign-off.
 
-定時間比較の証明では、補助モデルの残りサイクル数の範囲もassertで証明しています。これを環境の仮定へ追加していません。結果保持の性質では、仕様どおりリセットによる取消しを認めます。STAでは、Tclの判定をPython側でも測定値から再判定し、クラッシュ・レポート欠落・NaN・重複・予定外の経路消失を検出成功に数えません。
+The constant-time comparison proof also establishes, as an assertion, the range of the auxiliary model’s remaining-cycle counter. This has not been added to the environment assumptions. In the result-retention property, cancellation by reset is permitted as specified. For STA, Python independently evaluates Tcl verdicts from the measurements. Crashes, missing reports, NaNs, duplicates, and unexpected missing paths cannot count as successful detections.
 
-### OpenSTAの実行環境
+### OpenSTA execution environment
 
-オープンソース版の[OpenSTA](https://github.com/parallaxsw/OpenSTA)を`artifacts/toolchains/opensta-build/sta`へビルドしました。ソースは公式リポジトリの`cc365d0914ddd11b61575c4a06cde3ecceeb0d01`、版表示は3.1.0です。CUDDは`f54f533303640afd5dbe47a05ebeabb3066f2a25`（`cudd-3.0.0`）を使い、同じ`artifacts/toolchains/`内へ配置しました。
+Built the open-source version of [OpenSTA](https://github.com/parallaxsw/OpenSTA) to `artifacts/toolchains/opensta-build/sta`. The source is from the official repository at `cc365d0914ddd11b61575c4a06cde3ecceeb0d01`, and the version display is 3.1.0. We used CUDD commit `f54f533303640afd5dbe47a05ebeabb3066f2a25` (`cudd-3.0.0`) and installed it under the same `artifacts/toolchains/` directory.
 
-macOSのビルド依存には、HomebrewのEigen 5.0.1・SWIG 4.5.1・Tcl 8.6.18などを使いました。既存のTcl 9は切り替えず、CMakeでTcl 8のライブラリとヘッダーを指定しています。固定コミット・確認した依存版は`toolchain.json`、初回の構築手順は例のREADMEへ記録しました。外部ツールのソースとバイナリはGit管理外で、元のライセンスを保持します。リポジトリへ追加したLiberty・ネットリスト・Tcl・Pythonは新規作成です。
+macOS build dependencies included Homebrew's Eigen 5.0.1, SWIG 4.5.1, and Tcl 8.6.18. CMake explicitly selects the Tcl 8 library and headers. The existing Tcl 9 installation remains in place. The fixed commit and verified dependency versions are in `toolchain.json`, and the initial build procedure is recorded in the example README. External tool sources and binaries stay outside Git and retain their original licenses. Liberty, netlist, Tcl, and Python files added to the repository are newly created.
 
-### 実行確認
+### Run results
 
-Python 3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052、固定版YoWASP Yosys／SBY／Z3、OpenSTA 3.1.0を使いました。
+Python 3.14.7, Icarus Verilog 14.0 development version, Verilator 5.052, fixed versions of YoWASP Yosys/SBY/Z3, and OpenSTA 3.1.0 were used.
 
-- 全96ディレクトリのセルフテスト686件が、失敗・スキップなく成功しました。今回の追加はSv32 7件・定時間比較6件・STA 9件の計22件です。ローカルの計画は554件、共通シミュレーションとそのランナーは357件です。
-- 共通シミュレーション52例・112構成のsmokeが成功しました（JUnit 790件）。Sv32のnightlyも成功しました（JUnit 18件）。全52例のnightly 1014件は計画上の件数で、今回のnightly再実行はSv32です。
-- 定時間比較の12タスクが成功しました（各SBYタスクの実行時間の合計は約25秒）。両構成で帰納法が完了し、全coverに到達、全変異に予定したassertの反例・波形・witnessが得られました。さらに`bytes2`の証明対象に`--demo-bug 1..4`を入れた4実行は、すべて証明FAIL・終了コード1になりました。
-- OpenSTAの10解析と証跡検査が成功しました。各条件で、setup違反・hold違反・入力遅延制約の欠落・false pathでのレジスタ間経路の消失を検出しました。正常ケースにも4種類の誤りを入れ、どれも終了コード1になることをセルフテストで確認しました。
-- 新規RTLの全3構成×変異0〜4の15組合せは、Verilatorの`--lint-only -Wall`で警告なく成功しました。全3構成でYosysの読込み・`proc; opt; check -assert`も成功しました。
-- 文書145ファイルのリンク・表と、Mermaid図149件の構文に問題はありません。全smoke・Sv32 nightly・定時間比較・STAの55実行について、マニフェストのソースハッシュ370件が現在のソースと一致しています。
+- All 686 self-tests across 96 directories succeeded without failures or skips. This addition comprises 22 items in total: 7 for Sv32, 6 for constant-time comparison, and 9 for STA. The local plan contains 554 items, and the common simulation and its runner contain 357 items.
+- The common smoke simulation passed for 52 examples and 112 configurations (790 JUnit cases). The Sv32 nightly build succeeded (18 JUnit items). The 1,014 nightly cases across all 52 examples are the planned count. Only Sv32 was rerun under nightly in this update.
+- The 12 tasks for constant-time comparison succeeded (the total execution time for each SBY task is approximately 25 seconds). Induction completed and all cover goals were reached in both configurations. Every mutation produced the expected assertion counterexample, waveform, and witness. The four additional proofs that applied `--demo-bug 1..4` to the `bytes2` target all reported FAIL and exited with status 1.
+- OpenSTA's 10 analyses and evidence checks succeeded. Under each condition we detected setup and hold violations, missing input-delay constraints, and register-to-register paths improperly excluded as false paths. We introduced four types of error into otherwise passing cases. The self-tests confirmed exit code 1 for all four.
+- All 15 combinations of the 3 new RTL configurations and 0 to 4 mutations succeeded without warnings using Verilator's `--lint-only -Wall`. Loading in Yosys and `proc; opt; check -assert` also succeeded for all 3 configurations.
+- Checks found no problems with links and tables in 145 documents or with the syntax of 149 Mermaid diagrams. All 370 source hashes in the manifests for 55 runs covering all smoke cases, Sv32 nightly, constant-time comparison, and STA matched the current source.
 
-## TLB・ストアバッファ・再送リンクの追加（2026-10-31）
+## Addition of TLB, store buffer, and retry link (2026-10-31)
 
-単体例から先の相互作用を補うため、次の3例を追加しました。RTL・モデル・テストベンチ・セルフテストは新規作成で、既存の共通シミュレーション手順から実行します。
+To supplement interactions beyond the unit examples, the following three examples were added. RTL, model, testbench, and self-test are newly created and executed from existing common simulation procedures.
 
-- [`local-tlb`](examples/local-tlb/README.md)：既存のSv32ウォーカーへ、2／4エントリーの完全連想方式のTLBを接続しました。4KiB／4MiB、9ビットASID、グローバル変換、ヒット時の権限再判定、選択無効化と保留処理の排出を扱います。参照元は[RISC-V特権仕様 v20260120](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)です。21目標・4変異・7セルフテストで、ASID 1と0x101の違い、非リーフのGビット、スーパーページ内部を指定するフェンス、PTE更新後の再変換も照合します。グローバル変換の保持と補充・置換規則は、この教材の実装方針として固定しています。ISAが認める広い範囲の無効化を、ISA違反とするものではありません。
-- [`local-store-buffer`](examples/local-store-buffer/README.md)：2hartそれぞれに深さ2／3のストアFIFOを置き、受理と共有メモリへの反映を分けました。自分の最新ストアからの転送、FIFO順の排出、同サイクルの排出と操作、FENCEの待ちを照合します。[RVWMOの解説](https://docs.riscv.org/reference/isa/v20260120/unpriv/mm-eplan.html)を参照し、Store Bufferingの有限リトマスを全状態探索しました。フェンスなしは34状態・4結果、ありは31状態・3結果で、各結果の代表実行列をRTLへ与えます。RTLの全実行列やRVWMO全体の検査ではありません。18目標・4変異・7セルフテストです。
-- [`local-retry-link`](examples/local-retry-link/README.md)：CRC・ACK・再送・重複排除・再送上限を結合しました。[RFC 916](https://www.rfc-editor.org/rfc/rfc916.html)のstop-and-waitとシーケンス番号を参照し、独自の17ビットフレームと4ビットACK符号を使います。再送上限では、データが未配送の場合と、配送済みでACKだけが消えた場合の両方を確認し、両端のリセットまで新規送信を止めます。TIMEOUT／RETRIESの2構成、20目標・4変異・7セルフテストです。全512メッセージのRTL CRCと全17ビット位置の単一誤りも照合します。
+- [`local-tlb`](examples/local-tlb/README.md): A fully associative TLB with 2/4 entries was connected to the existing Sv32 walker. The example covers 4 KiB and 4 MiB pages, 9-bit ASIDs, global translations, rechecking permissions on a hit, selective invalidation, and draining outstanding operations. The reference source is [RISC-V Privileged Specification v20260120](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html). The example has 21 goals, four mutations, and seven self-tests. It also checks the distinction between ASIDs 1 and 0x101, the G bit on a nonleaf PTE, a fence targeting an address within a superpage, and a new translation after a PTE update. The retention, replenishment, and replacement rules for global translation are fixed as the implementation policy of this material. The ISA permits a broader invalidation scope. This example does not treat that behavior as an ISA violation.
+- [`local-store-buffer`](examples/local-store-buffer/README.md): Placed a store FIFO of depth 2/3 for each of the two harts, separating acceptance from reflection into shared memory. Cross-check forwarding from the latest own store, FIFO-ordered drain, drain and operation in the same cycle, and FENCE waiting. Refer to [Explanation of RVWMO](https://docs.riscv.org/reference/isa/v20260120/unpriv/mm-eplan.html) and performed exhaustive state-space exploration of finite retiming for Store Buffering. Without fence: 34 states, 4 results; with fence: 31 states, 3 results. Representative realizations for each result are provided to the RTL. This does not cover all possible RTL execution traces or the full RVWMO model. 18 targets, 4 mutations, 7 self-tests.
+- [`local-retry-link`](examples/local-retry-link/README.md): Combined CRC, ACK, retransmission, deduplication, and retransmission limit. [RFC 916](https://www.rfc-editor.org/rfc/rfc916.html) references stop-and-wait and sequence numbers, using its own 17-bit frame and 4-bit ACK encoding. At the retransmission limit, verify both cases where data is undelivered and where delivery succeeded but only the ACK was lost, stopping new transmissions until both ends reset. Two TIMEOUT/RETRIES configurations, 20 goals, four mutations, and seven self-tests. The checks also compare the RTL CRC for all 512 messages and test single-bit errors at all 17 bit positions.
 
-TLBとの接続に合わせ、Sv32ウォーカーの成功応答へリーフ属性・ページサイズ・経路中のグローバル属性を追加しました。失敗とBareでは0を返します。単体テストベンチにも照合を加え、非リーフのGビットを引き継ぐセルフテストを1件追加したため、Sv32単体は8件になりました。
+Aligned with the TLB connection, added leaf attributes, page size, and global attributes in the path to the Sv32 walker success response. Returns 0 on failure and in Bare mode. We added a comparison to the standalone testbench and a self-test for inheriting the G bit from a non-leaf entry. The standalone Sv32 suite now contains eight tests.
 
-最終レビューでは、古いACKの注入値をDUTの現在のシーケンス番号から作っていた箇所を、テストベクトルに値を明示する形へ変更しました。刺激の不要なDUT依存を取り除き、再送リンクのsmoke・nightly・7セルフテストを再実行して成功を確認しました。
+In the final review, the location where the old ACK injection value was derived from the DUT's current sequence number was changed to explicitly specify the value in the test vector. Removed unnecessary DUT dependencies from the stimulus, re-executed the smoke, nightly, and 7 self-tests for the retry link, and confirmed success.
 
-Python 3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052、Yosys 0.70+postで次を確認しました。
+Confirmed with Python 3.14.7, Icarus Verilog 14.0 development version, Verilator 5.052, and Yosys 0.70+post.
 
-- 全99ディレクトリのセルフテスト708件が、失敗・スキップなく成功しました。今回の追加は新規3例の21件と、Sv32の1件の計22件です。ローカルの計画は576件、共通シミュレーションとそのランナーは379件です。
-- 共通シミュレーション55例・118構成のsmokeが成功しました（JUnit 832件）。新規3例のnightlyはJUnit 54件、メタデータを変更したSv32のnightlyは18件で、すべて成功しました。全55例のnightly 1068件は計画上の件数で、この追記でのnightly再実行はこの4例です。
-- 新規3例は、固定シナリオだけで構成ごとの全目標に到達しました。ミューテーション検証の到達を通常ケースのカバレッジへ加えていません。
-- 新規RTLと変更したSv32の全8構成×変異0〜4の40組合せは、Verilatorの`--lint-only -Wall`で警告なく成功しました。全8構成でYosysの読込み・`proc; opt; check -assert`も成功しました。
-- 全smokeと上記4例のnightlyの59実行について、マニフェストのソースハッシュ400件が現在のソースと一致しています。再送リンクは最終修正後の再実行を採用し、以前の実行と二重集計していません。
-- 文書148ファイルのリンク・表と、Mermaid図152件の構文に問題はありません。
+- All 708 self-tests across 99 directories succeeded without failures or skips. This addition consists of 22 items in total: 21 items from 3 new examples and 1 item from Sv32. The local plan has 576 items, and the common simulation and its runner have 379 items.
+- The common smoke simulation passed for 55 examples and 118 configurations (832 JUnit cases). The nightly tests for the 3 new examples had 54 JUnit items, and the nightly tests for the modified metadata Sv32 had 18 items, all of which succeeded. The 1,068 nightly cases across 55 examples are the planned count. Only the four examples listed here received fresh nightly runs for this update.
+- The 3 new cases reached all targets for each configuration using only fixed scenarios. Mutation verification coverage is not added to the coverage of normal cases.
+- The 40 combinations of all 8 configurations of the new RTL and modified Sv32 with 0 to 4 mutations succeeded without warnings in Verilator `--lint-only -Wall`. Loading in Yosys and `proc; opt; check -assert` also succeeded for all 8 configurations.
+- For the 59 executions of all smoke tests and the 4 nightly cases above, the 400 source hashes in the manifest match the current source. For the retransmission link, the total uses the rerun after the final fix. It excludes the earlier run to avoid double counting.
+- Checks found no problems with links and tables in 148 documents or with the syntax of 152 Mermaid diagrams.
 
-各例のREADME、共通手順、ルートの一覧、検証領域の点検資料を更新しました。CPU・OS全体の統合、複数hartのTLB shootdown、メモリモデル全体の準拠性、遅延・再順序化を含む任意の通信路は引き続き対象外です。通常メモリのFENCEと、アドレス変換のSFENCE.VMAの違いも相互リンクから確認できるようにしました。
+Updated the README for each example, common procedures, root directory listings, and verification area inspection documents. Full CPU/OS integration, multihart TLB shootdown, conformance to the full memory model, and arbitrary channels with delays and reordering remain outside the scope. We have made it possible to confirm the differences between FENCE for normal memory and SFENCE.VMA for address translation through mutual links.
 
-## DRAM・SHA-256・パケットスイッチの追加（2026-10-31）
+## Addition of DRAM, SHA-256, and packet switch (2026-10-31)
 
-データパス、外部メモリの時間制約、パケット単位の制御を補う3例を追加しました。RTL・期待値モデル・テストベンチ・セルフテストは本リポジトリ向けに新規作成し、外部プロジェクトの実装コードは取り込んでいません。
+Added three examples to supplement the data path, timing constraints for external memory, and packet-level control. We wrote the RTL, reference model, testbench, and self-tests for this repository. We did not import implementation code from an external project.
 
-- [`local-dram`](examples/local-dram/README.md)：[LiteDRAMの行・列管理](https://github.com/enjoy-digital/litedram/blob/master/litedram/core/bankmachine.py)と[リフレッシュ制御](https://github.com/enjoy-digital/litedram/blob/master/litedram/core/refresher.py)を参照した、独自のコマンドレベルの教材です。2バンク・32ワードで、tRCD・tRP・tRAS・tWR・tRFC、行競合、応答保持中のリフレッシュを扱います。RTLの減算カウンターに対し、Pythonと実コマンドのモニターは絶対サイクル番号で判定します。メモリモデルは実コマンドで読み書きし、期待データは受理要求から別に求めます。fast／slowの2構成・18目標です。特定のSDRAM／DDRデバイスへの準拠やPHY、初期化シーケンスは対象外です。
-- [`local-sha256`](examples/local-sha256/README.md)：[RFC 6234のアルゴリズム](https://www.rfc-editor.org/rfc/rfc6234.html#section-4.1)を参照し、0〜119バイトのメッセージを1／2ブロックにパディングして圧縮します。定数は素数の平方根・立方根の小数部分から求め、RFCのCコードは複製していません。ダイジェストはPython標準ライブラリの`hashlib.sha256`と、空メッセージ・`abc`の既知値で照合します。1／2ラウンド毎サイクルの2構成・15目標です。任意長のストリーム、HMAC、暗号モジュール認証、物理的なサイドチャネルは対象外です。
-- [`local-packet-switch`](examples/local-packet-switch/README.md)：[gem5 Garnetの経路選択と仲裁](https://www.gem5.org/documentation/general_docs/ruby/garnet-2/)を分野の参照先とした、独自の2×2スイッチです。ヘッダーの宛先と出力所有者を保持し、末尾の受理で解放します。先頭提示後の競合、入力の空白、本体の宛先変更、出力停滞、両出力の同時転送を照合します。ソフトウェアの占有モデルに加え、受理入力を宛先別に追跡するスコアボードを置きました。8／16ビットの2構成・14目標です。仮想チャネルやネットワーク全体のデッドロック回避は対象外です。
+- [`local-dram`](examples/local-dram/README.md): A proprietary command-level tutorial referencing [LiteDRAM row and column management](https://github.com/enjoy-digital/litedram/blob/master/litedram/core/bankmachine.py) and [Refresh control](https://github.com/enjoy-digital/litedram/blob/master/litedram/core/refresher.py). Handles 2 banks and 32 words, including tRCD, tRP, tRAS, tWR, tRFC, row conflicts, and refresh during response hold. For the RTL subtraction counter, the Python and actual-command monitors determine results using absolute cycle numbers. The memory model performs reads and writes via actual commands, and expected data is derived separately from acceptance requests. Two configurations (fast and slow) and 18 goals. The scope excludes conformance to a particular SDRAM or DDR device, the PHY, and initialization sequences.
+- [`local-sha256`](examples/local-sha256/README.md): Following [RFC 6234 algorithm](https://www.rfc-editor.org/rfc/rfc6234.html#section-4.1), pad messages of 0–119 bytes into one or two blocks and apply the compression function. The constants were derived from the fractional parts of square and cube roots of primes. The RFC’s C code was not copied. Digests are cross-checked against `hashlib.sha256` from the Python standard library and known values for empty messages and `abc`. Two configurations and 15 targets per 1/2 round. The example excludes arbitrary-length streams, HMAC, cryptographic module certification, and physical side channels.
+- [`local-packet-switch`](examples/local-packet-switch/README.md): A unique 2x2 switch using [gem5 Garnet routing and arbitration](https://www.gem5.org/documentation/general_docs/ruby/garnet-2/) as the domain reference. Holds the header destination and output owner, releasing them upon tail acceptance. Cross-checks contention after head presentation, input blanks, body destination changes, output stalls, and simultaneous transfer to both outputs. In addition to the software ownership model, a scoreboard was added to track acceptance inputs by destination. Two configurations and 14 targets for 8/16 bits. The scope excludes virtual channels and deadlock avoidance across the entire network.
 
-各例は4変異と7セルフテストを持ち、固定シナリオだけで全構成の必須目標へ到達します。通常ケースに変異を適用した場合も失敗することをセルフテストで確認します。作成中のレビューで次を修正・補強しました。
+Each example has four mutations and seven self-tests. Its directed scenarios alone reach the required goals in every configuration. The self-tests verify that applying a mutation to a normal case causes that case to fail. The following were corrected and strengthened in the ongoing review.
 
-- DRAMの列アドレスの変異を読出しだけに限定しました。書込みと読出しの両方に同じ誤りがある場合、読戻しデータだけではアドレスの置換を見逃すため、受理要求とACT／READ／WRITEのバンク・行・列・書込みデータの対応も検査します。返却データだけを壊す追加のネガティブ実行で、`DRAM_DATA`の検出も確認します。
-- SHA-256は終了時の未完了を拒否し、セルフテストで入力途中の終了が失敗することも確認します。
-- スイッチには送信元のvalid／ペイロード保持の検査を加え、スコアボードの配列を循環利用して、累積転送数による不要な容量制限を避けました。
-- Yosysで1ビットのキャストと反転を組み合わせた式の読込みエラーを検出し、次の優先先を比較式で表すように直しました。
+- Mutations of the DRAM column address were limited to read operations only. The same error in the read and write paths can hide an address swap on readback. The checker therefore also matches each accepted request to the bank, row, column, and write data of the ACT, READ, and WRITE commands. An additional negative run corrupts only the returned data and checks that `DRAM_DATA` detects it.
+- SHA-256 rejects incomplete termination at the end, and self-tests confirm that termination in the middle of input fails.
+- The switch adds checks for source valid/payload hold, and reuses the scoreboard array cyclically to avoid unnecessary capacity limits due to cumulative transfer counts.
+- Yosys could not parse an expression that combined a one-bit cast with inversion. We rewrote it as a comparison to identify which requester gets priority next.
 
-全体のセルフテストとsmokeはPython 3.13.15の既存専用環境、新規3例の個別セルフテストとnightlyはPython 3.14.7でも実行しました。シミュレーターはIcarus Verilog 14.0開発版、静的検査はVerilator 5.052、Yosys 0.70+postです。
+The overall self-test and smoke tests were executed in the existing dedicated Python 3.13.15 environment, and the three new individual self-tests and nightly runs were executed in Python 3.14.7. The simulator is Icarus Verilog 14.0 development version, static checking is Verilator 5.052, and Yosys is 0.70+post.
 
-- 全102ディレクトリのセルフテスト729件が失敗・スキップなく成功しました。追加は21件です。ローカル例の計画は597件、共通シミュレーションとそのランナーは400件です。
-- 共通シミュレーション58例・124構成のsmokeが成功しました（JUnit 874件）。新規3例のnightlyはJUnit 54件で、すべて成功しました。全58例のnightly 1122件は計画上の件数で、今回すべてを再実行したという意味ではありません。
-- 新規RTLの6構成×変異0〜4の30組合せで、Verilatorの`--lint-only -Wall`が警告なく成功しました。全6構成のYosysによる読込み・`proc; opt; check -assert`も成功しました。
-- 全smokeと新規3例のnightlyの計61実行について、マニフェストのソースハッシュ407件が現在のソースと一致しています。新規3例はチェッカーの最終変更後の実行を採用し、以前の実行と二重に数えていません。
-- 文書151ファイルのリンク・表と、Mermaid図155件の構文に問題はありません。ルートの検証例一覧、共通手順、検証領域の点検資料にも案内と対象範囲を追記しました。
+- All 729 self-tests across 102 directories succeeded without failures or skips. There are 21 additions. The local example plan has 597 items, and the common simulation and its runner have 400 items.
+- The common smoke simulation passed for 58 examples and 124 configurations (874 JUnit cases). The 3 new nightly runs consist of 54 JUnit tests, all of which passed. The 1,122 nightly cases across all 58 examples are the planned count. This work did not rerun them all.
+- Verilator `--lint-only -Wall` completed without warnings for all 30 combinations of the new RTL’s six configurations and mutations 0–4. Reading by Yosys for all 6 configurations and `proc; opt; check -assert` also succeeded.
+- For the 61 total executions of all smoke and 3 new nightly runs, the 407 source hashes in the manifest match the current source. The 3 new cases adopted the runs performed after the final change to the checker and were not counted twice with previous runs.
+- Checks found no problems with links and tables in 151 documents or with the syntax of 155 Mermaid diagrams. Guidance and scope were added to the root verification example list, common procedures, and verification area inspection materials.
 
-## ネイティブ機能カバレッジの補完（2026-10-31）
+## Complementing Native Functional Coverage (2026-10-31)
 
-機能カバレッジの実測を補うため、[`local-functional-coverage`](examples/local-functional-coverage/README.md)を新規作成しました。導入済みのVerilator 5.052が対応する`covergroup`・`coverpoint`・`cross`を使い、DRAM・SHA-256・パケットスイッチの既存RTLとスコアボードを再実行します。UVMや追加のソルバーは必要ありません。[Verilatorの対応範囲](https://verilator.org/guide/latest/languages.html#coverage)と[収集方法](https://verilator.org/guide/latest/simulating.html#covergroup-coverage)を確認しました。
+To supplement measured functional coverage, [`local-functional-coverage`](examples/local-functional-coverage/README.md) was created. We used `covergroup`, `coverpoint`, and `cross` as supported by the installed Verilator 5.052 to rerun the existing DRAM, SHA-256, and packet-switch RTL and scoreboards. UVM or additional solvers are not required. [Verilator assertion support](https://verilator.org/guide/latest/languages.html#coverage) and [Collection Method](https://verilator.org/guide/latest/simulating.html#covergroup-coverage) have been confirmed.
 
-- DRAMは、バンク・コマンドとそのcross、REF時の応答保持、応答readyを18 binで計測します。
-- SHA-256は、受理要求の長さ9区分、結果・readyとそのcrossの17 binです。
-- スイッチは、出力・末尾・readyと3因子crossの14 binです。両出力で本体・末尾を待たせる固定刺激を加えました。
+- DRAM measures bank, command, and their cross, response hold during REF, and response ready in 18 bins.
+- SHA-256 consists of 9 categories for acceptance request length, result, ready, and their cross in 17 bins.
+- The switch has 14 bins for the 3-factor cross of output, tail, and ready. Fixed stimuli were applied to hold both outputs waiting for the body and tail.
 
-各2構成を別々に実行し、各通常ケースで全binのヒットを要求します。ネイティブDBのbin集合・ソース・cross属性と、ベクトルから別に数えたbinごとの期待ヒット数を照合します。受理要求・提示サイクル・完了のどこで数えるかもREADMEへ明記しました。要求受理後にリセットで取り消す場合は、入力の長さの到達と、結果の到達を区別します。
+Each of the two configurations was executed separately, requiring hits in all bins for each normal case. Cross-check the native DB's bin set, sources, and cross attributes against the expected hit counts per bin counted separately from the vectors. It is also specified in the README where to count: upon request acceptance, presentation cycles, or completion. When a request is canceled by reset after acceptance, distinguish between the reachability of the input length and the reachability of the result.
 
-各構成に刺激不足とsample無効化の診断を設けました。RTLの機能比較と完了検査は成功し、カバレッジの未達判定では拒否されることを要求します。ビルド失敗・クラッシュ・DB欠落等を診断の成功へ加えず、診断のbinは通常カバレッジへ加算しません。セルフテスト8件には、全binが正の値でも期待ヒット数が異なれば拒否すること、欠落・重複・別ソース・cross属性の誤り、実RTLでの計測と診断も含みます。
+Each configuration includes diagnostics for insufficient stimulus and for sampling being disabled. The RTL functional comparison and completion checks must pass, while the coverage check must reject the run for an unhit goal. Build failures, crashes, and missing databases do not count as successful diagnostics. Diagnostic bins never contribute to coverage for normal runs. The eight self-tests include rejecting cases where all bins have positive values but expected hit counts differ, as well as missing bins, duplicates, bins from other sources, errors in cross attributes, and measurements in actual RTL and diagnosis.
 
-既存3テストベンチでVerilatorが指摘した、32ビットのファイルハンドルを論理否定する比較と、7ビット長と整数の比較を明示的な幅に直しました。新規ランナーは警告を一括抑止せず、全6構成を警告なくビルドしています。
+Fixed explicit width comparisons for a 32-bit file handle negated with logical NOT and a 7-bit length compared with an integer, as pointed out by Verilator in the three existing testbenches. The new runner does not suppress warnings in bulk and builds all six configurations without warnings.
 
-[既存UVM例](examples/local-uvm-random/README.md)も再実行し、24 binの収集を確認しました。その際、相対パスで指定したソルバーがシミュレーション用の作業ディレクトリ変更後に見つからなくなる問題を修正しました。Verilatorとソルバーの実行ファイルを起動時に絶対パスへ解決し、空白を含む相対パスと未検出の実行ファイルを確認するセルフテストを1件追加しました。実際のZ3も相対パスで指定し直して確認しました。
+Re-executed [Existing UVM example](examples/local-uvm-random/README.md) and confirmed collection of 24 bins. At that time, fixed the issue where a solver specified with a relative path could not be found after the simulation working directory was changed. Resolved Verilator and solver executables to absolute paths at startup and added one self-test to check for relative paths containing spaces and undetected executables. The actual Z3 was also re-specified with a relative path and confirmed.
 
-Python 3.14.7、Verilator 5.052、Icarus Verilog 14.0開発版、既存のUVM 2020-3.2・Z3 4.15.3での確認結果は次のとおりです。
+The confirmation results with Python 3.14.7, Verilator 5.052, Icarus Verilog 14.0 development version, existing UVM 2020-3.2, and Z3 4.15.3 are as follows.
 
-- 新規ランナーの全6構成でsmoke 36件／nightly 48件のJUnitが成功しました。固定ケースだけでも全binに到達し、各通常ケースの全カウンターが期待件数と一致しました。
-- 既存UVM例は両構成のsmoke、JUnit 17件が成功しました。正常収集、同一seedの再現、RTL変異、制約矛盾、収集無効化を含みます。
-- 変更した3例のIcarus smoke 42件／nightly 54件と21セルフテスト、新規例の8件、UVM例の5件、計34セルフテストが成功しました。前の全729件に新規8件とUVMの追加1件を加え、全セルフテストの計画は738件、ローカル例は606件です。今回は未変更の全テストを再実行したという意味ではありません。
-- 共通シミュレーションの計画58例・124構成、JUnit 874／1122件は変わりません。新規ランナーとUVMのJUnitは別集計です。
-- 前の未変更55例のsmokeと、今回の3例のsmoke／nightly、新規ランナー2実行、UVM 1実行の計64実行で、ソースハッシュ457件と外部UVMソース186件が現在の内容と一致しています。最終修正後の実行だけを採用しました。
-- 文書152ファイルのリンク・表とMermaid図156件の構文に問題はありません。手法文書、各例、共通手順、ルートの一覧から実行例を案内しています。
+- With all 6 configurations of the new runner, 36 smoke and 48 nightly JUnit tests succeeded. The directed cases alone hit every bin. Every counter in each normal case matched its expected count.
+- For the existing UVM examples, 17 smoke and JUnit tests succeeded in both configurations. This includes normal collection, reproducibility with the same seed, RTL mutation, constraint contradiction, and collection invalidation.
+- The Icarus smoke 42 cases / nightly 54 cases and 21 self-tests for the 3 modified examples, 8 new examples, and 5 UVM examples succeeded, totaling 34 self-tests. Adding 8 new cases and 1 additional UVM case to the previous 729 cases, the plan for all self-tests is 738 cases, and the local examples are 606 cases. This does not mean that all unchanged tests were re-executed.
+- The common simulation plan still covers 58 examples and 124 configurations, with 874 smoke and 1,122 nightly JUnit cases. The new runner and UVM JUnit are tallied separately.
+- Among the 64 executions (smoke for the previous 55 unchanged cases, smoke/nightly for the current 3 cases, 2 new runner executions, and 1 UVM execution), the source hashes for 457 cases and the external UVM sources for 186 cases match the current content. Only executions after the final revision were adopted.
+- Checks found no issues with the links and tables in 152 documents or with the syntax of 156 Mermaid diagrams. Execution examples are guided from the methodology document, each case, common procedures, and the root list.
 
-手続き的な`COVER`目標も引き続き使います。機能カバレッジはcovergroup構文の利用自体を必須とするものではなく、要求との対応・観測条件・分母と未達判定が明確であることが必要です。今回の追加は3例の選定したbin集合を実測するもので、全58例のネイティブ化、全構文の対応確認、仕様全体の網羅やUCIS互換性を示すものではありません。
+Procedural `COVER` goals continue to be used. Functional coverage does not require covergroup syntax. It does require a clear mapping to requirements, sampling conditions, a denominator, and rules for identifying unmet goals. This update measures selected sets of bins in three examples. It does not provide native coverage for all 58 examples, establish support for every construct, cover the entire specification, or establish UCIS compatibility.
 
-## 機能カバレッジの文書導線の整備（2026-10-31）
+## Organization of functional coverage documentation (2026-10-31)
 
-READMEの冒頭・目的別の案内・準備手順に機能カバレッジを明記し、専用の節から計画、ネイティブ計測、UVM、FAQ、サインオフ記録へ進めるようにしました。手法文書の冒頭にも読む順序を追加しました。
+Functional coverage is explicitly stated in the README's introduction, purpose-specific guides, and preparation steps, allowing progression from a dedicated section to the plan, native measurement, UVM, FAQ, and sign-off records. Reading order has also been added to the beginning of the methodology document.
 
-FAQのQ32〜Q35で、機能／コードカバレッジの違い、オープンソースでの実行、COVERログとネイティブDB、計測環境自身の対照確認を説明しています。用語集、一般化手順、ランダム検証、継続リグレッション、検証計画とサインオフの雛形にも、観測条件・bin／cross・構成別の分母・ヒット数・未達と比較結果の記録を追記しました。期待出力との対応表から機能カバレッジを外し、到達の計測と正しさの判定の役割を明確にしています。READMEに残っていた共通ランナーの古い48例の表記も、現行の58例へ修正しました。
+FAQ questions Q32–Q35 explain functional versus code coverage, execution with open-source tools, COVER logs and native databases, and how to cross-check the measurement environment itself. We also updated the glossary, general procedure, random-verification and continuous-regression guides, and the verification plan and sign-off templates. They now record sampling conditions, bins and crosses, per-configuration denominators, hit counts, unhit goals, and comparison results. We removed functional coverage from the mapping to expected outputs, making clear that measuring reachability and judging correctness serve different purposes. We corrected the README's outdated count of 48 examples using the common runner to the then-current count of 58.
 
-変更は文書のみです。全文書152ファイルのローカルリンク・見出し参照・表・コードフェンスと、Mermaid図156件の構文を確認しました。記載した機能カバレッジの実行コマンドのオプションもCLIのhelpと照合しました。シミュレーション結果・セルフテストの件数は前項の記録を引き継ぎ、この文書更新でリグレッションを再実行した実績には加えていません。
+The changes are to the documentation only. Checked the syntax of local links, heading references, tables, code fences, and 156 Mermaid diagrams across 152 files in the entire documentation. Cross-checked the options of the execution commands for the documented functional coverage against the CLI help. The counts of simulation results and self-tests carry forward from the previous section's records and are not included in the record of re-running regression testing for this documentation update.
 
-## コードカバレッジの手順と実行例の追加（2026-10-31）
+## Addition of code coverage procedures and execution examples (2026-10-31)
 
-[コードカバレッジの手法](docs/method/code-coverage.md)と[`local-code-coverage`](examples/local-code-coverage/README.md)を追加しました。READMEの専用節・目的別案内・例一覧、FAQのQ36〜Q39、用語集、一般化手順、機能カバレッジ、リグレッション、検証領域の点検、検証計画とサインオフの雛形から、計測・未達分析・実行・記録へ辿れます。
+Added [Code coverage techniques](docs/method/code-coverage.md) and [`local-code-coverage`](examples/local-code-coverage/README.md). From the dedicated section in the README, purpose-specific guides, example lists, FAQ Q36–Q39, glossary, generalized procedures, functional coverage, regression, verification areas, verification plan, and sign-off templates, one can trace to measurement, unmet analysis, execution, and recording.
 
-実行例の4状態の回路、Pythonの期待値、C++の駆動・比較、計測計画・ランナー・セルフテストは新規作成です。[Verilatorの計測定義](https://verilator.org/guide/latest/simulating.html#coverage-analysis)と[統合・注釈](https://verilator.org/guide/latest/exe_verilator_coverage.html)、[公式のFSMテスト（v5.052）](https://github.com/verilator/verilator/blob/v5.052/test_regress/t/t_cover_fsm_basic.v)で記述形式を確認しました。外部の実装コードは取り込んでいません。
+The example’s four-state circuit, Python expected values, C++ driver and comparison logic, measurement plan, runner, and self-tests were written for this project. Checked the description format with [Verilator measurement definitions](https://verilator.org/guide/latest/simulating.html#coverage-analysis), [Integration and annotations](https://verilator.org/guide/latest/exe_verilator_coverage.html), and [Official FSM test (v5.052)](https://github.com/verilator/verilator/blob/v5.052/test_regress/t/t_cover_fsm_basic.v). We did not import external implementation code.
 
-8／16ビットの加算・XOR・許可不足の応答を、受理時の要求から求めた期待値と比較します。基礎試験で残る未達を固定の追加試験とseed付き操作列で補い、同じ構成の合格DBだけを実際の`verilator_coverage --write`で統合します。全カウンターが入力DBの和と一致すること、固定したポイント集合と必須到達、ソース注釈の生成を判定します。データだけを壊した変異は、必須カバレッジが達成されても機能比較で失敗する必要があり、DBを統合へ加えません。計測を無効にしたビルドでは、機能比較が成功してもDB欠落を拒否します。
+Compare the 8- and 16-bit addition, XOR, and permission-denied responses with the expected values computed from each accepted request. Supplement the remaining uncovered items in the basic tests with fixed additional tests and seed-based operation sequences, and integrate only the passing DBs of the same configuration into the actual `verilator_coverage --write`. Determine whether all counters match the sum of the input DB, the fixed point set and mandatory reachability, and the generation of source annotations. A data-only mutation must fail the functional comparison even when all required coverage goals are met. Its database is excluded from the merge. In builds with measurement disabled, functional comparison success still rejects missing DB entries.
 
-原本のポイント数は、8ビット構成がline 7・branch 18・expr 16・toggle 108・FSM状態4・FSM遷移6で、16ビット構成はtoggleだけ188です。全4符号を列挙した2ビット状態のdefaultについて、行1項目と合成された遷移1項目を必須判定から分けます。理由を計画へ固定し、元のゼロカウンターと除外前の分母を報告へ残します。単なる総合率や100%表示だけで合格にしていません。
+The original point counts are: 8-bit configuration has line 7, branch 18, expr 16, toggle 108, FSM state 4, FSM transition 6; the 16-bit configuration has toggle 188 only. For the default of a 2-bit state enumerating all 4 signs, separate the 1 row item and the 1 synthesized transition item from mandatory judgment. Fix the reason in the plan, and retain the original zero counter and the denominator before exclusion in the report. Neither an aggregate percentage nor a display reading 100% is sufficient to pass the checks.
 
-作成中の確認では、直接のLow有効リセットや通常のalwaysによる記述で、FSMの項目が生成されない場合がありました。内部の正論理リセット、状態専用always_ff、メタコメントを使って抽出を確認しています。それでも本回路のIDLEからの条件付き遷移・自己遷移はFSM項目に含まれていません。これらは分岐・式と機能比較で確認し、抽出された項目の率をソース全体のFSM遷移網羅率とは呼ばないことを明記しました。
+During creation checks, there were cases where FSM items were not generated with direct Low-active reset or normal always-based descriptions. Extraction is verified using internal positive-logic reset, state-only always_ff, and meta-comments. Even so, the FSM coverage items still omit this circuit's conditional transitions and self-transitions from IDLE. These were verified via branch and expression functional comparison, and it was explicitly stated that the rate of extracted items is not called the source-wide FSM transition coverage rate.
 
-新規例はPython 3.14.7、Verilator 5.052、Yosys 0.70+postで確認しました。共通シミュレーションは既存のPython 3.13.15の専用環境を使っています。
+The new examples were verified with Python 3.14.7, Verilator 5.052, and Yosys 0.70+post. The common simulation uses a dedicated environment with existing Python 3.13.15.
 
-- 新規例の両構成でsmoke 23件／nightly 27件のJUnitが成功しました。基礎試験の未達、追加試験と統合、全必須項目の達成、ソース注釈、データ変異、計測なしの拒否、実行後のソースハッシュ一致を含みます。
-- 新規セルフテスト10件が失敗・スキップなく成功しました。DBの不正・重複・別ソース、統合の不整合、空の必須集合、途中のソース変更、カバレッジ達成時の機能失敗、実ツールでの実行も含みます。全セルフテストの計画は748件、ローカル例は616件で、全748件を今回すべて再実行したという意味ではありません。
-- 既存の共通シミュレーション58例・124構成のsmokeも成功しました（JUnit 874件）。共通ランナーの計画とnightly 1122件の予定数は変わりません。新規のコードカバレッジ例は別集計です。
-- 新規RTLの2構成×変異0／1の4組合せで、Verilatorの`--lint-only -Wall`が警告なく成功しました。同じ4組合せのYosys読込み・`proc; opt; check -assert`も成功しました。
-- 全smokeと新規例のnightlyの計60実行で、マニフェストのソースハッシュ403件が現在の内容と一致しています。新規例は最終修正後の実行を採用しています。
-- 文書154ファイルのリンク・見出し参照・表・コードフェンスと、Mermaid図157件の構文に問題はありません。基礎試験の注釈コマンドも実行し、ポイント別の未達を確認しました。
+- In both configurations of the new examples, 23 smoke and 27 nightly JUnit tests passed. It includes unmet basic tests, addition and integration of tests, achievement of all mandatory items, source annotations, data mutation, rejection of measurements without execution, and source hash consistency after execution.
+- All 10 new self-tests passed without failures or skips. It includes DB anomalies (invalid, duplicate, different source), integration inconsistencies, empty mandatory sets, mid-process source changes, functional failures at coverage achievement, and execution with actual tools. The plan for all self-tests covers 748 items, and the local examples cover 616 items; this does not mean that all 748 items were re-executed this time.
+- The existing 58 common simulation and 124 configuration smoke tests also succeeded (874 JUnit cases). The common runner's plan and its expected nightly count of 1,122 remain unchanged. The new code coverage examples are aggregated separately.
+- The 4 combinations of 2 configurations × 0/1 mutations of the new RTL succeeded with Verilator `--lint-only -Wall` without warnings. The Yosys read-in and `proc; opt; check -assert` for the same 4 combinations also succeeded.
+- Among the 60 total nightly runs of all smoke tests and new examples, the 403 source hashes in the manifest match the current contents. The new examples adopt the runs after final modifications.
+- There are no issues with the links, heading references, tables, code fences of the 154 document files, and the syntax of the 157 Mermaid diagrams. Ran the basic test annotation commands and confirmed unmet items by point.
 
-## 目視確認をアサーションによる回帰試験へ移す手順（2026-10-31）
+## Procedure for shifting manual checks to assertion-based regression testing (2026-10-31)
 
-[目視確認を自動判定へ移す手順](docs/method/assertion-based-regression.md)と[移行記録の雛形](docs/templates/assertion-migration.md)を追加しました。確認条件を仕様・要求・クロック・前件・後件・リセットへ分け、チェッカーの正常動作と検出力を確認して、リグレッションの終了判定と証跡へ結び付けます。スコアボードや波形による解析との分担、残る目視確認の記録も扱います。
+Added [Turning visual checks into automated verdicts](docs/method/assertion-based-regression.md) and [Migration record template](docs/templates/assertion-migration.md). For each check, identify the specification, requirement, clock, antecedent, consequent, and reset behavior. Verify that the checker passes the correct design and detects faulty behavior, then link its result to the regression exit criteria and supporting evidence. Handle the division of labor with scoreboard and waveform analysis, and also record remaining manual checks.
 
-README、SVAの手順、FAQのQ40〜Q43、用語集、一般化手順、継続リグレッション、検証計画とサインオフの雛形から案内しています。実行例は既存の割り込みSVAを再利用し、目視で確認するなら何を見るかと、既存の6アサーション・12目標・終了コードの対応を説明しました。回路・チェッカー・ランナーのコードや計画件数は変更していません。
+Guidance is provided from the README, SVA procedures, FAQ Q40–Q43, glossary, generalized procedures, continuous regression, verification plan, and sign-off template. The executable example reuses the existing interrupt SVA. The guide identifies what to look for in a visual review and connects those observations to the existing six assertions, 12 targets, and exit codes. The circuit, checker and runner code and the planned counts were unchanged.
 
-Python 3.14.7・Verilator 5.052で、既存例のsmoke（JUnit 10件）とnightly（12件）が成功し、要求6件・12目標と6種類の感度確認を再確認しました。`--checker-off`と`--demo-bug 1..3`の4実行は、すべて意図どおり終了コード1になりました。無効化では全ネイティブカバーが0で検出・到達が不足し、各RTL変異では通常の境界ケースが予定した失敗ラベルを返すことも確認しています。ランナーのセルフテスト12件は失敗・スキップなく成功しました。
+With Python 3.14.7 and Verilator 5.052, the existing smoke (10 JUnit tests) and nightly (12 tests) examples succeeded, and the 6 requirements, 12 goals, and 6 types of sensitivity checks were re-confirmed. The four executions of `--checker-off` and `--demo-bug 1..3` all terminated with exit code 1 as intended. With the checker disabled, all native cover counts were zero and the required detections and hits were missing. We also confirmed that the normal boundary case returned the expected failure label for each RTL mutation. All 12 runner self-tests passed without failures or skips.
 
-6実行のソースハッシュ42件が現在の内容と一致し、文書156ファイルのリンク・見出し参照・表・コードフェンスと、Mermaid図158件の構文に問題はありません。今回の確認を、未変更の全リグレッション・全セルフテストの再実行実績へ加えてはいません。
+All 42 source hashes from the six runs matched the files being checked. Checks found no issues in the links, heading references, tables, or code fences of 156 documents, or in the syntax of 158 Mermaid diagrams. These checks were not recorded as reruns of the unchanged regression and self-test suites.
 
-## READMEと資料索引の再構成（2026-10-31）
+## Reorganization of README and document index (2026-10-31)
 
-ルートREADMEを、目的別の入口、検証の進め方、分野別の検証例案内、準備と実行、リポジトリ情報、ライセンスの順に再構成し、437行から190行へ整理しました。手法の資料は計画・刺激と判定・網羅性と継続実行に分け、機能／コードカバレッジとアサーションの案内も同じ流れに組み込みました。
+We reorganized the root README from 437 lines to 190, with sections for reader entry points, the verification workflow, examples by domain, setup and execution, repository information, and licensing. The method guides now follow the sequence of planning, stimulus and checking, then coverage and recurring execution. Guidance on functional coverage, code coverage, and assertions follows the same sequence.
 
-詳細な全検証例の一覧と初期11例の構成表を[examples/README.md](examples/README.md)へ、取り込み・同期の基準、確認時点の集計値、読む順序、技術ノートを[ケーススタディの索引](docs/case-study-ieee1800/README.md)へ移しました。検証例の詳細行・初期11例の件数・ライセンスの本文を維持し、移動先の相対リンクと継続リグレッション文書からの参照を更新しています。従来のREADMEの見出し28件には、見出しまたは互換アンカーで引き続き到達できます。
+We moved the detailed index of all examples and the configuration table for the first 11 examples to [examples/README.md](examples/README.md). The import and synchronization baseline, totals at the time of review, suggested reading order, and technical notes moved to [Case study index](docs/case-study-ieee1800/README.md). We retained the detailed example entries, the counts for the original 11 examples, and the license text. We updated relative links and references from the continuous regression guide to point to the new locations. All 28 previous README headings are still reachable through a current heading or a compatibility anchor.
 
-変更は文書のみです。文書158ファイルのローカルリンク・見出し参照・表・コードフェンスと、Mermaid図157件の構文を確認しました。移動前のリンク先が新しいREADMEと2つの索引から辿れること、詳細一覧と構成表に欠落がないことも照合しています。今回の文書整理によるシミュレーション・セルフテストの再実行は行っていません。
+The changes are to the documentation only. Verified local links, heading references, tables, code fences in 158 files, and the syntax of 157 Mermaid diagrams. We also verified that the new README and both indexes reach the original link destinations, and that the detailed list and configuration table are complete. This documentation reorganization did not include a rerun of simulations or self-tests.
 
-## READMEの説明と図表の補強（2026-10-31）
+## Enhancement of README descriptions and figures (2026-10-31)
 
-前項の章立てを維持し、READMEだけでも検証の全体像と使い始め方を理解できるよう、説明を補いました。手法・実行例・記録の関係図と、刺激・DUT・参照モデル・観測・判定・カバレッジの構成図を追加しています。期待値比較・アサーション、機能カバレッジ、コードカバレッジ、フォーマル検証の役割と確認範囲を表で整理しました。
+We retained the section structure described above and expanded the README so readers can understand the verification workflow and get started from that page alone. We added a diagram showing how methods, examples, and records relate, and another showing the roles of stimulus, the DUT, the reference model, observations, checking, and coverage. A table summarizes the purpose and scope of expected-value comparisons and assertions, functional coverage, code coverage, and formal verification.
 
-割り込みの要求を刺激・判定・到達へ分ける例、目的別に試せる6例、FIFOの既定構成・出力例・smoke／nightlyの違い、証跡ファイルと失敗時の調べ方を追記しました。READMEは301行で、図3件・表13件を含みます。詳細一覧とケーススタディの索引への導線、従来の見出し参照を維持しています。
+We added an example separating interrupt requirements into stimulus, checks, and coverage goals, six examples organized by purpose, the FIFO default configuration and sample output, differences between smoke and nightly, evidence files, and failure investigation. The README is 301 lines long and includes 3 figures and 13 tables. Maintains links to the detailed list and case study index, as well as references to conventional headings.
 
-文書158ファイルのリンク・見出し参照・表・コードフェンス、Mermaid図159件の構文を確認しました。READMEの3図と追加説明を含む主要部分は、ローカルでHTMLへ描画して確認し、図の日本語が途中で折り返されるラベルを短くしました。FIFOの深さ3・幅8で、既定のsmoke（JUnit 6件）と、記載したseed 73のnightly（8件）が成功し、どちらも22必須目標と3種類の変異検出を確認しています。RTL・チェッカー・ランナーは変更しておらず、全リグレッションの再実行は行っていません。
+Checked links, heading references, tables, code fences, and syntax for 159 Mermaid diagrams across 158 document files. Rendered the main part of the README, including its three figures and additional explanations, locally as HTML for verification, and shortened labels where Japanese text in the figures was wrapping mid-line. With FIFO depth 3 and width 8, both the default smoke run (six JUnit cases) and the documented nightly run with seed 73 (eight cases) passed. Each met all 22 mandatory goals and detected three mutation types. The RTL, checkers, and runners were unchanged. We did not rerun the full regression.
 
-## 全体レビューとツールパスの修正（2026-10-31）
+## Repository-wide review and tool path fixes (2026-10-31)
 
-README・手法・実行例・証跡の対応、共通処理と主要なRTL・チェッカー、終了コード・件数・カバレッジ・変異検出の判定をレビューしました。相対パスで指定したコンパイラーが、実行用ディレクトリへ移動した後に見つからず失敗することを再現し、CLIを起動したディレクトリで実行ファイルを解決する共通処理を追加しました。共通・単独・ホスト・フォーマル・UVM・集約などのランナーへ適用し、Python仮想環境を保つためシンボリックリンクは解決せず保持します。ツールが見つからない場合は、従来のエラー判定へ渡します。
+The review traced the README and methodology through the runnable examples to their evidence and examined the shared code, main RTL, checkers, and pass criteria for exit status, counts, coverage, and mutation detection. Reproduced the failure where a compiler specified with a relative path could not be found after moving to the execution directory, and added common processing to resolve the executable in the directory from which the CLI was launched. Applied to runners such as common, standalone, host, formal, UVM, and aggregated; symbolic links are not resolved and are kept to preserve the Python virtual environment. If a tool is not found, pass to the conventional error determination.
 
-空白を含む相対ツールパスでの実行と、相対パスで指定した仮想環境のPythonがその環境を保つことを確認する2テストを追加しました。共通ランナーは17件、初期11例以外のセルフテストは618件、初期11例の132件を合わせた全体は750件です。共通シミュレーション58例・124構成、smoke 874件／nightly 1122件の計画は変わりません。
+Added two tests: one for execution with a relative tool path containing spaces, and one for confirming that the Python of a virtual environment specified with a relative path preserves that environment. The common runner has 17 tests; self-tests other than the initial 11 examples have 618 tests; the total, combining the initial 11 examples' 132 tests, is 750 tests. The plan for 58 common simulations and 124 configurations, with 874 smoke cases and 1122 nightly cases, remains unchanged.
 
-命令デコーダの説明は、全数シミュレーションを不可能と断定する表現を削除し、実装したプロパティの範囲へ合わせました。合法／不正の判定は全2^32命令語で照合し、命令番号・即値・レジスタ使用信号の一致は合法命令に限ります。不正命令時のそれらの出力は証明対象外であることを、READMEと一覧からも分かるようにしています。
+The description of the instruction decoder has been revised to remove assertions that make full simulation impossible, aligning it with the scope of implemented properties. The legal/illegal classification was checked for all 2^32 instruction words. Comparisons of the instruction ID, immediate, and register-use signals apply only to legal instructions. The README and example index now make clear that the proof does not cover these outputs for illegal instructions.
 
-修正後の版で、以下の確認が失敗・スキップなく成功しました。
+With the fix in place, all of the following checks passed with no failures or skips.
 
-- ローカル例104ディレクトリの全750セルフテスト。
-- 共通シミュレーション58例・124構成のsmoke（JUnit 874件）。
-- SVA（10件）、ネイティブ機能カバレッジ（36件）、コードカバレッジ（23件）、UVM・RAL（13件）、UVMランダム化（17件）、バス検査のbus段階（29件）、命令デコーダのフォーマル検証（6タスク）。
-- 上記65実行のJUnit計1008件、マニフェストの入力ソースハッシュ468件と外部UVMソースハッシュ372件の一致。正常動作と、予定した誤実装・診断の検出を区別して集計しています。
-- 文書158ファイルのローカルリンク・見出し参照・表・コードフェンス、Mermaid図159件、Python 241ファイルのPython 3.10文法への適合。
+- All 750 self-tests in the local 104 directory.
+- Smoke tests for the 58 common simulations and 124 configurations (874 JUnit cases).
+- SVA (10 cases), native functional coverage (36), code coverage (23), UVM/RAL (13), UVM randomization (17), the bus stage of the bus checks (29), and formal verification of the instruction decoder (six tasks).
+- Consistency among 1008 JUnit cases from the above 65 executions, 468 manifest input source hashes, and 372 external UVM source hashes. Normal behavior is counted separately from detections of planned faulty implementations and diagnostic cases.
+- Compliance of 158 document files with local links, heading references, tables, code fences, and 159 Mermaid diagrams, and of 241 Python files with Python 3.10 syntax.
 
-共通シミュレーション・セルフテスト・ネイティブ実行にはPython 3.13.15、Icarus Verilog 14.0開発版、Verilator 5.052を使用しました。命令デコーダは既存の固定版フォーマル環境で実行し、相対パスで指定したツールの起動も確認しています。全例のnightlyや、全フォーマル例の再証明を実施した記録ではありません。
+Python 3.13.15, Icarus Verilog 14.0 development version, and Verilator 5.052 were used for common simulation, self-tests, and native execution. The instruction decoder was executed in the existing fixed formal environment, and launching tools specified by relative paths was also verified. This entry does not record a nightly run of every example or a fresh proof for every formal example.
 
-参照ツールは単独実行を前提にしていないため、対応するディレクトリ配置へ復元し、照合キットの承認スナップショットと節の分割に関する10テストを別途確認しました。実台帳・テスト群を必要とする照合テストや、上流テストスイート全体の再実行は含みません。
+The reference tools assume their original directory layout. We restored that layout and separately checked ten tests covering the matching kit's approved snapshot and section splitting. This does not include matching tests requiring the actual ledger and test suites, nor re-execution of the entire upstream test suite.
 
-## 全例のnightlyと全フォーマル例の再実行（2026-10-31）
+## Re-execution of all nightly and all formal examples (2026-10-31)
 
-実行ソースの基準は`2ce30f3080f600b2b01c7a93c4ab78c3c58d7c64`です。実行入口100個（個別93例と集約7本）を棚卸しし、子の重複起動を除く80回のルート起動で、nightly対応83例の記載構成、全集約ランナー、全フォーマル例、OpenSTAを実行しました。各例の既定nightly／formal計画を使い、試験回数・seed集合・構成・探索深さ・判定条件は削減していません。一部の集約実行では、時間上限のみフォーマル1800秒・子実行7200秒へ拡大しました。
+The execution source baseline is `2ce30f3080f600b2b01c7a93c4ab78c3c58d7c64`. Audited 100 execution entries (93 individual examples and 7 aggregate tests), and executed the nightly configuration for 83 examples, the full aggregate runner, all formal examples, and OpenSTA using 80 root executions excluding duplicate child launches. Used the default nightly/formal plan for each example; did not reduce the number of test runs, seed set, configuration, search depth, or judgment conditions. Some aggregate runs used longer timeouts of 1,800 seconds for formal verification and 7,200 seconds for child runs. Only the time limits changed.
 
-FIFOの深さ1／3／8×幅8／16、ready/validの深さ1／3×幅8／16、APB・APB＋割り込みの待ち0／1／3、UARTの分周8／16×パリティ3種、APB・UART結合の待ち3種×パリティ3種、アービタの要求元2／3／4をすべて選択しました。FIFOフォーマルも深さ1／3の両方を実行しています。構成の選択を内部に持つ例は、全構成を実行する既定値を使いました。
+Selected all combinations: FIFO depths 1/3/8 × widths 8/16; ready/valid depths 1/3 × widths 8/16; APB and APB + interrupt wait states 0/1/3; UART prescalers 8/16 × 3 parity types; APB and UART combined wait states 3 types × 3 parity types; and arbiter request sources 2/3/4. We also ran the FIFO formal checks at both depths, 1 and 3. For examples with configuration selection built in, used the default value to execute all configurations.
 
-nightlyの確認結果は次のとおりです。
+The nightly verification results are as follows.
 
-- 共通シミュレーション58例・124構成：JUnit 1122件が成功。構成ごとの必須目標と、正常ケース・変異・診断の判定を確認しました。
-- 初期11例：39構成のJUnit 384件が成功。この中にはFIFOフォーマル16件とSVA 12件が含まれ、後述のフォーマル・方式別の件数と重なります。
-- FP16／MXFP8／MXFP4：`--stage all --profile nightly`の26件が成功。既存12ベンチ、4種類の有理数照合、精度拡張、誤期待値の検出、要求対応を確認しました。
-- ネイティブ機能カバレッジ48件、コードカバレッジ27件、UVM・RAL 17件、UVMランダム化21件、SystemRDL 21件、生成RAL 19件も成功しました。
-- Cドライバ、cocotb、差分検証、探索・縮小など、残る全nightly対応例と7集約ランナーも成功しました。
+- Common simulation: 58 cases, 124 configurations; 1122 JUnit items passed. Confirmed the mandatory targets per configuration and the judgments for normal cases, mutations, and diagnostics.
+- Initial 11 cases: 39 configurations; 384 JUnit items passed. This includes 16 FIFO formal items and 12 SVA items, which overlap with the formal and method-specific counts detailed below.
+- FP16/MXFP8/MXFP4: 26 items of `--stage all --profile nightly` passed. We verified the 12 existing benches, four kinds of rational-arithmetic comparison, the precision extensions, detection of incorrect expected values, and the mappings to requirements.
+- Native functional coverage: 48 items, Code coverage: 27 items, UVM RAL: 17 items, UVM randomization: 21 items, SystemRDL: 21 items, generated RAL: 19 items also passed.
+- The remaining nightly-compatible examples for C drivers, cocotb, diff verification, search and reduction, and the 7 aggregate runners also succeeded.
 
-フォーマル検証は、次の10例・21構成の全159タスクが成功しました。タスクの成功は、通常のPASSと、予定した反例・未到達の検出を区別しています。
+All 159 tasks across the following 10 examples and 21 configurations in formal verification succeeded. The report distinguishes a normal PASS from a task that succeeded by finding the expected counterexample or observing that a target was not reached.
 
-| 対象 | 実行構成 | タスク数 |
+| Target | Execution configuration | Number of tasks |
 | --- | --- | --- |
-| FIFO | 深さ1／3、幅8 | 16 |
-| AHB-Lite／AXI4-Lite | AHBの待ち0／1／3、AXIの応答遅延0／2 | 45 |
-| AXI4 | メモリ16／32バイト | 18 |
-| FIFO等価性 | 深さ2／4、幅4 | 16 |
-| 進行条件・完了期限 | service1-gap2／service2-gap3 | 16 |
-| Top-K | n4-k2／n8-k3 | 12 |
-| SoC接続性 | soc | 6 |
-| 除算器 | 幅4／8 | 12 |
-| RISC-V命令デコーダ | rv32i | 6 |
-| 定時間比較 | 2／4バイト | 12 |
-| 合計 | 21構成 | 159 |
+| FIFO | Depth 1/3, width 8 | 16 |
+| AHB-Lite / AXI4-Lite | AHB wait states 0/1/3, AXI response latency 0/2 | 45 |
+| AXI4 | Memory 16/32 bytes | 18 |
+| FIFO equivalence | Depth 2 or 4, width 4 | 16 |
+| Progress conditions and completion deadlines | service1-gap2 / service2-gap3 | 16 |
+| Top-K | n4-k2 / n8-k3 | 12 |
+| SoC connectivity | soc | 6 |
+| Divider | Width 4 or 8 | 12 |
+| RISC-V instruction decoder | rv32i | 6 |
+| Constant-time comparison | 2 or 4 bytes | 12 |
+| Total | 21 configurations | 159 |
 
-方式別ではprove 34件、BMC 93件、cover 32件です。proveには過剰な仮定の診断も含みます。結果はPASS 64件、予定した反例・未到達の検出95件で、未知・タイムアウト・意図しない違反を成功には含めていません。証明は各例のモデル・仮定の範囲に限り、データBMCは各設定の有限深さまでの確認です。除算器はnightlyシミュレーションとフォーマルの両方を実行しました。
+By method: 34 prove, 93 BMC, 32 cover. prove also includes diagnosis of overconstraints. The results were 64 passes and 95 detections of expected counterexamples or unreachable targets. Unknown results, timeouts, and unexpected violations were excluded from successes. Each proof applies only to its model and assumptions. Each data BMC result covers only the finite depth configured for that check. The divider was executed in both nightly simulation and formal verification.
 
-反例再現の例では、深さ2／4×4変異の新しいBMC 8件を生成し、外部入力だけによる誤実装の再現と正常RTLでの確認を含む24判定が成功しました。手法書の割り込みモデルも本文から抽出し、通常のBMC・証明・cover、クリア優先の変異、競合禁止・常時リセットの仮定の診断を含む8タスクが成功しました。コンパイルされたassert／assume／coverの一覧、到達・未到達・違反名と、VCD・witnessも照合しています。
+The counterexample replay example generated eight new BMC cases (four mutations at depths 2 and 4). All 24 checks passed, including replaying the fault using only external inputs and checking those inputs against the unmodified RTL. The handbook's interrupt model was also extracted from the main text, and 8 tasks including normal BMC, proof, cover, clear-priority mutations, and diagnosis of conflict-avoidance and always-reset assumptions succeeded. Lists of compiled assert/assume/cover, reachability/unreachability/violation names, and VCD/witnesses are cross-checked.
 
-OpenSTAはnightlyプロファイルを持たないため既定の全構成を実行し、10解析と証跡検査のJUnit 11件が成功しました。
+OpenSTA has no nightly profile, so it runs all default configurations; 10 analyses and 11 JUnit items for evidence inspection succeeded.
 
-最終照合では、個別93例・122起動分のJUnit 2056件、集約・バス検査の子判定49件、反例再現の子BMCのJUnit 8件、手法書の8件がすべて成功しています。集約や子の判定を独立した検証例へ加算していません。マニフェストの入力ソースハッシュ1019件、外部UVMソースハッシュ744件が現行ファイルと一致し、例・構成・タスクの欠落はありません。ローカルの計画・ログ・波形・DB・反例・集計は`artifacts/nightly-all-20261031/`へ保存しました。
+The final cross-check passed all 2,056 JUnit cases from 122 invocations of 93 individual examples, 49 child checks from aggregation and bus verification, eight child BMC JUnit cases for counterexample replay, and eight handbook checks. Aggregation and child determinations have not been added to independent verification examples. The input source hashes for 1019 manifest entries and 744 external UVM source hashes match the current files, with no missing examples, configurations, or tasks. The local plans, logs, waveforms, databases, counterexamples, and summaries were saved in `artifacts/nightly-all-20261031/`.
 
-Python 3.13.15／3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052、UVM 2020-3.2、SystemRDL compiler 1.30.1、cocotb 2.1.0、既存の固定版YoWASP環境とOpenSTAを使いました。実行時の版・パッケージ・コマンドは各実行の証跡にあります。実行後の変更は、この記録とREADME・一覧の案内のみです。
+Python 3.13.15/3.14.7, Icarus Verilog 14.0 development version, Verilator 5.052, UVM 2020-3.2, SystemRDL compiler 1.30.1, cocotb 2.1.0, the existing fixed-version YoWASP environment, and OpenSTA were used. The versions, packages, and commands at execution time are in the trace of each execution. Changes after execution are limited to the guidance in this record and the README/list.
 
-## AIを使った検証への導線（2026-10-31）
+## Entry points for AI-assisted verification (2026-10-31)
 
-READMEの「学びたいことから選ぶ」に「AIを使った検証」を追加し、一般化手順書の12節とケーススタディへリンクしました。12節には、要求抽出・照合、テスト・参照モデル・アサーション案の作成、未達・失敗の分析、結果整理について、AIへ提案させる作業とレビュー・実行で確認する点を追記しました。同期FIFOの仕様から検証案を作って既存環境と照合する学習手順も示し、作成とレビューの分担、仕様と実行証跡の確認、人の担当者・承認者による判断へつなげています。
+Added "Verification using AI" to the README's "Choose from what you want to learn," and linked to Section 12 of the generalization procedure and case studies. Section 12 now identifies where AI can propose work and where review or execution must verify it. It covers requirements extraction and checking, drafting tests, reference models and assertions, analyzing failures and missed goals, and organizing the results. The walkthrough builds a verification proposal from a synchronous FIFO specification and compares it with the existing environment. It separates authorship from review, checks the specification and run evidence, and assigns the decision to the human owner and approver.
 
-文書158ファイルのローカルリンク・見出し参照・表・コードフェンスを確認しました。手順書の既存コードブロック4件は変更前と一致しています。変更は文書のみで、今回の更新によるシミュレーション・証明の再実行は行っていません。
+We checked local links, heading references, tables, and code fences in 158 documents. The guide's four existing code blocks match their pre-change versions. Only documentation changed. We did not rerun simulations or proofs as part of this update.
 
-## 仕様書から検証項目を作る完成例（2026-10-31）
+<a id="仕様書から検証項目を作る完成例2026-10-31"></a>
 
-[割り込み回路での完成例](docs/method/spec-to-test-items-walkthrough.md)と[記入用シート](docs/templates/spec-to-test-items.md)を新規作成しました。短い架空仕様の不明点を課題にし、教材上の確認回答を反映した仕様から、要求6件・検証項目8件、通常動作16組、リセット・解除直後・マスク変更・連続操作へ展開しています。刺激・期待値・観測時点・チェッカー・到達目標・実行証跡を対応付け、README、一般化手順書、適用範囲の雛形、既存SVA例からの導線を追加しました。
+## Completed example of creating verification items from the specification (2026-10-31)
 
-既存SVA例の12カバーでは、項目表の全組合せ・順序を区別して計測していないことを明記しています。要求数・項目数・展開後の組合せ数・カバー数と、計画・実装・確認済みの状態を分けました。仕様と回答は教材用の新規作成で、外部仕様の転載や製品の承認実績ではありません。
+Created [Worked interrupt controller example](docs/method/spec-to-test-items-walkthrough.md) and [Worksheet](docs/templates/spec-to-test-items.md). The exercise turns ambiguities in a short fictional specification into open questions. After incorporating the example answers, it derives six requirements, eight verification items, 16 normal-operation combinations, and cases for reset, immediate post-reset behavior, mask changes, and consecutive operations. We linked stimulus, expected values, observation points, checkers, coverage goals, and run evidence, and added paths from the README, the general procedure, the scope template, and the existing SVA example.
 
-変更は文書のみです。Python 3.14.7・Verilator 5.052で、SVAランナーのセルフテスト12件、smoke（seed 73、JUnit 10件）とnightly（seed 73〜75、JUnit 12件）が成功し、両プロファイルで正常ケースの12目標到達・6種類の予定した違反の検出を確認しました。`--demo-bug 1`と`--checker-off`は期待どおり終了コード1でした。
+The text clarifies that the existing SVA example's 12 cover targets do not measure each combination and ordering in the item table separately. Separated the number of requirements, number of items, number of combinations after expansion, and coverage count from the status of planned, implemented, and confirmed states. We wrote the specification and responses for this exercise. They neither reproduce an external specification nor document approval of a product.
 
-項目表8件を38シナリオへ展開した入力列と、本文の6エッジの数値例を、既存SVAテストベンチで計39回実行しました。通常動作16組を含む151サンプルの更新後PEND・IRQを、教材仕様から計算した期待値とVCDで照合し、すべて一致しました。これは文書の確認用に行ったローカル実行で、既存ランナーへ新しい項目別の完了ゲートを追加したものではありません。
+The changes are to the documentation only. With Python 3.14.7 and Verilator 5.052, the SVA runner self-test (12 items), smoke (seed 73, 10 JUnit items), and nightly (seeds 73–75, 12 JUnit items) succeeded, confirming 12 goal reachability for normal cases and detection of 6 types of planned violations in both profiles. `--demo-bug 1` and `--checker-off` exited with exit code 1 as expected.
 
-文書160ファイルのローカルリンク・見出し参照・表・コードフェンス、Mermaid図160件の構文を確認し、新規文書の図表をHTMLへ描画して点検しました。確認用の入力・波形・照合結果・描画結果は、Git対象外の`artifacts/spec-to-items-20261031/`に保存しています。未変更の全例・全フォーマル例の再実行は、今回の確認範囲に含みません。
+Executed the input sequence expanded from 8 item table entries into 38 scenarios and the numerical examples of 6 edges in the main text with the existing SVA testbench, for a total of 39 executions. For 151 samples, including 16 normal-operation combinations, we compared the post-update PEND and IRQ in the VCD with expected values calculated from the example specification. All samples matched. This was a local execution performed for document verification and does not add new per-item completion gates to existing runners.
 
-## クロス検証の条件選定の具体化（2026-10-31）
+Verified syntax for 160 local links, headings, tables, code fences, and Mermaid diagrams across 160 documents, and inspected newly created document figures by rendering them to HTML. The verification inputs, waveforms, comparison results, and rendered figures are stored in the Git-ignored `artifacts/spec-to-items-20261031/`. This check did not rerun all unchanged examples or the full set of formal examples.
 
-[クロス検証の条件を選ぶ実例](docs/method/cross-test-selection-walkthrough.md)を新規作成しました。共有状態・要求・故障の影響から、必須の高次条件・時間関係・境界・保持テストを固定し、通常範囲の代表化と、既存実績から未達を埋める追加選択を分けています。README、一般化手順、相互作用・削減の手順、前の項目作成例、APB実行例から導線を追加し、既存のクロスモデル雛形へ選定判断の表を追記しました。
+<a id="クロス検証の条件選定の具体化2026-10-31"></a>
 
-4因子の全16組に対し、通常候補5行が2因子24目標を覆っても重要な4因子条件を欠く例と、PENDING=1の重点8組を追加しても合法な6組が未選択になる例を示しました。本文の表・期待値・標準ライブラリによる検算コードを照合し、5行では重点3/8、追加後の10行では8/8、2因子はいずれも24/24となることを確認しました。仮想の4条件依存の誤りも、数学モデル上で通常候補では見逃し、重点追加後は検出することを確認しています。RTLへ新しい変異を追加した結果ではありません。
+## Concretization of cross-verification condition selection (2026-10-31)
 
-選択費用の説明例も既存のgreedy関数で検算し、K3→K1の順序、追加費用12、別の保持テストを外さないことが一致しました。NISTの組み合わせ試験、NIST IR 7878、事象列の試験を一次資料として確認しています。因子・重点の選定理由、行集合と仮の費用は本リポジトリで作成した教材で、必要次数・削減率・製品の検証完了を保証する資料ではありません。
+Created [Selecting cross-coverage conditions](docs/method/cross-test-selection-walkthrough.md). Use shared state, requirements, and fault impact to identify mandatory higher-order conditions, timing relationships, boundaries, and tests to retain. Choose representative cases for ordinary behavior separately from additional cases selected to fill demonstrated gaps. Added wiring from the README, generalization procedures, interaction and reduction procedures, previous item creation examples, and APB execution examples, and appended a selection judgment table to the existing cross-model template.
 
-変更は文書のみです。Python 3.14.7・Icarus Verilogで、APBの選択例をseed 73のsmokeとnightly（nightlyはseed 73〜75）、wait=0／1／3で再実行し、各プロファイルのJUnit 58件が成功しました。全候補・選択後の各構成で、2因子96・重点32・時間関係48・既存44／45目標、6種類の誤実装検出を確認しています。削減比較例もseed 73でJUnit 18件が成功し、全方式で19目標を満たしても、目標だけの選択は履歴依存のM4を見逃し、全件・ストレス保持では検出する差を再現しました。両例のセルフテストは16件・11件が成功しています。
+The example considers all 16 combinations of four factors. Five ordinary candidates cover all 24 pairwise goals but miss an important four-factor condition. Adding eight targeted PENDING=1 combinations still leaves six legal combinations unselected. We cross-checked the tables, expected values, and reference calculation using the standard library. The original five rows covered three of eight priority combinations. The expanded ten covered all eight. Both sets covered all 24 pairwise targets. In the mathematical model, the ordinary candidates missed the hypothetical fault that depends on four conditions. The targeted additions detected it. This is not the result of adding new mutations to the RTL.
 
-実行マニフェストのソースハッシュ30件が現行内容と一致し、文書161ファイルのローカルリンク・見出し参照・表・コードフェンスと、Mermaid図161件の構文を確認しました。新規文書と更新した雛形の図表はHTMLへ描画して点検しています。計画の検算、実行結果、波形・トレース・集計JSON、描画結果はGit対象外の`artifacts/cross-test-selection-20261031/`に保存しました。今回は未変更の全例・全フォーマル例を再実行していません。
+We also verified the explanation example of selection cost using the existing greedy function, confirming consistency in the K3→K1 order, the additional cost of 12, and that another retention test is not excluded. We have confirmed the NIST combinatorial test, NIST IR 7878, and event sequence test using primary sources. The reasons for selecting factors and priority combinations, the sets of test rows, and the assumed costs were created for this repository. They do not establish the interaction strength a product needs, a reduction rate, or completion of product verification.
 
-## UVMへの段階的移行ガイド（2026-10-31）
+The changes are to the documentation only. Using Python 3.14.7 and Icarus Verilog, we re-executed the APB selection example with smoke and nightly (nightly with seeds 73–75) at wait=0/1/3, and all 58 JUnit entries per profile succeeded. For each configuration, both the complete candidate suite and the selected subset met all 96 pairwise goals, 32 priority goals, and 48 timing goals, as well as all 44 or 45 existing goals for that configuration. Both suites detected all six faulty implementations. With seed 73, the test-reduction comparison passed all 18 JUnit cases. All methods met the 19 goals, but selection by goals alone missed the history-dependent M4 mutation. Running the full set or retaining stress cases detected it. Self-tests for both examples succeeded with 16 and 11 items, respectively.
 
-[既存環境からのUVM移行ガイド](docs/method/uvm-migration-guide.md)と[移行計画の雛形](docs/templates/uvm-migration-plan.md)を新規作成しました。既存の刺激・観測・参照モデル・チェッカー・SVA・カバレッジ・ランナーを棚卸しし、基準保存、passive観測、判定併走、刺激置換、RAL等の追加、回帰・切替えへ進む計画を示しています。README、一般化手順、UVM手順、非UVM／UVMのAPB例から導線を追加しました。
+All 30 source hashes in the run manifests matched the current files. We also checked local links, heading references, tables, and code fences in 161 documents, and parsed the syntax of 161 Mermaid diagrams. Figures and charts in new documents and updated templates are rendered to HTML for inspection. We saved independent plan checks, execution results, waveforms, traces, summary JSON, and renders in the Git-ignored `artifacts/cross-test-selection-20261031/`. We did not rerun every unchanged example or every formal example on this occasion.
 
-旧新の比較契約、駆動担当、サンプリング、同じseedでは同じ刺激を保証できないこと、リセット・取消・残件・4値・終了判定の維持を整理しました。旧APBの20／21目標とUVM例の9目標、旧wait=0／1／3と新wait=0／2の差をカタログと実装から照合しています。現行UVM agentはactive専用で、passive併走・旧入力再生・旧新差分の自動ゲートは未実装です。移行段階と提案JSONは計画・説明用であり、移行全体を実装・完了した結果ではありません。
+<a id="uvmへの段階的移行ガイド2026-10-31"></a>
 
-変更は文書のみです。Python 3.14.7、Icarus Verilog、Verilator 5.052、準備済みのAccellera UVM 2020-3.2を使い、seed 73のsmokeを各環境で実行しました。旧APBはwait=0のJUnit 6件が成功し、20目標と3種類のRTL変異検出を確認しました。UVMはwait=0／2を含むJUnit 13件が成功し、各9目標、各3種類のRTL変異と誤期待値の診断を確認しました。両環境の独立実行の確認であり、共通入力の再生・旧新の差分検査は行っていません。関連セルフテスト12件・5件も成功しました。
+## Step-by-step migration guide to UVM (2026-10-31)
 
-APBの共有RTLが同じハッシュであること、実行ソースのハッシュ15件と外部UVMソース186件が現行内容と一致することを照合しました。本文のW1C観測JSONを構文解析し、更新前3・クリア3・イベント1から更新後1となる期待値も検算しています。Accelleraの配布情報とagentの参照実装を一次資料として確認しました。
+Created [UVM Migration Guide from Existing Environment](docs/method/uvm-migration-guide.md) and [Migration plan template](docs/templates/uvm-migration-plan.md). The plan starts with an inventory of existing stimulus, observations, reference models, checkers, SVA, coverage, and runners. It then preserves a baseline, adds passive observation, runs the verdicts side by side, replaces the stimulus, adds components such as RAL, and proceeds to regression and switchover. Added wiring from the README, generalized procedures, UVM procedures, and non-UVM/UVM APB examples.
 
-文書163ファイルのローカルリンク・見出し参照・表・コードフェンス、Mermaid図162件の構文を確認し、新規ガイドと雛形の図表をHTMLへ描画して点検しました。記録・ビルド・ログ・波形・照合・描画結果はGit対象外の`artifacts/uvm-migration-20261031/`に保存しています。今回、未変更の全例・全フォーマル例は再実行していません。
+We documented the old/new comparison contract, driver ownership, sampling, why identical seeds cannot guarantee identical stimulus, and how to preserve reset, cancellation, outstanding work, four-state values, and end-of-test checks. We checked the catalogs against the implementations: the original APB example has 20 or 21 goals and wait settings 0, 1, and 3. The UVM example has nine goals and wait settings 0 and 2. The current UVM agent is active-only; concurrent passive operation, old input replay, and automatic gating of old/new differences are not yet implemented. The migration phases and proposed JSON are for planning and explanation purposes and do not represent the result of having fully implemented or completed the entire migration.
 
-## QiitaのUVM連載の整理とpassive移行の実行例（2026-10-31）
+The changes are to the documentation only. Using Python 3.14.7, Icarus Verilog, Verilator 5.052, and the prepared Accellera UVM 2020-3.2, smoke tests with seed 73 were executed in each environment. The old APB example passed six JUnit cases with wait=0. We verified 20 goals and detection of three RTL mutation types. All 13 UVM JUnit cases passed, including wait=0 and wait=2. In each configuration, we checked nine goals, three RTL mutation types, and the diagnostic for an incorrect expected value. The two environments were run independently. This check did not replay common inputs or compare the old and new environments against each other. The 12 and 5 related self-tests also succeeded.
 
-sukimaengineer氏の[基礎編](https://qiita.com/sukimaengineer/items/ac92b4ba4830eeb6e18b)、[実践編・前半](https://qiita.com/sukimaengineer/items/1fb074acc63fb61aea91)、[実践編・後半](https://qiita.com/sukimaengineer/items/5bc4af399d766d2a53c3)を参照し、[UVMの基礎と学習案内](docs/method/uvm-basics.md)と[設定・協調・上位再利用の設計](docs/method/uvm-practical-design.md)を新規作成しました。記事の更新日時・本文ハッシュ・参照先は[出典メタデータ](docs/references/qiita-uvm-sources.json)に保存しています。記事への参照、独自の解説・数値例と実行例として整理しています。
+We verified that the shared RTL for APB has the same hash, and cross-checked that the hashes of 15 execution source files and 186 external UVM source files match the current contents. We parsed the W1C observation JSON in the text and independently recomputed the expected post-update value of 1 from a prior value of 3, clear mask of 3, and event value of 1. We confirmed Accellera's distribution information and the agent's reference implementation as primary sources.
 
-item・phase・objection・factory・設定・TLMから、複数agentの協調、設定更新と受理時点の対応、RALモデル・map・予測の所有範囲、SVAの報告、未達の分析へ進む導線を追加しました。上位再利用・virtual sequenceの一体化は設計例として扱い、実装・実行済みの機能と区別しています。独自のGAIN例では、同じエッジの入力と設定更新のcallback順を入れ替えても期待値21・35になることを、飽和・範囲・不明なevent・複数書込みの診断とともに検算しました。
+We verified the syntax of local links, heading references, tables, code fences, and 162 Mermaid diagrams across 163 documents, and inspected them by rendering the new guide and template figures to HTML. The records, builds, logs, waveforms, comparisons, and renders are stored in `artifacts/uvm-migration-20261031/`, outside Git. We did not rerun every unchanged example or every formal example on this occasion.
 
-新しい[passive UVM移行例](examples/local-uvm-migration/README.md)は、リポジトリのAPB RTL・入力生成とUVM scoreboard・C++ハーネスを再利用した独自実装です。同じ保存入力をIcarusの旧環境とVerilatorのUVM環境へ与え、更新前後の14項目と旧目標IDを照合します。二つのシミュレーション間の比較であり、同一シミュレーション内で旧新チェッカーを併走させる実装ではありません。基本UVM例の9目標を移行完了とせず、旧wait=0の20目標、wait=1／3の21目標を維持します。設定オブジェクト、passive生成、factory差替え、完了イベント、比較件数、native SVAの報告・到達も確認します。
+<a id="qiitaのuvm連載の整理とpassive移行の実行例2026-10-31"></a>
 
-Python 3.14.7、Icarus Verilog、Verilator 5.052、準備済みのAccellera UVM 2020-3.2で、seed 73のsmoke（wait=1、ランダム操作200件、JUnit 25件）とnightly（wait=0／1／3、seed 73〜75を各ランダム操作2,000件、JUnit 91件）が成功しました。正常ケースはsmoke 3組・768サイクル、nightly 15組・68,003サイクルで14項目が一致しました。名目動作の4/20または5/21から境界追加後の20/20・21/21への到達を構成ごとに確認し、失敗・診断ケースの観測は加算していません。
+## Organization of the Qiita UVM series and execution examples of passive migration (2026-10-31)
 
-旧新それぞれで3種類のRTL変異を検出し、UVM側ではmonitor破壊、scoreboard未接続、誤ったactive設定、SVA観測値の破壊の4診断を確認しました。`--demo-bug 1`と`--sva-off`は、予定した判定項目をすべて記録したうえで回帰全体の終了コード1になりました。source・階層・action件数と照合するnative SVA coverは2目標で、旧20／21目標の手続き的な収集とは別です。関連セルフテストは旧APB 12件・基本UVM 5件・新規9件の計26件が成功しました。
+We consulted sukimaengineer’s [Fundamentals](https://qiita.com/sukimaengineer/items/ac92b4ba4830eeb6e18b), [Practical guide, part one](https://qiita.com/sukimaengineer/items/1fb074acc63fb61aea91), and [Practical guide, part two](https://qiita.com/sukimaengineer/items/5bc4af399d766d2a53c3) when creating [UVM Fundamentals and Learning Guide](docs/method/uvm-basics.md) and [Design of Configuration, Coordination, and Top-Level Reuse](docs/method/uvm-practical-design.md). [Source metadata](docs/references/qiita-uvm-sources.json) records each article’s update time, body hash, and reference URL. Organized as references to articles, along with original explanations, numerical examples, and execution examples.
 
-独自の[covergroup校正コード](examples/local-uvm-migration/coverage_probe.sv)も実行しました。既知の2サンプルに対してnative DBは11 bin・非0は5 binで、個別のカウンターも期待値と一致しました。Verilator 5.052の`get_inst_coverage()`は45.454545%、`get_coverage()`は0%でした。全bin比率は45.454545%、項目の達成率を等重みで平均すると55.555556%となるため、表示値と集計定義を区別する補足を追加しました。記事の確認結果と今回の校正結果には、それぞれのモデル・ツール版・集計の範囲を明記しました。必須binの判定をAPIの割合だけへ依存させず、既知サンプルと実カウンターで校正します。
+Added guidance from item, phase, objection, factory, configuration, and TLM to multiple-agent coordination, configuration update and acceptance-time handling, ownership scope of RAL model/map/prediction, SVA reporting, and analysis of uncovered items. Treat top-level reuse and virtual sequence integration as design examples, distinguishing them from implemented and executed features. For the custom GAIN example, we verified expected values of 21 and 35 even with the callback order reversed for coincident inputs and configuration writes. We also checked diagnostics for saturation, range, unknown events, and multiple writes.
 
-Accelleraのsequence・event・analysis port・register関連の参照実装と、Verilator 5.052のcoverage runtimeを一次資料として確認しています。実行ソースのハッシュ56件と外部UVMソース744件が現行内容と一致し、3記事の本文ハッシュも取得した版と一致しました。文書166ファイルのローカルリンク・見出し参照・表・コードフェンス、Mermaid図165件の構文を確認し、新規資料と更新した移行ガイドをHTMLへ描画して点検しました。
+The new [Passive UVM migration example](examples/local-uvm-migration/README.md) is a custom implementation reusing the repository's APB RTL, input generation, UVM scoreboard, and C++ harness. Apply the same saved inputs to the old Icarus environment and the Verilator UVM environment, and compare 14 fields before and after each update along with the original goal IDs. The comparison uses two separate simulations. The old and new checkers do not run alongside each other within one simulation. Do not complete migration of the 9 targets in the basic UVM example; retain the 20 targets with wait=0 and the 21 targets with wait=1/3. Also verify configuration objects, passive generation, factory replacement, completion events, comparison count, and native SVA reporting and reachability.
 
-取得記事、計画・入力・ソース情報、ビルド・ログ・VCD・native DB、旧新比較、校正と描画の結果は、Git対象外の`artifacts/qiita-integration-20261031/`に保存しています。今回の確認は新規例と関連部分で、未変更の全例・全フォーマル例を再実行したものではありません。
+With Python 3.14.7, Icarus Verilog, Verilator 5.052, and the prepared Accellera UVM 2020-3.2, the smoke test (wait=1, 200 random operations, 25 JUnit tests) with seed 73 and the nightly test (wait=0/1/3, seeds 73–75, 2,000 random operations each, 91 JUnit tests) succeeded. All 14 items matched in the normal cases, across three sets and 768 cycles in smoke and 15 sets and 68,003 cycles in nightly. Coverage rose from 4/20 to 20/20 in one configuration and from 5/21 to 21/21 in the other after boundary cases were added to nominal operation. Failure and diagnostic cases earned no coverage credit.
 
-## 全体レビューと集約実行の時間上限（2026-10-31）
+Three types of RTL mutations were detected in both old and new versions, and four diagnoses were confirmed on the UVM side: monitor destruction, scoreboard disconnection, incorrect active setting, and SVA observation value destruction. `--demo-bug 1` and `--sva-off` recorded all planned judgment items and returned an overall regression exit code of 1. Two native SVA cover goals are checked against source, hierarchy, and action counts. They are separate from the procedural collection for the original 20 or 21 goals. Related self-tests succeeded: 12 for old APB, 5 for basic UVM, and 9 for new ones, totaling 26 tests.
 
-`b7ca7937e7a4ec54c63fac5724c2685b8206b865`を起点に、README・手法書・雛形・検証例・参照ツールの構成と導線、要求と目標の対応、共通ランナーと直近のUVM移行例の判定・観測・終了処理をレビューしました。全実行入口101個（個別94例・集約7本）を棚卸しし、重複する子の起動を除いた81回のルート起動を計画しました。
+We also ran our own [covergroup calibration code](examples/local-uvm-migration/coverage_probe.sv). For the two known samples, the native DB had 11 bins with 5 non-zero bins, and the individual counters matched the expected values. Verilator 5.052's `get_inst_coverage()` was 45.454545%, and `get_coverage()` was 0%. Since the overall bin ratio is 45.454545% and the average achievement rate of items with equal weights is 55.555556%, I added a note to distinguish the displayed value from the aggregation definition. We documented the model, tool versions, and scope of the totals for both the article's reported results and this calibration. Calibrate required bins against known samples and the actual counters. The percentage reported by the API alone cannot establish that each bin was hit.
 
-並行実行した初回のnightlyでは、システム集約のDMAの2ケースと、SoC集約のリングDMAの1ケースが、子の各コマンドの既定上限10秒に達しました。集約の子全体の上限を延ばしても、子内部の上限は変更できませんでした。この2本の集約ランナーへ`--simulation-timeout`を追加し、システム側のシミュレーション5例、SoC側のcore 4例の各ビルド・実行へ渡すよう修正しました。省略時は子の既定値を保ち、フォーマルのタスク上限やtoolsの設定は変更しません。指定値はマニフェストにも残します。
+I have verified the Accellera reference implementations for sequences, events, analysis ports, and registers, as well as the Verilator 5.052 coverage runtime, as primary sources. The hashes of 56 execution source files and 744 external UVM source files matched the current content, and the hashes of the text bodies of the three articles also matched the obtained versions. Checked syntax for 166 local links, headings, tables, code fences, and 165 Mermaid diagrams across 166 files, and inspected the rendered HTML of new materials and the updated migration guide.
 
-子への引数の伝達、未指定時の既定値、フォーマル・toolsとの分離、0・負数・NaN・無限大の拒否を確認する4セルフテストを追加しました。2本の集約は、新しい出力先で`--simulation-timeout 60`を指定して全段階を再実行し、どちらも成功しました。初回のタイムアウトの証跡は別に保持しています。入力件数・seed集合・構成・探索深さ・合格条件は削減せず、タイムアウトした試行を不具合検出成功にはしていません。各READMEへ、子全体・各コマンド・フォーマルの時間上限の違いと指定方法を追記しました。
+The retrieved article, plan, inputs, source details, builds, logs, VCDs, native databases, old/new comparisons, calibration results, and renders are stored in `artifacts/qiita-integration-20261031/`, outside Git. This run covered the new examples and related components. We did not rerun every unchanged example or every formal example.
 
-修正後の版と一致する証跡で、以下を確認しました。
+## Time limit for overall review and aggregated execution (2026-10-31)
 
-- ローカル例・共通処理105ディレクトリのセルフテスト763件が、失敗・スキップなしで成功しました。
-- nightly対応全84例の記載構成と全集約7本が成功しました。共通シミュレーション58例・124構成はJUnit 1122件、初期11例はフォーマル16件を含む384件です。
-- passive UVM移行例も、wait=0／1／3、各3 seed・各2,000ランダム操作のnightly（JUnit 91件）が成功しました。旧新14項目の比較、20／21目標、native SVAの2目標、RTL変異と環境診断を確認しました。
-- 全10フォーマル例・21構成の159タスクが、通常のPASSと予定した反例・未到達を区別して成功しました。反例再現用の新規BMC 8件、手法書から抽出した割り込みモデルの8タスクも成功しました。証明は各例の仮定・モデルの範囲、BMCは設定した有限深さまでの確認です。
-- OpenSTAの既定全構成を含め、個別94例・123起動分のJUnit 2147件が成功しました。集約・バス検査の子判定49件、反例再現の子BMC 8件、手法書8件は別集計です。
-- マニフェストの入力ソースハッシュ1033件と外部UVMソースハッシュ930件が現行内容と一致し、例・構成・タスクの欠落がないことを照合しました。
+Starting from `b7ca7937e7a4ec54c63fac5724c2685b8206b865`, reviewed the configuration and wiring of the README, methodology document, templates, verification examples, and reference tools, the mapping of requirements and goals, and the judgment, observation, and termination processing of the common runner and recent UVM migration examples. Audited 101 total execution entries (94 individual examples and 7 aggregated ones) and planned 81 root executions excluding duplicate child launches.
 
-UVM資料のGAIN同時更新モデルとクロス選定の数値例を再検算しました。付属のcovergroup校正コードも再ビルド・実行し、11 binの個別カウンター、非0の5 bin、instance 45.454545%・type 0%・項目の等重み平均55.555556%・全bin比率45.454545%が記載と一致しました。文書の計算モデルの確認と、RTLの証明は分けています。
+In the first parallel nightly execution, two cases of the system-aggregated DMA and one case of the SoC-aggregated ring DMA reached the default limit of 10 seconds for each child command. Extending the aggregate runner’s time allowance for a child did not change the timeouts enforced inside that child. Added `--simulation-timeout` to these two aggregate runners and modified them to pass through to the five system-side simulation builds and executions and the four SoC-side core builds and executions. When omitted, the option preserves the child runner’s default. It does not change formal task timeouts or settings for the tools group. The specified value is also retained in the manifest.
 
-参照ツールは所定の上流ディレクトリ構成へ復元し、承認スナップショットと節の分割の10テストを別途確認しました。本リポジトリに含まれない実台帳・テスト群に依存する照合テストや、上流スイート全体は確認対象に含めていません。
+Added four self-tests to verify argument propagation to children, defaults when unspecified, separation from formal and tools, and rejection of 0, negative numbers, NaN, and infinity. The two aggregates re-executed all stages with `--simulation-timeout 60` specified at the new output destination, and both succeeded. Evidence of the initial timeout is retained separately. We kept the input counts, seed set, configurations, search depth, and pass criteria. A timed-out trial never counts as successful detection of a defect. Added to each README the differences in time limits for children overall, each command, and formal, along with how to specify them.
 
-Python 3.13.15／3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052、固定版のYoWASP・SBY・Z3環境、Accellera UVM 2020-3.2を使用しました。Python 243ファイルのPython 3.10文法への適合、文書166ファイルの内部リンク・見出し参照・表・コードフェンス、Mermaid図165件の構文も確認しました。計画、初回と再実行のログ、入力・波形・DB・反例、ハッシュ照合と集計は、Git対象外の`artifacts/review-complete-20261031/`に保存しています。
+Confirmed with evidence matching the corrected version.
+
+- The 763 self-tests in the local examples and common processing 105 directory succeeded without failures or skips.
+- The configuration for all 84 nightly-compatible examples and the 7 full-aggregation runs succeeded. The 58 common simulation examples and 124 configurations comprise 1122 JUnit cases; the initial 11 examples include 16 formal cases, totaling 384 cases.
+- The passive UVM migration examples also succeeded: nightly runs (91 JUnit cases) with wait=0/1/3, 3 seeds each, and 2,000 random operations each. We checked 14 comparison items across the old and new environments, 20 and 21 goals in the respective configurations, two native SVA targets, RTL mutations, and environment diagnostics.
+- Across all 10 formal examples and 21 configurations, 159 tasks matched their expected results, distinguishing ordinary passes from expected counterexamples and unreachable targets. Eight new BMC cases for counterexample replay and eight tasks for the interrupt model extracted from the method guide also passed. Each proof is limited by its stated model and assumptions. Each bounded model check reaches only the configured finite depth.
+- Including OpenSTA's default full configuration, 94 individual examples and 123 runs succeeded, totaling 2147 JUnit cases. We report separately the 49 child verdicts from aggregate and bus checks, eight child BMC cases for counterexample replay, and eight tasks from the method guide.
+- We verified that 1,033 input source hashes and 930 external UVM source hashes in the manifest matched the current contents and that no examples, configurations, or tasks were missing.
+
+Re-verified the GAIN simultaneous update model and numerical examples from cross-selection in the UVM documentation. Rebuilt and executed the accompanying covergroup calibration code; the 11 individual bin counters, 5 non-zero bins, instance 45.454545%, type 0%, equal-weight average of items 55.555556%, and overall bin ratio 45.454545% matched the documentation. Verification of the document's calculation model and RTL proofs are handled separately.
+
+Restored the reference tools to the specified upstream directory structure and separately verified 10 tests for approved snapshots and section splitting. Cross-check tests that depend on ledgers and test suites not included in this repository, as well as the upstream suite as a whole, are not included in the verification targets.
+
+Python 3.13.15/3.14.7, Icarus Verilog 14.0 development version, Verilator 5.052, fixed versions of the YoWASP, SBY, and Z3 environments, and Accellera UVM 2020-3.2 were used. Compliance of Python 243 files with Python 3.10 syntax, internal links, heading references, tables, and code fences in 166 documentation files, and syntax of 165 Mermaid diagrams were also verified. The plan, initial and rerun logs, inputs, waveforms, databases, counterexamples, hash checks, and totals are stored in `artifacts/review-complete-20261031/`, outside Git.
 
 <a id="verification-workflow-expansion-20261031"></a>
 
-## 項目照合・統合実行・active UVM移行と複数agentの協調（2026-10-31）
+## Item cross-checking, integrated execution, active UVM migration, and coordination of multiple agents (2026-10-31)
 
-`cd70eb90c80ccaec938bfa6386308108abb16184`を起点に、検証項目表と実績の自動照合、正式な全例ランナー、UVMの駆動置換と追加RAL検査、複数agentの協調例を追加しました。README、例一覧、手法書・移行計画・FAQから各手順へ導線を追加し、実装済みと設計案の範囲を更新しています。
+Starting from `cd70eb90c80ccaec938bfa6386308108abb16184`, automatic cross-checking of the verification item table and results, a formal all-example runner, UVM drive replacement and additional RAL checks, and examples of coordination among multiple agents were added. Guides from the README, example list, methodology document, migration plan, and FAQ to each procedure have been added, and the scope of implemented items and design proposals has been updated.
 
-[汎用の項目照合ツール](tools/verification_plan.py)は、出典・要求・項目・構成・テスト・checker・goalを対応付け、予定・完了・正の比較件数、必要な確認回数、計画・ソース・元の証跡のハッシュを検査します。[割り込み例](examples/local-plan-traceability/README.md)は独自の短い仕様から6要求・6項目を作り、既存native SVAの実行とDBをアダプタで正規化します。checkerの回数は対応するcoverから導いた確認回数で、ツール内部のassert評価回数ではありません。アダプタは子の全結果とソース一覧を照合し、実行中の入力変更も拒否します。既存の8項目表の全組合せ・順序を自動判定した結果ではありません。
+[General-purpose item cross-checking tool](tools/verification_plan.py) maps sources, requirements, items, configurations, tests, checkers, and goals. It checks planned and completed counts, positive comparison counts, the required number of observations, and hashes of the plan, sources, and original evidence. [Interrupt example](examples/local-plan-traceability/README.md) generates 6 requirements and 6 items from its own concise specifications, and normalizes existing native SVA executions and the database via an adapter. The checker count is the verification count derived from the corresponding cover, not the number of assert evaluations inside the tool. The adapter checks all child results and the source inventory. It also rejects inputs that change during execution. This is not the result of automatically determining all combinations and orders of the existing 8-item table.
 
-最終レビューで、別テストのchecker確認とgoal到達を持ち寄る場合も拒否するよう補強しました。その項目の必須checkerがすべて確認された同じテストからだけ実績を集計します。欠落・重複、比較0件、checker・goal不足、異なる構成、未対応要求、古い計画・ソース・証跡、この持寄りを含む11診断を、実際の照合CLIの非0終了で確認しました。対象例の最終nightlyはJUnit 14件が成功しています。対応の意味・要求抽出の抜け・アダプタの妥当性・人の承認までを自動保証するツールではありません。
+During the final review, it was reinforced to reject cases where checker verifications from other tests and goal achievements are brought together. For each item, count observations only from a single test that demonstrated every required checker for that item. We confirmed 11 diagnostics by checking nonzero exits from the actual matching CLI. They covered missing or duplicate entries, zero comparisons, missing checkers or goals, mismatched configurations, unmapped requirements, stale plans, source or evidence, and the combination of evidence described here. The final nightly for the target example has 14 JUnit tests passing. It is not a tool that automatically guarantees the meaning of mapping, extraction of requirements, adapter validity, and human approval.
 
-[統合ランナー](tools/REGRESSION.md)と登録表は、103個の`run.py`と除算器の`formal.py`を明示的に登録します。集約の親子、構成行列、依存ツール・Pythonパッケージ、UVMライブラリを確認し、未登録・不足を省略して成功にしません。並列数・時間上限を守り、子のsummary・JUnit・ソースと外部UVMの版を最終照合します。中断時は別セッションの子も停止し、未完了・非0終了を保持します。ケーススタディの参照ツールとは別の、単独で使える実装です。
+[Unified runner](tools/REGRESSION.md) and the registration table explicitly register 103 `run.py` and the divider `formal.py`. Verify the parent-child relationships of aggregation, configuration matrix, dependent tools and Python packages, and UVM libraries; do not succeed by omitting unregistered or insufficient items. Adhere to the number of parallel processes and time limit, and perform final cross-checking of the child summary, JUnit, source, and external UVM versions. Upon interruption, children in other sessions are also stopped, and incomplete or non-zero exit statuses are retained. It is an implementation that can be used independently, separate from the reference tool of the case study.
 
-[UVM移行例のactiveモード](examples/local-uvm-migration/README.md#active-replay-and-ral)では、保存行をsequence・sequencer・driverで再生し、旧再生器を停止します。SETUP・ACCESS中のリセットも残して、旧環境と14項目・20／21目標・3種類のRTL変異検出を照合します。再生後にCONFIGの書込み・ミラー比較・実読戻し・ID読出しを追加し、status・期待値・3件の完了記録を検査します。RAL省略と誤期待値の診断も実行します。旧新比較は再生区間で、RAL区間は別判定です。全旧要求をRALへ移行した結果ではありません。
+In [Active mode of the UVM migration example](examples/local-uvm-migration/README.md#active-replay-and-ral), replay saved transactions in the sequence, sequencer, and driver, and stop the old replayer. The comparison with the previous environment retains reset during SETUP and ACCESS and checks 14 items, the 20 and 21 goals in the respective configurations, and detection of three RTL mutations. After replay, add CONFIG write, mirror comparison, actual readback, and ID read, and check status, expected values, and three completion records. Also diagnose RAL omission and incorrect expected values. Old-new comparison is performed in the replay interval; the RAL interval uses a separate judgment. This is not the result of migrating all old requests to RAL.
 
-[複数agentの協調例](examples/local-uvm-coordination/README.md)は、APB設定、入力データ、受信側readyをvirtual sequenceで並行開始します。設定とデータの2つのmonitorをエッジIDで対応付け、更新前GAINから期待値を確定した後に設定を更新します。2通りのcallback順序、待ち、同期リセットによる取消を、独立したSV scoreboardとPythonモデルで照合します。native covergroupは23 bin、SVA coverは4目標です。3種類のRTL変異と4種類の環境診断を両順序で確認します。単一クロック・1段・同期的な0／1動作の教材です。
+In [Example of coordination among multiple agents](examples/local-uvm-coordination/README.md), APB settings, input data, and receiver-ready are started concurrently via a virtual sequence. Map the two monitors for settings and data by edge ID, determine expected values from GAIN before update, and then update the settings. Cross-check two callback orders, waits, and cancellations via synchronous reset using an independent SV scoreboard and a Python model. The native covergroup has 23 bins, and the SVA cover has 4 targets. Verify three types of RTL mutations and four types of environment diagnostics in both orders. This is a tutorial for single-clock, one-stage, synchronous 0/1 operation.
 
-最終の動作確認は次のとおりです。
+The final operation check is as follows.
 
-- 全86例のnightlyと集約7本を、既定の試験回数・seed数・構成・探索深さを減らさず、84回のルート起動で実行しました。全体の親JUnitは84ジョブと整合性の85判定で成功しました。
-- 全体実行後の項目照合の判定補強については、当該例のnightlyを別の新規出力先で再実行しました。最終照合は、その新しい結果と、ソースが変わっていない他例の結果を採用しています。以前の結果は書き換えていません。
-- 個別96例・126起動分のJUnit 2283件、既存の集約・バス検査の子判定49件が成功しました。新しい再実行の親2判定と、子SVAの12判定は別集計です。これらを独立した要求数として合算しません。
-- 共通シミュレーション58例・124構成は1122件、UVM移行はpassive 91件・active 97件、複数agentの協調は25件、項目照合は14件が成功しました。
-- 全10フォーマル例・21構成の159タスク、反例再現用の新規BMC 8件、手法書の割り込みモデル8タスクが成功しました。通常のPASSと予定した反例・未到達を区別し、証明は各モデル・仮定の範囲、BMCは有限深さの確認です。OpenSTAの既定全構成も成功しました。
-- ローカル例・共通処理107ディレクトリと`tools/tests`の全800セルフテストが、失敗・スキップなしで成功しました。最終補強の対象はその後も再実行して照合しています。
-- active移行の`--demo-bug 1`（27判定）と協調例の`--sva-off`（19判定）は、ビルドと予定全件の記録を完了した上で、期待どおり全体の終了コード1でした。
-- 採用した実行の入力ソースハッシュ1086件と外部UVMソースハッシュ1302件が現行内容と一致し、例・構成・モードの欠落がないことを確認しました。
+- Executed all 86 nightly cases and 7 aggregated tests using 84 root launches without reducing the default number of test runs, seed count, configuration, or search depth. The overall parent JUnit succeeded with 84 jobs and 85 consistency checks.
+- To reinforce the judgment of item matching after the overall execution, the nightly run for the relevant case was re-executed to a different new output destination. The final cross-checking adopts the new results and the results of other examples whose sources have not changed. Earlier results were left intact.
+- 96 individual examples, 126 executions of JUnit 2283 items, and 49 child determinations of existing aggregation and bus checks succeeded. The two parent checks for the new rerun and the 12 checks in the child SVA run are counted separately. These are not summed as independent requirement counts.
+- 58 common simulation examples and 124 configurations totaling 1122 items, 91 passive and 97 active UVM migration items, 25 multi-agent coordination items, and 14 item cross-checking items succeeded.
+- All 159 tasks across 10 formal examples and 21 configurations passed, as did eight new BMC runs for counterexample replay and eight tasks for the guide’s interrupt model. A normal PASS is recorded separately from an expected counterexample or an unreachable target. Each proof applies to its model and assumptions. BMC checks only the configured finite depth. The default OpenSTA configuration also succeeded.
+- All 800 self-tests in the local example, common processing 107 directory, and `tools/tests` succeeded without failures or skips. The final reinforcement targets are re-executed and cross-checked.
+- `--demo-bug 1` for the active migration (27 checks) and `--sva-off` for the coordination example (19 checks) both completed their builds and recorded every planned case. Each then returned the expected overall exit code 1.
+- The 1086 input source hashes and 1302 external UVM source hashes adopted matched the current content, confirming no missing examples, configurations, or modes.
 
-主実行はPython 3.13.15、フォーマルや一部のセルフテストには3.14.7を使い、Icarus Verilog 14.0開発版、Verilator 5.052、固定版のYoWASP・SBY・Z3、Accellera UVM 2020-3.2を使用しました。新しいPython 3.14.7の仮想環境にも固定したSystemRDL 1.30.1・cocotb 2.1.0・z3-solver 4.15.3.0を導入し、依存確認とcocotbの実リグレッションを確認しています。Python 251ファイルのPython 3.10文法への適合、文書171ファイルの内部リンク・見出し参照・表・コードフェンス、Mermaid図170件の構文、新規・拡張資料の図表の描画も点検しました。
+The main execution used Python 3.13.15, Python 3.14.7 for formal and some self-tests, Icarus Verilog 14.0 development version, Verilator 5.052, fixed versions of YoWASP, SBY, and Z3, and Accellera UVM 2020-3.2. Fixed SystemRDL 1.30.1, cocotb 2.1.0, and z3-solver 4.15.3.0 were also installed in the new Python 3.14.7 virtual environment, and dependency verification and actual cocotb regression testing were confirmed. Checked compliance of 251 Python files with Python 3.10 syntax, internal links, heading references, tables, and code fences in 171 documentation files, syntax of 170 Mermaid diagrams, and drawing of figures and charts in new and extended materials.
 
-実装見直し前の全体実行はSIGTERMで中断し、未完了・終了コード143として保持しました。最終の全体実行、対象例の再実行、正負の入力・ログ・VCD・native DB・反例・ソース照合・集計・描画と、環境導入の記録はGit対象外の`artifacts/additions-20261031/`に保存しています。
+The overall execution before implementation review was interrupted by SIGTERM and retained as incomplete with exit code 143. We saved the final full run, targeted reruns, positive and negative inputs, logs, VCDs, native databases, counterexamples, source checks, totals, rendering results, and environment setup records in `artifacts/additions-20261031/`, outside Git.
 
 <a id="regression-integrity-review-20261101"></a>
 
-## 全体レビューとリグレッション判定の補強（2026-11-01）
+## Strengthening of overall review and regression determination (2026-11-01)
 
-`c9d779112d85f52f1534a52f67c59d2fc93f380c`を起点に、文書・検証環境・回路例をレビューしました。[統合ランナー](tools/REGRESSION.md)では、数値で完了件数を記録する例のJUnit欠落、固定した`check_ids`に対する結果の縮小、未完了・失敗とpassの矛盾、JUnitの集計属性の不整合、外部UVMソース記録の欠落・空の集合を拒否するよう補強しています。途中経過や予定ジョブの欠落・重複も親JUnitの整合性判定へ反映し、同じコマンド引数になる数値・文字列の重複構成を起動前に拒否します。固定計画やUVM記録の欠落等は、修正前に誤った受理を再現しています。
+Reviewed documentation, verification environment, and circuit examples starting from `c9d779112d85f52f1534a52f67c59d2fc93f380c`. [Unified runner](tools/REGRESSION.md) now rejects missing JUnit in examples that report numeric completion counts, incomplete result sets against the fixed `check_ids`, pass records that contradict incomplete work or failures, inconsistent JUnit aggregate attributes, and missing or empty external UVM source records. Reflect missing or duplicated intermediate results and scheduled jobs into the parent JUnit's consistency determination, and reject duplicate configurations of numbers and strings that result in the same command arguments before launching. Missing fixed plans or UVM records, etc., reproduce incorrect acceptance before correction.
 
-実装済みのローカル統合ランナーや構成別の実績照合を、未実装の運用案と読める説明も修正しました。初期11例の集計、現在の全例、製品向けCI・分散実行・承認の運用案を明示し、日本語の表現とREADME・実行例一覧の確認記録への導線を整えています。
+Fixed descriptions that could be read as operational plans for unimplemented features, including the implemented local integration runner and per-configuration result cross-checking. Clarified the aggregation of the initial 11 cases, all current cases, and operational plans for product CI, distributed execution, and approval; and aligned Japanese expressions with the README and execution example list confirmation records.
 
-全体実行では103個の`run.py`と除算器の`formal.py`を、全84ジョブで実行しました。初回の完了した全体実行は、[拡張7例の集約](examples/local-extension-regression/README.md)内のDMA所有権4ケースが既定10秒で時間切れになり、終了コード1でした。他の83ジョブは成功しています。この集約にも任意の`--simulation-timeout`を追加し、標準登録表から`--command-timeout 60`を転送できるようにしました。未指定なら従来の子の既定値を保持します。coreの6例だけへ転送し、生成RALのビルド等の上限や、試験回数・構成・seed・探索深さは変更しません。
+Executed 103 `run.py` and divider `formal.py` across all 84 jobs. In the first completed overall execution, 4 DMA ownership cases in [Aggregation of 7 extended cases](examples/local-extension-regression/README.md) timed out at the default 10 seconds, resulting in exit code 1. The other 83 jobs succeeded. Added arbitrary `--simulation-timeout` to this aggregation and enabled transfer of `--command-timeout 60` from the standard registration table. If unspecified, retains the default values of the conventional child. Transfer only the 6 examples from core, and do not change the upper limits for building the generated RAL, or the number of tests, configurations, seeds, or search depth.
 
-補強後の登録表を使って当該集約のnightlyを新しい出力先で実行し、親7判定・子127判定、統合ランナーの親2判定が成功しました。coreの全ケース・構成・保存入力が初回と一致し、6例へ60秒が渡ることも確認しています。再実行に使った登録表と同一の内容を標準の配置へ反映しました。
+Using the updated registration table after reinforcement, run the nightly for the relevant aggregation to the new output destination, and confirmed that the parent 7 judgment, child 127 judgment, and the parent 2 judgment of the integrated runner succeeded. Confirmed that all cases, configurations, and saved inputs from core match the initial state, and that the 6 examples take 60 seconds. Reflected the same content as the registration table used for re-execution into the standard placement.
 
-最終照合は、この新しい集約の結果と、入力ソースが変わっていない他83ジョブの結果を採用しています。現在の登録表から全84コマンドを生成し直し、修正した集約の時間上限の追加以外は元の計画と一致することを検査しました。旧集約の子ツリーと旧登録表のハッシュは最終証跡へ採用せず、修正前の失敗・親JUnit・ログはそのまま保存しています。採用した結果は次のとおりです。
+The final comparison used the new aggregate result and the results from the other 83 jobs whose input sources had not changed. We regenerated all 84 commands from the current registry and compared them with the original plan. The only difference was the added timeout for the corrected aggregation step. We did not adopt the hash of the child tree of the old aggregation and the old registration table in the final evidence, and we kept the pre-correction failures, parent JUnit, and logs as they are. The adopted results are as follows.
 
-- nightly対応86例、集約7本、個別96例・126起動分のJUnit 2283件、既存の集約・バス検査の子判定49件が成功しました。親と子を独立した要求数へ重複加算しません。
-- 全10フォーマル例・21構成の159タスク、反例再現用の新規BMC 8件、手法書内の割り込みモデル8タスク、OpenSTAの既定全構成が成功しました。通常のPASSと予定した反例・未到達を区別し、証明と有限深さの検査を各モデル・仮定の範囲で扱っています。
-- セルフテストは全108群・808件が失敗・スキップなしで成功しました。変更した統合ツールと拡張集約の2群は最終版で再実行しています。参照ツールの承認・統合・分割処理も、上流配置へ復元した自己完結する10件が成功しました。上流の要求台帳・テスト群を要する試験はこの10件へ含めません。
-- 最終版CLIで依存不足とジョブ時間切れを起こす診断は、期待した終了コード1とJUnit失敗を記録しました。中断のセルフテストも未完了・終了コード143を確認しています。判定見直し前の試行をSIGTERMで中断した記録も保存しています。
-- 採用した実行の入力ソースハッシュ1085件、外部UVMソースハッシュ1302件が現行内容と一致しました。クロス条件選定の文書内Python例も、2因子24目標・重点8目標・未選択6組の計算結果が表と一致しました。
+- The run covered 86 nightly-capable examples and seven aggregate suites. It passed 2,283 JUnit cases across 96 individual examples and 126 launches, plus 49 child verdicts from the existing aggregate and bus checks. Do not double-count parent and child requirements into separate requirement counts.
+- All 159 tasks across 10 formal examples and 21 configurations passed, as did eight new BMC runs for counterexample replay, eight interrupt-model tasks in the handbook, and every default OpenSTA configuration. We distinguish a normal PASS from an expected counterexample or an unhit goal. Each proof or bounded check applies under the model and assumptions recorded for it.
+- All 108 groups and 808 items of self-tests succeeded with no failures or skips. We reran both changed groups, the integration tools and the expanded aggregate suite, on the final revision. Approval, integration, and splitting processes of reference tools also succeeded for the 10 self-contained items restored to upstream placement. Tests requiring upstream requirement ledgers and test groups are not included in these 10 items.
+- Diagnoses that caused dependency shortages and job timeouts in the final CLI version recorded the expected exit code 1 and JUnit failures. The interruption self-test is also incomplete and confirms exit code 143. Records of attempts interrupted by SIGTERM before the judgment review are also saved.
+- The input source hashes of 1085 adopted executions and the external UVM source hashes of 1302 matched the current content. The Python example in the coverage-cross selection guide also reproduced the table: 24 two-factor goals, eight priority goals, and six unselected combinations.
 
-Python 3.13.15／3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052、固定版YoWASP・SBY・Z3、Accellera UVM 2020-3.2の既存環境を使いました。Python 251ファイルのPython 3.10文法への適合、文書171ファイルの内部リンク・見出し・表・コードフェンス、Mermaid図170件の構文も確認しています。初回の中断・時間切れと、全体実行、対象集約の再実行、自己検査、ソース・計画照合、入力・ログ・波形・DB・反例は、Git対象外の`artifacts/review-20261031-2355/`に保存しています。
+The existing environment used Python 3.13.15/3.14.7, Icarus Verilog 14.0 development version, Verilator 5.052, fixed versions of YoWASP, SBY, and Z3, and Accellera UVM 2020-3.2. Compliance of 251 Python files with Python 3.10 syntax, internal links, headings, tables, and code fences in 171 document files, and syntax of 170 Mermaid diagrams are also confirmed. We saved the initial interruptions and timeouts, the full run, targeted aggregate reruns, self-checks, source and plan checks, inputs, logs, waveforms, databases, and counterexamples in `artifacts/review-20261031-2355/`, outside Git.
 
 <a id="workflow-capstone-and-composition-20261101"></a>
 
-## 総合演習・履歴レポート・上位UVM・分割証明（2026-11-01）
+## Capstone exercise, historical reports, top-level UVM environment, and compositional proofs (2026-11-01)
 
-`e3c8a36ffb21304cd628b8982f844ee3dffdd184`を起点に、[APB＋割り込みの総合演習](docs/capstone-apb-irq/README.md)、[実行履歴と採用結果のレポート](tools/REPORTING.md)、[子環境と階層RALの上位再利用](examples/local-uvm-hierarchy/README.md)、[仮定・保証と証明依存の確認](examples/local-compositional-formal/README.md)を追加しました。README、検証例一覧、手法書から導線を追加しています。
+Added [APB and interrupt capstone](docs/capstone-apb-irq/README.md), [Execution history and accepted result report](tools/REPORTING.md), [Top-level reuse of child environments and hierarchical RAL](examples/local-uvm-hierarchy/README.md), and [Verification of assumptions, guarantees, and proof dependencies](examples/local-compositional-formal/README.md) starting from `e3c8a36ffb21304cd628b8982f844ee3dffdd184`. Adding traces from the README, verification example list, and methodology document.
 
-総合演習は仕様課題、8要求の計画、実行、未達分析、仕様変更、サインオフ記入例をつなぎます。新しい[仕様変更例](examples/local-spec-change/README.md)は、APB＋割り込みをr1セット優先からr2クリア優先へ変更し、元のファイルを変更せずに、保存先のRTL・独立した参照モデル・真理値表のSVAで検査します。両版へ同じ入力を使い、Icarusは全3wait、ネイティブSVA・行カバレッジはwait=1で実行します。古い手続き的チェッカー・SVA・計画ハッシュと、SVA無効化の診断もあります。変更要求の照合成功と全体サインオフを分け、r2の全カタログ・クロスモデルの再評価と人の承認は残課題として明記しています。
+The comprehensive exercise links specification issues, plans for 8 requirements, execution, unmet analysis, specification changes, and sign-off entry examples. The new [Specification change example](examples/local-spec-change/README.md) changes the APB interrupt rule from set priority in r1 to clear priority in r2. It checks the RTL at the output location against an independent reference model and truth-table SVA without changing the original files. Both versions use the same input; Icarus runs all 3 waits, while native SVA and line coverage run with wait=1. There are also diagnostics for the old procedural checker, SVA, plan hash, and SVA invalidation. Separate the matching success of change requests from overall sign-off, and explicitly list as remaining issues the full catalog of r2, cross-model re-evaluation, and human approval.
 
-レポートツールは、登録表から再生成できる現在の計画と、古い順に指定した実行履歴を照合します。初回失敗を保持し、各ジョブの最後の試行が失敗・未完了なら、過去の成功へ戻して合格にしません。構成・seed・刺激や境界を変える引数を区別し、時間上限だけの差は記録した上で認めます。親の結果・JUnit、子の固定計画・JUnit・現行ソース・外部UVMを確認し、JSON・HTML・JUnitとハッシュを保存します。`--list`にも実行時と同じ計画メタデータを追加しています。[実行例](examples/local-regression-report/README.md)は、実際のFIFO全6構成の時間切れと同一計画の再実行を使い、正常な採用、失敗だけ、最後が失敗、重複指定を判定します。ジョブの自動再起動や人の承認は行いません。
+The report tool cross-checks the current plan, which can be regenerated from the registration table, against the execution history specified in chronological order. We retain initial failures. If a job's last attempt failed or did not finish, an earlier success cannot make that job pass. Distinguish between configuration, seed, stimulus, and arguments that change boundaries, and acknowledge differences that are solely in the time limit after recording them. Verify parent results, JUnit, child fixed plan, JUnit, current source, and external UVM, and save JSON, HTML, JUnit, and hash. Also adds the same plan metadata at runtime to `--list`. [Runnable example](examples/local-regression-report/README.md) uses actual timeouts across all six FIFO configurations and a rerun of the same plan. It checks normal result selection, runs with failures only, a final attempt that failed, and duplicate selections. No automatic job restart or human approval is performed.
 
-上位UVM例は、共通のdriver・sequencerを1組だけ持ち、2つの子環境で既存monitor・独立scoreboard・レジスタモデルを再利用します。上位RALへ子submapを登録し、物理ベースアドレスを入れ替えた2配置で同じ子コードを動かします。`start(null)`する上位virtual sequenceが、RALとrawアクセス、リセット・ハードウェアイベントを協調させます。独立した読戻しとミラー、転送・比較・所有数、UVMの報告、7機能目標と3つのnative SVA coverを検査します。3種類のRTL変異と3種類の環境診断を両配置で実行します。対象は単一クロック・共通リセット・1マスターの同期的な0／1動作です。
+The top-level UVM example has only one set of common driver and sequencer, and reuses existing monitors, independent scoreboards, and register models in two child environments. Register child submaps in the top-level RAL and run the same child code in two placements with swapped physical base addresses. The top-level virtual sequence `start(null)` coordinates the RAL and raw access, reset, and hardware events. Inspect independent read-back and mirroring, transfer and comparison, ownership count, UVM reporting, 7 functional goals, and 3 native SVA covers. Execute 3 types of RTL mutations and 3 types of environment diagnostics in both placements. The target is synchronous 0/1 operation of a single-clock, common-reset, 1-master system.
 
-分割証明例は、送信側の保持保証、受信側の条件付き保証、実配線での保持仮定の成立、結合実装を実際に証明します。小回路の結合実装を直接証明して検算し、仮定を外した受信側の反例と、正しいブロックを誤配線した反例も確認します。依存台帳は4保証のID・構成・mode・分類・ソースを照合し、欠落・重複・未証明・BMCだけの結果・古いソース・循環・孤立を拒否します。通常4証明を含む内部11タスクと、親9判定は別集計です。任意の契約の自動導出や、分割による高速化を保証する実装ではありません。
+The compositional proof example proves the sender's hold guarantee, the receiver's conditional guarantee, that the actual wiring satisfies the hold assumption, and the correctness of the connected implementation. Directly verify and cross-check the combined implementation of the small circuit, and also confirm counterexamples with removed assumptions for the receiver and counterexamples with miswired correct blocks. The dependency ledger cross-checks the ID, configuration, mode, classification, and source of the four guarantees, and rejects missing, duplicate, unproven, BMC-only results, outdated sources, cycles, and orphans. The 11 internal tasks, including four normal proofs, and the nine parent checks are counted separately. It is not an implementation that guarantees automatic derivation of any contract or speedup through decomposition.
 
-最終確認では、107個の`run.py`、除算器の`formal.py`、分割証明の内部入口を含む109登録項目を、88回のルート起動から実行しました。全体実行中の最終レビューで、元の親の完了状態とレポートの判定完了を明確に分け、親が中断していても保存済みの完了した子を再照合できることを補強しました。そのため、旧版で完了していた履歴レポート例は、終了時の現行ソースハッシュ照合で拒否され、初回の全体実行は終了コード1のまま保持しています。ほかの87ジョブは成功しました。
+In the final confirmation, 109 registered items, including 107 `run.py`s, the divider's `formal.py`, and internal entry points of the decomposition proof, were executed from 88 root launches. During the overall execution, the final review reinforced the clear distinction between the original parent's completion status and the report's judgment completion, and the ability to re-cross-check saved completed children even if the parent was aborted. Therefore, the history report example that was completed in the old version is rejected by the current source hash check at termination, and the initial overall execution remains with exit code 1. The other 87 jobs succeeded.
 
-対象例のnightlyを最終版で新しい出力先へ再実行し、親6判定と統合ランナーの2判定が成功しました。新しいレポートツール自身を全体実行と対象再実行へ適用し、現在の登録表から全88コマンドを再生成して、全ジョブの採用先・入力版・完了・JUnitを照合しました。初回の失敗を残した全体レポートは終了コード0、JUnit 89判定が成功しました。独立した集計でも同じ採用先とハッシュを確認しています。
+Re-executed the nightly for the target example with the final version to the new output destination, and the parent 6 checks and the integrated runner's 2 checks succeeded. Applied the new report tool itself to the full execution and target re-execution, regenerated all 88 commands from the current registration table, and cross-checked the adoption destination, input version, completion status, and JUnit for all jobs. The full report, retaining the initial failure, ended with exit code 0, and the JUnit 89 checks succeeded. Independent aggregations also confirm the same adoption destination and hash.
 
-- nightly対応89例、集約7本、個別100例・130起動分のJUnit 2366件と、集約・証明依存等の親58判定が成功しました。最上位の89判定や対象再実行の親2判定とは別集計で、独立した要求数として合算しません。
-- 上位UVMのnightlyは20件、仕様変更は46件、履歴レポート例は6件が成功しました。仕様変更例の両版では、正常実行の7 native coverすべてに到達し、対象を限定したレジスタRTLの行カウンターも各7／7でした。
-- 全11フォーマル例・22構成の170タスク、分割証明の親9判定、反例再現用の新規BMC 8件、手法書の割り込みモデル8タスク、OpenSTAの全構成が成功しました。通常の証明、有限深さの検査、予定した反例・未到達を区別しています。
-- セルフテストは111群・836件が失敗・スキップなしで成功しました。全体の835件を実行後、最終補強したツール群43件を再実行して採用しています。
-- 採用した実行のマニフェストに列挙された入力ハッシュ1241件と外部UVMソースハッシュ1488件が、現行内容と一致しました。旧版の履歴レポート例の子ツリーは最終証跡へ採用していません。
-- 文書181ファイルの内部リンク・見出し・表・コードフェンス、Mermaid図174件の構文、Python 262ファイルのPython 3.10文法への適合を確認しました。総合演習・記入例・上位UVM・分割証明・レポート手順の描画と、生成した全体・再試行・失敗レポートの表示も確認し、横方向のはみ出しはありませんでした。
+- The run covered 89 nightly-capable examples and seven aggregate suites. There were 2,366 passing JUnit cases across 100 individual examples and 130 launches, plus 58 passing parent verdicts for aggregation, proof dependencies, and related checks. These are reported separately from the 89 top-level verdicts and two parent verdicts for targeted reruns. They are not added to the total as independent requirements.
+- For the top-level UVM nightly, 20 items, 46 specification changes, and 6 history report examples succeeded. In both versions of the specification change example, all 7 native covers for normal execution were reached, and the line counter for the targeted register RTL was also 7/7.
+- All 170 tasks across 11 formal examples and 22 configurations passed, as did nine parent checks for the compositional proofs, eight new BMC runs for replaying counterexamples, eight tasks for the guide’s interrupt model, and all OpenSTA configurations. Ordinary proofs, finite-depth checks, and expected outcomes such as counterexamples or targets not reached are reported separately.
+- The self-test succeeded for 111 groups and 836 items without any failures or skips. After executing 835 items in total, 43 tool groups that were finally reinforced were re-executed and adopted.
+- The 1241 input hashes and 1488 external UVM source hashes listed in the manifest of adopted executions matched the current contents. The child tree of the history report example in the old version was not adopted into the final evidence.
+- It was confirmed that the internal links, headings, tables, and code fences of 181 documents, the syntax of 174 Mermaid diagrams, and the compliance of 262 Python files with Python 3.10 syntax were correct. Verify drawing of the comprehensive exercise, example entries, high-level UVM, divided proof, and report procedures, and display of the generated overall, retry, and failure reports; no horizontal overflow occurred.
 
-Python 3.13.15／3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052、固定版YoWASP・SBY・Z3、Accellera UVM 2020-3.2、既存のOpenSTA環境を使用しました。新しい外部依存やCI設定は追加していません。全体実行、対象再実行、採用結果、自己検査、コンパイル後のプロパティ・native DB・入力・波形・反例・ハッシュ照合・描画は、Git対象外の`artifacts/workflow-completion-20261101/`に保存しています。
+Used Python 3.13.15/3.14.7, Icarus Verilog 14.0 development version, Verilator 5.052, fixed versions of YoWASP, SBY, and Z3, Accellera UVM 2020-3.2, and the existing OpenSTA environment. No new external dependencies or CI configurations were added. The full run, targeted reruns, accepted results, self-checks, compiled properties, native databases, inputs, waveforms, counterexamples, hash checks, and renders are stored in `artifacts/workflow-completion-20261101/`, outside Git.
 
 
 <a id="verification-quality-20261101"></a>
 
-## 2026-11-01：共通lint・失敗解析・AIレビュー・複数クロックUVM
+## 2026-11-01: Shared lint, failure analysis, AI review, and multiclock UVM
 
-`3e7db757eac39eb5dc62442dc9f04e0e36821ed5`を起点に、次の四つを追加しました。新しい説明・図・表・記入用の雛形を、READMEの目的別・学習別の入口、検証例一覧、手法書へ対応付けています。
+Starting from `3e7db757eac39eb5dc62442dc9f04e0e36821ed5`, the following four were added. New explanations, diagrams, tables, and entry templates are mapped to the README's purpose-based and learning-based entry points, the list of verification examples, and the methodology documentation.
 
-- [共通DUT lintと警告管理](examples/local-lint/README.md)：上流から取り込んだRTLを含む99ファイル・100モジュールを、258個の明示したトップ／パラメーター構成で読み込みます。111個の`run.py`へ自身のDUT・共有DUT・手順やモデルの範囲を対応付け、対象漏れを拒否します。テストベンチ・生成HDL・合成ネットリスト等は各実行例のビルドで確認する範囲です。
-- [失敗解析と修正後の再実行](examples/local-failure-triage/README.md)：RTL誤り、期待値誤り、SVAと比較器の停止、実際のツール不足、実際の時間切れを切り分け、同じ入力で修正後に通ることを確認します。[不具合票](docs/templates/verification-issue.md)と実行ごとの記入例を用意しました。
-- [AI提案のレビュー演習](examples/local-ai-review/README.md)：要求抜け、誤った`$past`、前件が成立しないSVA、DUTと参照モデルの同じ誤りを、保存した提案と実際のシミュレーション・ネイティブSVA・独立した仕様値で確認します。提案は教材用に作成したサンプルで、特定モデルの実際の応答ではありません。APIキーは不要です。[依頼・採否の記録](docs/templates/ai-verification-request.md)も追加しました。
-- [複数クロックと個別リセットの上位UVM](examples/local-uvm-multiclock/README.md)：単一未完了要求のmailboxを使い、2種類のクロック条件と2種類のモニター通知順序で、片側reset、両端の解除順序、取消、古い応答の拒否、復帰後の転送を確認します。時刻とID・リセット世代で期待値を管理し、Pythonでも生の観測から独立に再構成します。
+- [Shared DUT lint checks and warning management](examples/local-lint/README.md): Loads 99 files and 100 modules, including RTL fetched from upstream, with 258 explicitly specified top/parameter configurations. We map all 111 `run.py` scripts to their own and shared DUTs, procedures, and models. The checks reject missing mappings. Each example's build checks its own testbench, generated HDL, synthesized netlist, and related artifacts.
+- [Failure analysis and rerunning after a fix](examples/local-failure-triage/README.md) distinguishes faulty RTL, incorrect expected values, disabled SVA and comparators, missing tools, and real timeouts. It checks that the same inputs pass after the fix. Prepared [Issue report](docs/templates/verification-issue.md) and examples of entries for each execution.
+- [AI proposal review exercise](examples/local-ai-review/README.md) uses archived proposals, actual simulation, native SVA, and independently derived specification values to identify missing requirements, incorrect `$past` usage, vacuous antecedents, and a fault shared by the DUT and its reference model. The proposals were written as instructional examples. They are not actual responses from a particular model. No API key is required. Added [Recording requests and acceptance decisions](docs/templates/ai-verification-request.md) as well.
+- [Subsystem-level UVM with multiple clocks and separate resets](examples/local-uvm-multiclock/README.md): The mailbox allows one outstanding request. Across two clock configurations and two monitor notification orders, the example checks unilateral reset, the two possible orders of reset release, cancellation, rejection of stale responses, and transfers after recovery. Manage expectations by timestamp, ID, and reset epoch, and reconstruct them independently from raw observations in Python as well.
 
-lintの初期整理で、CRCとTop-Kの組合せ処理内の一時変数に初期代入がなく、不要なラッチを推論する指摘を確認して修正しました。Top-Kのインデックス幅も明示しました。アドレスマップでは、割り込みの読出し値のゼロ拡張を32ビットで明示し、到達しないcaseのdefaultも定義しました。これらの修正後に動作試験を再実行し、Top-Kは両構成の証明・cover・4変異の検出も再確認しました。
+During initial lint cleanup, confirmed and fixed an issue where temporary variables in CRC and Top-K combination processing lacked initial assignments, which would infer unnecessary latches. We also made the Top-K index width explicit. In the address map, we made zero extension of the interrupt read value to 32 bits explicit and defined a default for an unreachable case. We reran the functional tests after these fixes. For Top-K, we also rechecked the proofs, cover targets, and detection of four mutations in both configurations.
 
-### lintの判定と未解決指摘
+### Lint verdicts and unresolved issues
 
-共通入口はVerilator 5.052の`--lint-only --Wall -Wno-fatal`を使い、警告を出力したまま厳密に解析します。この環境ではSARIFのJSON構文エラーを再現したため、テキスト診断を使います。未知の診断書式、ツール起動・終了の異常、新規・解消した警告、ソース・構成・ツール版の差を拒否します。
+The common entry point uses Verilator 5.052 `--lint-only --Wall -Wno-fatal`, performing strict analysis while outputting warnings. This environment reproduced a SARIF JSON syntax error, so text diagnostics are used. Unknown diagnostic formats, abnormal tool startup/shutdown, new or resolved warnings, and differences in source, configuration, and tool versions are rejected.
 
-構成ごとの重複を含む957指摘を台帳へ記録しました。909件は未解決の`known-debt`、48件は明示した範囲の`waived`です。後者は接続性モデルの自由値・未使用入力、複数モジュールとファイル名、合成差分教材の意図的な構造などです。各項目に理由・影響・レビュー担当と方法・失効条件を残しています。初期整理はCodexによる機械支援のレビューであり、人の承認ではありません。
+957 items, including duplicates per configuration, were recorded in the ledger. Of the findings, 909 remain unresolved under `known-debt` and 48 have explicitly scoped `waived` status. The latter includes free values and unused inputs in the connectivity model, multiple modules and filenames, and intentional structures in synthesis-diffusion teaching materials. Each item records its rationale, impact, reviewer, review procedure, and conditions that invalidate it. Codex provided automated assistance for the initial review. Human approval was not part of that step.
 
-**共通lintの成功は「新規指摘なし・既知指摘から変化なし」で、警告0件ではありません。** 実行結果の`clean=false`を保持します。残った幅・未使用信号・同期／非同期の混在等の指摘は、製品へ適用する際の追加レビュー事項です。未記入の候補台帳は自動採用せず、ソース・構成のハッシュが変われば再レビューを要求します。
+**The common lint check passes when there are no new findings and existing findings are unchanged. Warnings may still be present.** The run result retains `clean=false`. Remaining findings, including width issues, unused signals, and mixed synchronous and asynchronous use, require further review for application to a product. Do not automatically adopt blank candidate registries; if the source or configuration hash changes, require re-review.
 
-### 最終版での全体確認
+### Overall confirmation in the final version
 
-前節と同じ準備済みのIcarus Verilog、Verilator 5.052、Accellera UVM 2020.3.2、YoWASP版Yosys・SBY・Z3、OpenSTA、SystemRDL、cocotbの環境を使いました。全体ランナーの指定は、並列2、`--command-timeout 60`、`--formal-timeout 1800`、`--build-timeout 600`、`--child-timeout 7200`、`--job-timeout 10800`です。各オプションの適用先と、子が個別に持つ上限は実行マニフェストに残しています。
+Used the same prepared environment as the previous section: Icarus Verilog, Verilator 5.052, Accellera UVM 2020.3.2, YoWASP version of Yosys, SBY, Z3, OpenSTA, SystemRDL, and cocotb. The overall runner specifies parallelism of 2, `--command-timeout 60`, `--formal-timeout 1800`, `--build-timeout 600`, `--child-timeout 7200`, and `--job-timeout 10800`. The application targets for each option and the individual upper limits held by children are recorded in the execution manifest.
 
-- 111個の`run.py`、除算器の`formal.py`、分割証明の内部入口、共通lintの内部入口を含む114登録項目を、全92ルートジョブから実行しました。全体は完了し、終了コード0です。nightly対応の個別92例に加え、固定計画のフォーマル・STA・共通lintも実行しています。
-- シミュレーション・フォーマル・STAの個別103例・133起動分のJUnit 2431件、共通lintの子261判定、集約・診断・証明依存等の親70判定が成功しました。最上位の93判定や履歴レポートの判定を、独立した要求数として重複加算しません。
-- 全11フォーマル例の22構成・170タスク、反例再現用の新規BMC 8件、手法書から抽出した割り込み例8タスクが成功しました。ここでいう成功には、予定した変異の反例・未到達を正しく識別した判定も含みます。証明の仮定・モデルと、BMCの深さの制限は各例に残します。
-- 新しい失敗解析例は12判定、AIレビュー例は9判定、複数クロックUVMはnightly 44判定が成功しました。共通lintは子の全258構成とツール・台帳・版の3判定、親の12判定を確認しました。環境不良の診断を回路の誤実装検出とは数えていません。
-- セルフテストは113グループ・861件が失敗・スキップなしで成功しました。実行対象を固定した627ファイルは最終内容と一致し、Python 271ファイルは3.10の構文で解析できました。
-- 入力ハッシュ1384件と外部UVMのハッシュ1674件を現行内容へ照合しました。全ジョブの完了・JUnit・予定項目・子の結果も再照合しています。
-- Markdown 190文書の内部リンク・見出し・表・コードフェンスと、Mermaid 177図の構文を確認しました。ルートREADMEと新しい手法書・UVM例をブラウザーで表示し、図と表の描画および横方向のはみ出しがないことを確認しました。
+- The 92 root jobs ran all 114 registered entries, including 111 `run.py` scripts, `formal.py` for the divider, and the internal entry points for the partitioned proof and common lint. The overall process is complete, with exit code 0. In addition to the 92 individual examples with nightly support, we ran the formal tasks, STA, and common lint in the fixed plan.
+- The 103 individual simulation, formal, and STA examples produced 2,431 passing JUnit cases across 133 launches. The 261 common-lint child verdicts and 70 parent verdicts for aggregation, diagnostics, proof dependencies, and related checks also passed. The 93 top-level checks and the checks in the historical report are not counted a second time as independent requirements.
+- All 170 tasks across the 22 configurations of the 11 formal examples passed, along with eight new BMC runs for replaying counterexamples and eight tasks for the interrupt example extracted from the guide. Success here includes correctly identifying expected mutation counterexamples and unhit goals. Each example documents its proof assumptions and model, and the depth limit of any bounded model check.
+- All 12 checks in the new failure-analysis example, all nine in the AI review example, and all 44 in the multi-clock UVM nightly run passed. The common lint confirmed all 258 configurations of the child, three judgments for tool, ledger, and version, and 12 judgments for the parent. Diagnoses of environment failures are not counted as detection of circuit misimplementation.
+- Self-tests succeeded for 113 groups and 861 items with no failures or skips. The 627 files with fixed execution targets matched the final content, and the 271 Python files could be parsed with Python 3.10 syntax.
+- We checked 1,384 input hashes and 1,674 external UVM hashes against the current contents. Completion of all jobs, JUnit, scheduled items, and child results were also cross-checked.
+- We confirmed internal links, headings, tables, and code fences in 190 Markdown documents, and syntax in 177 Mermaid diagrams. We displayed the root README, new methodology documents, and UVM examples in a browser, and confirmed that diagrams and tables rendered correctly without horizontal overflow.
 
-ローカル証跡はGit管理外の`artifacts/verification-quality-20261101/`に保存しました。全体は`nightly-all/`、セルフテストは`selftests/`、手法書の抽出実行は`formal-document/`、独立した集計は`final-audit.json`です。全体の履歴照合は`effective-report/`に保存しました。[統合実行手順](tools/REGRESSION.md)と各例のREADMEから再実行できます。
+Local evidence was saved to `artifacts/verification-quality-20261101/`. The full set is in `nightly-all/`, self-tests are in `selftests/`, extracted execution of the methodology document is in `formal-document/`, and independent aggregation is in `final-audit.json`. Full history cross-checking was saved to `effective-report/`. Re-execution is possible from [Integrated execution procedure](tools/REGRESSION.md) and the README of each example.
 
-複数クロック例は常時動作する2クロック・最大1未完了要求・エッジと重ならないreset刺激の範囲です。物理的なCDC/RDC・メタスタビリティ・タイミング、任意の位相やクロック停止、実製品の検証完了を保証した結果ではありません。
+The multi-clock examples cover the range of two always-running clocks, at most one incomplete request, and reset stimuli that do not overlap with edges. This does not guarantee completion of verification for physical CDC/RDC, metastability, timing, arbitrary phases, or clock stops, nor for production hardware.
 
 <a id="documentation-refresh-20261101"></a>
 
-## 2026-11-01：文書の整合レビューと用語集・FAQの拡充
+## 2026-11-01: Document consistency review and expansion of the glossary and FAQ
 
-`bcbc8ed505459d28fb93e58aecd0496160e7782f`の実装と記録を基準に、README・手法書・検証例一覧をレビューしました。文書のみを更新し、RTL、テストベンチ、ランナー、登録表、警告台帳、外部依存は変更していません。
+Reviewed the README, methodology document, and verification example list against the `bcbc8ed505459d28fb93e58aecd0496160e7782f` implementation and records. Updated only the document; the RTL, testbench, runner, registration table, warning ledger, and external dependencies were not changed.
 
-- [FAQ](docs/faq.md)の「tools全体が別リポジトリを前提とする」という古い説明を修正しました。独立して使える項目照合・全体実行・履歴照合・lintと、ケーススタディ由来の参照ツールを分け、必要な環境と入口を表に整理しました。
-- UVMの[基礎](docs/method/uvm-basics.md)、[適用手順](docs/method/uvm-verification.md)、[一般手順の9.7節](docs/method/spec-to-verification-method.md#97-uvmでの実装)で、実装済みの子環境・上位RAL・複数クロック例が設計段階と読める説明を更新しました。説明用UART記録例、実製品への運用案、物理CDC/RDC等の対象外は引き続き区別します。
-- [継続的リグレッション](docs/method/continuous-regression.md)の追加当時の全体件数を現在値と混同しないよう、現在の構成・件数の参照先を統一しました。追加当時の実績は本ファイルの履歴へ残しています。失敗解析・不具合票と、lintの既知指摘・除外の見直しも関連付けました。
-- [用語集](docs/glossary.md)は、用語表の項目を109から161へ増やしました。静的検査と警告管理、失敗解析、AIの3章を追加し、受理・バックプレッシャー、エラボレーション、RAL、観測時刻と通知時刻、リセット世代、証明依存、採用結果などを補いました。機能カバレッジ（functional coverage）と関数カバレッジ（function coverage）も区別しました。
-- FAQは43問から69問へ増やしました。lintの成功と警告0件、RTLと期待値の切り分け、時間切れ、AI提案と相関した誤り、UVM移行・上位再利用・個別reset、仕様変更、証明依存、`complete`と`success`、最後の試行の採用を扱います。既存の見出しを保持し、READMEと手法書からの参照を追加しました。
-- AIレビューのSVA説明は、SystemVerilogの予約語`event`を信号名と誤解しないよう、実行例と同じ`event_accept`の表記へそろえました。実行するSVAの変更ではありません。
-- 「仕様から独立して期待値を導出する」と読める表現は、「DUTの処理とは独立に、仕様に基づいて導出する」へ修正しました。失敗解析とFAQでも、何から独立させるかを明示しました。
+- Corrected the outdated explanation in [FAQ](docs/faq.md) that assumes the entire tools suite relies on a separate repository. Separated the independently usable item matching, full execution, history matching, and lint from the reference tools derived from case studies, and organized the required environments and entry points in a table.
+- In the UVM [Fundamentals](docs/method/uvm-basics.md), [Application procedure](docs/method/uvm-verification.md), and [Section 9.7 of the general procedures](docs/method/spec-to-verification-method.md#97-uvm-implementation), we revised wording that made the implemented child environments, top-level RAL, and multiclock examples sound as though they were still at the design stage. We continue to distinguish the instructional UART record from proposals for production use, and to identify exclusions such as physical CDC/RDC.
+- We standardized references to current configurations and counts so they can be distinguished from the totals reported when [Continuous regression](docs/method/continuous-regression.md) was introduced. The results at the time of the addition remain in this file's history. We also linked failure analysis and defect reports to the review of existing lint findings and waivers.
+- [Glossary](docs/glossary.md) increased the number of terminology entries from 109 to 161. Three chapters now cover static checking and warning management, failure analysis, and AI. We added guidance on acceptance and backpressure, elaboration, RAL, observation time versus notification time, reset epochs, proof dependencies, and which results are accepted. Distinguished between functional coverage and function coverage.
+- Increased the number of FAQ questions from 43 to 69. The guide covers passing lint versus zero warnings, separating RTL from the expected results, timeouts, errors correlated with AI suggestions, UVM migration and higher-level reuse, individual resets, specification changes, proof dependencies, `complete` and `success`, and using the final attempt's result. Retained existing headings and added references from the README and methodology document.
+- We revised the AI review’s SVA explanation to use `event_accept` as in the executable example. This avoids mistaking the SystemVerilog keyword `event` for a signal name. This is not a change to the SVA being executed.
+- We corrected wording that suggested expected values are derived independently of the specification. They must be derived from the specification independently of the DUT implementation. In the failure analysis and FAQ, it was clarified what is being made independent.
 
-確認では、190 Markdown文書の内部リンク・見出し・661表・コードフェンス、177 Mermaid図の構文と、既存の用語集・FAQの見出しを保持したことを検査しました。README、用語集、FAQ、UVMの基礎・適用手順、継続リグレッションの6文書をブラウザーで描画し、追加した表・質問と章への移動、横方向のはみ出しがないことを確認しました。
+The verification inspected that internal links, headings, 661 tables, code fences, and the headings of the existing terminology list and FAQ in the 190 Markdown documents were preserved, as well as the syntax of the 177 Mermaid diagrams. We rendered six documents in a browser: the README, glossary, FAQ, UVM fundamentals, UVM application guide, and continuous regression guide. We checked the added tables and questions, chapter navigation, and the absence of horizontal overflow.
 
-全体・フォーマル・シミュレーションの計画一覧を現行登録表から再生成し、nightly全92ルートジョブが前節の計画と一致することを確認しました。前節で保存した全92ジョブの完了・JUnit・予定項目・子の結果・入力ハッシュを現行ソースへ再照合し、実行対象627ファイルが変更されていないことも確認しています。今回、新しいシミュレーション・証明タスクや全セルフテストの再実行は行っていません。
+We regenerated the overall, formal, and simulation plans from the current registry and confirmed that all 92 nightly root jobs matched the plan in the previous section. We rechecked completion, JUnit records, planned items, child results, and input hashes for all 92 jobs archived in the previous section against the current source. We also verified that none of the 627 files used by those jobs had changed. This update did not run new simulation or proof tasks or rerun the entire self-test suite.
 
-文書レビューと確認はCodexによるものです。ローカル証跡はGit管理外の`artifacts/documentation-refresh-20261101/`へ保存しました。文書の検査は`documentation-check.json`、図は`mermaid-check.json`、描画は`render-check.json`、実装と保存済み結果の照合は`evidence-check.json`です。
+The document review and confirmation were performed by Codex. Local evidence was saved to `artifacts/documentation-refresh-20261101/`, which is not managed by Git. `documentation-check.json` contains the document checks, `mermaid-check.json` the diagram checks, `render-check.json` the rendering checks, and `evidence-check.json` the comparison of the implementation with the archived results.
 
 <a id="quality-automation-20261101"></a>
 
-## 2026-11-01：文書検査・環境準備・lint整理・定期CI
+## 2026-11-01: Document inspection, environment preparation, lint cleanup, and periodic CI
 
-`b9466b810d9c0806d66681ebab432fc24205df98`を起点に、文書と環境の共通検査、警告の整理、変更時と定期実行のCIを追加しました。改訂とレビューはCodexによるもので、人の承認記録ではありません。
+Starting from `b9466b810d9c0806d66681ebab432fc24205df98`, common checks for documents and environments, warning cleanup, and CI for both change-triggered and periodic execution were added. Revisions and reviews were performed by Codex and do not constitute human approval records.
 
-- [文書検査](tools/QUALITY.md)はGitのMarkdown一覧を固定し、内部リンク・見出し・表・コードフェンス、用語の重複、FAQ番号、固定版Mermaidによる構文解析、入力の変更を判定します。必要なパーサーがない場合や図の結果欠落も失敗にします。外部URLの疎通や全コード例の実行・意味の正しさの保証とは範囲を分けます。
-- [環境の準備と診断](tools/ENVIRONMENT.md)にはdocs・smoke・fullを用意しました。専用venv・固定Python依存・Mermaid・公式UVMを準備し、ツールの版、import、C++20・C11、図の構文解析、UVMソースとLICENSE・NOTICEを診断します。Icarus・Verilator・CUDD・OpenSTAのソースコミットも登録し、CI用に専用のインストール先へ構築する入口を追加しました。
-- 全258構成の幅・符号の警告を解消しました。広げて比較するカウンターとパラメーター、演算前の符号拡張、合法範囲を確認したインデックス、仕様上の切捨てを明示しています。再量子化ではシフト前の拡張幅と符号を保持し、DMAでは加算前の拡張とバースト境界の意味を保持しました。時刻単位・generate名・上位名の隠蔽も整理しました。上流から複製したMXFP4 RTLは変更していません。
-- lintの指摘は構成別の重複を含め957件から487件へ減りました。439件の未解決指摘と48件の限定した除外は維持し、理由・影響・レビュー方法を残しています。`clean=false`と製品適用時の追加レビューは継続します。Verilatorは5.052というリリース版を照合し、配布物固有の完全なビルド識別文字列は証跡へ保持します。
-- [Quality／Nightly CI](tools/CI.md)を追加しました。変更時は文書・ツール・代表RTL、毎晩と手動実行では全セルフテスト・全例・全フォーマル・STA・lintと履歴照合を行います。読み取り権限、固定SHAのActions、有限の時間上限、失敗時にも行う証跡転送を設定しました。CIの転送対象はログ・判定・入力・DB・反例などに限定し、ローカル出力全体と区別します。
+- [Documentation checks](tools/QUALITY.md) fixes the Git Markdown list and determines input changes by parsing internal links, headings, tables, code fences, terminology duplicates, FAQ numbers, and fixed-version Mermaid syntax. Fail if the required parser is missing or diagram results are absent. The checks do not establish external URL availability, execution of every code sample, or semantic correctness.
+- Prepared docs, smoke, and full for [Environment setup and diagnostics](tools/ENVIRONMENT.md). Prepared a dedicated venv, fixed Python dependencies, Mermaid, and the official UVM; diagnosed tool versions, imports, C++20/C11, diagram syntax parsing, and UVM source with LICENSE and NOTICE. Registered source commits for Icarus, Verilator, CUDD, and OpenSTA, and added an entry point to build them in a dedicated installation location for CI.
+- Resolved width and sign warnings for all 258 configurations. Expands counters and parameters for comparison, performs sign extension before arithmetic, verifies indices within the legal range, and explicitly specifies truncation as defined in the specification. In requantization, retained the extension width and sign before shifting; in DMA, retained the extension before addition and the meaning of burst boundaries. Time units, generate names, and top-level name hiding have also been organized. We left the MXFP4 RTL copied from upstream unchanged.
+- Lint warnings have been reduced from 957 to 487, including duplicates across configurations. The record retains 439 open findings and 48 narrowly scoped exclusions, together with their rationale, impact, and review procedure. `clean=false` and additional reviews during product application continue. The check requires Verilator release 5.052 and preserves the distribution’s full build identifier in the run evidence.
+- Added [Quality / Nightly CI](tools/CI.md). Upon changes, documentation, tools, representative RTL, all self-tests, all examples, all formal proofs, STA, lint, and history cross-checks are performed for nightly and manual executions. We configured read-only permissions, pinned Actions to fixed SHAs, set finite timeouts, and enabled evidence upload even on failure. CI uploads only selected artifacts such as logs, verdicts, inputs, databases, and counterexamples. The complete local output contains additional files.
 
-用語集は165項目、FAQは72問になりました。環境診断と回路検証、文書の構造検査と内容・描画のレビュー、リリース版とビルド識別文字列の違いを補いました。
+The glossary now has 165 items, and the FAQ has 72 questions. Added environment diagnostics and circuit verification, document structure inspection and content/drawing reviews, and differences between release versions and build identification strings.
 
-確認では、全セルフテスト113グループ・880件が失敗・スキップなしで成功しました。新しい負例は、不正な図・リンク・FAQ・用語、空の偽パース結果、準備失敗、誤ったソースコミット、実行中のテスト追加、余分なHTML閉じタグの後にあるリンクの見落とし等を含みます。全文書193件・664表・177図・165用語・72問の375判定も成功しました。README・新しい手順・lint手法・FAQ・用語集の7文書をブラウザーで表示し、図・表・章への移動と横方向のはみ出しがないことを確認しました。
+In confirmation, all 113 groups and 880 items of self-tests succeeded without failures or skips. New negative examples include invalid diagrams, links, FAQs, terminology, empty false parse results, preparation failures, erroneous source commits, adding tests during execution, and overlooking links after extra HTML closing tags. The 375 judgments for all 193 documents, 664 tables, 177 figures, 165 terms, and 72 questions also succeeded. We opened seven documents in a browser, including the README, new procedures, lint methodology, FAQ, and glossary. We checked navigation to figures, tables, and sections and verified that nothing overflowed horizontally.
 
-専用のdocs／full環境を実際に準備し、最終版のfull診断29判定も成功しました。手法書のフォーマル例は抽出した8タスクを再実行し、成立・反例・未到達と実際のプロパティ一覧を確認しました。Python 278ファイルの3.10構文と、actionlint 1.7.12による2ワークフローの構文も確認しています。全例用パッケージの準備・実行はPython 3.13.15を使いました。
+Actually prepared the dedicated docs/full environment, and the final full diagnostic 29 judgments also succeeded. For the guide’s formal examples, we reran all eight extracted tasks and checked the proofs, counterexamples, and unreachable cases against the actual property lists. Syntax for 278 Python files (3.10) and 2 workflows (checked by actionlint 1.7.12) was also verified. Python 3.13.15 was used to prepare and execute all examples.
 
-ローカル証跡はGit管理外の`artifacts/quality-automation-20261101/`へ保存します。全例は`nightly-all/`、セルフテストは`selftests-complete/`、環境診断は`environment-final/`、手法書の証明は`formal-document/`、履歴照合は`effective-report/`です。
-
-
-### 修正後の全体確認
-
-全体ランナーは並列2、コマンド60秒、フォーマル1800秒、ビルド600秒、子全体7200秒、ルートジョブ10800秒の上限で実行し、全92ルートジョブが完了・成功しました。構成行列・seed数・探索深さは減らしていません。
-
-- 114登録項目・111個の`run.py`をすべて確認しました。個別103例・133起動分のJUnit 2431件、共通lintの子261判定、集約等の親70判定が成功しました。最上位の93判定とは別に集計しています。
-- 全11フォーマル例・22構成・170タスクと、反例再現用の新規BMC 8件が成功しました。別途確認した手法書の8タスクと合わせ、成立・反例・未到達を予定と照合しました。意図した変異・過剰制約の検出を含む成功であり、変異回路まで正常として証明した意味ではありません。
-- 入力ハッシュ1389件・外部UVMのハッシュ1674件を現行内容へ照合しました。ソース・設定等700ファイルの内容も固定して照合しています。文書・環境・セルフテストの入力ハッシュも別に照合しています。
-- 履歴レポートで予定・完了・JUnit・入力の版を再照合し、全ジョブを採用できることを確認しました。既知のlint指摘は引き続き`clean=false`で保持します。
-
-各例の仮定・モデル・対象外を維持しています。STAは教材で定義した制約条件の範囲です。製品固有のタイミング条件や物理的なCDC/RDC、メタスタビリティ、任意の構成・操作列まで確認した結果ではありません。
+Local evidence is saved to `artifacts/quality-automation-20261101/`, which is not managed by Git. Results for all examples are in `nightly-all/`, self-tests in `selftests-complete/`, environment diagnostics in `environment-final/`, proofs from the method guide in `formal-document/`, and historical result checks in `effective-report/`.
 
 
-### GitHub Actionsの初回確認
+### Overall verification after fixes
 
-実装版`6b9d7d58aec4ee905bff1746ec70a36a301be7b4`をmainへ反映し、[Qualityの初回実行](https://github.com/kurochan001/lsi-verification-method/actions/runs/41252810351)が成功しました。Ubuntu 24.04で文書用環境の準備・診断、全文書と図、toolsのセルフテスト72件、固定コミットからのIcarus・Verilator構築、smoke環境の診断と代表RTLの構成行列を実行しています。保存された文書・ツールの証跡343ハッシュも、そのコミットの内容と照合しました。
+The overall runner executed with limits of 2 parallel jobs, 60 seconds for commands, 1800 seconds for formal, 600 seconds for build, 7200 seconds for child overall, and 10800 seconds for root jobs; all 92 root jobs completed successfully. The configuration matrix, seed count, and search depth were not reduced.
 
-ローカルの追加レビューでは、余分なHTML閉じタグの後もリンク検査を継続するよう補強し、負例を追加しました。この補強後のセルフテストは前述の880件です。実装版と以後の文書・検査ツールの改訂を区別し、Nightlyの結果も実際に実行した版へ対応付けます。
+- Confirmed all 114 registered items and 111 `run.py` instances. All 2,431 JUnit cases from 133 invocations of 103 individual examples, 261 child checks in shared lint, and 70 parent checks in aggregation and related steps passed. These counts are reported separately from the 93 top-level verdicts.
+- All 11 formal examples (22 configurations and 170 tasks) and eight new BMC cases for counterexample replay produced their expected results. Together with the eight handbook tasks checked separately, we compared proofs, counterexamples, and unreachable targets with the expected outcomes. Success includes detecting the intended mutations and overconstraints. It does not mean the mutated circuits were proved correct.
+- We checked 1,389 input hashes and 1,674 external UVM hashes against the current files. Also fixed and cross-checked the contents of 700 files such as sources and configurations. We also cross-check the input hashes of the document, environment, and self-test.
+- We re-cross-checked the planned, completed, JUnit, and input versions in the history report and confirmed that all jobs can be adopted. Known lint warnings are retained in `clean=false`.
 
-
-[初回Nightly](https://github.com/kurochan001/lsi-verification-method/actions/runs/41252788211)では、CUDDの生成済みMakefileがAutomake 1.14を参照しており、Ubuntu側の版と合わず構築に失敗しました。失敗ログと証跡を保持し、CUDDで`autoreconf -fi`を実行するよう修正し、Libtoolも準備する構成へ改めました。この変更はRTL・フォーマルのモデルや判定を変更するものではありません。関連するtoolsのセルフテスト73件とワークフロー構文を再確認しています。
-
-
-[環境構築修正後のNightly](https://github.com/kurochan001/lsi-verification-method/actions/runs/41254542123)では、構築とfull診断は成功しましたが、STAのセルフテスト2件が固定のローカル配置を前提としており、CIのOpenSTAを見つけられずskipになりました。全体のskip拒否がこの不足を検出したため、PATHからOpenSTAを選び、リポジトリ外の配置にも相対パス指定で対応するよう修正しました。外部の配置先をPATHに入れた実機確認では9件すべてがスキップなしで成功しました。
-
-ネイティブツールのキャッシュは、環境診断の成功直後に保存する構成へ変更しました。後段の検証失敗時にも、診断済みの構築結果を再利用できます。CIの保存対象には、セルフテストの`tests.json`、文書・図・lint・履歴レポートのJSONも追加しました。失敗した実行のログと証跡は保持しています。
+Each example retains its stated assumptions, model, and exclusions. The STA results apply to the constraints defined in the exercise. It is not a confirmation of product-specific timing conditions, physical CDC/RDC, metastability, or any configuration/operation sequences.
 
 
-`91fc54e`の[最初の実行](https://github.com/kurochan001/lsi-verification-method/actions/runs/41256331474/attempts/1)は、UbuntuのAzureミラーへの接続待ちが8分以上続いたため中止し、ログを回収しました。依存取得の停止を検証結果へ混ぜず、CIでは公式HTTPSミラー、通信タイムアウト・再試行上限、OS導入ステップの時間上限と`--error-on=any`を指定する構成へ補強しました。
+### First verification of GitHub Actions
+
+Implementation revision `6b9d7d58aec4ee905bff1746ec70a36a301be7b4` was incorporated into main, and [First execution of Quality](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41252810351) passed. On Ubuntu 24.04, we set up and diagnosed the documentation environment, checked all documents and diagrams, ran 72 tool self-tests, built Icarus and Verilator from pinned commits, checked the smoke environment, and ran the configuration matrix for representative RTL. We also checked 343 saved evidence hashes for the documents and tools against the contents of that commit.
+
+During further local review, we strengthened link checking so that an extra closing HTML tag cannot stop the rest of the scan and added a negative test. The self-tests after this reinforcement are the aforementioned 880 tests. Distinguish between the implementation version and subsequent revisions of documents and inspection tools, and map Nightly results to the actual versions executed.
 
 
-文書検査の追加レビューでは、Gitで無視される生成ディレクトリが手元に存在すると、そのディレクトリへのリンクを見逃す箇所も修正しました。対象ファイルを含むディレクトリと、無視されるディレクトリを対照確認し、全113グループ・880件のセルフテストと全文書検査を再実行して成功しています。
+In [First Nightly](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41252788211), the generated CUDD Makefile referred to Automake 1.14, which did not match the version on Ubuntu, causing the build to fail. We retained the failure logs and evidence, changed the build to run `autoreconf -fi` for CUDD, and added Libtool to the environment. This change does not alter the RTL, the formal models, or the pass criteria. Reconfirming the self-tests of 73 related tools and workflow syntax.
 
 
-[全例まで到達したNightly](https://github.com/kurochan001/lsi-verification-method/actions/runs/41258629278)では、環境構築・文書検査・全セルフテスト880件は成功しました。全92ルートジョブは完了しましたが、MXFP4のクラスベース試験が120秒の上限に達したため、AI集約例と全体・履歴照合は失敗になりました。他の91ルートジョブは成功しています。同じ5000系列の試験はmacOSでは約50秒で完了しています。共有CIでの実行時間を確保するため、MXFP4ランナーの各実行の既定上限を600秒へ変更しました。試験量・seed・期待値・合格条件と上流RTLは変更していません。失敗した実行の記録を保持し、変更後に再実行します。
+In [Nightly after environment setup fixes](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41254542123), the build and full diagnostics passed. Two STA self-tests assumed a fixed local installation path, so they skipped when they could not find OpenSTA in CI. The full suite's rejection of skipped tests exposed this gap. We changed tool discovery to select OpenSTA from PATH and support relative paths to installations outside the repository. With the external installation location on PATH, all nine tests passed on the machine, with no skips.
+
+The native tool cache configuration was changed to save immediately after the environment diagnostics succeed. Even when downstream verification fails, pre-diagnosed build results can be reused. Added self-test `tests.json`, as well as JSON reports for documentation, diagrams, lint, and history, to the CI save targets. Logs and evidence for failed executions are retained.
 
 
-### 修正後のUbuntu Nightlyと最終照合
+We canceled [First run](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41256331474/attempts/1) for `91fc54e` after it spent more than eight minutes waiting for Ubuntu's Azure mirror, then collected the logs. To distinguish stalled dependency downloads from verification results, we updated CI to use the official HTTPS mirror, bound network timeouts and retries, limit the OS installation step, and specify `--error-on=any`.
 
-実装版`d4ebbb466ce69d92860c591ea4a33fd76246f501`で、[Quality](https://github.com/kurochan001/lsi-verification-method/actions/runs/41262111180)と[全例Nightly](https://github.com/kurochan001/lsi-verification-method/actions/runs/41262114477)が成功しました。Ubuntu 24.04・Python 3.13.17・Node.js 24を使用し、診断済みの固定コミット由来のネイティブツールをキャッシュから復元しました。環境診断・全文書検査・全セルフテスト・全例実行・履歴照合・証跡転送が成功したことを確認しています。
 
-- 全セルフテスト113グループ・880件は、失敗・スキップなしでした。
-- 全92ルートジョブから114登録項目を確認し、個別103例・133起動分のJUnit 2431件、共通lintの子261判定、集約等の親70判定が成功しました。最上位の判定や親・子の判定を独立した要求数として合算しません。
-- 全11フォーマル例・22構成・170タスクは、通常の成立と、意図した変異・過剰制約に対する反例・未到達を予定どおり判定しました。手法書から抽出した8タスクは別途macOSで確認した結果であり、このCI件数に含めていません。
-- MXFP4のクラスベース試験は同じ5000系列を約197秒で完了しました。120秒の上限では不足することを確認し、試験量を維持したまま600秒の上限で成功しています。
-- 取得した証跡の全実行計画・JUnit・完了状態を再照合しました。全例の入力ハッシュ1384件は実行コミットのファイルまたは同じCIで保存した生成入力と一致し、外部UVMのハッシュ1674件は公式固定版の内容と一致しました。文書・セルフテスト・環境診断の入力ハッシュも実行コミットへ照合しました。絶対パスの対応先だけを移し、保存した証跡は書き換えていません。
-- 共通lintは全258構成が成功し、既知指摘487件（未解決439件・限定した除外48件）と`clean=false`を保持しています。
+In additional reviews of documentation checks, we also fixed an issue where links to locally existing generated directories ignored by Git were overlooked. We cross-checked directories containing target files against ignored directories, re-executed all 113 groups and 880 self-tests and documentation checks, and confirmed success.
 
-macOS・Python 3.13.15でも、上限変更後のAI集約6例（MXFP4の26判定を含む）と全セルフテスト880件を再実行して成功しました。ローカルのクラスベース試験は約107秒でした。変更のない91ルートジョブと再実行した1ジョブを履歴照合し、全92ジョブの採用結果、入力ハッシュ1389件、外部UVMのハッシュ1674件、ソース・設定等700ファイルを現行内容へ再照合しました。シミュレーションと証明の結果を上書きせず、`nightly-ai-timeout-retry/`、`selftests-timeout-final/`、`effective-report-final/`へ保存しています。
 
-入力ハッシュ件数の5件差は、意図した時間切れを起こす履歴レポート教材で、停止前に子マニフェストが生成されたかどうかによります。正常系と採用結果の構成・予定項目は一致しています。
+In [Nightly reached all cases](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41258629278), environment setup, documentation checks, and all 880 self-tests passed. All 92 root jobs completed, but the MXFP4 class-based test reached the 120-second limit, causing the AI aggregation example and overall/historical cross-checks to fail. The other 91 root jobs succeeded. Tests in the same 5000 series complete in approximately 50 seconds on macOS. To allow enough time on shared CI runners, we set the MXFP4 runner’s default timeout to 600 seconds per run. We left the test volume, seeds, expected values, pass conditions, and upstream RTL unchanged. Records of failed executions are retained, and they are re-executed after the fix.
 
-取得したUbuntu証跡は`ci-nightly-final/`、その独立照合は`ci-nightly-final-audit.json`、ローカルの最終照合は`final-audit.json`です。以後の検証記録の追記は文書のみの変更で、上記実装版からRTL・モデル・ランナー・依存・CI設定を変更していません。
+
+### Post-fix Ubuntu Nightly and final cross-check
+
+With the implementation version `d4ebbb466ce69d92860c591ea4a33fd76246f501`, [Quality](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41262111180) and [All examples Nightly](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41262114477) succeeded. Used Ubuntu 24.04, Python 3.13.17, and Node.js 24, and restored diagnosed fixed-commit-derived native tools from cache. We verified successful completion of environment diagnostics, all documentation checks, all self-tests, the full example suite, historical comparisons, and evidence transfer.
+
+- All 113 groups of self-tests, totaling 880 items, had no failures or skips.
+- All 92 root jobs checked 114 registered entries. There were 2,431 passing JUnit cases across 103 individual examples and 133 launches, plus 261 common-lint child verdicts and 70 aggregate and other parent verdicts. Do not count top-level verdicts or parent and child verdicts as independent requirements and add them together.
+- Across all 11 formal examples, 22 configurations, and 170 tasks, the results matched the expected normal proofs, counterexamples for deliberate mutations, and unhit goals under overconstraints. The eight tasks extracted from the method guide were verified separately on macOS and are excluded from this CI count.
+- The MXFP4 class-based tests completed the same 5000-series in approximately 197 seconds. The 120-second limit proved insufficient. The same workload passed with a 600-second limit.
+- Re-cross-checked all execution plans, JUnit results, and completion statuses of the obtained evidence. All 1384 input hashes matched the files of the execution commit or the generated inputs saved in the same CI; the 1674 external UVM hashes matched the contents of the official fixed version. The input hashes for documentation, self-tests, and environment diagnostics were also cross-checked against the execution commit. Only the targets for absolute paths were moved; the saved evidence was not rewritten.
+- The common lint succeeded for all 258 configurations, retaining 487 known issues (439 unresolved, 48 limited exclusions) and `clean=false`.
+
+After changing the limit, we also reran the six examples in the AI aggregate, including the 26 MXFP4 checks, and all 880 self-tests on macOS with Python 3.13.15. All passed. The local class-based test took approximately 107 seconds. We checked the historical records for 91 unchanged top-level jobs and one rerun. We verified the accepted results for all 92 jobs, 1,389 input hashes, 1,674 external UVM hashes, and 700 source and configuration files against the current contents. The simulation and proof results are saved to `nightly-ai-timeout-retry/`, `selftests-timeout-final/`, and `effective-report-final/` without being overwritten.
+
+The 5-case difference in the input hash count depends on whether the child manifest was generated before the stop in the historical report material designed to trigger intentional timeouts. The composition and scheduled items of the normal case and the accepted result match.
+
+The obtained Ubuntu evidence is `ci-nightly-final/`, its independent cross-check is `ci-nightly-final-audit.json`, and the local final cross-check is `final-audit.json`. Subsequent verification-record additions changed documentation only. The RTL, models, runners, dependencies, and CI configuration retained the versions described above.
 
 <a id="repository-review-20261101"></a>
 
-## 2026-11-01：全体レビューと実行証跡の検査補強
+## 2026-11-01: Repository-wide review and stronger checks of execution evidence
 
-`f0e1d2170338f0546e70ee22d02e6a652a7ac019`を起点に、実装・共通ランナー・環境準備・CIと、READMEからの文書の導線・説明をレビューしました。Codexによるレビューで、次の2点を負例で再現して修正しています。実装変更は[全体ランナー](tools/run_regression.py)と、その[セルフテスト](tools/tests/test_run_regression.py)です。
+Starting from `f0e1d2170338f0546e70ee22d02e6a652a7ac019`, I reviewed the documentation pathways and explanations from the README, covering the implementation, common runner, environment preparation, and CI. The review by Codex reproduced the following two points as negative examples and applied fixes. The implementation changes are in [Regression runner](tools/run_regression.py) and its [Self-tests](tools/tests/test_run_regression.py).
 
-- JUnitのルート形式と所属の検査不足：`result`をルートとするXMLでも、予定した名前の`testcase`があれば旧判定は成功しました。`testsuite`／`testsuites`の階層と、各`testcase`の所属を確認するよう修正しました。予定IDが異なる`classname`で重複する場合も、対応が曖昧な証跡として拒否します。個別ランナーが追加するcoverage判定は引き続き許容します。
-- 集約の子の証跡の配置検査不足：登録表の配置に絶対パス・`..`・親自身を指定でき、親の外や親自身にある別の結果を照合できました。登録時に空・絶対・親参照・重複した配置を拒否し、実行結果の照合時にもシンボリックリンクを解決して、親の出力より下にあることを要求します。通常の入れ子の配置は許容します。
+- The JUnit checks did not validate the root element or test-case membership. The old check accepted XML rooted at `result` as long as it found a `testcase` with the expected name. I modified it to verify the hierarchy of `testsuite`/`testsuites` and the affiliation of each `testcase`. A planned ID that occurs in more than one `classname` is also rejected because the evidence cannot be mapped unambiguously. Coverage judgments added by individual runners are still permitted.
+- Insufficient path checks for child evidence in the aggregate: The registry allowed absolute paths, `..`, or the parent itself. As a result, the comparison could use an unrelated result outside the parent directory or in the parent itself. At registration, reject empty, absolute, parent-reference, and duplicate placements; during execution result cross-checking, resolve symbolic links and require that the result be located below the parent output. Allow normal nested placements.
 
-負例には、JUnit以外のXML、所属しない`testcase`、不正な階層、曖昧な予定ID、親の外や親自身を参照するパス・シンボリックリンクを含めました。正しいグループ形式、通常の入れ子の子出力、追加のcoverage判定が通ることも確認しています。[実行と合格条件](tools/REGRESSION.md)・[品質検査](tools/QUALITY.md)へ反映しました。
+Negative cases included JUnit-incompatible XML, `testcase` not belonging to the group, invalid hierarchy, ambiguous schedule IDs, and paths or symbolic links referencing outside the parent or the parent itself. Also confirmed that correct group format, normal nested child outputs, and additional coverage judgments pass. Reflected in [Execution and pass conditions](tools/REGRESSION.md) and [Quality inspection](tools/QUALITY.md).
 
-### 修正後の確認
+### Fix verification
 
-全例nightlyはmacOS・Python 3.13.15で、実装版`de55d1fd2bf7895a5db184a4b57f79aed3d64009`と同じ内容を実行しました。並列2、コマンド60秒、フォーマル1800秒、ビルド600秒、子全体7200秒、ルートジョブ10800秒の上限を使い、構成・seed数・探索深さは維持しています。
+All nightly examples were executed on macOS with Python 3.13.15, using the same content as the implementation `de55d1fd2bf7895a5db184a4b57f79aed3d64009`. Limits of 2 parallel, 60 seconds for commands, 1800 seconds for formal, 600 seconds for build, 7200 seconds for child total, and 10800 seconds for root jobs were used, while maintaining configuration, seed count, and search depth.
 
-- 全92ルートジョブが完了・成功しました。114登録項目・111個の`run.py`を確認し、個別103例・133起動分のJUnit 2431件、共通lintの子261判定、集約等の親70判定が成功しました。最上位の93判定と重複して独立した要求数へ合算しません。
-- 全11フォーマル例・22構成・170タスクと、反例再現用の新規BMC 8件が成功しました。通常の成立、意図した変異の反例、過剰制約による未到達を予定と照合しています。文書から抽出する別の8タスクは、今回の再実行件数に含めていません。
-- 全セルフテスト113グループ・883件が、失敗・スキップなしで成功しました。ツール群は76件です。全体ランナーの新しい3テストを含み、ケース内の複数の負例は別の独立テスト件数として加算していません。
-- 入力ハッシュ1384件と外部UVMのハッシュ1674件を現行内容へ照合し、ソース・設定等683ファイルの固定内容も確認しました。履歴レポートで全92ジョブの計画・完了・JUnit・入力の版を再照合し、すべて採用できることを確認しました。
-- 全258構成のlintは台帳と一致し、指摘487件（未解決439件・限定した除外48件）と`clean=false`を保持しています。
-- full環境診断29判定、Python 278ファイルの3.10構文、Markdown 193文書・664表・177図の構造と構文を確認しました。用語集165項目・FAQ 72問を含む全文書検査は375判定が成功しています。READMEの案内と最新実績も更新しました。
+- All 92 root jobs completed successfully. 114 registered items and 111 `run.py` were verified; 2431 JUnit cases (103 individual examples and 133 launches), 261 child judgments for common lint, and 70 parent judgments for aggregation, etc., succeeded. The top-level 93 judgments are not summed into independent requirement counts to avoid duplication.
+- All 11 formal examples (22 configurations and 170 tasks) and eight new BMC cases for counterexample replay produced their expected results. We checked the expected outcomes separately: proofs holding on the normal design, counterexamples for deliberate mutations, and unreachable goals under excessive constraints. Eight other tasks extracted from the document are not included in the count of re-executions for this run.
+- All 113 groups and 883 cases of self-tests succeeded without failures or skips. There are 76 tools. Including the three new tests in the overall runner, multiple negative cases within a case are not counted as separate independent test cases.
+- We checked 1,384 input hashes and 1,674 external UVM hashes against the current contents, and verified the pinned contents of 683 source, configuration, and related files. The historical report cross-checked the plan, completion, JUnit results, and input revisions for all 92 jobs and confirmed that every result could be accepted.
+- Lint results for all 258 configurations matched the ledger. It retains 487 findings (439 open and 48 narrowly scoped waivers) and records `clean=false`.
+- We checked all 29 full-environment diagnostics, Python 3.10 syntax in 278 files, and the structure and syntax of 193 Markdown documents, 664 tables, and 177 diagrams. All 375 documentation checks passed, including checks for 165 glossary terms and 72 FAQs. Updated the README guidance and latest results.
 
-Ubuntuでは[実装版のQuality CI](https://github.com/kurochan001/lsi-verification-method/actions/runs/41266949901)が成功し、文書・ツールのテストと代表RTLの全14ルートジョブを確認しました。今回の全例nightlyの再実行は上記macOS環境の結果です。
+[Implementation version Quality CI](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41266949901) succeeded on Ubuntu; confirmed documentation, tool tests, and all 14 root jobs of the representative RTL. The re-execution of all examples this time as nightly is based on the results from the above macOS environment.
 
-ローカル証跡はGit管理外の`artifacts/repository-review-20261101/`に保存しました。全例は`nightly-all/`、セルフテストは`selftests/`、環境診断は`environment/`、文書は`docs-final/`、履歴照合は`effective-report/`、最終の独立照合は`final-audit.json`です。文書検査の範囲は[品質検査の手順](tools/QUALITY.md)に従い、各例の仮定・モデル・適用範囲は維持しています。
+Local evidence was saved to `artifacts/repository-review-20261101/`. All examples: `nightly-all/`; self-tests: `selftests/`; environment diagnostics: `environment/`; documentation: `docs-final/`; history cross-checking: `effective-report/`; final independent cross-check: `final-audit.json`. Documentation checks follow [Quality inspection procedure](tools/QUALITY.md). Each example retains its assumptions, model, and stated scope.
 
 <a id="advanced-verification-20261101"></a>
 
-## 複数未完了UVM・変更影響選択・自動変異・期限なし進行の追加（2026-11-01）
+## Multiple outstanding UVM requests, change-impact selection, automatic mutations, and progress without a deadline (2026-11-01)
 
-起点は`e25c022ba20e6d5634acd023edf745bbda759cc6`です。利用者の依頼に従い、UVMのID付き順不同応答、Git差分からの保守的な選択、MCYによる自動生成候補の検出力比較、公平性を前提とする非有界の最終完了証明を追加しました。既存の例を変更する場合と同じく、検証モデル・比較範囲・負例・証跡を各READMEに記載しています。
+Start with `e25c022ba20e6d5634acd023edf745bbda759cc6`. Added support for unordered UVM ID-based responses per user request, conservative selection from Git diffs, detection capability comparison of automatically generated candidates by MCY, and unbounded final completion proofs assuming fairness. As for changes to existing examples, each README documents the verification model, comparison scope, negative cases, and evidence.
 
-外部ツールはYosysHQ OSS CAD Suiteの2026-10-31版を使い、公式配布アーカイブのSHA-256と、展開後の全ファイル・リンク・実行ビットのハッシュを`tools/oss_cad.json`へ固定しました。Linux x64・macOS arm64を対象とし、ツール本体とライセンスは無視対象の導入先へ保存します。上流コードを本リポジトリのライセンスへ読み替えて取り込んでいません。
+The external tool uses the 2026-10-31 version of YosysHQ OSS CAD Suite; the SHA-256 of the official distribution archive and the hashes of all files, links, and executable bits after extraction are fixed to `tools/oss_cad.json`. The supported platforms are Linux x64 and macOS arm64. The tool and its license are stored in the Git-ignored installation directory. We did not import upstream code under this repository's license.
 
-活性の例は、macOS arm64版にsuproveがないため、両OSで同じ方式を使えるようSBY `live`ではなく、有限状態機械の正確なliveness-to-safety変換とABC PDRを使用します。単純な2要求者の契約に限り、独立した全状態グラフと入力による反例再生でも確認します。方式の参照は[Schuppan・Biereの論文](https://fmv.jku.at/papers/SchuppanBiere-STTT-5-2-3-2004.pdf)、自動変異の分類は[MCYの方法論](https://yosyshq.readthedocs.io/projects/mcy/en/latest/methodology.html)です。
+Since the macOS arm64 version lacks suprove, to use the same method on both OSes, we use exact liveness-to-safety conversion of finite state machines and ABC PDR instead of SBY `live`. For simple two-requester contracts only, we also verify using independent full state graphs and counterexample replay with inputs. The method reference is [Schuppan and Biere's paper](https://fmv.jku.at/papers/SchuppanBiere-STTT-5-2-3-2004.pdf), and the automatic mutation classification is [MCY methodology](https://yosyshq.readthedocs.io/projects/mcy/en/latest/methodology.html).
 
-実装コミットは`2b3a309e472e8d90aca6d55b317aaf62e803b74c`です。macOS arm64で新しいfull環境を準備し、準備9チェック・環境診断33チェックが成功しました。ネイティブIcarus 14系・Verilator 5.052・OpenSTA 3.1.0・LLVM、公式UVM 2020.3.2、固定版YoWASPとZ3に加え、上記のOSS CAD Suiteを明示的に使っています。
+The implementation commit is `2b3a309e472e8d90aca6d55b317aaf62e803b74c`. A new full environment was prepared on macOS arm64, and 9 preparation checks and 33 environment diagnostic checks succeeded. In addition to native Icarus 14 series, Verilator 5.052, OpenSTA 3.1.0, LLVM, official UVM 2020.3.2, the fixed version of YoWASP, and Z3, the OSS CAD Suite mentioned above is explicitly used.
 
-最終版のローカル確認は次のとおりです。出力先の基点は`artifacts/advanced-verification-20261101/`です。
+The final local verification is as follows. The output base path is `artifacts/advanced-verification-20261101/`.
 
-- `selftests-reviewed/`：全116グループ・919テスト成功、skipなし。toolsの97テストと新3例の計15テストを含みます。
-- `docs-final/`：197文書・671表・180 Mermaid図・用語170件・FAQ 76件を検査し成功。説明のレビューと構文検査を分け、最終の記録追記後に実行しました。
-- `nightly/`：全117登録項目を95ルートジョブから実行し成功。全12フォーマル例・23構成・175タスク、STA、共通lint、全例の既定nightly計画を含みます。実行終了時の予定・完了・JUnit・現行ソース・外部UVM・OSS CAD Suiteの照合も成功しています。
-- `audit/`：同じ実行マニフェストを使う履歴レポートでも、保存済み結果を監査し成功。初期の開発出力や、実行中の入力変更を検出した旧出力は採用していません。
-- `affected-focused/`：実装コミットから作った別の作業ツリーで、命令セットシミュレータのランナーへ動作を変えないコメントを追加。依存する検証例とlintを含む5ルートジョブが選ばれ、5ジョブの新規実行・監査が成功し、`hardware_verified: true`となりました。台帳上の6項目から、lintの親子の重複を除いた計画です。
+- `selftests-reviewed/`: All 116 groups and 919 tests succeeded, with no skips. It includes 97 tests in tools and 3 new examples, totaling 15 tests.
+- `docs-final/`: Inspected 197 documents, 671 tables, 180 Mermaid diagrams, 170 terms, and 76 FAQs, all successful. Separated explanation reviews from syntax checks, executing them after appending the final record.
+- `nightly/`: Executed all 117 registered items from 95 root jobs, all successful. Includes all 12 formal examples, 23 configurations, 175 tasks, STA, common lint, and the default nightly plan for all examples. Cross-checking of scheduled/completed status, JUnit, current source, external UVM, and OSS CAD Suite at execution completion was also successful.
+- `audit/`: Audited saved results even in historical reports using the same execution manifest, all successful. We excluded early development outputs and older results for which an input change had been detected during execution.
+- `affected-focused/`: Added comments to the instruction set simulator runner to not change behavior in a separate working tree created from implementation commits. The five-root job, including the dependent test cases and lint, was selected; the new execution and audit of the five jobs succeeded, and `hardware_verified: true` was reached. This is the plan excluding parent-child duplicates of lint from the six items on the ledger.
 
-順不同応答UVMのnightlyはseed 17・18・19で成功しました。各seedで受理52・完了48・取消し4・最大同時未完了4・追越し36・ID再利用48・最終未完了0を、UVMとPythonの独立台帳で照合しています。SVAの実カバレッジDBの8目標、4誤実装、受理monitor切断・scoreboard切断の対照ケースも成功しました。
+The nightly run of the unordered-response UVM succeeded with seeds 17, 18, and 19. For each seed, the independent UVM and Python ledgers agree on 52 accepted requests, 48 completions, 4 cancellations, a peak of 4 outstanding requests, 36 overtakes, 48 ID reuses, and 0 requests left outstanding. The eight goals in the actual SVA coverage database, four faulty implementations, and the controls with the acceptance monitor or scoreboard disconnected all matched their expected outcomes.
 
-MCYのnightlyは96候補それぞれの3評価が完了し、等価29・非等価67・矛盾0・未完了0でした。非等価候補の検出は弱いテスト31／67、強化したテスト67／67です。比較範囲はpendingとirqで、未規定のdebug出力を含みません。コンパイラー不在を検出成功に変換しない対照ケースも成功しました。ここでの非有界等価性証明96件は、証明専用例の175タスクへ加算していません。
+The nightly run of MCY completed three evaluations for each of the 96 candidates, resulting in 29 equivalent, 67 non-equivalent, 0 contradictions, and 0 incomplete. Detection of non-equivalent candidates was 31/67 with weak tests and 67/67 with enhanced tests. The comparison covers pending and irq. The unspecified debug output is outside its scope. The control case that does not convert compiler absence detection into success also succeeded. The 96 unbounded equivalence proofs here are not added to the 175 tasks for proof-only cases.
 
-期限なしの最終完了は、正常回路の公平性付きPDR証明と独立グラフ検査が一致しました。公平性なし・固定優先による飢餓・要求消失は、予定assertの反例を検出し、入力からそれぞれ接頭部3／3／4ステップ・閉路1／2／1ステップを再生しました。公平性を必要とする2反例の閉路ではenableの機会も実在します。受理・完了・16サイクル停止のcoverも到達しました。coverの深さ32と、期限を置かない証明を分けています。
+The fairness-constrained PDR proof for eventual completion without a deadline agreed with the independent graph check for the unmodified circuit. Starvation and request disappearance with no fairness and fixed priority detected counterexamples of the planned assertions, reproducing prefixes of 3/3/4 steps and cycles of 1/2/1 steps from the inputs, respectively. In the two counterexample cycles requiring fairness, opportunities for enable also exist. Coverage for acceptance, completion, and 16-cycle stop was also reached. Coverage at depth 32 and proofs without a deadline are kept separate.
 
-共通lintは102 RTLファイル・103モジュール・261構成を実行しました。追加3構成は警告0件です。既存の487件（未解決439・限定した除外48）は増減なく、差分なしの成功を警告0件とは扱っていません。
+The common lint ran on 102 RTL files, 103 modules, and 261 configurations. The three added configurations have zero warnings. The existing 487 items (439 unresolved, 48 limited exclusions) remain unchanged, and success with no differences is not treated as zero warnings.
 
-実行上限は全体2並列、ジョブ10,800秒、一般コマンド60秒、フォーマル1,800秒、子7,200秒、ビルド600秒です。各タスクの上限・深さ・仮定は個別の記録にも残しています。手法書内の既存の説明用コード8タスクは今回の再実行へ含めていません。
+The overall concurrency limit was two. Timeouts were 10,800 seconds per job, 60 per general command, 1,800 per formal task, 7,200 per child, and 600 per build. Limits, depth, and assumptions for each task are also recorded individually. The eight existing explanatory tasks in the methodology document are not included in this re-execution.
 
-公平性・初期reset・2値・単一クロック等の証明条件、UVMの4 IDとtoken周回未確認、自動生成した有限候補に限る検出率、レビュー済み依存台帳に限る差分選択は、各READMEの適用範囲へ記載しています。不明な共通入力・依存変更は全例へ戻し、文書だけで回路0件の場合は回路を検証済みと表示しません。毎晩の全例nightlyも維持しています。
+Each README records the applicable limits, including formal assumptions such as fairness, an initial reset, two-state signals and a single clock. The UVM example uses four IDs and does not check token wraparound. Detection rates apply only to the finite generated candidates, and change-based selection covers only dependencies in the reviewed ledger. If a common input or dependency change is unrecognized, select all examples. For a documentation-only change selecting zero circuits, do not report that the circuits were verified. The nightly run of all cases every evening is also maintained.
 
-Ubuntu 24.04では、実装コミットに対する[Quality](https://github.com/kurochan001/lsi-verification-method/actions/runs/41274375426)、[Affected verification](https://github.com/kurochan001/lsi-verification-method/actions/runs/41274375359)、[Nightly verification](https://github.com/kurochan001/lsi-verification-method/actions/runs/41274396211)がすべて成功しました。Affectedは共通ツールの変更から全95ジョブのsmokeへ戻し、95ジョブの新規実行・監査と`hardware_verified: true`を確認しました。Nightlyも全セルフテスト、全例のnightly・全フォーマル、保存結果の監査、証跡保存まで成功しています。
+In Ubuntu 24.04, all [Quality](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41274375426), [Affected verification](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41274375359), and [Nightly verification](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41274396211) for the implementation commit succeeded. Affected was reverted to smoke for all 95 jobs due to changes in common tools, and new execution and audit of the 95 jobs confirmed `hardware_verified: true`. Nightly also completed all self-tests, nightly runs for every example, all formal checks, the archived-result audit, and evidence storage.
 
-この確認後の変更は文書だけです。自動変異の旧「未導入」説明を訂正し、UVMの学習順序、検証領域の点検、変更影響の選択からも新しい実行例へ進めるよう補いました。回路・ツールの実装版と、文書の最終更新を区別して記録しています。
+Changes after this confirmation are documentation only. Corrected the old "not introduced" description for automated mutation, and supplemented to proceed to new execution examples from UVM learning order, verification area inspection, and change impact selection. Records distinguish between circuit/tool implementation versions and the final update of the document.
 
 <a id="evidence-review-20261101"></a>
 
-## 全体レビュー：固定版UVM・実行記録・終了処理（2026-11-01）
+## Overall review: fixed version UVM, execution records, and termination processing (2026-11-01)
 
-起点は`bfb89fcb85e7fcc8c0ee44dafdfc4777224cd9e3`です。回路例・共通ランナー・差分選択・CI・文書を点検し、結果の採用と表示に関する次の問題を修正しました。
+Start with `bfb89fcb85e7fcc8c0ee44dafdfc4777224cd9e3`. Inspected circuit examples, common runners, diff selection, CI, and documents, and fixed the following issues regarding result adoption and display.
 
-- UVMの記録と現物のハッシュだけを照合しており、変更済みのライブラリに合わせて記録も更新すると受け入れていました。固定台帳との3者照合、全ソースの集合、LICENSE・NOTICEの照合を、事前確認・終了時・履歴監査へ追加しました。計画には固定台帳自身のハッシュも含めます。
-- 差分実行で、正常終了後に入力の変更を検出しても`hardware_verified`がtrueのまま残っていました。終了時の入力照合で失敗した場合はfalseへ戻します。
-- 差分実行が未起動の失敗行まで実行件数へ数えていました。各ルートジョブに`started`を記録し、依存不足は0件、起動後の失敗・時間切れ・中断は起動済みとして集計します。中断時にも実行済みの結果を回収して保持します。
-- 履歴レポートの入力ハッシュへ、OSS CAD Suiteの記録`oss-source.json`を追加しました。
-- macOSで、終了済みのプロセス群へ送るシグナルが権限エラーになる競合を修正しました。生存中のメンバーがいないことを確認できた場合だけ続行し、実際の権限不足や状態確認の失敗は終了処理の失敗として残します。個別例と全体ランナーで同じ処理を使います。
+- Only cross-checking UVM logs against the actual hashes, and accepting that logs are also updated to match modified libraries. The preflight, completion, and historical audits now include a three-way comparison against the pinned ledger, a check of the complete source-file set, and checks of LICENSE and NOTICE. The plan also includes the hash of the fixed ledger itself.
+- In differential execution, `hardware_verified` remained true even after detecting input changes after normal completion. In case of failure in input cross-checking at exit, revert to false.
+- Differential execution counted failed lines that had not started as executed. We record `started` for every root job. Missing dependencies count as zero starts, while a job that fails, times out, or is interrupted after launch counts as started. Even during interruption, collect and retain executed results.
+- Added the `oss-source.json` record to the input hash of the history report.
+- Fixed a conflict on macOS where signals sent to terminated processes caused permission errors. Proceed only after confirming that no process-group members remain alive. Report actual permission errors and failures to determine process state as failures of the termination procedure. Use the same processing for individual examples and the overall runner.
 
-修正前のtools 97テストは成功していました。追加の再現テストで、変更済みUVMと自己整合する記録、一部だけの記録、未起動を含む件数、入力変更後の検証済み表示の問題を再現し、計画に固定台帳のハッシュを含めていないことも確認しました。修正後のtools 109テストは成功しています。
+The 97 tools tests before the fix succeeded. Additional reproduction tests exposed four problems: a record could remain internally consistent with modified UVM sources, a partial record could be accepted, totals could include jobs never started, and an input changed after verification could still be marked verified. We also confirmed that the plan omitted the pinned ledger hash. The 109 tools tests after the fix are succeeding.
 
-実プロセスを使うテスト用の別リポジトリでも、選択した子の実行・履歴監査は成功し、その途中で選択外の共有入力を追加した場合に、最終判定を失敗・`hardware_verified: false`へ戻すことを確認しました。起動件数は1件のまま保持します。これはランナーの結合テストで、DUTの動作検証とは別集計です。
+In a separate repository for tests using real processes, selected child execution and history auditing succeeded, and confirmed that adding an unselected shared input during the process causes the final judgment to fail and revert to `hardware_verified: false`. The number of launches remains one. This is a runner integration test, with separate aggregation from DUT functional verification.
 
-初回の全例nightlyは94／95ジョブが成功し、履歴レポートの例のタイムアウト試験で上記の終了処理の競合を検出しました。短時間で終了する子プロセス20回すべてで、終了済みのプロセス群へのシグナルが権限エラーになることを再現し、最終実装では20回とも正常に後処理できました。失敗した初回の出力は保存し、最終結果へ採用していません。共通処理を修正してから全95ジョブを新しい出力先へ再実行し、すべて成功しました。
+In the first full nightly run, 94 out of 95 jobs succeeded, and the timeout test in the history report example detected the aforementioned termination processing race condition. All 20 child processes that terminated quickly reproduced the issue where signals to already-terminated process groups resulted in permission errors; in the final implementation, all 20 completed post-processing successfully. The output from the failed initial run was saved but not adopted as the final result. After fixing the common processing, all 95 jobs were re-executed to the new output destination, and all succeeded.
 
-結果の整合性に関する修正は`0ab1f5ee6caa47ee039bff7d5f3fc5ce43627bb2`、終了処理の修正は`5c47f46784a61664d682f11425f14609068b408c`です。関連するtools 114テストとIRQ／共通ランナーの16テスト、および履歴レポートの例の全6判定が成功しました。回路RTLと検証条件・探索深さは変更していません。
+The fix for result consistency is `0ab1f5ee6caa47ee039bff7d5f3fc5ce43627bb2`, and the fix for termination processing is `5c47f46784a61664d682f11425f14609068b408c`. The related 114 tools tests, the 16 IRQ/common runner tests, and all 6 determinations in the history report example succeeded. The circuit RTL, verification conditions, and search depths were preserved.
 
-最終版をmacOS arm64・Python 3.13.15で確認しました。出力先の基点は`artifacts/review-followup-20261101/`です。
+The final version was confirmed on macOS arm64 with Python 3.13.15. The output base path is `artifacts/review-followup-20261101/`.
 
-- `nightly-final/`：全117登録項目を95ルートジョブから実行し、すべて成功しました。全95件が起動済み・完了済みで、JUnit・入力ハッシュ・固定UVM・OSS CAD Suiteの終了時照合も成功しています。全12フォーマル例・23構成・175タスク、STA、lintを含みます。説明用コードから抽出する別の8タスクは、今回の再実行へ含めていません。
-- `selftests-final/`：全116グループ・938テストが成功しました。失敗・スキップはなく、tools 114件と共通ランナーの追加テストも含みます。
-- `environment-final/`：full環境の33判定が成功しました。前節と同じ固定版ツール、公式UVM、Python環境を使い、再ダウンロードはしていません。
-- `audit-final/`：同じマニフェストを計画として保存結果を監査し、全95ジョブを採用できることを確認しました。OSS CAD Suiteの記録も入力ハッシュへ含みます。
-- `docs-final/`：197文書・671表・180 Mermaid図・用語170件・FAQ 76問を対象に、全文書の382判定が成功しました。文書の構造・構文検査と、説明内容のレビューは区別しています。
+- `nightly-final/`: All 117 registered items were executed from 95 root jobs, and all succeeded. All 95 items are started and completed, and JUnit, input hash, fixed UVM, and OSS CAD Suite end-of-run cross-checking also succeeded. This includes all 12 formal examples, 23 configurations, and 175 tasks, together with STA and lint. Another 8 tasks extracted from explanatory code are not included in this re-execution.
+- `selftests-final/`: All 116 groups and 938 tests succeeded. There are no failures or skips, and it also includes 114 tools and additional tests from the common runner.
+- `environment-final/`: The 33 checks in the full environment succeeded. Used the same fixed tool, official UVM, and Python environment as the previous section; did not re-download.
+- `audit-final/`: Audited the saved results of storing the same manifest as a plan and confirmed that all 95 jobs can be adopted. Include OSS CAD Suite records in the input hash.
+- `docs-final/`: Targeted 197 documents, 671 tables, 180 Mermaid diagrams, 170 terms, and 76 FAQs; 382 checks across all documents succeeded. Distinguish between document structure/syntax checks and review of explanatory content.
 
-共通lintは102 RTLファイル・103モジュール・261構成で台帳と一致しました。指摘487件（未解決439・限定した除外48）は増減なく、`clean: false`を保持しています。今回のレビューを、既存の全lint指摘が解消したという記録にはしていません。
+The common lint matched the ledger with 102 RTL files, 103 modules, and 261 configurations. The 487 findings were unchanged, with 439 open and 48 narrowly scoped exclusions. The report still records `clean: false`. This review is not recorded as a record that all existing lint warnings have been resolved.
 
-全体の実行上限は2並列、ルートジョブ10,800秒、一般コマンド60秒、フォーマル1,800秒、子7,200秒、ビルド600秒です。試験件数・seed数・構成・探索深さと、各例の仮定・モデルの範囲は維持しました。MCYの96候補は等価29・非等価67・未完了0で、強化版テストは非等価67件すべてを検出し、前節の結果と一致しています。MCYの等価性評価は証明専用例の175タスクへ合算していません。
+The overall execution limits are 2 parallel jobs, root job 10,800 seconds, general command 60 seconds, formal 1,800 seconds, child 7,200 seconds, and build 600 seconds. The number of tests, seeds, configurations, and search depths were retained, as were each example’s assumptions and model scope. MCY's 96 candidates consist of 29 equivalent, 67 non-equivalent, and 0 incomplete; the enhanced tests detected all 67 non-equivalent cases, consistent with the results of the previous section. MCY's equivalence evaluation has not been aggregated into the 175 tasks for proof-only cases.
 
-初回の失敗は`nightly/`へ保存し、短時間プロセスの最終再現試験は`cleanup-probe-final.json`、入力変更の結合テストは`selection-drift-result.json`、実行前の依存不足で起動件数0を確認した結果は`preflight-result.json`に残しました。
+We retained the initial failure in `nightly/`, the final short-lived-process reproduction in `cleanup-probe-final.json`, the input-change integration test in `selection-drift-result.json`, and the result showing zero launches when dependencies were missing before execution in `preflight-result.json`.
 
-Ubuntu 24.04では、終了処理の修正コミットに対する[Quality](https://github.com/kurochan001/lsi-verification-method/actions/runs/41283871865)と[Affected verification](https://github.com/kurochan001/lsi-verification-method/actions/runs/41283871907)が成功しました。後者は共通入力の変更から全95ジョブを選択し、smokeの全95ジョブの新規実行・監査・入力照合を完了して、`hardware_verified: true`となりました。ローカルの全例nightlyと、Linuxの全例smokeは実行範囲を分けて記録しています。この確認後の変更はREADMEと本記録のみです。
+On Ubuntu 24.04, [Quality](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41283871865) and [Affected verification](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41283871907) for the commit fixing the termination process succeeded. The latter selected all 95 jobs from changes to common inputs, completed new execution, audit, and input cross-checking of all 95 smoke jobs, resulting in `hardware_verified: true`. Local nightly and Linux smoke test suites are recorded with separate execution scopes. Changes after this verification affect only the README and this record.
 
 <a id="image-soc-20261101"></a>
 
-## 画像処理分野とROM起動SoCの追加（2026-11-01）
+## Addition of image processing domain and ROM-boot SoC (2026-11-01)
 
-起点は`d32004fe37b93cb6495844228defb4c82e4c2c6a`です。利用者の依頼に従い、ラインメモリ付き画像処理IPを独立した分野として収録し、その同じRTLをCPU・ROM・RAM・AHB-Lite／APB／AXI4へ接続する小規模SoCを追加しました。
+Start with `d32004fe37b93cb6495844228defb4c82e4c2c6a`. Per user request, an image processing IP with line memory is included as an independent domain, and a small SoC connecting the same RTL to CPU, ROM, RAM, AHB-Lite, APB, and AXI4 is added.
 
-- `local-image-sobel`：2ライン分の履歴、ゼロパディングした3×3 Sobel、符号付き成分の絶対値和と8ビットへの飽和、待ち・連続フレーム・リセットを確認します。画像配列を直接参照する独立モデルで全画素を比較します。既存の`conv_window`を再利用し、同回路は変更していません。
-- `local-image-soc`：既存RV32Iコアとデコーダを再利用し、ROM起動、CPUによるRAM初期化、APB設定、AXI4 DMA、最終B応答後のIRQ、ハンドラー・MRET、CPUの全画素確認を実行します。アダプター、ファブリック、DMA、メモリモデル、ROMプログラムと結合チェッカーを追加しました。既存CPUのRTLは変更していません。
+- `local-image-sobel`: Verify two-line history, zero-padded 3x3 Sobel, absolute value sum of signed components with saturation to 8 bits, wait, continuous frames, and reset. Compare all pixels using an independent model that directly references the image array. Reuse existing `conv_window`; the same circuit is unchanged.
+- `local-image-soc`: Reuse the existing RV32I core and decoder, execute ROM boot, CPU-based RAM initialization, APB configuration, AXI4 DMA, IRQ after final B response, handler and MRET, and CPU-based verification of all pixels. Added the adapter, fabric, DMA, memory model, ROM program, and combination checker. Did not modify the existing CPU RTL.
 
-Sobelは2構成・3要求・12観測目標、SoCは2構成・5要求・27観測目標です。双方に4種類の意図的な誤実装を用意し、指定した検査ラベルでの検出を要求します。SoCはRRESP／BRESPエラー、非整列・範囲超過・入力出力の重複、ROM書込み、busy中の設定変更・再開始、読出し中／書込み中の全体リセットも確認します。エラー試験での観測や変異のヒットを、通常結果へ無条件に加算しません。
+Sobel has 2 configurations, 3 requirements, and 12 observation targets; SoC has 2 configurations, 5 requirements, and 27 observation targets. Each example includes four deliberately faulty implementations and requires detection under the specified check label. The SoC checks also cover RRESP and BRESP errors, misalignment, out-of-range and overlapping input/output addresses, writes to ROM, configuration changes and repeated start requests while busy, and global reset during reads or writes. Do not unconditionally add observation or mutation hits from error tests to normal results.
 
-専用のRISC-VコンパイラーやPythonパッケージは追加せず、既存のRV32Iアセンブラー、Python、Icarus Verilogを使います。各ケースで入力画像・期待画像・ROMの内容をハッシュへ固定し、VCD、退出命令ログ、RAM読戻し、完了・IRQ・CPU比較件数を保存します。独立した画像モデルとPythonで、RAMの全ワードも再照合します。
+Did not add a dedicated RISC-V compiler or Python package; use the existing RV32I assembler, Python, and Icarus Verilog. For each case, pin the input image, expected image, and ROM contents by hash. Save the VCD, instruction-retirement log, RAM readback, and counts of completions, IRQs, and CPU comparisons. Using an independent image model and Python, all RAM words are also cross-checked.
 
-`artifacts/image-soc-20261101/registered-reviewed/`で、統合ランナーから追加2例のnightlyを実行し成功しました。SobelのJUnitは22件、SoCは32件です。`selftests-all/`の全118グループ・952テストも成功し、追加2例のセルフテスト14件を含みます。失敗・スキップはありません。
+With `artifacts/image-soc-20261101/registered-reviewed/`, two additional nightly runs from the integrated runner were executed and succeeded. There are 22 JUnit tests for Sobel and 32 for the SoC. All 952 tests in the 118 groups under `selftests-all/` also passed, including 14 self-tests for the two new examples. There are no failures or skips.
 
-共通lintへ6 RTLファイル・6モジュール・17構成を追加しました。全体は108 RTLファイル・109モジュール・278構成です。新17構成は警告0件、既存487件（未解決439・限定した除外48）は増減なしです。Sobelの係数0の中心、入力スロットの未使用パディングは、局所的なunused信号として意図を明示しています。新しい警告を台帳へ免除して合格にしていません。
+Six RTL files, six modules, and 17 configurations were added to the common lint. In total, there are 108 RTL files, 109 modules, and 278 configurations. The 17 new configurations have zero warnings; the existing 487 (439 unresolved, 48 limited exclusions) show no change. The center of Sobel coefficient 0 and unused padding in the input slot explicitly indicate intent as a local unused signal. New warnings are not exempted in the ledger to pass.
 
-「画像処理」の分野案内・検証手順、単体とSoCのREADME、用語集の画像処理6項目、FAQ 4問を追加しました。従来の`local-soc-regression`は個別例の集約であることも明記しています。
+Added the 'Image Processing' field guide and verification procedures, unit and SoC READMEs, six image processing terms in the glossary, and four FAQ items. The conventional `local-soc-regression` also explicitly states that it is an aggregation of individual examples.
 
-このSoCの命令フェッチはROM直結、CPUデータアクセスは整列LW／SWです。AXI4は1〜4ビートINCR・各方向1件、単一クロック・キャッシュなしの限定モデルです。ラインメモリはシフト配列、RAMはデジタル動作モデルで、SRAM・FPGAの資源推論や物理特性を確認していません。観測目標はTBログの計測で、ネイティブcovergroup DB、コードカバレッジ、SoC全体のフォーマル証明とは区別します。既存CPUのISS比較や証明専用例のタスクへ、SoCの件数を合算していません。
+Instruction fetch for this SoC is directly connected to ROM, and CPU data accesses are aligned LW/SW. AXI4 is a limited model with 1 to 4 beat INCR, one per direction, single clock, and no cache. The line memory is a shift array and the RAM is a digital behavioral model. We did not verify SRAM or FPGA resource inference or physical characteristics. The observation goals are measured in testbench logs. They do not constitute a native covergroup database, code coverage, or a formal proof for the entire SoC. The number of SoCs has not been added to tasks for ISS comparison of existing CPUs or proof-only cases.
 
-実装コミットは`1fb9f205509fefd85df3c8e0075a1fb53973ae41`です。macOS arm64・Python 3.13.15で、前節と同じ準備済みの固定ツールを使いました。`artifacts/image-soc-20261101/nightly-all/`で全119登録項目・97ルートジョブのnightlyが成功し、全12フォーマル例・23構成・175タスク、STA、lintも含みます。`audit-all/`で保存結果を再監査し、全97ジョブを採用できることも確認しました。
+The implementation commit is `1fb9f205509fefd85df3c8e0075a1fb53973ae41`. On macOS arm64 with Python 3.13.15, the same pre-prepared fixed tools as in the previous section were used. In `artifacts/image-soc-20261101/nightly-all/`, the nightly run for all 119 registered items and 97 root jobs succeeded, including all 12 formal examples, 23 configurations, 175 tasks, STA, and lint. In `audit-all/`, the saved results were re-audited, and it was confirmed that all 97 jobs can be adopted.
 
-実行上限は2並列、ルートジョブ10,800秒、一般コマンド60秒、フォーマル1,800秒、子7,200秒、ビルド600秒です。既存例の入力件数・構成・seed数・探索深さ・仮定は変更していません。説明用コードから抽出する別の8タスクは、今回の実行へ含めていません。
+The execution limits are 2 parallel, 10,800 seconds for root jobs, 60 seconds for general commands, 1,800 seconds for formal, 7,200 seconds for child processes, and 600 seconds for builds. We kept the existing examples' input counts, configurations, number of seeds, search depths, and assumptions unchanged. Another 8 tasks extracted from explanatory code have not been included in this execution.
 
-`cross-simulator/`では、Verilator 5.052のタイミング付きシミュレーションでも代表構成を確認しました。SoCの`w7h5-wait2`の通常計画10ケースと早期IRQ変異、Sobelの`w7h5`の通常5ケースの計16実行が、Icarusと同じ予定判定になりました。RAM読戻しと完了件数も同じ規則で照合しています。Verilatorの2値実行を、Icarusの4値検査の代わりにはしていません。
+In `cross-simulator/`, the representative configuration was confirmed even with timing-aware simulation using Verilator 5.052. The 10 planned normal SoC cases under `w7h5-wait2`, its early-IRQ mutation, and the five normal Sobel cases under `w7h5` gave 16 runs in total. All matched the expected verdicts recorded with Icarus. RAM reads and completion counts are also cross-checked using the same rules. The Icarus four-state checks remain part of verification alongside Verilator's two-state runs.
 
-CIの保存対象へ、入力・期待画像、ROM、RAM読戻しの`.hex`を追加したコミットは`a86957cead8b26843ad16ffa4435365e2e08cb86`です。Quality・Affected・Nightlyの各保存パターンを、実際のディレクトリ構成のフィクスチャで照合しました。修正前に欠ける4ファイルが、修正後は退出ログとともに対象になる結果を`ci-hex-preservation.json`へ保存しています。この変更でRTL・検証コード・ローカル実行の入力は変わっていません。
+The commit that added `.hex` inputs, expected images, ROM, and RAM reads for w7h5-wait2 to the CI save targets is `a86957cead8b26843ad16ffa4435365e2e08cb86`. The save patterns for Quality, Affected, and Nightly were cross-checked against fixtures of the actual directory structure. `ci-hex-preservation.json` records that, after the fix, the four files previously omitted were included along with the retirement log. This change did not alter the inputs for the RTL, verification code, or local execution.
 
-`docs-final/`では、200文書・684表・183 Mermaid図・用語176項目・FAQ 80問を対象に、全文書検査388判定が成功しました。図の構文と文書構造の機械検査を、説明内容のレビューと区別しています。
+In `docs-final/`, all 388 checks passed across 200 documents, 684 tables, 183 Mermaid diagrams, 176 glossary entries, and 80 FAQ questions. We distinguish mechanical inspection of the figure's syntax and document structure from review of the explanatory content.
 
-Ubuntu 24.04では、成果物の保存設定を含むコミットに対する[Quality](https://github.com/kurochan001/lsi-verification-method/actions/runs/41293295066)と[Affected verification](https://github.com/kurochan001/lsi-verification-method/actions/runs/41293295016)が成功しました。共通入力の変更から全97ジョブのsmokeを選び、97ジョブの新規実行・監査・入力照合を完了して、`hardware_verified: true`となりました。macOSの全例nightlyと、Linuxの全例smokeを区別しています。
+In Ubuntu 24.04, [Quality](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41293295066) and [Affected verification](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41293295016) for commits including artifact save settings succeeded. From the common input changes, we selected 97 smoke jobs out of all 97 jobs, completed new execution, audit, and input cross-checking for the 97 jobs, and achieved `hardware_verified: true`. We distinguish all nightly cases on macOS from all smoke cases on Linux.
 
-実際に保存されたCI成果物`affected-41293295016-1`（artifact ID `13079255562`）のZIPも取得しました。画像処理2例の38ケース（通常22・変異16）の一覧と判定、生成入力100ハッシュを照合し、保存画像から全期待画像を再計算しました。SoCの通常ケースではRAM読戻し、退出ログ、CPU比較・IRQ・resetの件数も再照合して成功しました。入力・ROM・RAM読戻しが保存対象に入ったことを、パターン確認だけでなく、実際のアップロード済みファイルで確認しています。結果は`ci-image-evidence/summary.json`、取得元とZIPのハッシュは`ci-artifact.json`です。
+We also obtained the ZIP of the actually saved CI artifact `affected-41293295016-1` (artifact ID `13079255562`). Across the two image-processing examples, we checked the list and results of 38 cases (22 normal and 16 mutation cases), verified 100 generated-input hashes, and recomputed every expected image from the saved images. For the SoC normal cases, we also re-cross-checked the counts of RAM read-back, retirement logs, CPU comparison, IRQ, and reset, and succeeded. We verify that input, ROM, and RAM read-back are included in the save targets not only by pattern confirmation but also by checking the actually uploaded files. The result is `ci-image-evidence/summary.json`, and the source and ZIP hashes are `ci-artifact.json`.
 
-この確認後の変更はREADME、本記録、CIの保存内容を説明する文書のみです。
+Changes after this confirmation are limited to the README, this record, and documents describing CI storage contents.
 
 <a id="network-20261101"></a>
-## 2026-11-01 ネットワーク・パケット処理分野とCPU付きNIC
+## 2026-11-01 Network packet processing domain and CPU-equipped NIC
 
-ユーザーの追加依頼に基づき、既存のCRC・Stream・パケットスイッチ・クレジット・再送・DMAを関連付ける分野案内と検証手順を作成しました。Ethernet FCS・ARP・IPv4／UDPエコーIPと、実CPUが応答を組み立てるネットワークSoCを追加しています。外部の回路ソースは取り込まず、既存のCPU・バス・メモリを再利用して実装しました。
+Based on user requests, we created domain guides and verification procedures linking existing CRC, Stream, packet switch, credit, retransmission, and DMA. We added Ethernet FCS, ARP, IPv4/UDP echo IP, and a network SoC where a real CPU assembles responses. We did not incorporate external circuit sources; instead, we reused existing CPU, bus, and memory for implementation.
 
-新規例の対応範囲は最小64・最大96／128バイト、ARP要求と固定20バイトヘッダーのIPv4／UDPです。PHY、通常MTU、IPv4オプション・断片、IPv6・TCP・VLAN、実機接続・合成後の性能は対象外です。RXにreadyはなく、容量不足やサイズ超過は全フレームを破棄します。CPU付きSoCは単一クロック・キャッシュなし、AXI4は1ビートINCR・各方向1件の限定構成です。
+The coverage scope for new examples is minimum 64, maximum 96/128 bytes, ARP requests, and IPv4/UDP with a fixed 20-byte header. The scope excludes the PHY, normal MTUs, IPv4 options and fragments, IPv6, TCP, VLANs, physical connections, and post-synthesis performance. RX has no ready signal, and capacity overflow or size exceedance discards all frames. The SoC with CPU uses a single clock, no cache, and AXI4 is configured with 1-beat INCR and one request per direction.
 
-単体IPは4要求・23観測目標、SoCは4要求・14観測目標を持ち、合格した通常ケースの観測だけを構成別に集計します。返信全バイト・破棄・完了件数、待ち中の保持、DMA応答、CPUのリタイア命令列、生成後のRAM読戻しを照合します。IRQの解除とバッファ返却を分け、RXは最終B応答後、TXは最終リンクバイトの受理後に完了します。各4種類の意図的な誤実装を、指定ラベルでのみ検出として採用します。
+The standalone IP has four requirements and 23 observation goals. The SoC has four requirements and 14 goals. Each configuration counts observations from passing positive cases only. Cross-check the total reply bytes, discards, completion counts, held items, DMA responses, CPU retired instruction sequences, and RAM read-backs after generation. Separate IRQ deassertion from buffer return; RX completes after the final B response, and TX completes after acceptance of the final link byte. For each example, the four intentional implementation errors count as detected only when the designated label appears.
 
-全体登録は121項目・99ルートジョブ、共通lintは113 RTLファイル・114モジュール・293構成です。今回の新15構成は警告0件を要求し、既存487件の分類・除外・診断は変更していません。JUnit計画は単体IP 26／30件、SoC 34／38件（smoke／nightly）です。既存のフォーマル計画・仮定・seed・入力件数は削減していません。
+The overall registry contains 121 items and 99 root jobs; the common lint covers 113 RTL files, 114 modules, and 293 configurations. The 15 new configurations this time require zero warnings, and the classification, exclusion, and diagnosis of the existing 487 items remain unchanged. For the standalone IP, JUnit schedules 26 smoke cases and 30 nightly cases. For the SoC, it schedules 34 smoke cases and 38 nightly cases. The existing formal plan, assumptions, seeds, and input counts were retained in full.
 
-実装コミットは`2bdb6f371bf80c00c94f0cb7e0df85475db3ad88`です。実行証跡は`artifacts/network-20261101/`へ保存します。開発途中の失敗実行も残し、最終版の実行・ソースハッシュと区別しています。
+The implementation commit is `2bdb6f371bf80c00c94f0cb7e0df85475db3ad88`. Execution evidence is saved to `artifacts/network-20261101/`. Failed executions during development are retained and distinguished from the final version's execution and source hash.
 
-macOS arm64・Python 3.13.15で、セルフテスト全120グループ・974件が成功しました。`lint-final/`は全293構成で差分なし、新15構成は警告0件、既存の指摘487件（未解決439・限定した除外48）は増減なしです。`docs-first/`では203文書・697表・186 Mermaid図・用語184項目・FAQ 84問を対象に、文書検査394判定が成功しています。
+On macOS arm64 with Python 3.13.15, all 120 groups and 974 items of self-tests succeeded. `lint-final/` shows no differences across all 293 configurations, zero warnings for the 15 new configurations, and no increase or decrease in the 487 existing issues (439 unresolved, 48 limited exclusions). All 394 documentation checks in `docs-first/` passed across 203 documents, 697 tables, 186 Mermaid diagrams, 184 glossary terms, and 84 FAQs.
 
-`cross-simulator/`ではVerilator 5.052のタイミング付きシミュレーションを使い、単体IPの128バイト構成11ケースとSoCの128バイト・WAIT 2構成17ケース、計28ケースがIcarusと同じ判定になりました。通常20件・変異8件で、通常実行は完了件数、SoCではRAM読戻しも照合しています。Verilatorの2値実行をIcarusの4値検査の代わりにはしていません。
+`cross-simulator/` used Verilator 5.052 with timing enabled. All 28 cases matched the Icarus verdicts: 11 for standalone IP with 128 bytes and 17 for the SoC with 128 bytes and WAIT=2. There were 20 positive cases and 8 mutation cases. The positive runs checked completion counts, and the SoC run also checked RAM readback. Verilator's two-valued execution is not used as a substitute for Icarus's four-valued check.
 
-`nightly-all/`は全121登録項目・99ルートジョブのnightlyが成功し、`audit-all/`の保存結果監査でも全99ジョブを採用できました。全12フォーマル例・23構成・175タスク、STA、lintを含みます。実行上限は2並列、ルートジョブ10,800秒、一般コマンド60秒、フォーマル1,800秒、子7,200秒、ビルド600秒で、前回の全体確認と同じ準備済み固定ツールを使いました。MCYの各候補の等価性証明や、説明用コードから抽出する別の8タスクは175タスクへ加えていません。
+`nightly-all/`'s nightly of all 121 registered items and 99 root jobs succeeded, and in the audit of `audit-all/`'s saved results, all 99 jobs were adopted. This includes all 12 formal examples, 23 configurations, and 175 tasks, together with STA and lint. Using the same prepared, pinned tools as the preceding full check, we limited execution to two parallel jobs. The timeouts were 10,800 seconds for a top-level job, 60 for a general command, 1,800 for a formal task, 7,200 for a child, and 600 for a build. Equivalence proofs for each candidate of MCY and another 8 tasks extracted from explanatory code were not added to the 175 tasks.
 
-新2例のnightlyは、計60ケース（通常44・変異16）と構成別カバレッジ・ツール・入力ハッシュの判定を含む68判定が成功しました。単体IPは最大96／128バイト、SoCは96バイト・WAIT 0と128バイト・WAIT 2です。単体IPの23目標、SoCの14目標を、それぞれの全構成で達成しています。
+The two new nightly examples passed 68 checks, including all 60 cases (44 normal and 16 mutation cases) and checks of per-configuration coverage, tools, and input hashes. The standalone IP is up to 96/128 bytes, and the SoC is 96 bytes with WAIT 0 and 128 bytes with WAIT 2. The 23 targets for the standalone IP and the 14 targets for the SoC have been achieved in all their respective configurations.
 
-Ubuntu 24.04の[Quality](https://github.com/kurochan001/lsi-verification-method/actions/runs/41300530707)と[Affected verification](https://github.com/kurochan001/lsi-verification-method/actions/runs/41300530705)も成功しました。共通入力の変更から全99ジョブのsmokeを選び、99ジョブの新規実行・監査を完了し、`hardware_verified: true`となりました。macOSの全例nightlyと、Linuxの全例smokeは別の実行です。
+Hashes for Ubuntu 24.04 [Quality](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41300530707) and [Affected verification](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41300530705) also succeeded. Selected all 99 smoke jobs from common input changes, completed new execution and audit of the 99 jobs, and achieved `hardware_verified: true`. All macOS nightly cases and all Linux smoke cases are separate executions.
 
-実際にアップロードされた`affected-41300530705-1`（artifact ID `13082209112`）のZIPを取得しました。新2例の52ケース（通常36・変異16）の一覧と判定、生成入力290ハッシュを照合し、保存したRX駆動列からリンクエラーを含めて入力フレームを再構成し、全期待返信を再計算しました。SoCのROMは現在のファームウェア生成結果と一致し、通常ケースのRAM読戻し・リタイアログ・完了件数・reset数も照合して成功しました。ZIPのSHA-256はGitHubのartifact digestとも一致しています。結果は`ci-network-evidence/summary.json`、取得元とハッシュは`ci-artifact.json`です。
+Obtained the ZIP of the actually uploaded `affected-41300530705-1` (artifact ID `13082209112`). For the two new examples we checked the list and results of 52 cases (36 normal and 16 mutation cases) and 290 generated-input hashes. We reconstructed the input frames, including link errors, from the stored RX drive sequence and recomputed every expected reply. The SoC ROM matches the current firmware generation results, and normal-case RAM reads, retirement logs, completion counts, and reset counts were also cross-checked and succeeded. The ZIP SHA-256 also matches the GitHub artifact digest. Results are `ci-network-evidence/summary.json`; sources and hashes are `ci-artifact.json`.
 
-確認後の変更は、README、検証手順・用語の表現、実行記録だけです。RTL・検証コード・要求カタログ・構成・生成入力は実装コミットから変えていません。
+Post-verification changes are limited to the README, verification procedure and terminology expressions, and execution records. RTL, verification code, requirement catalog, configuration, and generation inputs have not been changed from the implementation commit.
 
 <a id="aerospace-20261101"></a>
-## 2026-11-01 航空宇宙・高信頼システムとTMR・FDIR
+## 2026-11-01 Aerospace and high-reliability systems and TMR/FDIR
 
-ユーザーの追加依頼に基づき、航空宇宙・高信頼システムの分野案内、TMR制御レジスタ単体、ECC RAM・TMR上限・ウォッチドッグを接続したFDIRサブシステムを追加しました。既存のSECDEDとタイマー／ウォッチドッグを再利用し、上位制御器・保守操作をTBで駆動します。外部IPの回路ソースは取り込んでいません。
+Based on user requests, added guidance for the aerospace and high-reliability systems domain, a TMR control register standalone, and an FDIR subsystem connecting ECC RAM, TMR limits, and a watchdog. Reuse existing SECDED and timer/watchdog; drive upper-level controllers and maintenance operations from the testbench. We did not import circuit sources from external IP.
 
-TMRは8／16ビット、4要求・11観測目標です。単一系統の反転、多数決・不一致・修復、書込み優先、更新後の注入、resetを確認します。2系統の誤多数決・誤修復、3系統の共通原因による未検出は、保証外の限界を観測するケースです。限界ケースの合格を、故障耐性の保証範囲へ加えません。
+TMR supports 8/16 bits, with 4 request and 11 observation targets. Verify single-system inversion, majority vote/mismatch/repair, write priority, post-update injection, and reset. Cases with two faulty channels producing the wrong majority decision or repair, and a three-channel common-cause fault that escapes detection, demonstrate the limits of the guarantee. Passing a limit case does not extend the documented fault-tolerance guarantee.
 
-FDIRは4／8ワードのSECDED RAM、ウォッチドッグ値5／9、不一致の継続しきい値3／2の2構成で、5要求・22観測目標です。通常commit、訂正可能故障での継続、致命的異常時の取消と出力抑止、同時原因、IRQセット優先、連番折返し、保守修復、設定一致と全ワード走査後の復帰を確認します。新しいメモリ調停は、機能更新後の符号語へ故障を注入し、同時書込みの新しいデータを維持します。以前のECCメモリ例の故障モデルは変更していません。
+FDIR has two configurations: SECDED RAM of 4/8 words, watchdog values of 5/9, and mismatch persistence thresholds of 3/2, with 5 requests and 22 observation targets. The checks cover normal commit, continuation after a correctable fault, cancellation and output suppression on a fatal fault, simultaneous causes, IRQ set priority, sequence-number wraparound, maintenance repair, and recovery after configuration agreement and a scan of every word. The new memory arbitration injects faults into the codeword after a functional update and maintains new data from simultaneous writes. The fault model for the previous ECC memory example has not been changed.
 
-新2例は単一クロック・同期resetのデジタル教材です。実デバイスの放射線感度・発生率、SET・SEL・SEFI・TID、物理実装、航空機認証やECSSへの適合を確認した結果ではありません。FDIR制御器・多数決回路・共通クロック等の保護範囲を明記しています。航空向けと宇宙向けの公開資料を分け、旧ECSS-Q-ST-60-02Cを置き換えた2023年の工学・製品保証文書にも案内します。
+The new two examples are digital teaching materials with a single clock and synchronous reset. The results do not establish a physical device's radiation sensitivity or event rate, its response to SET, SEL, SEFI, or TID, the physical implementation, aircraft certification, or ECSS compliance. Specifies the protection scope of the FDIR controller, majority voter, common clock, etc. Separates aerospace and space-related public documents and provides guidance to the 2023 engineering and product assurance document that replaced ECSS-Q-ST-60-02C.
 
-全体登録は123項目・101ルートジョブです。共通lintは116 RTLファイル・117モジュール・302構成で、新9構成は警告0件を要求し、既存487件の台帳は変更していません。JUnit計画はTMR 14／18件、FDIR 44／48件（smoke／nightly）です。手続き的な機能カバレッジの観測で、ネイティブcovergroup DB・コードカバレッジ・新回路のフォーマル証明とは区別します。
+The total registration comprises 123 items and 101 root jobs. The common lint covers 116 RTL files, 117 modules, and 302 configurations; the 9 new configurations require zero warnings, and the ledger of 487 existing items remains unchanged. The JUnit plan covers TMR 14/18 cases and FDIR 44/48 cases (smoke/nightly). These results record procedural functional coverage. Native covergroup databases, code coverage, and formal proofs of the new circuits are separate.
 
-初回実装は`aec363e48df62eb24d614dde8356e293783ba520`です。レビューで、8ワード構成のデータ生成に260が混ざり、8ビット比較時の切捨てで見逃す箇所を見つけました。データを明示的な8ビット値へ修正し、モデル・TBで入力と期待値の範囲を検査する変更が`af6dd08eaa2ab0e380a411cd852f4fbfd3aaba30`です。範囲外を拒否する回帰テストも追加しました。DUTのRTLは変更していません。
+The initial implementation is `aec363e48df62eb24d614dde8356e293783ba520`. During review, 260 was mixed into the data generation for an 8-word configuration, and an oversight was found due to truncation during 8-bit comparison. `af6dd08eaa2ab0e380a411cd852f4fbfd3aaba30` changed the data to explicit eight-bit values and added range checks for inputs and expected values in both the model and testbench. We also added a regression test that rejects out-of-range inputs. The DUT RTL was not modified.
 
-実行証跡は`artifacts/aerospace-20261101/`へ保存します。開発途中の失敗や、修正前の実行を保持し、最終版のソース・生成入力ハッシュと区別します。macOS arm64・Python 3.13.15で、修正後のセルフテスト全122グループ・998件が成功しました。`lint-all/`は全302構成で差分なし、新9構成は警告0件で、既存487件（未解決439・限定した除外48）は増減なしです。
+Execution evidence is saved to `artifacts/aerospace-20261101/`. Retains failures during development and executions prior to fixes, distinguishing them from the final version's source and generated input hashes. On macOS arm64 with Python 3.13.15, all 122 groups and 998 items of the post-fix self-tests succeeded. `lint-all/` shows no differences across all 302 configurations, the 9 new configurations have zero warnings, and the existing 487 items (439 unresolved, 48 limited exclusions) show no increase or decrease.
 
-`cross-final/`はVerilator 5.052のタイミング付き実行で、TMRの16ビット構成7ケース、FDIRの8ワード構成22ケース、計29ケースがIcarusと同じ判定になりました。正実装21・変異8ケースで、正実装の完了件数も照合しています。2値実行をIcarusの4値比較の代わりにはしていません。
+`cross-final/` with timing-enabled execution in Verilator 5.052 yielded the same verdicts as Icarus for 7 cases of TMR 16-bit configurations, 22 cases of FDIR 8-word configurations, totaling 29 cases. Among 21 correct implementations and 8 mutation cases, the completion count of correct implementations is also cross-checked. We do not use 2-value execution as a substitute for Icarus's 4-value comparison.
 
-Ubuntu 24.04では、修正版に対する[Quality](https://github.com/kurochan001/lsi-verification-method/actions/runs/41309469225)と[Affected verification](https://github.com/kurochan001/lsi-verification-method/actions/runs/41309469218)が成功しました。TMR・FDIR・共通lintの3ジョブを新規実行・監査し、選択範囲に対して`hardware_verified: true`となりました。修正前の全体CIは新しいpushにより取消しとなり、完了した結果としては採用していません。Linuxで全101ジョブを実行した結果とは区別します。
+Both [Quality](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41309469225) and [Affected verification](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41309469218) passed for the corrected version on Ubuntu 24.04. We ran and audited three fresh jobs for TMR, FDIR, and shared lint, yielding `hardware_verified: true` for the selected scope. The pre-fix full CI was canceled by the new push, and its completed results were not adopted. This is distinguished from the result of running all 101 jobs on Linux.
 
-実際の保存成果物`affected-41309469218-1`（artifact ID `13085240426`）のZIPを取得し、新2例の50ケース（正実装34・変異16）、生成入力100ハッシュを照合しました。保存した全刺激列・期待状態を現在の生成器と独立モデルから再計算し、全完了件数・取消数・reset数・指定ラベルによる変異検出も再照合して成功しました。ZIPのSHA-256はGitHubのartifact digestとも一致しています。結果は`ci-reliability-evidence/summary.json`、取得元は`ci-artifact.json`です。
+We retrieved the ZIP for the stored artifact `affected-41309469218-1` (artifact ID `13085240426`) and checked 50 cases for the two new examples (34 correct-implementation cases and 16 mutation cases), along with 100 generated-input hashes. We used the current generator and independent model to recompute every saved stimulus sequence and expected state. We also rechecked completion, cancellation, and reset counts and confirmed that each mutation produced its specified detection label. The ZIP SHA-256 also matches the GitHub artifact digest. The result is `ci-reliability-evidence/summary.json`, and the source is `ci-artifact.json`.
 
-`nightly-all/`では全123登録項目・101ルートジョブのnightlyが成功し、`audit-all/`の保存結果監査でも全101ジョブを採用できました。TMR・FDIRは範囲修正後のソースハッシュと一致しています。全12フォーマル例・23構成・175タスク、STA、lintも含みます。新回路をフォーマルで証明した件数ではなく、既存の証明専用例を再実行した計画です。MCYが候補ごとに行う等価性証明、説明用コードから抽出する別の8タスクは175へ加算していません。
+In `nightly-all/`, all 123 registered items and 101 root jobs succeeded, and in the `audit-all/` save result audit, all 101 jobs were accepted. The TMR and FDIR results match the source hashes after the scope correction. Includes all 12 formal examples, 23 configurations, and 175 tasks, including STA and lint. These counts describe a plan that reran existing formal-only examples. They do not count newly proved circuits. The equivalence proofs performed by MCY per candidate and the other 8 tasks extracted from explanatory code are not added to the 175.
 
-前回と同じ準備済み固定ツールを使い、2並列、ルートジョブ10,800秒、一般コマンド60秒、フォーマル1,800秒、子7,200秒、ビルド600秒を上限としました。既存例の入力件数・seed数・探索深さ・仮定は削減していません。新2例のnightlyは計58ケース（正実装42・変異16）と構成別カバレッジ・ツール・入力ハッシュの判定を含む66判定で、TMRの11目標とFDIRの22目標を各構成で達成しています。
+Using the same pre-prepared fixed tools as last time, limits were set to 2 parallel, 10,800 seconds for root jobs, 60 seconds for general commands, 1,800 seconds for formal, 7,200 seconds for children, and 600 seconds for builds. The number of input items, seed count, search depth, and assumptions for existing examples have not been reduced. The two new examples total 58 nightly cases: 42 with correct implementations and 16 with mutants. Including per-configuration coverage, tool, and input-hash checks gives 66 verdicts. Each configuration met all 11 TMR or all 22 FDIR goals, as applicable.
 
-最終文書検査は、206文書・710表・190 Mermaid図・用語195項目・FAQ 88問を対象に401判定で成功しました。範囲修正後の確認結果を記録する後続変更は、README・検証手順・実行記録だけで、RTL・検証コード・要求・構成・生成入力は修正コミットから変更していません。
+The final document inspection succeeded with 401 checks targeting 206 documents, 710 tables, 190 Mermaid diagrams, 195 terminology items, and 88 FAQ questions. Subsequent changes to record the results of the fix verification were limited to the README, verification procedures, and execution records; the RTL, verification code, requirements, configuration, and generated inputs were not modified from the fix commit.
 
 <a id="robotics-20261101"></a>
-## 2026-11-01 ロボティクス・モーション制御と1軸閉ループ
+## 2026-11-01 Robotics, motion control, and single-axis closed loop
 
-ユーザーの追加依頼に基づき、分野ガイド、相補PWM・フィルター付き直交エンコーダの単体例、固定小数点PIを使う1軸の閉ループ制御サブシステムを追加しました。上位の目標値・操作をTBで与え、実DUTのPWM出力からTBの正規化モーターモデルを更新してA／Bを戻します。外部の製品RTLは取り込んでいません。
+Based on additional user requests, domain guides, standalone examples of complementary PWM and a quadrature encoder with a filter, and a single-axis closed-loop control subsystem using fixed-point PI were added. The upper-level target value and operation are provided in the TB, and the normalized motor model in the TB is updated from the actual DUT's PWM output to return A/B. We did not import external production RTL.
 
-モーションI/Oは4要求・15観測目標、閉ループは5要求・22観測目標です。PWM周期16／24、空白2／3、入力フィルター2／3、制御周期64／96、演算レイテンシ3／5等の2構成を固定しています。PIの丸め・飽和・アンチワインドアップ、全状態の比較、追従窓、負荷、停止・期限・進捗、折返し、取消と明示再開を確認します。原点とARMが同時なら速度の基準にも新しい原点を使い、運転中の原点書込みを無視します。再開前に古いshadow指令を中立へ戻します。
+Motion I/O has 4 requirements and 15 observation targets; the closed loop has 5 requirements and 22 observation targets. Two configurations are fixed: PWM period 16/24, blanking 2/3, input filter 2/3, control period 64/96, and computation latency 3/5. Verify PI rounding, saturation, anti-windup, comparison of all states, tracking window, load, stop/timeout/progress, wraparound, cancellation, and explicit restart. If the origin and ARM are simultaneous, use the new origin as the speed reference and ignore origin writes during operation. Return the old shadow command to neutral before resuming.
 
-単一クロック・同期resetのRTLと簡易プラントの教材です。正規化したQ12の位置・速度を使う離散式で、物理単位のモーター特性や実機の制動・安全性能を評価した結果ではありません。CDC・電気特性、ネイティブcovergroup DB、コードカバレッジ、新回路のフォーマル証明とも範囲を分けています。
+This is instructional material for single-clock synchronous-reset RTL and a simple plant model. The discrete-time equations use normalized Q12 position and velocity. They do not evaluate a motor in physical units or establish braking or safety performance on hardware. The stated scope distinguishes these checks from CDC and electrical characterization, native covergroup databases, code coverage, and formal proofs of new circuits.
 
-全体登録は125項目・103ルートジョブです。共通lintは120 RTLファイル・121モジュール・314構成で、新12構成は警告0件を要求し、既存487件の台帳は変更していません。JUnit計画はI/O 26／30件、閉ループ42／46件（smoke／nightly）です。5種類と4種類の変異は指定した比較ラベルでのみ検出として採用し、通常カバレッジへ加えません。
+There are 125 total registrations and 103 root jobs. Common lint covers 120 RTL files, 121 modules, and 314 configurations; the 12 new configurations require zero warnings, and the ledger of 487 existing items has not been changed. The JUnit plan schedules 26 smoke and 30 nightly cases for I/O, and 42 smoke and 46 nightly cases for the closed loop. The two examples count their five and four mutation types as detected only at the specified comparison labels. Mutation runs do not contribute to normal coverage.
 
-実行証跡は`artifacts/robotics-20261101/`へ保存しました。開発途中の失敗も保持し、最終版のソース・生成入力ハッシュと区別します。実装コミットは`63aa4094ee44233d8b0e814632faf13269b6aa34`です。
+Execution traces were saved to `artifacts/robotics-20261101/`. Failures during development are retained and distinguished from the final version's source and generated input hashes. The implementation commit is `63aa4094ee44233d8b0e814632faf13269b6aa34`.
 
-macOS arm64・Python 3.13.15で、セルフテスト全124グループ・1,023件が成功しました。`lint-all/`は全314構成で差分なし、新12構成は警告0件で、既存487件（未解決439・限定した除外48）は増減なしです。単体2例のnightlyはI/O 30件・閉ループ46件のJUnit判定が成功し、全68ケース（通常50・変異18）の完了・指定ラベル・観測目標を確認しました。
+On macOS arm64 with Python 3.13.15, all 124 groups and 1,023 cases of self-tests succeeded. `lint-all/` shows no differences across all 314 configurations, the 12 new configurations have 0 warnings, and the existing 487 cases (439 unresolved, 48 limited exclusions) show no increase or decrease. The two standalone nightly examples passed 30 JUnit checks for I/O and 46 for closed-loop control. We verified completion, designated labels, and observed coverage goals for all 68 cases (50 normal and 18 mutation cases).
 
-`nightly-all/`は全125登録項目・103ルートジョブで成功し、`audit-all/`でも保存結果の全103ジョブを採用できました。既存の全12フォーマル例・23構成・175タスク、STA、lintも含みます。新回路のフォーマル証明を追加した件数ではなく、既存の証明専用例を再実行した計画です。MCYの各候補の等価性証明と、説明用コードから抽出する別の8タスクは175へ加算していません。実行上限は2並列、ルートジョブ10,800秒、一般コマンド60秒、フォーマル1,800秒、子7,200秒、ビルド600秒で、前回と同じ準備済み固定ツールを使いました。
+`nightly-all/` succeeded with 125 registered items and 103 root jobs, and `audit-all/` was able to adopt all 103 jobs of the saved results. This also includes all 12 existing formal examples, 23 configurations, and 175 tasks, as well as STA and lint. The plan reran the existing proof-only examples. The count does not represent new formal proofs for the added circuits. The total of 175 excludes equivalence proofs for individual MCY candidates and eight separate tasks extracted from the illustrative code. We used the same prepared, pinned tools as before. Limits were two concurrent jobs, 10,800 seconds per root job, 60 seconds per general command, 1,800 seconds for formal tasks, 7,200 seconds per child, and 600 seconds per build.
 
-`cross-final/`では、両例の大きい構成をVerilatorでも実行し、34ケース（通常25・変異9）の全サイクル比較・件数・指定ラベルによる検出が成功しました。I/Oはキャリア・フィルター・空白のタイミング、閉ループは実PWMで動くプラントと追従窓を含みます。全構成・全seedを複数シミュレーターで実行した結果とは区別します。
+In `cross-final/`, we also ran the larger configuration of each example with Verilator. All 34 cases (25 positive and nine mutated) passed their expected cycle-by-cycle comparisons, count checks, and required detection-label checks. I/O includes carrier, filter, and blank timing; the closed loop includes the Plant running with actual PWM and a tracking window. This is distinct from the results of executing all configurations and all seeds on multiple simulators.
 
-Ubuntu 24.04では、実装版に対する[Quality](https://github.com/kurochan001/lsi-verification-method/actions/runs/41315550099)と[Affected verification](https://github.com/kurochan001/lsi-verification-method/actions/runs/41315550143)が成功しました。共通登録・構成の変更から全103ジョブのsmokeを選択し、103ジョブの新規実行・監査、`hardware_verified: true`と保存完了を確認しました。macOSのnightlyとLinuxのsmokeを区別して記録します。
+On Ubuntu 24.04, [Quality](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41315550099) and [Affected verification](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41315550143) succeeded against the implementation. Selected smoke from all 103 jobs following common registration and configuration changes, executed and audited all 103 jobs, and confirmed `hardware_verified: true` and completion of saving. Record macOS nightly and Linux smoke separately.
 
-実際の保存成果物`affected-41315550143-1`（artifact ID `13088403206`）のZIPを取得し、新2例の60ケース（通常42・変異18）、生成入力120ハッシュを照合しました。現在の生成器と独立モデルから全刺激列・期待状態・完了件数を再計算し、予定ケースの一覧・指定ラベルによる変異検出・VCDも確認して成功しました。ZIPのSHA-256はGitHubのartifact digestとも一致しています。結果は`ci-motion-evidence/summary.json`、取得元とハッシュは`ci-artifact.json`です。
+Obtained the ZIP of the actual saved artifact `affected-41315550143-1` (artifact ID `13088403206`) and cross-checked the 60 cases of the two new examples (42 normal, 18 mutated) and the 120 generated input hashes. We used the current generator and independent model to recompute all stimulus sequences, expected states, and completion counts. The planned case list, mutation detections with their assigned labels, and VCD waveforms also checked out. The ZIP SHA-256 also matches the GitHub artifact digest. Results are `ci-motion-evidence/summary.json`; sources and hashes are `ci-artifact.json`.
 
-最終文書検査は209文書・722表・194 Mermaid図・用語205項目・FAQ 92問を対象に408判定で成功しました。追加4図はローカルで描画し、文字・接続・横方向のはみ出しも確認しました。閉ループの接続図は読みやすい縦配置へ直し、停止中のestopによる異常保持も状態図へ補いました。実行記録と図の調整は文書だけで、RTL・検証コード・要求・構成・生成入力は実装コミットから変更していません。
+Final document inspection succeeded with 408 judgments targeting 209 documents, 722 tables, 194 Mermaid diagrams, 205 terminology items, and 92 FAQ questions. The additional 4 diagrams were drawn locally, and characters, connections, and horizontal overflow were confirmed. The closed-loop connection diagram was corrected to a readable vertical layout, and abnormal holding by estop during stop was added to the state diagram. Adjustment of execution records and diagrams was done only in the document; RTL, verification code, requirements, configuration, and generated inputs were not changed from the implementation commit.
 
 <a id="final-review-20261102"></a>
-## 2026-11-02 全体最終レビューとセルフテストの入力照合
+## 2026-11-02 Overall final review and input cross-checking of self-tests
 
-起点は`21c926f9ffaa30b36ca8aafde3fdcaa67da037f6`です。全体の登録・依存関係・結果の採用規則、最近追加した回路と独立モデル、READMEからの文書導線を見直しました。
+Start with `21c926f9ffaa30b36ca8aafde3fdcaa67da037f6`. We reviewed the registry, dependencies, and rules for accepting results, along with the recently added circuits, their independent models, and the paths from the README to the documentation.
 
-セルフテストの入力ハッシュがテストコードと共通実行処理に限られ、実行中の参照モデル・RTL・要求データの変更を検出できない問題を修正しました。変更・追加・削除の5条件すべてで、修正前は成功として採用されることを再現しています。修正後はGit管理済み・追加中で無視されていない入力全体のハッシュと一覧を固定し、5条件すべてを非0終了で拒否します。指定した出力先・Gitで無視した生成物は入力一覧へ含めず、通常実行を誤って不合格にしないこともテストしています。ツールのみの実行でも、例の実装・文書を読むため、この入力範囲を維持します。
+The self-test once hashed only the test code and shared execution logic. We fixed it so it can detect changes to the reference model, RTL, or requirements data while a test is running. For all five change, addition, and deletion cases, we reproduced the pre-fix behavior that incorrectly accepted the result as successful. After the fix, fixed the hashes and list of all inputs managed by Git and not ignored during addition, and rejects all five conditions with a non-zero exit code. Also tests that specified output destinations and generated items ignored in Git are not included in the input list, preventing normal runs from being incorrectly marked as failed. Even when running only the tool, this input scope is maintained to read the example implementation and documentation.
 
-関連セルフテストは21件で成功しました。FAQの最新集計への参照先を中央の集計案内へ修正し、検証範囲の点検表に画像処理・ネットワーク・航空宇宙・ロボティクスの8例と適用範囲を追記しました。RTL・要求・構成・lint台帳は変更していません。
+The related self-tests (21 items) succeeded. The FAQ now points to the central results summary. The verification-scope checklist adds eight examples in image processing, networking, aerospace, and robotics and describes where each applies. Did not modify the RTL, requirements, configuration, or lint ledger.
 
-証跡はGit管理外の`artifacts/final-review-20261102/`へ保存しました。`selftest-drift-before.json`と`selftest-drift-final.json`は修正前後の再現結果、`quality-tools-final.log`は関連テストの結果です。修正コミットは`93135ec09b41722fa0c27eac1ddcb82fdbb0b46e`です。macOS arm64・Python 3.13.15で、`selftests-all/`の全124グループ・1,026件と、`docs-first/`の209文書・723表・194 Mermaid図・用語205項目・FAQ 92問の408判定が成功しました。
+Saved the evidence to `artifacts/final-review-20261102/`, which is outside Git management. `selftest-drift-before.json` and `selftest-drift-final.json` contain the reproduction results before and after the fix; `quality-tools-final.log` contains the results of related tests. The fix commit is `93135ec09b41722fa0c27eac1ddcb82fdbb0b46e`. On macOS arm64 with Python 3.13.15, all 124 groups and 1,026 items in `selftests-all/`, and the 408 judgments across 209 documents, 723 tables, 194 Mermaid diagrams, 205 terminology items, and 92 FAQ questions in `docs-first/` succeeded.
 
-`nightly-all/`は全125登録項目・103ルートジョブで成功し、`audit-all/`でも全103ジョブの保存結果を現行入力へ再照合できました。既存の全12フォーマル例・23構成・175タスク、STA、UVM、lintを含みます。MCYの各候補の等価性証明と、説明用コードから抽出する別の8タスクは175へ加算していません。共通lintの全314構成は差分なしで、既知487件（未解決439・限定した除外48）は増減なしです。幅やラッチの指摘はなく、未駆動の指摘は接続性のフォーマル検証で使うブラックボックスに属します。実行条件と時間上限は、前節の全体確認から変更していません。
+`nightly-all/` passed for all 125 registered entries across 103 root jobs. `audit-all/` also confirmed that the saved results for all 103 jobs matched the current inputs. Includes all 12 existing formal examples, 23 configurations, 175 tasks, STA, UVM, and lint. The total of 175 excludes equivalence proofs for individual MCY candidates and eight separate tasks extracted from the illustrative code. The shared lint results were unchanged across all 314 configurations. The 487 known findings still comprise 439 open items and 48 narrowly scoped exclusions. There are no width or latch warnings; undriven warnings belong to Black boxes used in connectivity formal verification. The run conditions and timeouts match those used for the full check in the preceding section.
 
-Ubuntu 24.04では、修正版に対する[Quality](https://github.com/kurochan001/lsi-verification-method/actions/runs/41322627618)と[Affected verification](https://github.com/kurochan001/lsi-verification-method/actions/runs/41322627617)が成功しました。全103ジョブのsmokeを新規実行・監査し、`hardware_verified: true`と保存完了を確認しています。保存成果物`affected-41322627617-1`（artifact ID `13091665587`）を取得し、103ジョブの一覧・合否・監査、リポジトリ内607ソースに対する1,481ハッシュ、全314構成のlint結果を再照合しました。ZIPのSHA-256もGitHubのartifact digestと一致しています。集計は`ci-campaign-evidence.json`、取得元は`ci-campaign-artifact.json`です。外部ツール本体や転送対象外の中間ファイルまで、このZIPで再検証したという意味ではありません。
+Both [Quality](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41322627618) and [Affected verification](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41322627617) passed for the corrected version on Ubuntu 24.04. Smoke tests for all 103 jobs were newly executed and audited, and `hardware_verified: true` and completion of saving were confirmed. Saved artifact `affected-41322627617-1` (artifact ID `13091665587`) was retrieved, and cross-checking was performed on the list, pass/fail status, and audit of 103 jobs, 1,481 hashes for 607 sources in the repository, and lint results for all 314 configurations. The ZIP's SHA-256 also matches the GitHub artifact digest. Aggregation is `ci-campaign-evidence.json`, and the source is `ci-campaign-artifact.json`. The ZIP check did not revalidate external tools or intermediate files excluded from the transfer.
 
-Qualityの保存成果物`documents-41322627618-1`（artifact ID `13089637784`）でも、ツールの117テストの成功と、セルフテストが記録するリポジトリ入力1,004ファイルを確認しました。全ハッシュが修正コミットの内容と一致し、モデル・RTL・要求・READMEも含まれています。ZIPのdigest照合と入力ハッシュの再照合は`ci-selftest-evidence.json`へ保存しました。
+Confirmed success of 117 tests in the Quality preservation artifact `documents-41322627618-1` (artifact ID `13089637784`) and the 1,004 repository inputs recorded by the self-test. All hashes match the content of the fix commit, including model, RTL, requirements, and README. Saved ZIP digest verification and re-verification of input hashes to `ci-selftest-evidence.json`.
 
-ランダム検証は、Pythonによる操作列生成と、SV・UVMの`rand`・`constraint`・`randomize()`の実行例を既に収録しています。READMEの目的・学習項目に直接の導線を加え、手順書冒頭で実行可能な教材と9節の未実装の計画例を区別しました。UVM例は今回のnightlyでも全21判定で成功し、待ち0／2の各構成で100操作×3 seed、同一seedの別プロセスでの再現、24個のネイティブbin、生成失敗・収集無効化を確認しています。固定12操作を併用するため、全bin到達をランダム刺激だけの収束結果とは扱いません。
+Existing random-verification examples cover Python-generated operation sequences and execution of `rand`, `constraint`, and `randomize()` in SystemVerilog/UVM. Added direct links to the purpose and learning items in the README, and distinguished executable materials at the beginning of the manual from the unimplemented plan examples in Section 9. The UVM examples succeeded in all 21 judgments in this nightly run, verifying 100 operations × 3 seeds for each configuration with 0/2 waits, reproduction in different processes with the same seed, 24 native bins, and generation failure/collection invalidation. The campaign also uses 12 directed operations. Reaching every bin therefore cannot be attributed to random stimulus alone.
 
-最終の文書と、その文書を入力へ含む全セルフテストの確認結果は、それぞれ`docs-final/`と`selftests-final/`へ保存します。以後の変更は文書だけで、RTL・モデル・要求・構成・検証基盤の実装は修正コミットから変更していません。
+Save the confirmation results of the final document and all self-tests including that document as input to `docs-final/` and `selftests-final/`, respectively. Subsequent changes are limited to the document; no modifications were made to the RTL, model, requirements, configuration, or verification infrastructure implementation via fix commits.
 
 <a id="final-review-followup-20261102"></a>
-## 2026-11-02 文書検査の読取り時と記録時の版を照合
+## Cross-check the version of the document at the time of reading and recording during the 2026-11-02 document inspection.
 
-起点は`b26d7c1bcd683b1834e0dc0cd37da79b9c312c1f`です。文書検査で、解析した直後・マニフェスト作成前に文書が保存し直されると、古い内容の検査結果と新しい内容のハッシュで成功できる問題を再現しました。リンク切れを含む内容への変更でも、修正前は成功として採用されていました。
+Start with `b26d7c1bcd683b1834e0dc0cd37da79b9c312c1f`. Reproduced the issue where, if the document is resaved immediately after parsing and before manifest creation, the inspection result with old content succeeds with the hash of the new content. Before the fix, a version containing a broken link could still be accepted as a successful result.
 
-文書を実際に読み取ったバイト列からSHA-256を計算し、記録した入力ハッシュとも照合するよう修正しました。解析後・記録前の変更を`source-freshness`で拒否し、`documentation-check.json`の`document_read_sha256`に解析対象の版を残します。CRLFの文書でも元のバイト列のハッシュが一致することを確認しています。関連23テストが成功し、再現例の終了コードも0から1へ変わりました。RTL・モデル・要求・構成・lint台帳は変更していません。
+We changed the check to compute SHA-256 from the document bytes actually read and compare the digest with the recorded input hash. Reject changes after parsing and before recording with `source-freshness`, and retain the version of the `document_read_sha256` in `documentation-check.json` as the parsing target. Confirmed that the hash of the original byte sequence matches even for CRLF documents. The 23 related tests succeeded, and the exit code of the reproduction example changed from 0 to 1. The RTL, model, requirements, configuration, and lint register were unchanged.
 
-証跡はGit管理外の`artifacts/final-review-followup-20261102/`へ保存しました。`document-drift-before.json`と`document-drift-after.json`は、読取り時と記録時のハッシュ、変更検出の判定、終了コードを記録した再現結果です。`quality-tools.log`は関連テストの結果です。修正コミットは`0ea9aedc8d6f99e627608e4a8be2e36a5c7e748a`です。macOS arm64・Python 3.13.15で、`selftests-all/`の全124グループ・1,028件と、`docs-first/`の文書検査408判定が成功しました。209文書の読取りハッシュも記録・現物と照合しています。`audit-carried/`では、前節のnightly全103ジョブの計画・完了・JUnit・生成入力・ソース・外部UVM／OSSの記録を現行入力へ再照合して成功しました。回路のnightlyを新しく実行した結果とは区別します。
+Saved the evidence to `artifacts/final-review-followup-20261102/`, which is outside Git management. `document-drift-before.json` and `document-drift-after.json` record the reproduction results, including the hashes at read time and recording time, the change-detection verdict, and the exit code. `quality-tools.log` is the result of related tests. The fix commit is `0ea9aedc8d6f99e627608e4a8be2e36a5c7e748a`. On macOS arm64 with Python 3.13.15, all 124 groups and 1,028 cases in `selftests-all/` passed, as did the 408 documentation checks in `docs-first/`. We also checked the recorded read hashes of all 209 documents against the files themselves. In `audit-carried/`, the plans, completions, JUnit results, generated inputs, sources, and external UVM/OSS records of all 103 nightly jobs from the previous section were re-cross-checked against the current inputs and succeeded. This is distinguished from the results of newly executed circuit nightlies.
 
-Ubuntu 24.04では、修正版に対する[Quality](https://github.com/kurochan001/lsi-verification-method/actions/runs/41351097625)と[Affected verification](https://github.com/kurochan001/lsi-verification-method/actions/runs/41351097797)が成功しました。全103ジョブのsmokeを新規実行・監査し、`hardware_verified: true`と保存完了を確認しています。保存成果物`affected-41351097797-1`（artifact ID `13102851449`）を取得し、103ジョブの一覧・合否・監査、リポジトリ内607ソースに対する1,481ハッシュ、全314構成のlint結果を再照合しました。既知のlint指摘487件は増減なしです。ZIPのSHA-256もGitHubのartifact digestと一致しています。再照合の対象は、保存されたジョブの結果とリポジトリ内ソースです。集計は`ci-campaign-evidence.json`、取得元は`ci-campaign-artifact.json`に記録しています。
+Both [Quality](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41351097625) and [Affected verification](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41351097797) passed for the corrected version on Ubuntu 24.04. Smoke tests for all 103 jobs were newly executed and audited, and `hardware_verified: true` and completion of saving were confirmed. Saved artifact `affected-41351097797-1` (artifact ID `13102851449`) was retrieved, and cross-checking was performed on the list, pass/fail status, and audit of 103 jobs, 1,481 hashes for 607 sources in the repository, and lint results for all 314 configurations. The 487 known lint findings are unchanged. The ZIP's SHA-256 also matches the GitHub artifact digest. The subjects of re-matching are the saved job results and the repository source files. Aggregation is recorded in `ci-campaign-evidence.json`, and the acquisition source is recorded in `ci-campaign-artifact.json`.
 
-Qualityの保存成果物`documents-41351097625-1`（artifact ID `13100673100`）でも、209文書の読取りハッシュが、マニフェスト・現行ファイルの両方と一致することを確認しました。ツールの119テストが成功し、セルフテストが記録したリポジトリ入力1,004ファイルのハッシュも一致しています。ZIPのdigest照合とこれらの再照合は`ci-document-read-evidence.json`へ、取得元は`ci-quality-artifact.json`へ保存しました。
+In the stored Quality artifact `documents-41351097625-1` (artifact ID `13100673100`), we also verified that the hashes recorded when reading 209 documents matched both the manifest and the current files. 119 tests of the tool succeeded, and the hashes of the 1,004 repository input files recorded by the self-test also match. `ci-document-read-evidence.json` records the ZIP digest check and these additional comparisons. `ci-quality-artifact.json` identifies the download source.
 
-最終の文書検査は`docs-final/`、その文書を入力に含む全セルフテストは`selftests-final/`へ保存します。文書の更新後にも`audit-final/`でnightlyの保存結果を再監査します。これらの後続変更は文書だけで、検査器・テスト・RTL・モデル・要求・構成は修正コミットから変更していません。
+The final document inspection is saved to `docs-final/`, and all self-tests including that document as input are saved to `selftests-final/`. After document updates, we re-audit the nightly saved results in `audit-final/`. All subsequent changes were documentation-only. The checker, tests, RTL, model, requirements, and configuration still match the fix commit.
 
 
 <a id="vci-soclib-20261102"></a>
-## VCIバスとSoCLibのCABAモデル（2026-11-02）
+## VCI Bus and SoCLib CABA Model (2026-11-02)
 
-`examples/local-vci-soclib/`に、SoCLibの`VciRam`・`VciTargetFsm`・`VciSignals`を直接使うSystemC例を追加しました。32／64ビット、2つの256バイトRAM領域、連続1／2／4セル、部分書込み、ID、コマンド／応答の保持、未割当エラー、途中リセットを検査します。受付済みの未完了パケットは1件です。CPU・インターコネクトを含むSoC全体や合成可能RTL、VCI規格全体の適合性を確認する例ではありません。
+Added a SystemC example using SoCLib's `VciRam`, `VciTargetFsm`, and `VciSignals` directly in `examples/local-vci-soclib/`. Checks 32/64-bit, two 256-byte RAM regions, contiguous 1/2/4 cells, partial writes, IDs, command/response holding, unassigned errors, and mid-operation resets. There is one accepted incomplete packet. The example does not verify an entire SoC with CPU and interconnect, synthesizable RTL, or conformance to the full VCI specification.
 
-収録元は[公式SoCLib SVN revision 2672](https://www.soclib.fr/svn/!svn/bc/2672/trunk/soclib/)です。`upstream/`には必要な36ソースファイルと`COPYING.lgpl`を収録しました。全対象はLGPL-2.1-onlyで、元の著作権・ライセンス表示を保持します。原版と収録版のSHA-256、変更内容は[upstream.json](examples/local-vci-soclib/upstream.json)にあります。`soclib_endian.h`は同じ公式SVNの通常URLから取得し、取得先を個別に記録しています。モデルの粒度とVCI規則は[公式CABA規則](https://www.soclib.fr/trac/dev/wiki/WritingRules/Caba)・[公式VCI説明](https://www.soclib.fr/trac/dev/wiki/VciProtocol)を参照しました。
+The source is [Official SoCLib SVN revision 2672](https://www.soclib.fr/svn/!svn/bc/2672/trunk/soclib/). Included the 36 required source files and `COPYING.lgpl` in `upstream/`. All covered files are licensed under LGPL-2.1-only and retain their original copyright and license notices. SHA-256 hashes of the original and included versions, and the change log, are in [upstream.json](examples/local-vci-soclib/upstream.json). `soclib_endian.h` is obtained from the standard URL of the same official SVN, and the acquisition source is recorded individually. Referenced [Official CABA rules](https://www.soclib.fr/trac/dev/wiki/WritingRules/Caba) and [Official VCI description](https://www.soclib.fr/trac/dev/wiki/VciProtocol) for model granularity and VCI rules.
 
-ローカル修正は`VciRam::on_write`の一時変数を`unsigned int`からセル型の`ram_t`へ変更したものです。64ビットの部分書込みで上位32ビットが失われる問題を修正し、変更日と理由をソースに記載しました。収録版から変更を戻した実行でも`VCI_DATA`の反例を再現することで、原版の不具合と修正版の正常動作を区別します。上流への修正送付は行っていません。
+The local modification changed the temporary variable in `VciRam::on_write` from `unsigned int` to the cell type `ram_t`. We fixed a 64-bit partial-write bug that discarded the upper 32 bits and recorded the date and reason for the change in the source. Reverting the changes in the distributed version reproduces the `VCI_DATA` counterexample. This distinguishes the original defect from the corrected version's behavior. No patches have been submitted upstream.
 
-教材独自のPythonバイト単位モデル・SystemCドライバー／チェッカー・ランナー・要求・文書・テストはApache-2.0 WITH LLVM-exceptionです。外部の[SystemC 2.3.4](https://github.com/accellera-official/systemc/tree/5fc1469339775b54b1fcc2020ac744a58be5b50e)はApache-2.0で、固定コミットから出力先へ静的ビルドします。SoCLibのLGPLコードへルートのライセンスを付け替えていません。生成物はGit管理に含めません。
+The course's unique Python byte-level model, SystemC driver/checker, runner, request, documentation, and tests are Apache-2.0 WITH LLVM-exception. External [SystemC 2.3.4](https://github.com/accellera-official/systemc/tree/5fc1469339775b54b1fcc2020ac744a58be5b50e) is Apache-2.0 and statically builds from a fixed commit to the output destination. The repository's root license does not replace the LGPL for the SoCLib code. Generated artifacts are not included in Git management.
 
-nightlyの計画は23判定で、幅ごとの13到達目標、固定試験、128操作×3 seed、バイトイネーブル無視・SRCID破壊の検出、64ビット原版の反例を含みます。SystemCの実ライブラリーとヘッダーのハッシュも保存・再照合します。実行コードは`85be465998fb48ae14f539be781eb75e6282c772`です。
+The 23 nightly checks include 13 reachability goals per width, directed tests, 128 operations for each of three seeds, detection of ignored byte enables and a corrupted SRCID, and the counterexample for the original 64-bit implementation. Hashes of the SystemC runtime library and headers are also saved and cross-checked. The execution code is `85be465998fb48ae14f539be781eb75e6282c772`.
 
-macOS arm64では全104ジョブのnightlyを新規実行し、同じ現行計画に対する証跡集約も合格しました。フォーマル12例の175タスクは、通常の証明・到達性・意図した反例を含め、予定結果との一致を確認しています。VCIは23判定、通常14試験、意図した不具合5試験の検出が合格し、32／64ビットそれぞれ13目標を達成しました。全セルフテストは125グループ・1,039テスト、文書は211文書・727表・196図・212用語・95 FAQ・412判定が合格しています。Verilator lintは314対象が合格し、既存の487警告の分類は変更していません。SystemCの実コンパイル・起動を含むfull環境診断も35判定が合格しました。
+On macOS arm64, a new nightly run of all 104 jobs was performed, and evidence aggregation for the same current plan also passed. All 175 tasks in the 12 formal examples matched their expected outcomes, including ordinary proofs, reachability goals, and deliberate counterexamples. VCI passed 23 checks, including 14 normal tests and detection of five intentional fault cases. The 32- and 64-bit configurations each met 13 goals. All self-tests passed: 125 groups and 1,039 tests; the documentation passed: 211 documents, 727 tables, 196 figures, 212 terms, 95 FAQs, and 412 checks. All 314 Verilator lint targets passed. The classification of the 487 existing warnings was unchanged. The full environment diagnosis, including SystemC compilation and startup, also passed 35 checks.
 
-[Quality 41459926821](https://github.com/kurochan001/lsi-verification-method/actions/runs/41459926821)は文書・ツール122テスト・既定smokeが合格しました。保存されたZIPのダイジェスト、211文書の読込みハッシュ、リポジトリ入力1,051ファイルのハッシュを実際の内容と照合しました。ローカルの完全な証跡は`artifacts/vci-soclib-20261102/`です。
+In [Quality 41459926821](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41459926821), the documentation checks, 122 tool tests, and default smoke suite passed. We checked the stored ZIP digest, the hashes recorded when reading 211 documents, and the hashes of 1,051 repository input files against their actual contents. The local complete evidence is `artifacts/vci-soclib-20261102/`.
 
 
-[Affected verification 41459926818](https://github.com/kurochan001/lsi-verification-method/actions/runs/41459926818)では、Ubuntu 24.04上で固定ソースからSystemCを含むネイティブ環境を新規構築し、full環境診断・全104ジョブsmoke・証跡集約が合格しました。保存ZIPのダイジェストと651ソース・延べ1,530ハッシュを照合しています。VCIの19判定、通常10試験と意図した不具合5試験の検出、幅ごとの13目標、原版の64ビット反例を確認しました。SystemCの全8ビルド段階とC++17・静的リンクの構築条件、実ライブラリー・ヘッダー等230ファイルのハッシュ記録が保存され、集約対象にも含まれることを確認しています。
+In [Affected verification 41459926818](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41459926818), we built a fresh native environment including SystemC from pinned sources on Ubuntu 24.04. The full environment diagnostics, smoke for all 104 jobs, and evidence aggregation passed. We verified the archived ZIP digest and checked 1,530 hash entries covering 651 source files. We verified the results of 19 VCI checks, 10 normal tests, detection of the intended faults in 5 tests, 13 targets per width, and the original 64-bit counterexample. Hash records for all 8 SystemC build stages, build conditions for C++17 and static linking, and 230 files such as actual libraries and headers are saved and confirmed to be included in the aggregation targets.
 
-最終の追記は用語・待ち時間・Loaderの寿命・判定件数の説明と確認実績です。RTL・SystemC・Pythonの検証コードは実行コードから変更していません。回路検証の再実行結果と、その後の文書更新を分けて記録しています。
+The final additions explain terminology, wait times, the Loader lifetime, and how verdicts are counted, and record the checks performed. The verification code for RTL, SystemC, and Python has not been changed from the executable code. We recorded the circuit-verification rerun separately from the subsequent documentation changes.
 
 
 <a id="cpp-spice-20261103"></a>
-## C++参照モデルとSPICE協調例（2026-11-03）
+## C++ reference model and SPICE coordination example (2026-11-03)
 
-`examples/local-cpp-reference/`に、3タップFIRのRTLと独立したC++参照モデルを接続する検証例を追加しました。8／12ビット・提示遅延1／3の2構成、丸め・飽和・受付・待ち・リセットを扱います。モデルはクロックを再現せず、受付したサンプルで更新し、提示予定時刻を別のキューで検査します。モデル単独ではPythonの有理数計算と照合し、RTL4種類とモデル1種類の故障注入を構成ごとに判定します。
+In `examples/local-cpp-reference/`, a verification example connecting the RTL of a 3-tap FIR and an independent C++ reference model was added. Handles two configurations: 8/12-bit with presentation latency 1/3, including rounding, saturation, acceptance, waiting, and reset. The model does not reproduce the clock; it updates based on accepted samples and checks scheduled presentation times using a separate queue. The model alone is cross-checked against Python rational arithmetic, and fault injection for four RTL types and one model type is evaluated per configuration.
 
-`examples/local-spice-cosim/`は、実際のngspice RC解析とVerilator上のヒステリシス制御器を、C++で閉ループ接続する新規例です。ADC8ビット・時定数100µs、ADC10ビット・200µsの2構成を扱います。採用済みの解析点を区間ごとの解析解と比較し、ADC・DAC・制御・時刻・件数を別々に検査します。RTLのリセット中もアナログ状態を継続します。回路定数・ADC・DAC・RTL制御の誤りを注入し、予定した検査での検出を確認します。対象は理想R・Cと理想変換器で、実デバイス・PDK・PVT・雑音・実装タイミングの検証ではありません。
+`examples/local-spice-cosim/` is a new example that connects actual ngspice RC analysis and the Verilator-based hysteresis controller in a closed loop using C++. The two configurations pair an 8-bit ADC with a 100 µs time constant and a 10-bit ADC with a 200 µs time constant. Compare the accepted analysis points with the analytical solution for each interval, and check ADC, DAC, control, timing, and counts separately. Analog state continues during RTL reset. Injects errors in circuit constants, ADC, DAC, and RTL control, and confirms detection in the scheduled checks. The target consists of ideal R, C, and ideal converters; it does not verify real devices, PDKs, PVT, noise, or implementation timing.
 
-ngspiceは[公式Git](https://git.code.sf.net/p/ngspice/ngspice)の47、コミット`a80f6e3e95d51534905b1f23410a951802666656`へ固定します。公開ヘッダーに従った初期化抑止APIの呼出しで、未初期化の`ft_sim`参照による異常終了を再現しました。[互換パッチ](tools/patches/README.md)はフラグの反映を`SIMinit`後へ遅らせ、Unixのユーザー設定読込みにも抑止条件を加えます。パッチと適用前後のハッシュは[ngspice.json](tools/ngspice.json)に記録しています。上流への送付は行っていません。
+ngspice is pinned to version 47 from [Official Git repository](https://git.code.sf.net/p/ngspice/ngspice), commit `a80f6e3e95d51534905b1f23410a951802666656`. Reproduced an abnormal termination caused by an uninitialized `ft_sim` reference via a call to the initialization suppression API according to the public header. [Compatibility patch](tools/patches/README.md) delays flag reflection until after `SIMinit` and adds suppression conditions to Unix user configuration reading. The patch and the hashes before and after application are recorded in [ngspice.json](tools/ngspice.json). We did not submit this work upstream.
 
-ngspice本体とライブラリーは出力先へビルドし、Gitへ収録していません。元コードを含む互換差分と修正はModified BSD（BSD-3-Clause）で、[著作権・利用条件](tools/patches/ngspice-47-LICENSE)を保持します。外部本体は構成要素ごとのライセンスを取得ソースの`COPYING`で確認できます。新規のRTL・C++モデル・接続部・Pythonランナー・文書はApache-2.0 WITH LLVM-exceptionです。
+We built ngspice and its libraries in the output directory and did not add them to Git. The compatible diff and fixes containing the original code are under Modified BSD (BSD-3-Clause), preserving [Copyright and terms of use](tools/patches/ngspice-47-LICENSE). Consult `COPYING` in the fetched upstream sources for the licenses that apply to individual external components. New RTL, C++ models, connections, Python runners, and documentation are Apache-2.0 WITH LLVM-exception.
 
-共通処理は`examples/local-native-common/`にまとめ、生成入力・実際の回路・コンパイルコマンド・波形・CSV・数値誤差・JUnitを保存します。外部ライブラリーは実体とヘッダー・版・パッチの記録をスナップショットで再照合します。ngspiceの構築は既存のネイティブツールとは別キャッシュです。環境診断は、API初期化・ユーザー設定抑止・RC解析解との一致も確認します。
+Common processing is consolidated in `examples/local-native-common/`, saving generation inputs, actual circuits, compilation commands, waveforms, CSVs, numerical errors, and JUnit results. External libraries are re-cross-checked via snapshots of the entity, headers, version, and patch records. The build of ngspice uses a separate cache from existing native tools. Environment diagnostics also verify API initialization, suppression of user settings, and consistency with RC analytical solutions.
 
 
-macOS arm64では実行コード`e404754926475543addf2eb27db467caa1bbcc1c`と同じRTL・C++・Pythonで、全106ジョブnightlyと現行計画に対する証跡集約が合格しました。C++参照モデルは26判定・通常12試験・意図した不具合10試験の検出、SPICE協調は29判定・通常14試験・意図した不具合10試験の検出が合格しています。構成ごとの13／15目標を全達成し、SPICEの最大電圧誤差は約4.64µVでした。フォーマル12例・175タスクも、通常の証明・到達性・意図した反例を含む予定結果との一致を確認しました。
+On macOS arm64, with the same RTL, C++, and Python as `e404754926475543addf2eb27db467caa1bbcc1c`, the aggregation of evidence for all 106 nightly jobs and the current plan passed. The C++ reference-model example passed 26 checks, including 12 normal tests and detection of all 10 deliberate fault cases. SPICE co-simulation passed 29 checks, including 14 normal tests and detection of all 10 deliberate fault cases. Each configuration met all its goals, 13 and 15 respectively. The maximum SPICE voltage error was about 4.64 µV. For 12 formal examples with 175 tasks, we also checked that proofs, cover goals, and intentional counterexamples produced their respective expected outcomes.
 
-全セルフテストは128グループ・1,051テストが合格しました。その後リモートmainのREADME表修正を保持して取り込み、検証コードに差分がないことと現行文書の検査を確認しています。文書は217文書・734表・201図・222用語・100 FAQ・423判定が合格しました。lintは318対象が合格し、新規RTLの4対象は警告なし、既存の487警告の分類は変更していません。ngspice導入12判定、実APIを含むfull環境診断37判定も合格しました。
+All self-tests passed: 128 groups and 1,051 tests. Thereafter, the remote main README table correction was retained and merged, and it was confirmed that there were no differences in the verification code and that the current document was inspected. The document passed: 217 documents, 734 tables, 201 figures, 222 terms, 100 FAQs, and 423 judgments. Lint passed 318 targets; the 4 new RTL targets had no warnings, and the classification of the 487 existing warnings was not changed. All 12 ngspice installation checks and all 37 full-environment diagnostics, including the real API check, passed.
 
-[Quality 41494224882](https://github.com/kurochan001/lsi-verification-method/actions/runs/41494224882)では文書・ツール125テスト・既定smokeが合格しました。保存ZIPのダイジェスト、217文書の読込みハッシュとリポジトリ入力1,079ファイルを実装コミットの内容と照合しています。完全なローカル証跡は`artifacts/cpp-spice-20261103/`です。
+In [Quality 41494224882](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41494224882), the document, tool 125 tests, and default smoke tests passed. The saved ZIP digest, the read hash of 217 documents, and the repository input of 1,079 files are cross-checked against the implementation commit contents. The complete local evidence is `artifacts/cpp-spice-20261103/`.
 
-Ubuntu 24.04の[Affected verification 41494224761](https://github.com/kurochan001/lsi-verification-method/actions/runs/41494224761)でも、全106ジョブのsmoke・現行計画への監査・`hardware_verified: true`・成果物保存が合格しました。C++参照モデルは22判定（通常8試験・不具合10試験の検出）、SPICE協調は25判定（通常10試験・不具合10試験の検出）です。構成ごとの13／15目標を達成し、SPICEの最大電圧誤差は約4.57µVでした。Linuxでもngspiceの9構築段階・12判定、初期化設定の抑止、実際のRC解析が合格しています。
+On Ubuntu 24.04 [Affected verification 41494224761](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/41494224761), all 106 jobs passed smoke tests, audits against the current plan, `hardware_verified: true`, and artifact saving. The C++ reference model has 22 checks, including eight normal tests and detection of ten fault cases. SPICE co-simulation has 25 checks, including ten normal tests and detection of ten fault cases. The configurations met their respective 13/15 goals. The maximum SPICE voltage error was approximately 4.57 µV. On Linux, ngspice's 9 build stages, 12 judgments, suppression of initialization settings, and actual RC analysis passed.
 
-保存成果物`affected-41494224761-1`（artifact ID `13168888127`）を取得し、ZIPのSHA-256がGitHubのdigestと一致することを確認しました。リポジトリ内667ソースに対する1,558ハッシュ、106ジョブの計画・完了・監査、lint 318対象と既知487警告を再照合しています。新2例では通常・不具合試験の件数と指定ラベル、全目標、CSV、ビルド記録、SPICEの実回路・数値誤差・解析点数を確認しました。外部ライブラリーの8ファイルを記録するスナップショットと固定ソース・パッチの指定、導入診断も保存されています。集計は`ci-campaign-evidence.json`、取得元とダイジェストは`ci-campaign-artifact.json`です。
+Retrieved saved artifact `affected-41494224761-1` (artifact ID `13168888127`) and confirmed that the ZIP SHA-256 matches the GitHub digest. For 667 source files in the repository, we plan, complete, and audit 1,558 hashes and 106 jobs, and re-cross-check 318 lint targets against 487 known warnings. In the two new examples, we checked the positive and fault-test case counts and expected labels, every goal, the CSV files, build records, and the actual SPICE circuits, numerical errors, and numbers of analysis points. Snapshots recording 8 external library files, specifications for fixed source and patches, and introduction diagnostics are also saved. Aggregation is in `ci-campaign-evidence.json`; the source and digest are in `ci-campaign-artifact.json`.
 
-最終記録の追記後は`docs-final/`と`tool-selftests-final/`で文書検査とツール125テストを実行し、全リポジトリ入力1,079ファイルと文書の読取り版を照合します。`audit-final/`ではローカルのnightly全106ジョブを再実行せず、保存済みの結果を現行入力へ再照合します。実装コミット以後の変更は本記録だけで、RTL・参照モデル・接続部・要求・構成・検証基盤は変更していません。
+After appending to the final record, we perform document inspection and run 125 tool tests in `docs-final/` and `tool-selftests-final/`, cross-checking all 1,079 repository input files and the read version of the document. In `audit-final/`, we do not re-run all 106 local nightly jobs, but re-cross-check saved results against current inputs. Changes since the implementation commit are recorded only in this document; the RTL, reference model, connection parts, requirements, configuration, and verification infrastructure have not been changed.
 
 <a id="automotive-20261103"></a>
-## オートモーティブ分野の追加（2026-11-03）
+## Addition in the automotive field (2026-11-03)
 
-起点は`ea122314f94816c8b9e0e4232b9ec7703af32e0d`です。前回の最終記録に対するQuality（41503432116）とAffected verification（41503432098）も成功を確認しました。
+Start with `ea122314f94816c8b9e0e4232b9ec7703af32e0d`. I also confirmed success for Quality (41503432116) and Affected verification (41503432098) against the previous final record.
 
-新規の`local-e2e-guard`は、CRC-8/SAE-J1850・16ビットData ID・8ビット番号・16ビット値を扱う48ビットの独自保護形式です。2つのData ID、全48ビット位置の単一ビット破損、ID・番号・折返し、待ち、reset／flushを確認します。CRCはRTLのビット演算とPythonの多項式剰余で分けます。CANコントローラーやAUTOSAR E2Eの特定プロファイルへの適合は対象外です。
+The new `local-e2e-guard` is a 48-bit proprietary protection format handling CRC-8/SAE-J1850, 16-bit Data ID, 8-bit number, and 16-bit value. It verifies two Data IDs, single-bit corruption at all 48-bit positions, ID, number, wraparound, wait, and reset/flush. The CRC is split between RTL bitwise operations and Python polynomial remainder. The checks exclude conformance to a CAN controller specification or a particular AUTOSAR E2E profile.
 
-新規の`local-automotive-ecu`は同ガードを実際に接続し、窓付きウォッチドッグ、正常指令の反映期限、範囲、故障と反映の競合、取消、出力抑止、ackと復帰の分離を扱います。2つの窓・期限構成を使い、Pythonは絶対時刻で期限を予測します。不正CRC・ID・番号による期限延長を禁止し、早期・遅延・期限・範囲・外部故障を区別して保持します。
+The new `local-automotive-ecu` actually connects this guard, handling window watchdog, normal command reflection deadline, range, fault and reflection conflict, cancellation, output inhibit, and separation of ack and recovery. Using two windows and deadline configurations, Python predicts deadlines using absolute time. It prohibits deadline extension due to invalid CRC, ID, or number, and distinguishes and retains early, delayed, deadline, range, and external faults.
 
-両例それぞれ5種類の誤実装を構成ごとに実行し、予定した検査ラベルと非0終了だけを検出として採用します。機能目標は構成ごとに16／22個です。通常の比較完了サイクル、受付、検査通過・破棄、出力受付／反映、通常取消とリセット取消の件数も照合します。共有ベクター実行処理を再利用し、生成入力・期待値・ソースのハッシュ、VCD・CSV、ビルド・実行、JUnitを保存します。
+Both examples run five faulty implementations in each configuration. A detection requires the expected check label and a nonzero exit status. The functional targets are 16/22 per configuration. Also cross-check the counts for normal comparison completion cycles, acceptance, check pass/discard, output acceptance/reflection, normal cancellation, and reset cancellation. Reuse the shared vector execution process, and save the generated input, expected value, source Hash, VCD/CSV, build/run, and JUnit.
 
-登録表と依存関係を更新し、全130登録項目・108ルートジョブとしました。共通lintは124 RTLファイル・125モジュール・322構成で、新規4構成は警告なし、既存318構成の警告分類は変更していません。READMEの分野別入口、全例一覧、検証手順、抜けの点検表、用語10項目とFAQ 5問も追加し、全例一覧に残っていた旧集計を修正しました。
+Update the registration table and dependencies, resulting in a total of 130 registered items and 108 root jobs. The common lint covers 124 RTL files, 125 modules, and 322 configurations; the four new configurations have no warnings, and the warning classification for the existing 318 configurations has not changed. We added README entry points by domain, a complete examples index, verification procedures, a checklist for omissions, ten glossary terms, and five FAQs. We also corrected outdated totals in the index.
 
-証跡の保存先はGit管理外の`artifacts/automotive-20261103/`です。停止出力は教材仕様であり、実車の制動・保持、独立クロック、実故障率や診断網羅率、ISO 26262への適合・ASIL達成の確認を主張するものではありません。
+The storage location for evidence is `artifacts/automotive-20261103/`, which is not managed by Git. The stop output is a training specification and does not claim compliance with real-vehicle braking/holding, independent clocks, actual failure rates, diagnostic coverage, ISO 26262 compliance, or ASIL achievement.
 
-macOS arm64ではE2Eガードのsmoke 24判定・nightly 28判定、小規模ECUのsmoke 28判定・nightly 32判定が合格しました。nightlyの通常試験は計32件、不具合注入の予定検出は計20件です。両構成の16／22目標、全通常試験のCSV列数・行数と比較完了数も照合しました。`e2e-final/`・`ecu-final/`はnightly、`e2e-smoke-final/`・`ecu-smoke-final/`は既定smokeの証跡です。
+On macOS arm64, the E2E guard passed 24 smoke and 28 nightly checks. The small ECU passed 28 smoke and 32 nightly checks. There are 32 regular nightly tests and 20 planned fault-injection detections. We also checked all 16 and 22 goals in the respective configurations, the CSV column and row counts for every normal test, and the number of completed comparisons. `e2e-final/` and `ecu-final/` are evidence for nightly; `e2e-smoke-final/` and `ecu-smoke-final/` are evidence for the default smoke.
 
-全セルフテストは130グループ・1,071テストが合格しました。文書は220文書・743表・205 Mermaid図・232用語・105 FAQ、430判定が合格し、共通lintは322構成と既知487警告の差分なしを確認しました。全セルフテストの後は本記録と用語集の説明だけを更新し、RTL・モデル・要求・構成・検証コードは変更していません。最終追記後の`docs-complete/`・`tools-complete/`で、文書検査とツール125テストの入力・読取り版を再照合します。
+All 130 groups and 1,071 tests of the self-tests passed. The documents (220 documents, 743 tables, 205 Mermaid diagrams, 232 terms, 105 FAQs) and 430 judgments passed, and the common lint confirmed no differences between 322 configurations and the known 487 warnings. After all self-tests, only this record and the glossary descriptions were updated; the RTL, models, requirements, configurations, and verification code were not changed. Following the final additions, we use `docs-complete/` and `tools-complete/` to check the recorded inputs of the documentation checks and 125 tool tests against the revisions actually read.
 
-`nightly-all/`の全108ジョブの新規実行と、`audit-all/`の現行計画・ソースに対する保存結果の監査が合格しました。既存のフォーマル例・STA・UVM、C++参照モデル・SystemC・SPICEも含みます。今回の車載2例を含む全体のnightly実行であり、前回の結果を持ち越した集計ではありません。
+The new execution of all 108 jobs in `nightly-all/` and the audit of saved results against the current plan and source in `audit-all/` passed. The scope also includes the existing formal, STA, and UVM examples and those using C++ reference models, SystemC, and SPICE. This is the overall nightly execution including the two automotive examples, and is not an aggregation carrying over previous results.
 
 <a id="automotive-reliability-20261103"></a>
-## 車載の信頼性・品質・機能安全の説明を追加（2026-11-03）
+## Added explanations for automotive reliability, quality, and functional safety (2026-11-03).
 
-起点は`334bd77856f0c6c81c0aaa421f7f6da05e7f93df`です。[車載向けの手順](docs/method/automotive-verification.md#車載で信頼性が重視される理由)に、長期使用・搭載環境・故障の影響、信頼性・品質保証・可用性・機能安全の違い、RTL・実装・部品・環境・寿命の評価の役割分担を追記しました。ISO 26262-5とISO 16750-1の公開概要、半導体メーカーのAEC-Q100の説明を参照し、規格本文は転載していません。
+Start with `334bd77856f0c6c81c0aaa421f7f6da05e7f93df`. [Automotive verification procedure](docs/method/automotive-verification.md#reasons-for-prioritizing-reliability-in-in-vehicle-systems) now discusses long service lives, operating environments, and the effects of faults. It distinguishes reliability, quality assurance, availability, and functional safety and explains the respective roles of RTL verification, implementation, component, environmental, and lifetime evaluations. We consulted the public summaries of ISO 26262-5 and ISO 16750-1 and semiconductor manufacturers' explanations of AEC-Q100. We did not reproduce the standards' text.
 
-READMEと全例一覧、車載2例からの導線を更新し、用語10項目とFAQ 4問も追加しました。ウォッチドッグ・E2Eの検査や変異の検出率から、物理的な故障率・寿命・診断網羅率を求めたと解釈しないよう、評価範囲を明記しています。
+Updated the links from the README, the full list of examples, and the two automotive examples, and added 10 terms and 4 FAQs. The evaluation scope is explicit: the watchdog and end-to-end checks and their mutation detection rates do not establish physical fault rates, lifetime, or diagnostic coverage.
 
-変更はMarkdown文書だけで、RTL・モデル・要求・構成・検証コードは変更していません。証跡はGit管理外の`artifacts/automotive-reliability-20261103/`へ保存します。文書検査・ツールのセルフテストと、前節のnightly全108ジョブの保存結果を現行入力に対して再照合し、回路の再実行と文書更新の確認を区別します。
+Changes are limited to the Markdown document; RTL, models, requirements, configurations, and verification code are unchanged. Evidence is saved to `artifacts/automotive-reliability-20261103/`, which is outside Git management. The document checks, tool self-tests, and archived results for all 108 nightly jobs in the preceding section were checked against the current inputs. The record distinguishes an actual circuit rerun from validation of a documentation change.
 
-文書220件・745表・206 Mermaid図・242用語・109 FAQの431判定と、ツール125テストが合格しました。全108ジョブの保存結果の再照合も合格しています。最終記録の追記後の文書・ツール入力は、`docs-final/`・`tools-final/`で再確認します。
+All 431 checks covering 220 documents, 745 tables, 206 Mermaid diagrams, 242 glossary terms, and 109 FAQ questions passed. All 125 tool tests also passed. All 108 jobs also passed the checks against their saved results. The document and tool inputs after appending the final record are re-confirmed in `docs-final/` and `tools-final/`.
 
 <a id="upstream-dv-20261103"></a>
-## Ibex DV・CVA6・OpenTitanの参照例（2026-11-03）
+## Reference examples for Ibex DV, CVA6, and OpenTitan (2026-11-03)
 
-起点は`ac7f01112f279445f327969e4473d73dbcb0593c`です。[3環境の案内](docs/method/open-source-dv-environments.md)と、[Ibex DV](examples/reference-ibex-dv/README.md)・[CVA6](examples/reference-cva6-dv/README.md)・[OpenTitan](examples/reference-opentitan-dv/README.md)の読解例を追加しました。計画・設定・agent・RVFI・参照モデル・比較の有効化条件を追う順序と、小規模教材からの対応を記載しています。ソース公開と各経路のツール条件、Verilatorのソフトウェア実行とフルUVM、SV命令生成とCPUのRTL実行を分けて説明しました。
+Start with `ac7f01112f279445f327969e4473d73dbcb0593c`. Added reading examples for [Guide to the three environments](docs/method/open-source-dv-environments.md), [Ibex DV](examples/reference-ibex-dv/README.md), [CVA6](examples/reference-cva6-dv/README.md), and [OpenTitan](examples/reference-opentitan-dv/README.md). Describes the order for tracking plan, configuration, agent, RVFI, reference model, and comparison enablement conditions, along with correspondence from small-scale teaching materials. Explained separately source disclosure and tool conditions for each path, Verilator software execution and full UVM, and SV instruction generation and CPU RTL execution.
 
-実際に取得した読解対象は、lowRISC/ibexの`f4515520c0045bb8ef1e72d46ed82499a6ac5f18`、openhwfoundation/cva6の`742dc82a0c706e0a3bfb98b709fd3ee06d50d12a`、lowRISC/opentitanの`0f8469f729ce8e84993c9987f90af3589172c79d`です。CVA6は旧openhwgroup URLからの移転を確認し、取得できたmasterを固定しています。この版のREADMEが案内する移行先を実行確認した結果ではありません。OpenTitanは固定版の`pyproject.toml`にあるDVSim 1.52.0の指定と、別の`util/testplantool/`の配置を確認しました。
+The actual reading targets obtained are `f4515520c0045bb8ef1e72d46ed82499a6ac5f18` from lowRISC/ibex, `742dc82a0c706e0a3bfb98b709fd3ee06d50d12a` from openhwfoundation/cva6, and `0f8469f729ce8e84993c9987f90af3589172c79d` from lowRISC/opentitan. Confirmed the migration of CVA6 from the old openhwgroup URL and fixed the obtained master branch. The migration target recommended by this version of the README was not executed as part of this check. Confirmed the specification of DVSim 1.52.0 in `pyproject.toml` of the fixed version of OpenTitan and the placement of another `util/testplantool/`.
 
-商用ツールを使わない手動演習として、OpenTitanの実TestplantoolをPython 3.13.15・macOS arm64で起動しました。click 8.4.2・hjson 3.1.0・Mako 1.3.12・MarkupSafe 3.0.3を専用venvへ導入し、取得物のSHA-256も上流`uv.lock`へ照合しました。独自のトップ計画と子計画の3 testpointからCSVを出力し、V1かつDEVの2点の名前・選択フィールドを照合しています。RTL・UVM・ISS・チップは実行せず、計画の点数を試験合格数やカバレッジへ加算していません。
+As a manual exercise without commercial tools, we launched OpenTitan's testplantool with Python 3.13.15 on macOS arm64. We installed click 8.4.2, hjson 3.1.0, Mako 1.3.12, and MarkupSafe 3.0.3 into a dedicated venv, and cross-checked the SHA-256 of the acquired artifacts against the upstream `uv.lock`. We output CSVs from three testpoints: one top plan and two sub-plans, and cross-checked the names and selected fields for the two points V1 and DEV. We did not execute RTL, UVM, ISS, or the chip, and did not add the plan counts to the test pass count or coverage.
 
-確認版では`query --fields si_stage`が`stage`も返す不具合を再現しました。文字列をそのままリスト用APIへ渡すことが原因で、比較用コピーでリストへ分割する修正を適用し、出力を再照合しました。CLIのSHA-256は原版`10f93df5d698778e86f529ca34ddad34f7dc56c37852b744d2c716136fee51d6`、修正版`c25904043ed05275c458a52ddb1e471b7c5e6c1350f86490fb9794bdd0c07079`です。原版のGitチェックアウトは変更せず、コピーへ著作権表示とApache-2.0のLICENSE・NOTICEを保持しました。上流への修正送付・反映は行っていません。
+In the confirmation version, we reproduced a bug where `query --fields si_stage` also returned `stage`. The cause was a string passed directly to an API expecting a list. In a separate comparison copy, we split the string into a list and checked the output again. The original CLI’s SHA-256 is `10f93df5d698778e86f529ca34ddad34f7dc56c37852b744d2c716136fee51d6`. The patched version’s SHA-256 is `c25904043ed05275c458a52ddb1e471b7c5e6c1350f86490fb9794bdd0c07079`. We left the original Git checkout unchanged. The comparison copy retains the copyright notice and the Apache-2.0 LICENSE and NOTICE files. We did not submit the fix upstream or apply it there.
 
-証跡はGit管理外の`artifacts/upstream-dv-20261103/`です。`exercise/summary.json`はhelp・CSV・条件照会・修正前後・空白付き選択・全フィールドを含む7回のCLI実行、`readme-replay/summary.json`はREADMEの3つのシェルブロックをそのまま抽出した5回のCLI実行の結果です。固定版の取得、3点の出力、条件選択、不具合再現、修正後の結果、原版と修正版のハッシュの一致を確認しました。
+The evidence is stored in `artifacts/upstream-dv-20261103/`, outside Git version control. `exercise/summary.json` records seven CLI runs covering help, CSV, conditional queries, before/after behavior, selections containing spaces, and all fields. `readme-replay/summary.json` records five CLI runs extracted verbatim from the README's three shell blocks. Obtained the fixed version, verified 3 outputs, condition selection, bug reproduction, post-fix results, and hash consistency between the original and fixed versions.
 
-README・全例一覧・環境準備・リグレッションからの導線と、用語6項目・FAQ 5問を追加しました。用語集の重複していた章番号と、用語集・FAQの目次に不足していた既存分野の入口も修正しています。変更はMarkdownだけで、上流ソースの複製や新しいHDLランナーはGit管理へ追加しません。参照例3件は130登録項目・108ルートジョブへ加算せず、文書検査・ツールのセルフテスト・前節までの全108ジョブの保存結果の監査で確認します。
+Added links from README, full example list, environment preparation, and regression, plus 6 terminology items and 5 FAQ questions. Fixed duplicate chapter numbers in the glossary and added missing entry points for existing fields in the glossary and FAQ tables of contents. Only Markdown changed. No copy of the upstream sources or new HDL runner was added to Git. The 3 reference examples are not added to the 130 registered items or 108 root jobs; verification is performed via document inspection, tool self-testing, and auditing the saved results of all 108 jobs up to the previous section.
 
-`source-reference-audit.json`で固定版3件のクリーンな取得と、案内する30のGitオブジェクトを照合しました。文書検査は224文書・754表・207 Mermaid図・248用語・114 FAQの436判定、ツールのセルフテストは125テストが合格しています。`audit-carried/`では、既存nightly全108ジョブの保存結果を現行計画・入力に照合して合格しました。回路を新しく再実行した結果とは区別します。追加図も描画し、改行と接続を確認しました。最終追記・図調整後も、同じ出力先の文書・ツール検査で入力と読取り版のハッシュを記録し、再照合しています。
+Cross-checked the clean acquisition of 3 fixed versions in `source-reference-audit.json` and the 30 Git objects indicated. All 436 documentation checks passed across 224 documents, 754 tables, 207 Mermaid diagrams, 248 glossary terms, and 114 FAQs. The tools also passed 125 self-tests. In `audit-carried/`, the archived results from all 108 existing nightly jobs passed the checks against the current plan and inputs. These records are separate from a fresh run of the circuit. Additional diagrams were drawn, and line breaks and connections were verified. After the final additions and figure adjustments, the documentation and tool checks at the same output location again recorded and compared the hashes of the inputs and the versions actually read.
 
 <a id="random-search-20261103"></a>
-## ランダム探索の重複管理・再現性・失敗ケースの回帰化（2026-11-03）
+## Deduplication of search runs, reproducibility, and regression of failure cases (2026-11-03)
 
-起点は`a6ed57b30f70a75440b7b3ad0f3be121de8e50e9`です。[管理の解説](docs/method/random-search-management.md)と[既存例を使う演習](docs/method/random-search-management-walkthrough.md)を追加しました。seed・生成条件・入力・振る舞い・bin集合・失敗署名の重複を分け、条件のIDと各試行ID、並列時の二重投入、適応的な選択、元の失敗の保全と再現、固定回帰への登録・終了条件・ケース集の保持を説明しています。
+Start with `a6ed57b30f70a75440b7b3ad0f3be121de8e50e9`. Added [Management explanation](docs/method/random-search-management.md) and [Exercises using existing examples](docs/method/random-search-management-walkthrough.md). It explains separating duplicates of seeds, generation conditions, inputs, behaviors, bin sets, and failure signatures; condition IDs and per-trial IDs; double submission in parallel; adaptive selection; preservation and reproduction of original failures; registration and termination conditions for fixed regressions; and retention of case collections.
 
-Pythonの公式資料とUVMのseeding実装を確認し、同じ数値のseedだけを再現条件としないようにしました。生成器・制約・構成・ツール・乱数源に加え、保存入力の時刻・環境応答・初期化、忠実なサイクル再生と高水準操作の再生を区別しています。README、ランダム検証・継続実行・失敗解析・検証削減、全例一覧と縮小例からの導線、用語5項目とFAQ 5問も追加しました。
+We consulted Python's official documentation and the UVM seeding implementation and clarified that the same numeric seed alone is insufficient to reproduce a run. Distinguish between generator, constraints, configuration, tool, random source, saved input timestamp, environment response, initialization, faithful cycle replay, and high-level operation replay. Added README, random verification, continued execution, failure analysis, verification reduction, full example list and links from reduced examples, five terminology items, and five FAQ questions.
 
-証跡はGit管理外の`artifacts/random-search-20261103/`です。演習の3つのシェルブロックをそのまま抽出して`replay-walkthrough.sh`に保存し、Python 3.13.15・macOS arm64・Icarus Verilog 14系で、別プロセス・別出力先の`replay-a/`・`replay-b/`へ実行しました。FIFOは各回5試行で、seedの数値2種類、生成条件4種類、入力4種類を照合し、両プロセスの全入力・生成条件・ハッシュが一致しました。FIFOのRTL実行や統計的な系列独立性の評価とは区別します。
+The evidence is stored in `artifacts/random-search-20261103/`, outside Git version control. We extracted the exercise's three shell blocks verbatim into `replay-walkthrough.sh` and ran them twice in separate processes and output directories, `replay-a/` and `replay-b/`, on macOS arm64 with Python 3.13.15 and Icarus Verilog 14.x. For FIFO, performed five trials per run, cross-checking two seed values, four generation conditions, and four inputs; all inputs, generation conditions, and hashes matched across both processes. Distinguish from RTL execution of FIFO and evaluation of statistical sequence independence.
 
-AXI4-Streamは各回、25操作から1操作へ縮小する9回のRTL実行と、保存した固定入力を新しくビルドした正常RTL・変異3へ与える2回のRTL実行を行いました。各回の縮小6判定と固定再生2判定が合格し、正常RTLの比較・完了と、意図した`AXIS_DATA`違反の検出を確認しています。掲載手順の実行は計22回のRTL実行です。初期の試作確認は別に保存し、この集計には含めません。元の正常RTLと意図した変異の比較であり、未知の不具合を発見・修正した結果ではありません。
+For AXI4-Stream, performed nine RTL executions reducing from 25 operations to one operation per run, and two RTL executions providing saved fixed inputs to newly built normal RTL and three mutations. Both runs passed six reduction checks and two fixed-replay checks, confirming comparison and completion on the correct RTL and detection of the deliberate `AXIS_DATA` violation. The publication procedure execution consists of 22 RTL runs in total. Initial prototype verification is saved separately and is not included in this tally. The comparison uses the unmodified RTL and deliberately introduced faults. It does not record the discovery and repair of an unknown defect.
 
-変更はMarkdownだけで、入力の生成器・RTL・チェッカー・登録表は変更していません。演習のケース集はGit管理外で、統合nightlyへの自動登録や実運用の分散重複管理は未実装です。130登録項目・108ルートジョブには加算しません。文書検査とツールのセルフテスト、既存nightly全108ジョブの保存結果の監査で確認し、演習で新規実行したRTLと、既存結果の再照合を分けて記録します。
+Changes are limited to Markdown; the input generator, RTL, checker, and registration table are unchanged. The exercise case collection is outside Git management, and automatic registration to the integrated nightly or distributed duplicate management for actual operation is not implemented. The 130 registered items and 108 root jobs are not added. Verification is performed through document inspection, tool self-testing, and auditing the saved results of all 108 existing nightly jobs, and the RTL newly executed in the exercise and the re-matching of existing results are recorded separately.
 
-`walkthrough-audit.json`で、掲載ブロックと実行スクリプトの一致、2プロセスの全入力・生成条件・ハッシュ、各回の6＋2判定・JUnit・ソースハッシュ・新規ビルドの結果を再照合しました。固定入力のファイルSHA-256は`924d63bc08d0823337390493a3c512fa147c4cfa861c5946a1e5eaf75ccd9d35`です。文書226件・763表・208 Mermaid図・253用語・119 FAQの439判定と、ツール125テストが合格しました。`audit-carried/`の全108ジョブの監査も合格し、追加図の描画・改行・接続を確認しています。最終追記後の文書・ツール入力は、`docs-final/`・`tools-final/`のハッシュでも照合します。
+In `walkthrough-audit.json`, we verified that the published blocks matched the executed script. For both processes, we rechecked every input, generation condition, and hash, plus each run's six and two checks, JUnit, source hashes, and fresh-build results. The file SHA-256 of fixed inputs is `924d63bc08d0823337390493a3c512fa147c4cfa861c5946a1e5eaf75ccd9d35`. All 439 documentation checks passed across 226 documents, 763 tables, 208 Mermaid diagrams, 253 terms, and 119 FAQs. The tools also passed 125 tests. The audit of all 108 jobs of `audit-carried/` also passed, and drawing, line breaks, and connections of additional diagrams are being verified. Hashes from `docs-final/` and `tools-final/` also verify the document and tool inputs after the final additions.
 
 <a id="regression-retention-20261103"></a>
-## 過去のPASSと回帰テストの保持方針（2026-11-03）
+## Retaining regression tests after a previous PASS (2026-11-03)
 
-起点は`2959dcd36a357fd6eb2784d74269ac434599503b`です。[探索管理](docs/method/random-search-management.md#過去のpassを恒久除外の理由にしない)に、過去のPASSだけを理由に削除・恒久除外しない原則を明記しました。短い回帰での一時的な選択、実行頻度の変更、不安定な試験の一時隔離、仕様変更や代替ケースによる統合・廃止の条件を分けています。最終実行・次回予定・最大未実行期間と、実際の起動・完了を追跡し、別コミットの持ち回り結果を最終版の全件合格へ合算しないようにしました。
+Start with `2959dcd36a357fd6eb2784d74269ac434599503b`. [Random search management](docs/method/random-search-management.md#do-not-use-past-pass-results-as-a-reason-for-permanent-exclusion) now states that a previous PASS alone is insufficient grounds to remove or permanently exclude a test. The guide gives separate conditions for temporary selection in a short regression, a change in execution frequency, temporary isolation of a flaky test, and consolidation or retirement after a specification change or replacement. We track each test's latest run, next scheduled run, maximum permitted interval without execution, and actual start and completion. Results from a rotation across different commits do not count as a full-suite pass on the final revision.
 
-正常系の境界・競合・復帰も再実行可能な資産として維持すること、仕様の廃止や代替への統合では元ID・要求・代替先・検出力・根拠を残すこと、大量の探索入力・波形の保持期限と必須回帰資産の保持を区別することも説明しました。README、検証削減・継続リグレッション、削減例と固定入力の演習、用語1項目・FAQ 2問へ反映しています。
+The guide also explains how to retain normal-operation boundary, contention, and recovery cases as rerunnable assets. When a specification is retired or a test is merged into a replacement, record the original ID, requirement, replacement, detection capability, and rationale. Large exploratory inputs and waveforms have separate retention periods from required regression assets. Reflect in the README, verification reduction and continuous regression, exercises with reduced examples and fixed inputs, one terminology item, and two FAQ questions.
 
-証跡はGit管理外の`artifacts/regression-retention-20261103/`です。変更はMarkdownの説明だけで、RTL・生成器・チェッカー・登録表・掲載シェルブロック・図は変更していません。前節で新規実行した演習を今回再実行したとは扱わず、掲載ブロック・保存入力・実行時ソースのハッシュを再照合します。文書・ツール検査と、既存nightly全108ジョブの現行入力に対する保存結果の監査で確認します。
+The evidence is stored in `artifacts/regression-retention-20261103/`, outside Git version control. Changes are limited to Markdown descriptions; the RTL, generator, checker, registration table, published shell blocks, and figures are unchanged. Exercises newly executed in the previous section are not treated as re-executed here; instead, cross-check the hashes of published blocks, saved inputs, and runtime sources. Verify through document and tool inspections, and auditing saved results for current inputs across all 108 existing nightly jobs.
 
-文書226件・764表・208 Mermaid図・254用語・121 FAQの439判定と、`audit-carried/`の全108ジョブの監査が合格しました。`walkthrough-carried.json`でも掲載3ブロック・保存入力・実行時ソースの一致を確認しています。既存nightlyの定期起動・全登録項目を選ぶ設定は維持し、テストの削除や実行頻度の自動変更は行っていません。最終追記後の文書・ツール検査は`docs-final/`・`tools-final/`へ入力ハッシュとともに保存します。
+All 439 checks covering 226 documents, 764 tables, 208 Mermaid diagrams, 254 glossary terms, and 121 FAQ questions passed. The audit of all 108 jobs in `audit-carried/` also passed. In `walkthrough-carried.json`, confirm consistency among the three published blocks, saved inputs, and runtime sources. We retained the existing nightly schedule and its selection of all registered entries. We did not remove tests or automatically change their execution frequency. After the final update, document and tool inspections are saved to `docs-final/` and `tools-final/` along with their input hashes.
 
 <a id="upstream-dv-expansion-20261103"></a>
-## CV32系・CVFPU・HPDcache・Mirafra・PicoRV32の参照例（2026-11-03）
+## Reference examples for CV32 series, CVFPU, HPDcache, Mirafra, and PicoRV32 (2026-11-03)
 
-起点は`d6f844573104d39905f66dc5c8f6f53b10ab8e9c`です。[外部DVの案内](docs/method/open-source-dv-environments.md)へ、[CV32系](examples/reference-core-v-verif/README.md)、[CVFPU／cvfpu-uvm](examples/reference-cvfpu-uvm/README.md)、[HPDcache](examples/reference-hpdcache/README.md)、[Mirafra mBits](examples/reference-mirafra-vip/README.md)、[PicoRV32](examples/reference-picorv32/README.md)を追加し、参照例を8件としました。CV32E40P・E40X・E40SはDVの配置と対象を分け、E40Pは`cv32e40p_v1.8.3`タグを読みます。各参照例に固定SHAと実ファイルへのリンク、比較・依存・実行条件・未確認の範囲を記載しています。
+Start with `d6f844573104d39905f66dc5c8f6f53b10ab8e9c`. We added [CV32 series](examples/reference-core-v-verif/README.md), [CVFPU / cvfpu-uvm](examples/reference-cvfpu-uvm/README.md), [HPDcache](examples/reference-hpdcache/README.md), [Mirafra mBits](examples/reference-mirafra-vip/README.md), and [PicoRV32](examples/reference-picorv32/README.md) to [External DV guidance](docs/method/open-source-dv-environments.md), bringing the number of reference examples to eight. DV placement and targets are separated for CV32E40P, E40X, and E40S; E40P reads the `cv32e40p_v1.8.3` tag. Each reference example provides a pinned SHA and links to the files, and documents its comparisons, dependencies, execution requirements, and unverified scope.
 
-新規取得の対象は10リポジトリです。CV32系のDVが3件、CVFPUとTBが2件、HPDcacheとTBが2件、MirafraのAPB・AXI4が2件、PicoRV32が1件です。`artifacts/upstream-dv-expansion-20261103/pins.json`に取得した版を記録し、上流ソースとライセンスはGit管理外へ保持します。CVFPUのTBではREADME・`.gitmodules`・Benderの実際の配置を読み分け、可変ブランチや`--remote`の解決結果を保存する必要を説明しました。HPDcacheのSystemC経路にはSCV等も必要なこと、UVM READMEの制限、Mirafraのb2bと製品DUTへの適用の違いも明記しています。
+The target for new acquisition is 10 repositories. The CV32 series has 3 DVs, CVFPU and TB have 2 each, HPDcache and TB have 2 each, Mirafra APB and AXI4 have 2 each, and PicoRV32 has 1. `artifacts/upstream-dv-expansion-20261103/pins.json` records the revision fetched. The upstream sources and license remain outside Git. In the CVFPU TB, explain the need to parse the actual placement of README, `.gitmodules`, and Bender, and to save the resolution results of variable branches and `--remote`. The HPDcache SystemC path also notes that SCV etc. are required, the limitations of the UVM README, and the difference between applying Mirafra's b2b and the product DUT.
 
-PicoRV32はGitHub上でarchivedの状態を確認し、固定版の学習例として扱います。Python 3.13.15・macOS arm64・Icarus Verilog 14系で上流の`test_ez`を実行し、TBのコピーに独立した値・順序・件数の監視と失敗する時間上限を追加しました。正常系は8 store・7 loadで成功し、加算を+2へ変えるプログラムは`PICOTOUR_DATA`、メモリー応答停止は`PICOTOUR_TIMEOUT`と非0終了・成功表示なしで検出しました。後者2件は判定を調べる対照で、CPUのRTL変異や未知の不具合の検出として数えません。
+Check the archived status of PicoRV32 on GitHub and treat it as a learning example for a fixed version. On macOS arm64 with Python 3.13.15 and Icarus Verilog 14.x, we ran the upstream `test_ez`. In a copy of the testbench, we added independent checks of values, order, and counts, and a timeout that fails the test. The normal case succeeded with 8 stores and 7 loads; a program changing addition to +2 was detected as `PICOTOUR_DATA`, and memory response stop was detected as `PICOTOUR_TIMEOUT` with a non-zero exit and no success display. The latter two cases are controls for checking the verdict. Neither counts as a CPU RTL mutation or as detection of a previously unknown defect.
 
-PicoRV32のREADMEの3シェルブロックも、そのまま抽出して新しい出力先の`readme-replay/`へ再実行しました。`native-ez.log`は元の表示例、`checked/`は正常1件・負例2件の新規ビルド・実行、`pico-summary.json`はSHA・コマンド・結果の記録です。試作の同じ3判定と、掲載コマンドの3判定を分け、元のGitチェックアウトのクリーンさも確認しました。CPUの全ISA・ISS比較・IRQ・PCPI・別バス・フォーマルは未実行です。
+We also extracted the three shell blocks from the PicoRV32 README unchanged and reran them with results in a new `readme-replay/` output directory. `native-ez.log` is the original display example, `checked/` is a new build and execution with 1 normal case and 2 negative cases, and `pico-summary.json` is the record of SHA, command, and result. We recorded the prototype’s three checks separately from the three checks of the published commands and verified that the original Git checkout stayed clean. We did not run full-ISA CPU tests, compare against an ISS, or test IRQ, PCPI, other buses, or formal properties.
 
-変更はMarkdownだけで、上流ソースやバイナリーをGit管理へ取り込みません。README・全例一覧・UVM学習案内・環境準備・統合実行の導線と、用語5項目・FAQ 5問を更新しました。既存の130登録項目・108ルートジョブは維持します。新しいPicoRV32の手動実行、先行するOpenTitanのメタデータ演習、未実行のフルUVM・HPDcacheのTBを区別し、文書・ツール検査と既存nightlyの保存結果の監査で確認します。
+The changes are confined to Markdown. Upstream source and binaries are outside Git version control here. Updated the README, the list of all examples, the UVM learning guide, environment preparation, integration execution pathways, 5 terminology items, and 5 FAQ questions. The existing 130 registered items and 108 root jobs are maintained. We distinguished the new manual PicoRV32 run from the earlier OpenTitan metadata exercise and the unexecuted full UVM and HPDcache testbenches. We checked the documentation and tools and audited the saved results of the existing nightly run.
 
-`source-reference-audit.json`では既存分を含む13リポジトリの固定SHA・クリーンな取得・ライセンスと、リンクする78のGitオブジェクトを照合しました。文書231件・773表・208 Mermaid図・259用語・126 FAQの444判定、ツール125テストが合格し、`audit-carried/`の既存nightly全108ジョブの再照合も合格しています。変更した比較図は描画・改行・接続を確認しました。最終追記・整形後の文書・ツール入力は`docs-ready/`・`tools-ready/`で再確認します。
+`source-reference-audit.json` checked the pinned SHA, clean checkout, and license for 13 repositories, including those already present, and verified links to 78 Git objects. All 444 documentation checks passed across 231 documents, 773 tables, 208 Mermaid diagrams, 259 glossary terms, and 126 FAQs. The 125 tool tests and the check of all 108 saved nightly jobs in `audit-carried/` also passed. The modified comparison diagrams were verified for drawing, line breaks, and connections. The final additions and formatted documents and tool inputs are re-confirmed with `docs-ready/` and `tools-ready/`.
 
 <a id="reference-review-20261103"></a>
-## 参照例とランダム探索演習の判定をレビュー（2026-11-03）
+## Review of judgments for reference examples and random search exercises (2026-11-03)
 
-起点は`1c487c8c48c1f09e27e3c73407d5b53eed8b2d95`です。直近の参照例と関連する演習の説明・固定版・実行条件・判定を確認し、Pythonの最適化時に合否チェックが消える問題を修正しました。PicoRV32の掲載Pythonへコンパイル失敗を注入したところ、通常実行は非0終了でしたが、`PYTHONOPTIMIZE=1`では全3実行の戻り値が255でも終了コード0・`success: true`になりました。`assert`文が無効になる仕様は[Pythonの公式資料](https://docs.python.org/3.13/reference/simple_stmts.html#the-assert-statement)でも確認しています。
+Start with `1c487c8c48c1f09e27e3c73407d5b53eed8b2d95`. We reviewed the descriptions, pinned versions, execution conditions, and verdicts for recent reference examples and associated exercises. We fixed checks that could disappear under Python optimization. When injecting a compilation failure into the Python code for PicoRV32, the normal run ended with a non-zero exit code, but with `PYTHONOPTIMIZE=1`, all 3 executions returned exit code 0 despite a return value of 255, resulting in `success: true`. [Official Python documentation](https://docs.python.org/3.13/reference/simple_stmts.html#the-assert-statement) also documents the conditions under which `assert` statements are disabled.
 
-PicoRV32、OpenTitanのメタデータ操作、ランダム探索の掲載コードを、明示的な条件分岐と例外で不一致を拒否する方式へ変更しました。OpenTitanでは、選択結果の名前集合だけでなく件数も照合し、重複レコードを拒否します。インストール記録も4パッケージの一意な集合・固定版・ダウンロードハッシュを要求し、空や欠落を成功へ変えません。FAQとアサーションの運用資料にも、Pythonランナーの判定とSystemVerilogのアサーションを分けて説明しました。
+We changed the published PicoRV32, OpenTitan metadata, and random-search code to reject mismatches through explicit conditionals and exceptions. In OpenTitan, cross-check not only the set of names in the selection results but also the count, and reject duplicate records. The installation record also requires a unique set of four packages, a fixed version, and a download hash, and does not treat empty or missing values as success. In the FAQ and assertion operational documentation, explained the judgment of the Python runner and the SystemVerilog assertions separately.
 
-`tools/tests/test_documented_recipes.py`へ5テストを追加しました。掲載コードを直接抽出し、通常・`-O`・`-OO`・`PYTHONOPTIMIZE=1`の4通りで、コンパイル失敗、非再現な生成入力、照会の重複、空の依存記録を拒否し、予定した正常・負例を受け入れる経路も確認します。Git・パーサー・ツール等はテスト用の代替で、外部プロジェクトの実行や暗号ハッシュの検証を代行しません。修正前の掲載コードでは16個のサブテストが失敗し、修正後の全5テストは成功しました。
+Added 5 tests to `tools/tests/test_documented_recipes.py`. Directly extract the sample code, and in four cases: normal, `-O`, `-OO`, and `PYTHONOPTIMIZE=1`, reject compilation failures, non-reproducible generation inputs, query duplicates, and empty dependency records, and also verify paths that accept the planned normal and negative examples. The tests use stand-ins for Git, parsers, and other tools. These stand-ins do not substitute for running the external projects or verifying their cryptographic hashes. In the sample code before the fix, 16 sub-tests failed, and all 5 tests after the fix succeeded.
 
-証跡はGit管理外の`artifacts/reference-review-20261103/`です。`optimization-before.json`は誤PASSの再現、`recipe-regression-before.json`は修正前の回帰テスト結果です。3つの手動演習のシェルブロックを抽出し、Python 3.13.15・macOS arm64で、通常設定と`PYTHONOPTIMIZE=1`の両方を新しい出力先へ再実行しました。PicoRV32の正常1件・負例2件、OpenTitanの実CLIによる抽出・照会・修正前後の比較、ランダム探索の入力分類・縮小・固定再生が成功しました。
+The evidence is stored in `artifacts/reference-review-20261103/`, outside Git version control. `optimization-before.json` reproduces the false PASS. `recipe-regression-before.json` records the regression results before the fix. Extracted the shell blocks of the three manual exercises and re-executed both the default settings and `PYTHONOPTIMIZE=1` to the new output destination on Python 3.13.15 and macOS arm64. Successfully completed classification, reduction, and fixed reproduction of inputs for the random search, along with extraction, querying, and before/after comparison using the OpenTitan real CLI, and one normal case and two negative cases for PicoRV32.
 
-回路・生成器・既存チェッカー・登録表・図・上流の固定SHAは変更していません。既存nightlyの全108ジョブは現行入力への保存結果の監査と、新規実行を分けて記録します。ツールのテスト追加は変更影響選択で全例へ戻るため、変更時CIでも全108ジョブのsmokeを対象にします。文書とツールの最終入力・合否、手動演習の通常／最適化の証跡を個別に保存します。
+The circuits, generators, existing checkers, registry, figures, and pinned upstream SHA were retained. All 108 jobs of the existing nightly builds are recorded separately for auditing saved results against current inputs and for new executions. Adding tests to the tools reverts to all cases via change-impact selection, so the CI during changes targets all 108 jobs as smoke tests. Separately save the final inputs and pass/fail results for the documentation and tools, as well as the evidence for the manual exercises under default and optimized settings.
 
-`manual-recipe-audit.json`で、掲載9シェルブロックと実行スクリプトの一致、各演習の合否、PicoRV32の8 store・7 loadと3判定、OpenTitanの3点・選択2点、ランダム探索の全入力の再現と各回8判定を再照合しました。文書231件・773表・208図・259用語・127 FAQの444判定、ツール130テストが合格しています。`audit-carried/`の既存nightly全108ジョブの監査も合格しました。最終追記後の文書・ツール入力は`docs-ready/`・`tools-ready/`で再確認します。
+`manual-recipe-audit.json` rechecked the nine published shell blocks against the executed scripts, the verdicts for each exercise, PicoRV32’s eight stores, seven loads and three checks, and OpenTitan’s three points and two selections. It also verified reproduction of every random-search input and all eight checks per run. All 444 documentation checks passed across 231 documents, 773 tables, 208 diagrams, 259 glossary terms, and 127 FAQs. All 130 tool tests also passed. Audit of all 108 existing nightly jobs for `audit-carried/` also passed. Documents and tool inputs after the final addition are reconfirmed with `docs-ready/` and `tools-ready/`.
 
 <a id="noncpu-dv-20261103"></a>
-## CPU以外の公開DV環境5件を追加（2026-11-03）
+## Added 5 public DV environments other than CPU (2026-11-03).
 
-起点は`6128571b64179526673ae963da5b6af1136bcb25`です。[PULP AXI](examples/reference-pulp-axi/README.md)、[LiteDRAM](examples/reference-litedram/README.md)、[Corundum](examples/reference-corundum/README.md)、[NVDLA](examples/reference-nvdla/README.md)、[Caliptra](examples/reference-caliptra/README.md)を追加し、参照例を13件としました。上流ソースを固定版で取得し、検証部品・刺激・比較・終了・依存を読みました。ソースをGit管理下へ複製せず、個々のREADMEに固定SHA・実ファイルへのリンク・読解演習・実行条件・確認範囲を記載しています。
+Start with `6128571b64179526673ae963da5b6af1136bcb25`. Added [PULP AXI](examples/reference-pulp-axi/README.md), [LiteDRAM](examples/reference-litedram/README.md), [Corundum](examples/reference-corundum/README.md), [NVDLA](examples/reference-nvdla/README.md), and [Caliptra](examples/reference-caliptra/README.md), making the number of reference examples 13. Obtained upstream sources with fixed versions, and read verification components, stimuli, comparisons, termination, and dependencies. The sources remain outside Git. Each README records a pinned SHA, links to the actual files, a guided reading exercise, execution requirements, and the scope of verification.
 
-PULP AXIでは、汎用scoreboardの初期状態と有効化、クロスバー専用モニター、構成・seed・CI分割を分けています。Corundumはパケットの期待値計算からNIC・PCIe・DMAへ進み、固定版のcocotb等の条件を明記しました。NVDLAは`nvdlav1`のトレースと出力比較を対象に、v2のUVM手順、C++ハーネスと演算Cモデルを混同しません。CaliptraはSHA-512の期待ベクトル・予測器・TLM接続・covergroupを追い、商用VIPとVerilator経路の条件を記録しました。
+For PULP AXI, the initial state and enablement of the general-purpose scoreboard, the crossbar-specific monitor, and configuration, seed, and CI splitting are handled separately. Corundum proceeds from packet expected-value computation to the NIC, PCIe, and DMA, and specifies the conditions of the fixed version of cocotb, etc. NVDLA targets `nvdlav1` trace and output comparison, and does not confuse the v2 UVM procedure, C++ harness, and arithmetic C model. For Caliptra, we traced SHA-512 expected vectors, the predictor, TLM connections, and the covergroup. We recorded the conditions for the commercial VIP and Verilator paths.
 
-LiteDRAMはMigen・LiteXも固定版で取得し、Python 3.13.15・macOS arm64の専用venvで、リフレッシュ3テストとECCの正常・1 bit訂正・2 bit誤り検出の3テストを実行しました。テスト内部のパラメーターや注入回数は独立テスト件数へ加算しません。生成Verilogの実行、全テスト、PHY・実DRAM・FPGAの確認とは区別します。Pythonパッケージの解決結果はpipのreportとfreezeへ保存し、全推移依存を固定した環境とは扱いません。
+LiteDRAM also acquires the fixed versions of Migen and LiteX, and executes three tests for refresh and three tests for ECC normal operation, 1-bit correction, and 2-bit error detection in a dedicated venv for Python 3.13.15 and macOS arm64. Test-internal parameters and injection counts are not added to the number of independent tests. Execution of generated Verilog, all tests, and verification of the PHY, actual DRAM, and FPGA are distinguished. We saved the Python package resolution in the pip report and freeze output. The environment does not pin every transitive dependency.
 
-README・全例一覧・公開DVの比較・UVM学習案内・環境準備・リグレッションの導線も更新しました。READMEの従来の8件への見出しリンクは明示アンカーで保持しています。変更は文書のみで、RTL・生成器・チェッカー・登録表は変更せず、参照例13件と手動演習を130登録項目・108ルートジョブへ加算しません。
+The README, the full list of examples, comparison of public DV environments, UVM learning guide, environment preparation, and regression pipelines are also updated. The README's conventional heading links to the eight items are retained using explicit anchors. The changes are document-only; the RTL, generator, checker, and registration table are unchanged, and the 13 reference examples and manual exercises are not added to the 130 registered items and 108 root jobs.
 
-証跡はGit管理外の`artifacts/noncpu-dv-20261103/`です。固定版のソース照合、掲載シェルブロックの再実行、文書検査、ツールのセルフテストを個別に保存します。PULP AXI・Corundum・NVDLA・CaliptraのRTL／モデルのビルド・シミュレーション、上流フルUVM、カバレッジ収束・セキュリティ評価は未実施です。
+The evidence is stored in `artifacts/noncpu-dv-20261103/`, outside Git version control. We save separate records for pinned-source checks, reruns of the published shell blocks, documentation checks, and tool self-tests. Building and simulating the RTL/models of PULP AXI, Corundum, NVDLA, and Caliptra, upstream full UVM, coverage closure, and security evaluation have not been performed.
 
-`source-reference-audit.json`で、7リポジトリのHEAD・追跡ソースの一致・LICENSE、掲載リンク先の41のGitオブジェクトを照合しました。LiteDRAMの掲載2シェルブロックを`readme-replay.sh`へそのまま抽出し、新しい取得先・venvで再実行しました。`readme-replay.log`の全6テストが成功し、3ソースの固定版・追跡ファイル・インストール記録も照合しています。事前の6テストの成功は別ログで、12種類の試験として合算しません。
+`source-reference-audit.json` checked HEAD, the tracked source files, and LICENSE for seven repositories, along with 41 Git objects referenced by the published links. We extracted both shell blocks from the LiteDRAM guide verbatim into `readme-replay.sh` and reran them with a fresh checkout and virtual environment. All six tests in `readme-replay.log` succeeded, and the fixed versions, tracked files, and installation records of the three sources were also cross-checked. The six tests that passed earlier appear in a separate log. They do not increase the count of distinct tests to 12.
 
-文書236件・782表・208図・259用語・127 FAQの449判定、ツール130テストが合格しました。変更影響選択は文書のみ・0ジョブで、今回、既存108ジョブのRTLを再実行した結果ではありません。更新した図とREADMEの13行の表も描画し、文字の重なり・はみ出しがないことを確認しました。最終追記後の文書・ツール入力は`docs-ready/`・`tools-ready/`で再確認します。
+All 449 documentation checks passed across 236 documents, 782 tables, 208 diagrams, 259 terms, and 127 FAQ entries. All 130 tool tests passed as well. Change-based selection classified this as documentation only and scheduled zero jobs. This was not a fresh run of the RTL for the 108 existing jobs. The updated figures and the 13-line table in the README were also rendered, and it was confirmed that there is no character overlap or overflow. Documents and tool inputs after the final addition are reconfirmed with `docs-ready/` and `tools-ready/`.
 
 <a id="noncpu-review-20261103"></a>
-## CPU以外の参照例のレビューとI/O修正例（2026-11-03）
+## Review of non-CPU reference examples and an I/O fix (2026-11-03)
 
-起点は`8a641205094ef950fa77069ab341361c308b2dfa`です。追加5件とREADME・比較ガイド・実行条件をレビューしました。PULP AXIの汎用`axi_scoreboard`を`run()`で起動する説明が誤りで、固定版のAPIは`monitor()`でした。クロスバー専用の`axi_xbar_monitor.run()`と区別し、reset後の検査の再有効化、汎用モデルのINCR／単一beat・非ATOPの前提、未初期化メモリーの扱いも追記しています。
+Start with `8a641205094ef950fa77069ab341361c308b2dfa`. Reviewed the 5 additions, the README, the comparison guide, and the execution conditions. The explanation for starting the generic `axi_scoreboard` with `run()` was incorrect, and the fixed version's API was `monitor()`. The guide distinguishes the generic model from the crossbar-specific `axi_xbar_monitor.run()`. It now covers reenabling checks after reset, the generic model’s assumptions about INCR or single-beat transfers and the absence of ATOPs, and how it handles uninitialized memory.
 
-NVDLAの固定版`TraceLoader::axievent()`では、`creat()`の判定が`if (!fd)`で、有効な記述子0では比較を飛ばし、失敗の負値を見逃す問題を確認しました。標準入力を閉じた子プロセスで、データ不一致でも`passed=1 reads=0`となることを再現しています。さらに`write()`・`close()`の結果が合否へ反映されません。原版を保持した比較用コピーで、負値の判定、作成・書込み・closeの失敗を不合格にする修正を適用し、[参照資料に差分](examples/reference-nvdla/README.md#出力ファイル処理の不具合と修正例)を掲載しました。上流への送付・反映は行っていません。
+In the fixed version of NVDLA `TraceLoader::axievent()`, we confirmed an issue where `creat()` is judged by `if (!fd)`, skipping comparison for valid descriptor 0 and missing negative failures. We are reproducing the case where `passed=1 reads=0` occurs in a child process with closed standard input, even with data mismatches. Furthermore, the results of `write()` and `close()` are not reflected in the pass/fail outcome. We preserved the original and patched a comparison copy to handle negative values and fail on errors during creation, writing, or close. We published [Differences in reference materials](examples/reference-nvdla/README.md#defects-and-correction-examples-in-output-file-processing). The change has neither been submitted nor incorporated upstream.
 
-証跡はGit管理外の`artifacts/noncpu-review-20261103/`です。`check_dump_io.py`は原版・修正版のメソッドをそのまま抽出し、C++17・Apple clang 21.0.0でコンパイルしました。バス応答を代替し、正常・値不一致・記述子0の正常／不一致・作成失敗・書込み失敗・0 byte書込み・close失敗の8条件を子プロセスで照合しています。原版の6条件で期待する判定または比較回数と異なり、修正版は全8条件が成功しました。記述子0は実際のファイルで、I/O失敗は代替関数の戻り値を注入しています。原版の著作権表示とLICENSEはコピーに保持しました。
+The evidence is stored in `artifacts/noncpu-review-20261103/`, outside Git version control. `check_dump_io.py` extracted the original and corrected methods verbatim and compiled them as C++17 with Apple clang 21.0.0. With the bus response replaced by a stub, child processes checked eight conditions: matching and mismatching values, matching and mismatching values with file descriptor 0, failure to create or write the file, a zero-byte write, and failure to close it. In six configurations, the original differed from the expected verdict or comparison count. The corrected version passed all eight configurations. Descriptor 0 uses an actual file, and I/O failures inject the return values of substitute functions. The copy retains the original copyright notice and LICENSE.
 
-これはファイルI/Oと限定した比較分岐の単体確認です。NVDLAのRTL・演算Cモデル・全トレース、上流フルDV・カバレッジ収束を確認した結果ではありません。参照例13件・登録表・回路・図は変更せず、文書検査とツールのセルフテスト、固定ソース照合、LiteDRAMの掲載演習の再実行で確認します。
+This is a unit check of a comparison branch limited to file I/O. This is not the result of confirming NVDLA RTL, arithmetic C models, all traces, upstream full DV, or coverage closure. The 13 reference examples, registry, circuits, and diagrams were unchanged. Verification covers documentation checks, tool self-tests, pinned-source checks, and a rerun of the published LiteDRAM exercise.
 
-`review-audit.json`で、7リポジトリ・41の参照先Gitオブジェクト・LICENSEを再照合し、PULPの起動API、掲載diffと検査した差分の一致、掲載diffを原版へ適用した結果と検査済み修正版の一致を確認しました。`dump-io-results.json`は原版・修正版の全8条件と出力を保存しています。LiteDRAMの掲載テストブロックも既存の固定版ソース・専用venvで新しく実行し、`litedram-tests.log`の全6テストが成功しました。依存環境を今回新しく構築した結果とは区別します。
+In `review-audit.json`, we rechecked seven repositories, 41 referenced Git objects, and their LICENSE files, and verified the PULP launch API. The published diff matched the one we tested, and applying it to the original produced the tested revision. `dump-io-results.json` saves all 8 conditions and outputs of the original and fixed versions. The LiteDRAM included test block was newly executed with the existing fixed source and a dedicated venv, and all 6 tests in `litedram-tests.log` succeeded. This is distinguished from the result of newly constructing the dependency environment this time.
 
-文書236件・782表・208図・259用語・127 FAQの449判定、ツール130テストが合格しました。既存のRTL全108ジョブは今回再実行していません。最終追記後の文書・ツールの入力と合否は`docs-ready/`・`tools-ready/`で再確認します。
+All 449 documentation checks passed across 236 documents, 782 tables, 208 diagrams, 259 terms, and 127 FAQ entries. All 130 tool tests passed as well. We did not rerun the 108 existing RTL jobs on this occasion. After the final addition we recheck the document and tool inputs and their verdicts in `docs-ready/` and `tools-ready/`.
 
 <a id="visual-review-20261103"></a>
-## 文書全体の図表構成を点検（2026-11-03）
+## Review of the overall document figure and table structure (2026-11-03)
 
-起点は`af97c8c12ab865456a300e44f89e83a2a49d7970`です。Git管理下の236 Markdown文書について、分野・長さ・見出し・既存の図表を一覧化し、関係する本文とソースを確認して追加箇所を選びました。手法解説34件中31件、ローカル資料135件中126件には既に図があり、短い案内・記入用の雛形・時点付きの報告・上流取り込み資料等へ一律に図を増やすことはしていません。
+Start with `af97c8c12ab865456a300e44f89e83a2a49d7970`. For the 236 Markdown documents under Git management, fields, lengths, headings, and existing figures and tables were listed, relevant body text and sources were checked, and additional items were selected. Figures already appeared in 31 of the 34 method guides and 126 of the 135 local documents. We did not add figures indiscriminately to short navigation pages, fill-in templates, dated reports, or materials imported from upstream.
 
-13資料へMermaid図8件と表5件を追加しました。CVFPUのID管理と参照計算、Caliptraの期待値・実測値のTLM接続、Corundumのhash比較、NVDLAのトレース・メモリー比較を図にしました。コードカバレッジDBの採用と統合、ランダム探索演習の2経路と保存物、lintの差分レビュー、ケーススタディの独立レビュー・統合も図で整理しています。
+8 Mermaid figures and 5 tables were added to 13 materials. The diagrams show CVFPU’s transaction ID tracking and reference calculation, Caliptra’s TLM connections for expected and observed values, Corundum’s hash comparison, and NVDLA’s trace and memory comparisons. Adoption and integration of the Code coverage DB, two paths and saved items of the random search exercise, lint diff review, and independent review and integration of case studies are also organized into figures.
 
-表は、PULP AXIの2種類の比較器と起動API、PicoRV32の正常・負例の判定、LiteDRAMのECC条件と期待結果、変更影響選択の計画・起動数・検証済み表示、APB仕様変更の1ビットの次状態を対象にしました。既存の説明・固定版・ソース・計測結果を整理したもので、新しい実行実績やフルDVの成功を追加するものではありません。
+The tables cover PULP AXI’s two comparators and launch API, the PicoRV32 pass criteria for normal and negative cases, LiteDRAM’s ECC conditions and expected results, the plan, launch counts, and verified-status display for change-based selection, and the next state of one bit in the APB specification change. This organizes existing descriptions, fixed versions, sources, and measurement results; it does not add new execution records or full DV success.
 
-証跡はGit管理外の`artifacts/visual-review-20261103/`です。`inventory.json`と`decisions.json`に文書の構成と選定理由を保存しています。`prepare_previews.py`は変更前後の非Mermaidコードフェンスを照合し、全13資料の掲載コマンド・Python・C++・差分が未変更であることを確認します。仕様変更の表は、PENDING・event・clearの全8状態を両版の更新式へ照合しました。RTLシミュレーションを新しく実行した結果とは区別します。
+The evidence is stored in `artifacts/visual-review-20261103/`, outside Git version control. `inventory.json` and `decisions.json` store the document structure and selection reasons. `prepare_previews.py` compares non-Mermaid code fences before and after the change and confirms that the published commands, Python, C++, and diffs in all 13 documents are unchanged. The specification change table cross-checked all 8 states (PENDING, event, clear) against the update expressions of both versions. This is distinct from the results of newly executed RTL simulations.
 
-追加した図表は、固定版Mermaidとローカルブラウザーを使い、幅1200・760ピクセルで描画しました。日本語の改行と、矢印が他の箱を横切る配置を修正し、26枚の描画で文字・ラベル・表の折返しと、はみ出しがないことを確認しました。RTL・ランナー・チェッカー・登録表・実行用の仕様データは変更していません。
+The added figures were rendered at 1200 and 760 pixels wide using fixed-version Mermaid and a local browser. Japanese line breaks and arrow placements crossing other boxes were corrected, and it was confirmed that the 26 drawings have no text, label, or table wrapping or overflow. We did not change the RTL, runners, checkers, registry, or executable specification data.
 
-文書236件・787表・216図・259用語・127 FAQの457判定、ツール130テストが合格しました。変更影響選択は文書のみ・0回路ジョブです。今回、既存108ジョブのRTLや上流のDV環境を新しく実行した結果とは扱いません。最終追記後の文書・ツール入力は`docs-publish/`・`tools-publish/`で再確認します。
+The 457 documentation checks passed across 236 documents, 787 tables, 216 diagrams, 259 terms, and 127 FAQs. The tools also passed 130 tests. Change impact selection applies to documents only, with 0 circuit jobs. This work did not rerun the RTL in the 108 existing jobs or the upstream DV environments. Documents and tool inputs after the final addition are reconfirmed with `docs-publish/` and `tools-publish/`.
 
 <a id="svg-review-20261103"></a>
-## 時刻・座標・回路を読むSVG図を追加（2026-11-03）
+## SVG diagrams for reading timing, coordinates, and circuits (2026-11-03)
 
-起点は`b11de645f7e056099f492429bd3b62f35c116a64`です。既存236文書の構成と関係する本文・ソースを確認し、固定した位置関係が理解を助ける6題材へSVGを追加しました。図は[一覧と編集方針](docs/figures/README.md)にまとめ、10資料へ埋め込み、ルートREADMEにも入口を追加しています。手順や一般的な構成は既存Mermaid・表を維持し、AXIの具体的な返却順の図だけは、ID別の配置を持つSVGへ置き換えました。
+Start with `b11de645f7e056099f492429bd3b62f35c116a64`. Reviewed the structure and related body text and source of the existing 236 documents, and added SVGs to 6 topics where fixed positional relationships aid understanding. Figures are consolidated into [List and editing policy](docs/figures/README.md), embedded in 10 documents, and an entry point has been added to the root README. The procedure and general configuration retain existing Mermaid diagrams and tables; only the specific AXI return-order diagram has been replaced with an SVG that has ID-based placement.
 
-対象は、ready/validの保持波形、3×3窓の座標と画像端のゼロ埋め、観測時刻と通知順、Grayポインターの飛び越し観測、AXIのID別順序、SPICEのRC回路と制御の戻り道です。画像処理は同じSVGを窓生成・Sobel・手法解説へ、時刻の図はUVM例と設計解説へ、RC図はSPICE例と手法解説へ共有しました。数値・波形・順序は説明用の例で、保存した実測波形として扱いません。
+The figures cover ready/valid stability, coordinates in the 3×3 window and zero padding at image edges, observation time and notification order, skipped Gray pointer values at the observer, AXI ordering by ID, and the RC circuit and control feedback path in SPICE. Image processing shares the same SVG for window generation, Sobel, and method explanations; the time diagram is shared with UVM examples and design explanations; the RC diagram is shared with SPICE examples and method explanations. The numbers, waveforms, and ordering are illustrative. They are not recordings of measured waveforms.
 
-SVG自体を編集可能な原本とし、`viewBox`・`title`・`desc`・代替テキストを持たせました。外部フォント・画像・スクリプトへ依存せず、色に加えて文字・線種・番号で意味を示しています。回路図の実線は`plant.cir.in`の接続、破線は理想ADC／DACを含むC++接続部の値の受渡しです。
+The SVG itself serves as an editable original and includes `viewBox`, `title`, `desc`, and alternative text. It does not depend on external fonts, images, or scripts; meaning is indicated by color, characters, line styles, and numbers. Solid lines in the circuit diagram represent connections in `plant.cir.in`; dashed lines represent value transfer for C++ connection parts including ideal ADC/DAC.
 
-証跡はGit管理外の`artifacts/svg-review-20261103/`です。`document-review.json`に文書の構成と選定を、`svg-audit.json`に6 SVGのXML・識別子・代替説明・参照資源の確認、SVGと参照ソースのハッシュを保存しました。描いたready／valid波形と受理エッジ、保持、18個の窓要素と角の5個のゼロ、Grayの1／2 bit差、通知時刻と順序、AXIの候補選択を照合しています。非Mermaidの既存コードフェンスが未変更であることも確認します。
+The evidence is stored in `artifacts/svg-review-20261103/`, outside Git version control. `document-review.json` contains document structure and selection; `svg-audit.json` contains verification of XML, identifiers, alternative descriptions, and reference resources for the 6 SVGs, and saves hashes of the SVGs and reference sources. We checked the drawn ready/valid waveforms, handshake edges, and held values, the 18 window elements and five zeros at the corner, the one- and two-bit differences in Gray codes, notification times and order, and AXI candidate selection. Also confirms that non-Mermaid existing code fences remain unchanged.
 
-ローカルのブラウザーで、SVG単体と本文への埋め込みを幅1200・760ピクセルで描画しました。単体12枚・本文20枚で、図中の文字、枠外へのはみ出し、文字の重なり、画像の読込み、本文の折返しを確認し、Gray図の矢印が見出しを横切る配置を修正しました。SVGは説明図の検査であり、RTLや上流DVの新規実行・物理CDCの保証・アナログ実機評価へ数えません。RTL・ランナー・チェッカー・登録表・実行用の仕様データは変更していません。
+Rendered the standalone SVG and its embedding in the body at 1200x760 pixels in a local browser. Checked 12 standalone images and 20 body images for text, overflow outside frames, text overlaps, image loading, and body wrapping, and corrected the placement of arrows in the Gray diagram that crossed headings. The SVG checks cover explanatory diagrams. They do not count as fresh RTL or upstream DV runs, physical CDC assurance, or analog hardware evaluation. We did not change the RTL, runners, checkers, registry, or executable specification data.
 
-文書237件・788表・215 Mermaid図・259用語・127 FAQの457判定と、ツール130テストが合格しました。SVG6件は別にXMLと図の内容・描画を照合しています。変更影響選択は文書のみ・0回路ジョブです。最終追記後の文書・ツール入力は`docs-publish/`・`tools-publish/`で再確認します。
+All 457 checks covering 237 documents, 788 tables, 215 Mermaid diagrams, 259 glossary terms, and 127 FAQ questions passed. All 130 tool tests passed as well. The 6 SVGs are separately cross-checked against XML for diagram content and rendering. Change impact selection applies to documents only, with 0 circuit jobs. Documents and tool inputs after the final addition are reconfirmed with `docs-publish/` and `tools-publish/`.
 
 <a id="kirimasim-examples-20261103"></a>
-## kirimasimでローカル80例を実測（2026-11-03〜04）
+## Measured 80 local examples with kirimasim (2026-11-03 to 04).
 
-起点は`aabb243ffcc5ae33b3bd06cc387a39840b5c3056`です。[実行記録と再実行手順](docs/case-study-kirimasim/README.md)、[構成別の機械可読記録](docs/case-study-kirimasim/results-20261103.json)、実行アダプター`tools/run_kirimasim_examples.py`とセルフテスト4件を新規作成しました。README、環境・統合実行・ツールの案内、修正した2例のREADMEから辿れます。既定のCIツール・登録表・合格条件は維持しています。
+Start with `aabb243ffcc5ae33b3bd06cc387a39840b5c3056`. Created new entries for [Execution records and re-execution procedures](docs/case-study-kirimasim/README.md), [Machine-readable records by configuration](docs/case-study-kirimasim/results-20261103.json), the execution adapter `tools/run_kirimasim_examples.py`, and four self-tests. Links are available from the README, the environment, integrated-execution, and tool guides, and the READMEs for the two corrected examples. The default CI tool, registration table, and pass conditions are maintained.
 
-2026-11-03に、kirimasimの公開`main`を`d73d8922dfa20e19ccb9411adbe42a6d258bb49d`と照合し、同じコミットを表示する手元のdev／Debugビルドで実行しました。バイナリーを証跡先へ複製してSHA-256を固定しました。releaseビルドの再構築や性能比較は行っていません。
+On 2026-11-03, cross-checked the public `main` of kirimasim against `d73d8922dfa20e19ccb9411adbe42a6d258bb49d` and executed it on a local dev/Debug build displaying the same commit. We copied the binary to the evidence directory and pinned its SHA-256. We did not rebuild the release configuration or compare performance.
 
-登録130行のうち、必要ツールがIcarusだけのシミュレーション80例・107構成を選び、既存のsmoke計画とseed 17を使用しました。最初の時間単位未指定の試行は46／107、既定時間単位を`--timescale=1ns/1ps`で補った試行は105／107で、AXI4と幅変換が失敗しました。AXI4ではファイル名を保持するpacked配列を`string`へ変更し、幅変換では同一エッジのカウンター更新と`ready`の観測の競合をノンブロッキング代入で修正しました。DUT、期待値、必要目標、変異と検出ラベルを緩和していません。
+Of 130 registered entries, the run selected the 80 simulation examples that required only Icarus. It ran their 107 configurations using the existing smoke plan and seed 17. Of the initial attempts with unspecified time units, 46/107 failed; 105/107 with the default time unit supplemented by `--timescale=1ns/1ps` failed due to AXI4 and width conversion. For AXI4, the packed array holding the filename was changed to `string`, and for width conversion, the conflict between counter updates at the same edge and observation of `ready` was fixed with non-blocking assignments. The DUT, expected values, required goals, mutations, and detection labels retained their original requirements.
 
-修正後の全80例・107構成のsmokeがkirimasim・Icarusの両方で合格しました。追加のFIFO・AXI4・幅変換のnightly計8構成も両方で合格しました。全smokeのkirimasimはlowering 936回・実シミュレーション2,314回で、実行時の終了コード0は1,509回、予定した失敗として既存ランナーが判定した終了コード1は805回です。未実装・クラッシュ・タイムアウトを変異検出へ数えない監査も合格しています。760ファイルの実行関連ソースとバイナリーの実行前後のハッシュを照合しました。AXI4・幅変換の既存セルフテスト6件・9件も合格しました。
+After the fix, smoke passed on both kirimasim and Icarus for all 80 examples and 107 configurations. The additional nightly configurations for FIFO, AXI4, and width conversion (8 total) also passed in both. For all smoke tests in kirimasim, there were 936 lowering operations and 2,314 actual simulations; exit code 0 occurred 1,509 times, and exit code 1, judged as expected failures by the existing runner, occurred 805 times. The audit confirmed that unsupported features, crashes, and timeouts were not counted as mutation detections. We compared the pre-run and post-run hashes of 760 execution-related source files and binaries. The existing six self-tests and nine tests for AXI4 width conversion also passed.
 
-両smokeの入力・期待値・実行トレース等の`.txt`・`.hex`・`.mem`計3,609ファイルが同一で、2,314ログの`COVER`・`COUNT`・`RESULT`・`CHECK_FAIL`の内容と出現回数が一致しました。16ログは`COVER`の表示順のみが異なりました。追加nightlyも66ファイル・66ログを照合しました。全信号・全時刻の波形等価性の検査ではありません。
+The 3,609 files in total, including `.txt`, `.hex`, and `.mem` files for both smoke tests (inputs, expected values, execution traces, etc.), were identical, and the contents and occurrence counts of the `COVER`, `COUNT`, `RESULT`, and `CHECK_FAIL` entries in the 2,314 logs matched. For 16 logs, only the display order of the `COVER` entries differed. Cross-checked 66 files and 66 logs for the additional nightly runs. This is not an inspection of waveform equivalence for all signals at all times.
 
-代表SVA例と公式UVM 2020.3.2を使う例は、追加でloweringまで試しました。前者は同時アサーションの未実装、後者はUVMソースの解析エラーで終了コード2となり、実行成功とは扱いません。残る50登録行の全工程、全80例のnightly、ネイティブ機能／コードカバレッジ、全フォーマル例の再証明、C++／DPI、cocotb／VPI、SystemC、SPICE協調、上流DV環境は今回の実行範囲に含めません。
+For examples using representative SVA cases and the official UVM 2020.3.2, we additionally attempted lowering. The first run stopped because concurrent assertions were unimplemented. The second stopped on a UVM source parsing error. The exit code was 2, and neither run counts as successful execution. This run excluded the complete workflows for the remaining 50 registry rows, nightly for all 80 examples, native functional and code coverage, reproving all formal examples, C++/DPI, cocotb/VPI, SystemC, SPICE co-simulation, and upstream DV environments.
 
-証跡はGit管理外の`artifacts/kirimasim-20261103/`です。`full-smoke/`と`full-smoke-timescale/`に修正前の失敗、`final-smoke/`・`icarus-final/`に最終smoke、`selected-nightly/`・`icarus-nightly/`に追加nightlyを保存し、過去の出力を上書きしていません。実行手順のJSON、実コマンド・終了コードのイベント、入力・ログ・波形、元ランナーのJUnit・カバレッジとハッシュを保存しました。同じGit管理外のディレクトリーにある`publish_results.py`は最終証跡と現行ソースを照合して公開用JSON・結果表を作成します。
+The evidence is stored in `artifacts/kirimasim-20261103/`, outside Git version control. `full-smoke/` and `full-smoke-timescale/` contain the failures recorded before the fix. `final-smoke/` and `icarus-final/` contain the final smoke runs, and `selected-nightly/` and `icarus-nightly/` the additional nightly runs. Previously recorded outputs were preserved. Saved the execution procedure JSON, event logs of actual commands and exit codes, input/log/waveform data, and the original runner's JUnit, coverage, and hash results. `publish_results.py`, located in a directory outside Git management, cross-checks the final evidence with the current source to create a public JSON and results table.
 
-文書238件・794表・216 Mermaid図・259用語・127 FAQの459判定と、ツール134テストが合格しました。変更影響選択は保守的に全108ジョブを選びますが、その選択自体を未実行工程の合格とは扱いません。最終追記後の文書・ツール入力は`docs-publish/`・`tools-publish/`で再確認します。
+Passed 459 judgments across 238 documents, 794 tables, 216 Mermaid diagrams, 259 terms, and 127 FAQs, along with 134 tool tests. Change-impact selection conservatively selects all 108 jobs. Selecting a job does not count any unexecuted stage as passed. Documents and tool inputs after the final addition are reconfirmed with `docs-publish/` and `tools-publish/`.
 
 <a id="kirimasim-adapter-fixes-20261106"></a>
-## kirimasimアダプターの修正（2026-11-06）
+## Fix for the kirimasim adapter (2026-11-06)
 
-起点は`6e87b32f6513cc7fa1264bc3df435f39c6a2757f`です。コードレビューで見つかった`tools/run_kirimasim_examples.py`の問題を修正し、セルフテストを4件から7件へ増やしました。手順書どおりに`--command-timeout 60`を渡すと`--max-wall-time=60.0`となりkirimasimに拒否される問題、時間超過が実行イベントに残らない問題、中断時にジョブが残り最上位の`summary.json`が保存されない問題、ジョブに属さない異常終了が最上位の合否へ反映されない問題、シンボリックリンク経由の起動と空白を含むインタープリターパスで失敗する問題、`-g2012`の省略と重複ソースを受理する問題、実行ごとのバイナリーの二重ハッシュを修正しました。
+Start with `6e87b32f6513cc7fa1264bc3df435f39c6a2757f`. Fixed the issue in `tools/run_kirimasim_examples.py` found during code review and increased self-tests from 4 to 7. We fixed timeout handling: the documented `--command-timeout 60` had produced `--max-wall-time=60.0`, which kirimasim rejected, and timeout events were missing from the run log. Interruptions could leave jobs running without a top-level `summary.json`, and abnormal exits outside an individual job could fail to affect the overall verdict. We also fixed launches through symbolic links or interpreter paths containing spaces, rejected missing `-g2012` and duplicate sources, and removed duplicate per-run hashing of the binary.
 
-`--command-timeout`の値はkirimasimの上限として切り上げて使い、アダプターの監視は5秒、既存ランナー側の上限は10秒長くします。RTL、テストベンチ、期待値、登録表は変更していません。[実測記録のJSON](docs/case-study-kirimasim/results-20261103.json)は書き換えていないため、記録内のアダプターのハッシュは実測時の値です。
+Round up the value of `--command-timeout` for use as the kirimasim upper limit, set the adapter monitoring interval to 5 seconds, and set the existing runner-side upper limit to 10 seconds longer. The RTL, testbench, expected values, and registry were unchanged. Since [Measured record JSON](docs/case-study-kirimasim/results-20261103.json) was not rewritten, the adapter hash in the record is the value at the time of measurement.
 
-2026-11-03と同じkirimasimバイナリーで、修正後のアダプターにより`--command-timeout 60`を明示した全107構成のsmokeを並列4・Python 3.14で1回実行し、107／107 PASS、lowering 936回、実シミュレーション2,314回、終了コード0が2,445回・1が805回で、ソース変更なしを確認しました。Icarusとの出力照合と追加nightlyは再実行していません。この実行の証跡は一時ディレクトリーに置き、リポジトリーの証跡には含めていません。
+Using the same kirimasim binary as on 2026-11-03, we ran smoke once for all 107 configurations with the corrected adapter, explicit `--command-timeout 60`, four parallel workers, and Python 3.14. All 107 passed. We recorded 936 lowering runs, 2,314 actual simulations, 2,445 exits with code 0, and 805 with code 1. The sources were unchanged. The output comparison with Icarus and the additional nightly runs were not repeated. The evidence for this run is placed in a temporary directory and is not included in the repository's evidence.
 
-文書の459判定と、ツール137テストが合格しました。
+All 459 documentation checks and 137 tool tests passed.
 
 <a id="repository-review-20261107"></a>
-## リポジトリ全体のレビューと検証の穴の修正（2026-11-07）
+## Review and fix of verification holes across the entire repository (2026-11-07)
 
-起点は`6e87b32f6513cc7fa1264bc3df435f39c6a2757f`です。ツールとCI、プロセッサ・メモリ系の17例、画像・ネットワーク・高信頼・制御・車載などの13例、検証手法の16例、文書を分担してレビューしました。仕様や定義に反するRTLの不具合は見つかりませんでした。RTLの変更は、変異を`MUTATION`の裏に追加したものだけです。
+Start with `6e87b32f6513cc7fa1264bc3df435f39c6a2757f`. Reviewed the tools and CI, 17 cases in the processor memory system, 13 cases in image/network/high-reliability/control/automotive, 16 cases in verification methods, and documents, dividing the work. No RTL bugs violating specifications or definitions were found. The RTL changes are only those adding mutations behind `MUTATION`.
 
-見つかった問題の大半は、回帰は合格するのに、READMEが確かめると書いた動作をどの実行でも試していないというものです。RTLを壊しても合格することを確かめてから、壊すと失敗する刺激と検査を加えました。
+Most findings involved passing regressions in which no run exercised a behavior that the README claimed was checked. We first confirmed that faulty RTL could pass, then added stimulus and checks that fail when the same fault is introduced.
 
-| 範囲 | 主な問題 | 修正 |
+| Scope | Main issues | Fixes |
 | --- | --- | --- |
-| Affected CI | 取り消された、または失敗したpushの変更が次のpushの差分に入らず、RTLの変更を含むHEADが回路0件で成功し得た | pushの比較基準を同じブランチで最後に成功した実行にし、取消しをpull requestだけにした |
-| 統合ランナー | 構成行列の値を証跡と照合していなかった。計画のみの実行が`execution`・`audit`を合格と記録していた。`--child-timeout`などでプロセスが残った。macOSで`local-common`のセルフテストが必ず失敗した | `matrix_evidence`で照合し、計画のみでは判定を出さず、プロセス木全体を停止し、パスを解決して比較した。判定の負例を追加した |
-| RISC-Vの例 | 分岐予測器のREADMEの表で`static`と`dynamic`が入れ替わり、結論も逆だった。動的予測のカウンターを照合していなかった。トラップ例でMEIE・mip・MPIE・MRET直後の割り込みを試していなかった。トラップの記録が待ちの表を消費していた | 表と結論を実測値に直した。`dynamic`に`counters`を追加した。固定の命令列に各場面を加えた。待ちの表を実アクセスだけに揃えた |
-| TLB・PMP・再送・ストアバッファ・定時間比較 | TLBのヒット時の権限、PMPの`hi>lo`・予約ビット・ラップ、受取りと同時の受信、FENCEの待ちを試していなかった。処理中の`match`からの漏えいを証明で検出できなかった | 固定シナリオを追加し、`ap_match_quiet`・`ap_match_idle`を追加した |
-| FDIR・ネットワーク・SoC・E2E・ECU・モーション・FIR・Sobel | 書込みの抑止、不正フレーム、途中のDMAエラー、レジスタ仕様、既定外の番地、優先順位、飽和の境界を試していなかった。NICの比較がDUT内部を基準にしていた。リセットの目標が起動時に達成されていた | 刺激と比較を追加し、受信フレームとRAMを基準に照合し、動作中のリセットだけを数えるようにした |
-| UVM・フォーマルの手法例 | 順不同応答の例は、応答順が1通りだけで4つの欠陥を通していた。複数クロックの例は通知順序が一度も入れ替わらなかった。分割証明の仮定と保証は別々の式で、配線の証明もproducerの結果を使っていなかった | 投入順の変更と排出中の要求を加えた。誘導シナリオで入れ替わりを起こした。仮定と保証を同じ文から作り、producer→connection→consumerの順に受け渡すようにした。結合実装の証明は独立した検算と明記した |
-| MCY・失敗解析・AIレビュー | 無変更の候補が等価候補に数えられていた。分類が証跡でなく注入の設定を見ていた。修正後のSVAの検出力を確かめていなかった | 無変更の候補を対照に分離し、到達と比較件数から分類し、比較器を止めるケースを追加した |
-| 文書 | 現在形の古い件数、失敗するコマンド、文書間の矛盾があった | 現在の値へ直し、過去の値は時点を明記した。`tools/tests`が`artifacts/`の存在を前提にしていた問題も直した |
+| Affected CI | After a canceled or failed push workflow, the next push could omit those changes from its diff. A revision containing RTL changes could therefore pass without testing any circuits. | Set the push comparison baseline to the last successful run on the same branch, and restricted rollbacks to pull requests only |
+| Unified runner | Configuration matrix values were not cross-checked against evidence. A plan-only run had incorrectly marked `execution` and `audit` as passed. Processes were left behind by `--child-timeout`, etc. The `local-common` self-test always failed on macOS | Cross-checked with `matrix_evidence`, did not issue a verdict based on the plan alone, halted the entire process tree, resolved the paths, and performed the comparison. Added negative verdicts. |
+| RISC-V example. | In the branch predictor README table, `static` and `dynamic` were swapped, and the conclusion was also reversed. Did not cross-check the dynamic prediction counters. Did not test interrupts in the trap example for MEIE, mip, MPIE, and immediately after MRET. The trap recording consumed the wait table. | Corrected the table and conclusion to measured values. Added `counters` to `dynamic`. Added each scenario to the fixed instruction sequence. Aligned the wait table to only actual accesses. |
+| TLB, PMP, retransmission, store buffer, fixed-time comparison | Did not test TLB hit permissions, PMP `hi>lo`, reserved bits, wrap, simultaneous reception and receipt, or FENCE waits. Could not prove detection of leaks from `match` during processing. | Added fixed scenarios, added `ap_match_quiet` and `ap_match_idle`. |
+| FDIR, network, SoC, E2E, ECU, motion, FIR, Sobel | Write suppression, invalid frames, in-flight DMA errors, register specifications, out-of-range addresses, priority, and saturation boundaries were not tested. The NIC comparison was based on the DUT internals. The reset goal was achieved at startup. | Added stimulus and comparisons, cross-checked received frames and RAM as references, and counted only resets during operation. |
+| Examples of UVM and formal methods. | The unordered response example had only one response order and passed four defects. The multi-clock example never had its notification order swapped. The assumptions and guarantees of the divided proof were separate expressions, and the wiring proof did not use the producer's results. | Added reordering of injection and requests being drained. Swapped in the induction scenario. We derived each assumption and guarantee from the same statement and passed it from producer through connection to consumer. Specified that proofs of the binding implementation are independent checks. |
+| MCY, failure analysis, and AI review. | Unchanged candidates were counted as equivalent candidates. Classification looked at injection settings rather than evidence. Did not verify the detection capability of the corrected SVA. | We separated unchanged candidates as controls, classified results using reachability and comparison counts, and added a case that disables the comparator |
+| Documentation | There were outdated counts in the present tense, failing commands, and inconsistencies across documents. | We updated the current figures and dated the historical figures. Also fixed the issue where `tools/tests` assumed the existence of `artifacts/`. |
 
-件数は次のとおり変わりました。共通シミュレーションは58例・124構成のまま、JUnitはsmoke 875件／nightly 1123件です。証明専用例は23構成・182タスクです。独立ランナーのJUnitは、smoke／nightlyの順に、画像SoC 40／44件、ネットワークIP 30／34件、NIC SoC 48／52件、FDIR 56／60件、モーションI/O 28／32件、閉ループ制御 48／52件、小規模ECU 30／34件です。統合計画は130登録項目・108ルートジョブのままです。
+The counts have changed as follows. The common simulation remains at 58 examples and 124 configurations; JUnit has 875 smoke tests and 1123 nightly tests. Proof-only examples consist of 23 configurations and 182 tasks. For the independent runner's JUnit, in the order of smoke/nightly: Image SoC 40/44 tests, Network IP 30/34 tests, NIC SoC 48/52 tests, FDIR 56/60 tests, Motion I/O 28/32 tests, Closed-loop control 48/52 tests, Small ECU 30/34 tests. The integration plan remains at 130 registration items and 108 root jobs.
 
-実行環境はmacOS arm64、Icarus Verilog 14.0開発版、Verilator 5.052で、固定版のUVM・OSS CAD Suite・SystemC・ngspice・OpenSTAを使いました。全例のsmokeとnightlyはどちらも108／108で合格し、全セルフテストは130グループ・1,179件がskipなしで合格しました。kirimasimでは全107構成のsmokeが107／107 PASSで、lowering 936回、実シミュレーション2,367回、終了コード0が2,495回・1が808回です。文書検査は459判定で合格しました。最初の全例smokeは、パッチ追加前のngspiceを誤って指定したため`local-spice-cosim`が固定版の照合で失敗しました。インストール先を直してやり直した結果が上記です。
+The execution environment is macOS arm64, Icarus Verilog 14.0 development version, and Verilator 5.052, using fixed versions of UVM, OSS CAD Suite, SystemC, ngspice, and OpenSTA. All smoke and nightly tests passed at 108/108, and all self-tests passed with 130 groups and 1,179 items without any skips. In kirimasim, all 107 configurations passed smoke tests at 107/107, with 936 lowering operations, 2,367 actual simulation runs, 2,495 exits with code 0, and 808 exits with code 1. All 459 documentation checks passed. The initial all-example smoke test failed the fixed-version cross-check for `local-spice-cosim` because ngspice was incorrectly specified before patch addition. The results above are from retrying after correcting the installation destination.
 
-次の点は未解決、または未確認です。
+The following questions remain unresolved or unverified.
 
-- GitHub Actions上での比較基準のステップは、実行していません。偽の`gh`と実際のGitの履歴でステップ自体を実行し、同じ照会をGitHub APIへ読取りで実行して確かめました。Linuxでの実行も、この記録の時点ではCIに任せています。
-- TLBのフェンスの誤り5種類は、固定シナリオを通過します。ランダムでは検出しますが、両形式でアドレスを無視する誤りはseed 18だけでは検出しません。PMPの`lower_locked`がTORモードを無視する誤りも固定シナリオを通過し、ランダムで検出します。
-- 複数クロックの例で、`dst_valid`から`src_seen[1]`を外す誤りと、受信側のチャネル解除を直結する誤りは検出しません。この例の端子から観測できないと考えていますが、等価性は証明していません。
-- `VCI_COMMAND_HOLD`はドライバー側の検査で、DUTの保持は応答側の検査だけが確かめます。文書を直しただけで、検査は追加していません。
-- NICでDROPのIRQを許可する`IRQ_MASK`のビット3と、画像SoCの`done`・`error`とW1Cの同一エッジの競合は試していません。
-- `run_selftests.py`はSIGTERMを受けると実行中のunittestを1プロセス残します。判定には影響しません。OSSスナップショット比較の負例も追加していません。
+- We did not run the comparison-baseline step on GitHub Actions. The step itself was executed with a fake `gh` and the actual Git history, and verified by reading the same query via the GitHub API. Execution on Linux is also left to CI at this point in the record.
+- The five TLB fence errors pass through a fixed scenario. Random tests detect these faults overall. Seed 18 alone does not detect the fault that ignores the address in both formats. The PMP `lower_locked` error that ignores TOR mode also passes through a fixed scenario and is detected in random tests.
+- The multiclock example misses two faults: removing `src_seen[1]` from `dst_valid` and directly connecting the receive-side channel release. I believe these cannot be observed from the ports of this example, but I have not proven equivalence.
+- `VCI_COMMAND_HOLD` is a driver-side check, and only response-side checks verify DUT hold. Only the document was fixed; no checks were added.
+- We did not test the conflict between bit 3 of `IRQ_MASK` that enables the NIC DROP IRQ and the same-edge W1C conflict of `done` and `error` in the image SoC.
+- `run_selftests.py` leaves one process of the running unit test when it receives SIGTERM. It does not affect the determination. We did not add negative cases for OSS snapshot comparison.
 
-このうち、Actionsの比較基準を除く項目には、その後の[検証の穴の解消](#verification-gaps-20261107)で対応しました。
+Among these, we addressed the items excluding the Actions comparison criteria in the subsequent [Resolution of verification gaps](#verification-gaps-20261107).
 
 <a id="wsl-linux-check-20261107"></a>
-## WSL2のLinuxで全例を再確認（2026-11-07）
+## Re-verify all cases on WSL2 Linux (2026-11-07)
 
-検証したコミットは`b18e36b65f664a98755bb5653e8b994fcadac5c0`です。[ハンドオフ](docs/handoff-wsl-linux.md)を上から実行し、開発ツールの入っていないUbuntu 24.04から全ツールを構築しました。全検査が初回で合格し、再実行はしていません。RTL、テストベンチ、計画、時間上限は変更していません。
+The verified commit is `b18e36b65f664a98755bb5653e8b994fcadac5c0`. Executed [Handoff](docs/handoff-wsl-linux.md) from top to bottom, building all tools from Ubuntu 24.04 without development tools installed. Every check passed on its first run. No rerun was needed. The RTL, testbench, plan, and time limit were unchanged.
 
-| 項目 | 値 |
+| Item | Value |
 | --- | --- |
-| WSL | 3.0.3.0、WSL2、カーネル6.18.54.1 |
-| OS | Ubuntu 24.04.1 LTS、x86-64 |
-| CPU・メモリー | 32論理CPU、110GiB、スワップ32GiB |
-| コンパイラーなど | GCC 13.3.0、CMake 3.28.3、Ninja 1.11.1 |
-| Python・Node.js | Python 3.13.18（uv）、Node.js 24.22.2 |
-| 構築したツール | Verilator 5.052、Icarus Verilog 14.0開発版、OpenSTA 3.1.0、SystemC 2.3.4、ngspice 47、固定版のOSS CAD Suite・UVM |
-| kirimasim | `d73d8922dfa20e19ccb9411adbe42a6d258bb49d`、GCC 13.3.0で構築 |
-| 並列数 | ツールの構築と全例の実行は2。kirimasimの構築だけはプリセットの既定 |
+| WSL | 3.0.3.0, WSL2, kernel 6.18.54.1 |
+| OS | Ubuntu 24.04.1 LTS, x86-64 |
+| CPU, memory | 32 logical CPUs, 110 GiB, 32 GiB swap |
+| Compilers, etc. | GCC 13.3.0, CMake 3.28.3, Ninja 1.11.1 |
+| Python, Node.js | Python 3.13.18 (uv), Node.js 24.22.2 |
+| Built tools | Verilator 5.052, Icarus Verilog 14.0 development version, OpenSTA 3.1.0, SystemC 2.3.4, ngspice 47, fixed OSS CAD Suite, UVM |
+| kirimasim | `d73d8922dfa20e19ccb9411adbe42a6d258bb49d`, built with GCC 13.3.0 |
+| Parallelism | Tool build and execution of all examples: 2 Only the kirimasim build is the preset default |
 
-ハンドオフの第6節の出力は次のとおりです。
+The output of Section 6 of the handoff is as follows:
 
 ```text
 docs success True complete True 460 / 460
@@ -1874,1102 +1886,1101 @@ selftests groups 130 tests 1179
 kirimasim success True 107 / 107 {'success': True, 'lowering': 936, 'simulations': 2367, 'abnormal': 0} {'1': 808, '0': 2495}
 ```
 
-件数はハンドオフに載せたmacOSの結果とすべて一致しました。セルフテストのskipは0件です。`regression_report.py`の監査はsmoke、nightlyとも108／108で合格し、kirimasimのソース変更はなく、実行後の作業ツリーも変更なしでした。実行後の`setup_oss_cad.py --check`も合格しました。
+The count of all items matched the macOS results included in the handoff. The number of skipped self-tests is zero. The `regression_report.py` audit passed all 108 jobs for both smoke and nightly. The kirimasim sources and the working tree were unchanged after execution. The post-execution `setup_oss_cad.py --check` also passed.
 
-macOSと違ったのは、ハンドオフが予告したパス、`libngspice.so`、Linux x64用のOSS CAD Suiteのハッシュと、時間とディスク使用量です。
+The differences from macOS were the path announced by the handoff, `libngspice.so`, the Hash of the OSS CAD Suite for Linux x64, and the time and disk usage.
 
-| 段階 | 時間 | ディスク |
+| Stage | Time | Disk |
 | --- | --- | --- |
-| ネイティブツールの構築 | 約10分 | 2.9GB |
-| OSS CAD Suiteの準備 | 約1分 | 3.2GB |
-| ngspiceの構築 | 約2分 | 213MB |
-| full環境の準備 | 約30秒 | 348MB |
-| 文書検査 | 2秒 | 604KB |
-| セルフテスト | 約2分 | 888KB |
-| 全例smoke | 約18分 | 12GB |
-| 全例nightly | 約21分 | 15GB |
-| kirimasimの構築 | 約3分 | 8.9GB |
-| kirimasimのsmoke | 約12分 | 915MB |
+| Building native tools | About 10 minutes | 2.9GB |
+| Preparing the OSS CAD Suite | About 1 minute | 3.2GB |
+| Building ngspice | About 2 minutes | 213MB |
+| Preparing the full environment | Approximately 30 seconds | 348MB |
+| Documentation checks | 2 seconds | 604KB |
+| Self-tests | About 2 minutes | 888KB |
+| All examples smoke | About 18 minutes | 12GB |
+| Nightly full regression | About 21 minutes | 15GB |
+| Building kirimasim | About 3 minutes | 8.9GB |
+| kirimasim smoke test | About 12 minutes | 915MB |
 
-終了時のディスク使用量は、OSを含めて47GBでした。smokeとnightlyの出力は、macOSの実測の4.8GB、7.8GBより多くなりました。増えた原因は調べていません。
+Disk usage at completion was 47 GB, including the OS. The smoke and nightly outputs increased compared to the 4.8 GB and 7.8 GB actual measurements on macOS. The cause of the increase has not been investigated.
 
-CIは次のとおりで、どちらのコミットもハンドオフの予想と同じ比較基準でした。ただし、どちらも直前のpushが合格していた場合です。失敗または取り消されたpushを挟む場合は、GitHub Actions上で試していません。
+The CI was as follows, and both commits used the same comparison criteria as expected for the handoff. However, this applies only when the immediately preceding push passed. Cases involving a failed or canceled push in between have not been tested on GitHub Actions.
 
-| コミット | Quality | Affected | 比較基準 | 選択 |
+| Commit | Quality | Affected | Comparison criteria | Selection |
 | --- | --- | --- | --- | --- |
-| `05e957f` | 合格（`42285207933`） | 合格（`42285207844`） | `6e87b32` | `full planned 108 executed 108` |
-| `b18e36b` | 合格（`42286800826`） | 合格（`42286800859`） | `05e957f` | `docs-only planned 0 executed 0` |
+| `05e957f` | Pass (`42285207933`) | Pass (`42285207844`) | `6e87b32` | `full planned 108 executed 108` |
+| `b18e36b` | Pass (`42286800826`) | Pass (`42286800859`) | `05e957f` | `docs-only planned 0 executed 0` |
 
-ハンドオフの手順から変えた点は次のとおりです。
+The changes made from the handoff procedure are as follows.
 
-- 新しいdistroは作らず、同じマシンにあった未使用の`Ubuntu-24.04`を使いました。開始時の使用量は1.3GBで、GCCもCMakeも入っていませんでした。既定のdistroは開発に使っていて、GCC 15、CMake 4.2、別版のVerilator、`VERILATOR_ROOT`が入っていたので使いませんでした。
-- `/etc/wsl.conf`は既存の`[boot]`を残して`[interop]`を追記し、`wsl --shutdown`の代わりに`wsl --terminate`でこのdistroだけを再起動しました。同じVMで別のビルドが動いていたためです。
-- rootの作業は`sudo`ではなく`wsl.exe -u root`で行いました。コマンドは別のdistroから`wsl.exe --exec`で渡し、長い実行はtmuxの中で行いました。各コマンドの引数は変えていません。
+- Used an unused `Ubuntu-24.04` already present on the same machine instead of creating a new distro. Initial disk usage was 1.3 GB. Neither GCC nor CMake was installed. We used a separate distribution because the default development installation contained GCC 15, CMake 4.2, a different Verilator version, and a `VERILATOR_ROOT` setting.
+- Appended `[interop]` to `/etc/wsl.conf` while leaving the existing `[boot]` section intact, and restarted only this distro using `wsl --terminate` instead of `wsl --shutdown`. This was because another build was running on the same VM.
+- Root operations were performed using `wsl.exe -u root` instead of `sudo`. Commands were passed from another distro using `wsl.exe --exec`, and long-running commands were executed within tmux. Arguments for each command were not changed.
 
-失敗した試行は1回で、検査の失敗ではありません。`nvm install 24`を出力を絞るために`tail`へパイプでつないだところ、サブシェルでPATHの変更が失われ、次の`node`が見つかりませんでした。実行する側の誤りで、手順書のとおりならば起きません。`nvm.sh`を読み直して続けました。
+One attempt failed. The failure did not come from a check. When `nvm install 24` was piped to `tail` to narrow the output, the PATH change was lost in the subshell, and `node` was not found. This was an error on the execution side and would not occur if the procedure were followed. `nvm.sh` was re-read and execution continued.
 
-実行結果に合わせ、ハンドオフは次の箇所を直しました。
+To align with the execution results, the handoff corrected the following items.
 
-- 冒頭の「WSLではまだ実行していません」という記述。
-- 第1節の`wsl.conf`の書き方、再起動の方法、既に同じ名前のdistroがある場合の扱い。
-- 第1節のディスクの目安。30GBでは足りないので50GBへ上げ、内訳をWSLの実測へ替えました。
-- 第4節と第5節の時間の目安。
+- The introductory statement, “We have not yet run this on WSL.”
+- The writing style of `wsl.conf` in Section 1, the restart method, and the handling when a distro with the same name already exists.
+- The disk space estimate in Section 1. Increased to 50 GB because 30 GB is insufficient, and replaced the breakdown with WSL actual measurements.
+- Time estimates for Sections 4 and 5.
 
-直した文書とこの節を含めて、文書検査を別のクローンで再実行し、460判定がすべて合格しました。回路とツールは変更していないので、全例は再実行していません。
+We reran the documentation checks in a separate clone, including the corrected documents and this section. All 460 checks passed. With no changes to the circuits or tools, we did not rerun all examples.
 
-次は確かめていません。kirimasimのnightly、Icarusとkirimasimの出力の照合、Arm版のWindows、他のCPU数やメモリー量です。OSのパッケージの更新（`apt-get upgrade`）はしていないので、Ubuntuの版は24.04.1のままです。証跡はGit管理外で、実行したマシンの`artifacts/wsl-check/`に残っています。
+Not yet verified. kirimasim nightly, cross-checking of Icarus and kirimasim outputs, Arm version of Windows, and other CPU counts and memory sizes. We did not upgrade OS packages with `apt-get upgrade`, so Ubuntu remained at 24.04.1. The evidence is outside Git management and remains on the machine's `artifacts/wsl-check/`.
 
 <a id="kirimasim-latest-ci-20261107"></a>
-## kirimasimの最新版をGitHub Actionsで実行（2026-11-07）
+## Run the latest version of kirimasim on GitHub Actions (2026-11-07)
 
-[Kirimasim latest](.github/workflows/kirimasim.yml)を追加しました。kirimasimの`main`の最新コミットをビルドし、[Icarus向け80例・107構成](docs/case-study-kirimasim/README.md)のsmokeを毎日、例と実行ツールを変えたpushのときに、または手動で実行します。他のツールは固定のままです。[手順と失敗の切り分け](tools/CI.md#kirimasimの最新版)はCIの説明にあります。[`d73d8922dfa2`の実測記録](docs/case-study-kirimasim/README.md)は書き換えていません。
+Added [Kirimasim latest](.github/workflows/kirimasim.yml). Build the latest commit of kirimasim `main`, and run smoke tests for [80 examples and 107 configurations for Icarus](docs/case-study-kirimasim/README.md) daily, when pushing with different examples and execution tools, or manually. Other tools remain fixed. [Triage of procedures and failures](tools/CI.md#latest-kirimasim) is described in the CI documentation. [Measured record of `d73d8922dfa2`](docs/case-study-kirimasim/README.md) has not been rewritten.
 
-macOS arm64で、追加時点の最新コミット`416cca52d085`（`d73d8922dfa2`から72コミット後）を`dev`プリセットでビルドし、全107構成のsmokeを実行しました。107／107 PASSで、lowering 936回、実シミュレーション2,367回、終了コード0が2,495回・1が808回、異常終了0回です。`d73d8922dfa2`での結果と同じ値です。
+On macOS arm64, build the latest commit `416cca52d085` (72 commits after `d73d8922dfa2`) with the `dev` preset, and run smoke tests for all 107 configurations. 107/107 PASS, with 936 lowerings, 2,367 actual simulations, 2,495 exit codes of 0, 808 exit codes of 1, and 0 abnormal terminations. This value matches the result at `d73d8922dfa2`.
 
-`tools/tests`に3件追加しました。実行するコミットを最新の`main`か手動の指定から1つだけ決めることと、完全なハッシュ以外を拒否すること、バイナリーが別のコミットを報告したら検証へ進まないことを確かめます。全セルフテストは1,182件になりました。[WSLの確認](#wsl-linux-check-20261107)の1,179件は、この追加の前の件数です。
+Added 3 items to `tools/tests`. The checks select exactly one commit from the latest `main` or an explicit override, reject incomplete hashes, and stop before verification if the binary reports a different commit. The total number of self-tests has become 1,182. The 1,179 items in [WSL verification](#wsl-linux-check-20261107) are the count before this addition.
 
-pushの後、GitHub Actionsでの結果は次のとおりです。すべて`0dd92f8`の実行です。
+After the push, the results in GitHub Actions are as follows. All are executions of `0dd92f8`.
 
-| ワークフロー | 起動 | 結果 |
+| Workflow | Startup | Result |
 | --- | --- | --- |
-| Kirimasim latest（`42308647137`） | push | `main`の先頭の`b279f56275cd`をGCC 13.3.0でビルドし、107／107 PASS。ビルド約8分、smoke約20分 |
-| Kirimasim latest（`42312231158`） | 手動で同じコミットを指定 | ビルドを省き、キャッシュから戻したバイナリーで107／107 PASS。ハッシュは前の実行と同じ`4cc6be8f2459`。smoke約21分 |
-| Quality（`42308647177`） | push | 合格 |
-| Affected（`42308647082`） | push | 比較基準は`f1b1977`。`full planned 108 executed 108`で合格 |
-| Nightly（`42310539185`） | 定期 | 文書460判定、全セルフテスト130グループ・1,182件・skipなし、全例108／108、保存結果の監査108／108で合格 |
+| Kirimasim latest (`42308647137`) | push | Build the `main` head `b279f56275cd` with GCC 13.3.0, 107/107 PASS. Build approximately 8 minutes, smoke approximately 20 minutes |
+| Kirimasim latest (`42312231158`) | Manually specify the same commit | Skip the build, and 107/107 PASS with the binary restored from cache. The hash is the same `4cc6be8f2459` as the previous execution. Smoke approximately 21 minutes |
+| Quality (`42308647177`) | push | Pass |
+| Affected (`42308647082`) | push | The comparison baseline is `f1b1977`. Passed with `full planned 108 executed 108` |
+| Nightly (`42310539185`) | Periodic | All checks passed: 460 documentation checks, 1,182 self-tests in 130 groups with none skipped, 108/108 example runs, and 108/108 archived-result audits |
 
-Kirimasim latestの2回は、どちらもlowering 936回、実シミュレーション2,367回、終了コード0が2,495回・1が808回、異常終了0回で、macOSの2版と同じ値です。キャッシュしたバイナリーは133MBです。Nightlyは、レビューの修正を含むコミットでの最初の実行です。
+The two runs of Kirimasim latest both had 936 lowering operations, 2,367 actual simulations, 2,495 exits with code 0 and 808 with code 1, and 0 abnormal terminations, matching the values for the two macOS versions. The cached binary is 133 MB. Nightly is the first run on a commit that includes review fixes.
 
-定期起動は予定より遅れます。Nightlyの予定はUTC 18:23ですが、2026-11-01から11-06までの6回は、予定の約3時間50分から6時間40分後に作成されました（UTC 22:08から翌01:02）。原因は調べていません。
+Periodic starts are delayed relative to schedule. Nightly is scheduled for 18:23 UTC. The six runs from 2026-11-01 through 11-06 were created about 3 hours 50 minutes to 6 hours 40 minutes after the scheduled time, between 22:08 UTC and 01:02 UTC the next day. The cause has not been investigated.
 
-次の点は未確認です。
+The following items remain unverified.
 
-- Kirimasim latestの定期起動は、まだ一度も動いていません。（追記：その後の定期起動は、2026-11-11までの4回とも合格しました。`42421603869`・`42531904707`・`42739526680`・`42927683689`です。）
-- kirimasimの変更による失敗はまだ起きていないので、[切り分けの手順](tools/CI.md#kirimasimの最新版)は実際の失敗で試していません。
-- kirimasimへのコミットそのものでは起動しません。次の定期実行までは、最新のコミットを試していない期間があります。
+- The periodic startup of the latest Kirimasim has not run even once. (Update: All four subsequent scheduled runs through 2026-11-11 passed. `42421603869`, `42531904707`, `42739526680`, and `42927683689`. )
+- Since failures due to changes in kirimasim have not yet occurred, [Triage procedure](tools/CI.md#latest-kirimasim) has not been tested with actual failures.
+- A commit in the kirimasim repository itself does not trigger this workflow. There is a period before the next periodic execution during which the latest commit has not been tested.
 
-[リポジトリのレビュー](#repository-review-20261107)で未確認としたActionsの比較基準のステップは、確認できました。`05e957f`のAffectedでは比較基準が`6e87b32`になり、全例108／108のsmokeが合格しました。文書だけの`b18e36b`では比較基準が`05e957f`になり、回路は0件でした。
+We verified the Actions comparison-baseline step previously listed as unverified in [Repository review](#repository-review-20261107). In `05e957f`'s Affected, the comparison criteria became `6e87b32`, and all 108/108 smoke tests passed. For the documentation-only commit `b18e36b`, the comparison baseline was `05e957f` and no circuits were selected.
 
 <a id="kirimasim-results-page-20261107"></a>
-## kirimasimの実行結果のページ（2026-11-07）
+## kirimasim execution results page (2026-11-07)
 
-READMEから辿れる[実行結果のページ](docs/case-study-kirimasim/results.md)を追加しました。版と環境ごとの表と、`b279f56275cd`の例ごとの表があります。例ごとの表は[`kirimasim_results.py`](tools/kirimasim_results.py)が[記録のJSON](docs/case-study-kirimasim/results-20261107.json)から作り、ページの内容と一致することをテストで確かめます。同じツールが、Kirimasim latestの各実行のSummaryにも同じ形式の表を出します。不合格または未完了の実行は、PASSと表示しません。
+Added [Execution results page](docs/case-study-kirimasim/results.md) accessible from the README. There is a table by version and environment, and a table by `b279f56275cd` example. [`kirimasim_results.py`](tools/kirimasim_results.py) generates the per-example tables from [Record JSON](docs/case-study-kirimasim/results-20261107.json). Tests check that the generated tables match the page. The same tool writes a table in this format to the Summary of every Kirimasim latest run. We do not display PASS for a failed or incomplete run.
 
-これまでの記録では、終了コードの数え方が2種類混ざっていました。2026-11-03の1,509回・805回はシミュレーションだけの数で、その後の2,495回・808回はlowering 936回を含む全起動の数です。シミュレーションだけなら1,559回・808回です。`416cca52d085`と`b279f56275cd`はイベントの証跡で、2026-11-03の記録も同じ証跡で確かめました。アダプターの`summary.json`へ`simulation_returncodes`を追加し、ページはこの数にそろえました。[WSLの確認](#wsl-linux-check-20261107)と[Actionsの結果](#kirimasim-latest-ci-20261107)の節の数は、当時の記録のまま残しています。
+Previous records mixed two methods for counting exit codes. The counts of 1,509 and 805 on 2026-11-03 cover only simulations. The later counts of 2,495 and 808 cover all invocations, including 936 lowering runs. If only simulations are counted, the numbers are 1,559 and 808. `416cca52d085` and `b279f56275cd` identify the event evidence. We checked the 2026-11-03 record against that evidence as well. Added `simulation_returncodes` to the adapter's `summary.json`, and the page now has this count. The section counts in [WSL verification](#wsl-linux-check-20261107) and [Results of Actions](#kirimasim-latest-ci-20261107) retain the values recorded at the time.
 
-`tools/tests`に6件追加し、全セルフテストは130グループ・1,188件になりました。macOSで全件合格し、文書検査も461判定で合格しました。回路、テストベンチ、計画は変更していません。
+Added 6 items to `tools/tests`, bringing the total self-tests to 130 groups and 1,188 items. All cases passed on macOS, as did all 461 documentation checks. The circuit, testbench, and plan were unchanged.
 
-次の点は未確認です。
+The following items remain unverified.
 
-- Summaryの新しい表は、Actionsでまだ出していません。pushした後の実行で分かります。（追記：その後の実行では、Summaryに表が出ています。`42358356916`で確かめました。）
-- ページの表は自動では更新しません。自動で更新するには、ワークフローに書き込み権限を与えるか、GitHub Pagesを有効にする必要があるので、今回は入れていません。今の状態はバッジと実行の一覧で確認します。
+- The new table in Summary has not yet been generated by Actions. This can be verified by the execution after the push. (Addendum: In subsequent executions, the table appears in Summary.) Verified with `42358356916`. )
+- The table on the page is not updated automatically. Automatic updates would require granting write access to the workflow or enabling GitHub Pages. That change was outside this update. The current state is confirmed via badges and the execution list.
 
 <a id="testbench-race-fix-20261107"></a>
-## DMAのテストベンチの競合を修正（2026-11-07）
+## Fixed race conditions in the DMA testbench (2026-11-07)
 
-[kirimasim向けの修正](docs/case-study-kirimasim/README.md#4-実行で見つかった問題と修正)を見直す中で、幅変換と同じ競合が残っているのを見つけました。`examples/local-dma/tb/dma_tb.sv`の`cycles`と、`examples/local-descriptor-dma/tb/descriptor_tb.sv`の`tick_count`、`fetches`をノンブロッキング代入へ変えました。`fetches`を読むカバレッジの条件は、更新前の値を読むように`fetches>1`から`fetches>0`へ変えました。意味は同じです。RTL、期待値、目標、変異は変更していません。
+While reviewing [Fixes for kirimasim](docs/case-study-kirimasim/README.md#4-issues-found-during-execution-and-their-fixes), I found that race conditions identical to those in width conversion remain. Changed `cycles` in `examples/local-dma/tb/dma_tb.sv`, and `tick_count` and `fetches` in `examples/local-descriptor-dma/tb/descriptor_tb.sv` to non-blocking assignments. Changed the coverage condition for reading `fetches` from `fetches>1` to `fetches>0` to read the value before update. The meaning is the same. The RTL, expected values, targets, and mutations were unchanged.
 
-見つけ方は、全131個のテストベンチの正規表現の検索です。修正前の`width_tb.sv`を検出できることを確かめました。検索で見つかった形が本当に結果に影響するかは、一時コピーでDUTやRAMのクロックを連続代入の5段で遅らせて確かめました。`416cca52d085`での結果は次のとおりです。
+The method of finding them is a regular expression search across all 131 testbenches. Confirmed that the pre-fix `width_tb.sv` can be detected. To check whether the pattern found by the search actually affected the results, we delayed the DUT and RAM clocks through five stages of continuous assignments in a temporary copy. The result in `416cca52d085` is as follows.
 
-| テストベンチ | 実行順を変えない | 実行順を変える |
+| Testbench | Do not change the execution order. | Change the execution order. |
 | --- | --- | --- |
-| 修正前の`width_tb.sv`（対照） | 不合格（`WIDTH_SUBDATA`） | 不合格（`WIDTH_SUBDATA`） |
-| 修正前の`dma_tb.sv` | 合格 | 不合格（`DMA_PROTOCOL`、`DMA_TIMEOUT`） |
-| 修正前の`descriptor_tb.sv` | 合格 | 不合格（`SG_TIMEOUT`、`SG_COPY_ADDRESS`） |
-| `tick_count`だけ直した`descriptor_tb.sv`、nightly | 合格 | 不合格（`SG_FETCH`、`SG_TIMEOUT`） |
-| 修正後の`dma_tb.sv`、`descriptor_tb.sv`、smokeとnightly | 合格 | 合格（16通り） |
+| Pre-fix `width_tb.sv` (control) | Failed (`WIDTH_SUBDATA`) | Failed (`WIDTH_SUBDATA`) |
+| `dma_tb.sv` before the fix | Pass | Failed (`DMA_PROTOCOL`, `DMA_TIMEOUT`) |
+| `descriptor_tb.sv` before the fix | Pass | Failed (`SG_TIMEOUT`, `SG_COPY_ADDRESS`) |
+| Nightly run of `descriptor_tb.sv` with only `tick_count` fixed | Pass | Failed (`SG_FETCH`, `SG_TIMEOUT`) |
+| Post-fix `dma_tb.sv`, `descriptor_tb.sv`, smoke and nightly | Pass | Passed (16 cases) |
 
-`fetches`の競合はsmokeでは現れません。2番目以降のディスクリプターでabortする行が、smokeには0行、nightlyには15行あるためです。
+Conflicts in `fetches` do not appear in smoke. This is because there are 0 lines aborting with the second and subsequent descriptors in smoke, and 15 lines in nightly.
 
-修正後の確認は次のとおりです。
+The fix verification is as follows.
 
-- Icarusのsmokeを修正の前後で比べ、`local-dma`と`local-descriptor-dma`の生成ファイル各12個と、検査の出力282行・178行が同じでした。今の実行順での結果を変えていません。
-- 80例・107構成のsmokeは、Icarusと`416cca52d085`の両方で107／107 PASSです。lowering 936回、シミュレーション2,367回、シミュレーションの終了コードは0が1,559回、1が808回です。生成ファイル4,030個が同一で、ログ2,367個の検査の出力の内容と回数が一致しました。17個は`COVER`の順序だけが違います。
-- 修正した2例のnightlyは、両方のシミュレータで合格しました。4種類の変異は、両構成で予定のラベルで検出されています。
-- 依存する5つの集約ジョブ（`local-lint`を含む）は、固定版のツールでsmokeとnightlyに合格しました。
+- In Icarus smoke runs before and after the fix, the 12 files generated by each of `local-dma` and `local-descriptor-dma` matched exactly, as did their 282 and 178 lines of check output, respectively. The results with the current execution order have not changed.
+- Smoke for 80 cases and 107 configurations passed 107/107 on both Icarus and `416cca52d085`. Lowering was performed 936 times, simulation 2,367 times, with simulation exit code 0 occurring 1,559 times and 1 occurring 808 times. The 4,030 generated files were identical, and the content and count of the test outputs for the 2,367 logs matched. In 17 files, only the order of `COVER` entries differed.
+- Nightly passed on both simulators for both corrected examples. The 4 types of mutations were detected with the expected labels in both configurations.
+- The five dependent aggregate jobs, including `local-lint`, passed smoke and nightly with the pinned tools.
 
-次の点は未確認です。
+The following items remain unverified.
 
-- 商用を含む他のシミュレータでは試していません。Icarusは実行順を変える実験でも合格しましたが、遅らせても実行順が変わっていない可能性があり、安全の根拠にはなりません。
-- 正規表現の検索は全数を保証しません。修正後の検出は0件です。
+- Not tested with other simulators, including commercial ones. Icarus also passed an experiment intended to vary execution order. The delay may have left that order unchanged, so the experiment does not establish race freedom.
+- Regular expression search does not guarantee all instances. Post-fix detection count is zero.
 
 <a id="kirimasim-uvm-check-20261107"></a>
-## KirimasimのUVM解析確認（2026-11-07）
+## Kirimasim UVM analysis confirmation (2026-11-07)
 
-[Kirimasim latest](tools/CI.md#kirimasimの最新版)に、kirimasimがUVMを処理できるかの確認を追加しました。[`kirimasim_uvm_check.py`](tools/kirimasim_uvm_check.py)が、固定版のUVM 2020.3.2の解析と`local-uvm`のloweringを試し、結果をSummaryの先頭に出します。結果は通過、未対応、クラッシュ、時間切れ、未実行に分けます。107構成の合否には影響しません。[kirimasimがUVMに対応したら](docs/case-study-kirimasim/README.md#kirimasimがuvmに対応したら)UVM例を実行するための目印です。
+Added to [Kirimasim latest](tools/CI.md#latest-kirimasim) a check to confirm whether Kirimasim can process UVM. [`kirimasim_uvm_check.py`](tools/kirimasim_uvm_check.py) attempts parsing of the fixed UVM 2020.3.2 and lowering of `local-uvm`, and outputs the results at the beginning of the Summary. Results are classified as passed, unsupported, crashed, timed out, or not run. Does not affect pass/fail for the 107 configurations. This is a marker for running the [When kirimasim supports UVM](docs/case-study-kirimasim/README.md#when-kirimasim-supports-uvm) UVM example.
 
-`tools/tests`に7件追加し、全セルフテストは130グループ・1,195件です。
+Added 7 items to `tools/tests`, making the total self-tests 130 groups and 1,195 items.
 
-`main`の先頭の`60c26d7c8113`をmacOSでビルドして試すと、どちらも未対応でした。終了コード2で、`expected subroutine port declaration`が20件、最初は`src/base/uvm_globals.svh:139`です（[#110](https://github.com/kurochan001/kirimasim/issues/110)）。エラーの上限で止まるので、後ろに別の問題があるかは分かりません。
+We built `60c26d7c8113` from the tip of `main` on macOS and tried both features. Neither was supported. Exit code 2, with 20 instances of `expected subroutine port declaration`; the first is `src/base/uvm_globals.svh:139` ([#110](https://github.com/kurochan001/kirimasim/issues/110)). Stops at the error limit, so it is unknown whether other issues exist afterward.
 
-kirimasimはこの上限で止まるときに`--error-limit=`を案内しますが、そのオプションは受け付けません。[#112](https://github.com/kurochan001/kirimasim/issues/112)として報告しました。
+kirimasim guides with `--error-limit=` when stopping at this limit, but does not accept that option. Reported as [#112](https://github.com/kurochan001/kirimasim/issues/112).
 
-pushした後の最初の実行（[`42330580132`](https://github.com/kurochan001/lsi-verification-method/actions/runs/42330580132)、`bfa9e79`）は、予想と違う結果でした。`main`の先頭の`4bb954f2b205`をGCC 13.3.0でビルドすると、UVMライブラリの解析は通過し、`local-uvm`のloweringは`examples/local-uvm/tb/uvm_apb_pkg.sv:69`で止まりました。107構成のsmokeも107／107 PASSです。`60c26d7c8113`からの3コミットは、記録とテスト生成器の変更だけです。
+The first execution after push ([`42330580132`](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/42330580132), `bfa9e79`) produced unexpected results. Building the leading `4bb954f2b205` of `main` with GCC 13.3.0 passed UVM library parsing, but `local-uvm` lowering stopped at `examples/local-uvm/tb/uvm_apb_pkg.sv:69`. Smoke test for 107 configurations also passed 107/107. The three commits since `60c26d7c8113` changed only the records and the test generator.
 
-同じ`4bb954f2b205`をmacOSのAppleClangでビルドすると解析で止まり、#110の最小例も再現しました。UVMは同じアーカイブのソースで、macOS側の188ファイルのハッシュも一致します。したがって、確かめた範囲では#110はmacOSのビルドだけの問題で、「今はUVMの解析で止まる」という最初の記述はLinuxについて誤りでした。[#110にコメント](https://github.com/kurochan001/kirimasim/issues/110#issuecomment-6701653360)で報告しました。
+Building the same `4bb954f2b205` with AppleClang on macOS stopped during analysis and also reproduced the minimal example from #110. UVM uses the same archive source, and the hashes of the 188 files on the macOS side also match. Within the scope tested, issue #110 affected only the macOS build. The initial statement that execution stopped during UVM parsing was incorrect for Linux. Reported in [Comment on #110](https://github.com/kurochan001/kirimasim/issues/110#issuecomment-6701653360).
 
-`uvm_apb_pkg.sv:69`は、このリポジトリのテストベンチの問題です。`bus2reg`の引数名`item`が、UVMの`bus_item`と違います。上書きする仮想メソッドは引数名も同じにする必要があるという規定（IEEE 1800の8.20）は、規格の本文ではなく、引用している二次資料で確かめました。kirimasimのバグではないのでIssueは発行していません。
+`uvm_apb_pkg.sv:69` is an issue with the testbench of this repository. The argument name `item` in `bus2reg` differs from the UVM `bus_item`. We checked the rule that overriding virtual methods must preserve argument names (IEEE 1800 clause 8.20) against the cited secondary source. We did not verify it against the text of the standard. No issue was filed because this is not a bug in kirimasim.
 
-この行の引数名を`bus_item`へ直しました。変更はこの引数の宣言と、それを読む1か所だけです。Verilatorの`local-uvm`はsmokeの13判定、nightlyの17判定に合格しました。影響を受ける13ジョブ（UVMの各例と`local-lint`を含む）も、固定版のツールでsmokeとnightlyに合格し、保存結果の監査も合格しました。他のUVM例の244個のメソッドを正規表現で調べ、同じ不一致は見つかりませんでした。全数の保証ではありません。
+The argument name on this line was corrected to `bus_item`. The changes are limited to the declaration of this argument and the one location that reads it. Under Verilator, `local-uvm` passed all 13 smoke checks and all 17 nightly checks. The 13 affected jobs (including each UVM example and `local-lint`) also passed smoke and nightly with the fixed tool, and passed the saved results audit. We checked 244 methods in the other UVM examples with a regular expression and found no further instances of this mismatch. This is not a guarantee of all.
 
-直した後の最初の実行（[`42344642005`](https://github.com/kurochan001/lsi-verification-method/actions/runs/42344642005)、`e7ea9f5`）で、`main`の先頭の`97d5b0001e7c`をGCC 13.3.0でビルドすると、loweringは`uvm_apb_pkg.sv:69`を越え、UVMの`src/base/uvm_policy.svh:51`で止まりました。`local uvm_object m_extensions[uvm_object_wrapper];`が`unsupported: type 'uvm_object$[uvm_object_wrapper]' (not implemented yet)`になります。終了コードは2、エラーは1件です。107構成のsmokeは107／107 PASSです。
+In the first run after fixing ([`42344642005`](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/42344642005), `e7ea9f5`), building the head of `main` with `97d5b0001e7c` using GCC 13.3.0 caused lowering to exceed `uvm_apb_pkg.sv:69` and stopped at UVM's `src/base/uvm_policy.svh:51`. `local uvm_object m_extensions[uvm_object_wrapper];` becomes `unsupported: type 'uvm_object$[uvm_object_wrapper]' (not implemented yet)`. The exit code is 2, with 1 error. Smoke for 107 configurations is 107/107 PASS.
 
-kirimasimの`docs/P1_SUPPORT.ja.md`にも、連想配列は未対応と書かれています。このMacの`4bb954f2b205`のビルドで最小例を試すと、キーが`int`でもクラスでも同じ`not implemented yet`の診断になりました。未実装の機能を明示している診断で、バグではないのでIssueは発行していません。UVMのソースを正規表現で検索すると、連想配列の宣言は約80か所あります。全数の保証ではありません。エラーは1件しか報告されないので、連想配列の先に別の問題があるかは分かりません。
+The kirimasim `docs/P1_SUPPORT.ja.md` also states that associative arrays are not supported. When running the minimal example with a build of `4bb954f2b205` on this Mac, the diagnosis was `not implemented yet` regardless of whether the key was `int` or a class. The diagnosis explicitly indicates an unimplemented feature, so it is not a bug and no Issue has been filed. Searching the UVM source with regular expressions reveals approximately 80 declarations of associative arrays. This is not a guarantee of all. Since only one error is reported, it is unclear whether there are other issues beyond the associative array.
 
-次の点は未確認です。
+The following items remain unverified.
 
-- #110の最小例そのものはLinuxで実行していません。GCCのmacOSとClangのLinuxも試していないので、原因がコンパイラーか標準ライブラリーかは分かりません。
-- 通過してもメールなどの通知はありません。
+- The minimal example for issue #110 itself was not run on Linux. Neither GCC on macOS nor Clang on Linux has been tested, so it is unclear whether the cause is the compiler or the standard library.
+- Even if it passes, there is no notification such as an email.
 
 <a id="verification-gaps-20261107"></a>
-## 検証の穴の解消（2026-11-07）
+## Resolution of verification gaps (2026-11-07)
 
-[リポジトリのレビュー](#repository-review-20261107)で残した項目と、kirimasimの作業で残した項目に対応しました。RTLの動作は変えていません。RTLへの変更は変異の追加だけです。
+Mapped the items left in [Repository review](#repository-review-20261107) and the items left in kirimasim's work. RTL behavior has not been changed. The only RTL changes were the added mutations.
 
-| 項目 | 変更 | 確かめたこと |
+| Item | Changes | Things verified |
 | --- | --- | --- |
-| TLBのフェンス | 固定シナリオに、各形式で対象だけが消えることと、ヒットで置換位置が進まないことを追加 | 固定シナリオを通過していた誤り11種類を含む16種類が、2構成とも`TLB_FLOW`になる。代表の10種類をセルフテストに固定 |
-| PMPの`lower_locked` | ロックしたTORだけが直前のアドレスを固定することを、固定シナリオに追加 | 通過していた誤り5種類を検出する。セルフテストに固定 |
-| 複数クロック：受信側の解除 | クロック条件2（src周期4ns、dst周期30ns）、`ap_receiver_release`、変異6を追加 | 変異6は条件2で`MC_CHANNEL`になり、条件0・1では通過する |
-| 複数クロック：`src_seen`のゲート | [形式証明](examples/local-uvm-multiclock/formal/mailbox_formal.sv)とセルフテスト3件を追加 | 任意のクロック比、位相、リセット順で、k-帰納法により`present`なら`src_seen[1]`。coverで受理と完了に到達し、鎖を壊すと失敗する |
-| VCIの保持 | DUTとドライバーの変異を各1種類追加 | `VCI_RESPONSE_HOLD`と`VCI_COMMAND_HOLD`が各幅で実際に失敗する |
-| NICの`IRQ_MASK`ビット3 | シナリオ`drop-irq`、目標`drop/irq`、変異5を追加 | DROPだけを許可してハンドラーが動く。ビット3を無視する変異は`NET_SOC_COMPLETION`になる |
-| 画像SoCのW1C同一エッジ | [ブロック単体のテストベンチ](examples/local-image-soc/tb/dma_status_tb.sv)とセルフテスト2件を追加 | doneとerrorがW1Cに負けない。W1Cが勝つ誤りは`DMA_STATUS_LOST`になる |
-| 実行順の競合 | [`check_tb_races.py`](tools/check_tb_races.py)とテスト5件を追加 | 114個のテストベンチで0件。2026-11-07に直した形を検出する |
-| `run_selftests.py` | SIGTERMで実行中のグループを止める | 旧版ではunittestのプロセスが残り、新版では残らない |
-| OSSスナップショット | 比較の負例を追加 | リリース、アーカイブ、ツリー、ファイル数のどれを変えても失敗する |
-| UVM確認の案内 | `local-uvm`のloweringが通ったときだけ案内を出す | 解析だけの通過では案内が出ない |
-| kirimasimのnightly | 全80例を実行 | `97d5b0001e7c`で107／107、シミュレーション2,719回、異常終了0回 |
+| TLB fence | Added directed scenarios to check that each invalidation form removes only its target and that a hit leaves the replacement position unchanged | 16 types, including 11 errors that had passed the fixed scenario, become `TLB_FLOW` for both configurations. Fix the 10 representative types in the self-test |
+| PMP `lower_locked` | Add to the fixed scenario that only the locked TOR fixes the previous address | Detect the 5 errors that had passed Fix in the self-test |
+| Multi-clock: Release on the receiving side | Added clock condition 2 (4 ns source period and 30 ns destination period), `ap_receiver_release`, and mutation 6 | Mutation 6 becomes `MC_CHANNEL` under condition 2, and passes under conditions 0 and 1 |
+| Multi-clock: `src_seen` gate | Add [Formal verification](examples/local-uvm-multiclock/formal/mailbox_formal.sv) and three self-tests | For any clock ratio, phase, and reset order, k-induction proves `present` implies `src_seen[1]`. Cover reaches acceptance and completion; breaking the chain causes failure |
+| VCI hold | Add one mutation each for the DUT and driver | `VCI_RESPONSE_HOLD` and `VCI_COMMAND_HOLD` actually fail at each width |
+| NIC `IRQ_MASK` bit 3 | Added scenario `drop-irq`, goal `drop/irq`, and mutation 5 | Allow only DROP and let the handler run. A mutation that ignores bit 3 becomes `NET_SOC_COMPLETION` |
+| Image SoC W1C same edge | Add [Block-level testbench](examples/local-image-soc/tb/dma_status_tb.sv) and 2 self-tests | done and error do not lose to W1C. The error where W1C wins becomes `DMA_STATUS_LOST` |
+| Race conditions in execution order | Add [`check_tb_races.py`](tools/check_tb_races.py) and 5 tests | Zero out of 114 testbenches. Detect the fix applied on 2026-11-07 |
+| `run_selftests.py` | Stop the running group with SIGTERM | In the old version, unittest processes remain; in the new version, they do not |
+| OSS snapshot | Add negative cases for comparison | Fails regardless of whether release, archive, tree, or file count is changed |
+| Guide for UVM verification | Issue guidance only when `local-uvm` lowering succeeds | Guidance is not issued for analysis-only passes |
+| kirimasim nightly | Execute all 80 cases | `97d5b0001e7c`: 107/107, 2,719 simulations, 0 abnormal terminations |
 
-作業中に次のことが分かりました。
+The following was discovered during work:
 
-- TLBとPMPでは、レビューの記録より多くの誤りが固定シナリオを通過していました。記録はTLBが5種類でしたが、ASIDの値0を全ASIDとみなす誤りなど、調べ直すと11種類でした。
-- 受信側の解除については、「端子から観測できない」という以前の見込みは誤りでした。クロック条件0・1で現れないだけで、送信側が十分に速ければ端子に現れます。`src_seen`のゲートのほうは、形式証明のとおり端子に現れません。
-- クロック条件2を足すと、短いリセットが受信側の2エッジの間に収まり、固定版のVerilator 5.052で`ap_hold`が誤って失敗しました。5.053開発版では通過していて、単独の実行では後者を使っていたので、全例の実行で初めて見つかりました。エッジの間のリセットを覚える`reset_since_dst_edge`で対処し、両方の版で合格を確かめました。
-- `ap_receiver_release`は最初、変異2に先に反応して`MC_STALE`の確認を奪いました。解除後に受理した同じIDの要求だけを対象にしました。古い応答はスコアボードの担当のままです。
+- In the TLB and PMP, more errors passed fixed scenarios than the review records indicated. The record had listed five TLB mutation types. A recount found 11, including one that treats ASID 0 as matching every ASID.
+- Regarding the receiver-side deassertion, the previous expectation that it "cannot be observed from the pin" was incorrect. The effect was absent only in clock configurations 0 and 1. It appears at the pin when the transmitter is sufficiently fast. The `src_seen` gate does not appear at the pin, as confirmed by formal verification.
+- Adding clock condition 2 causes a short reset to fit between the two receiver edges, causing `ap_hold` to fail incorrectly in the fixed Verilator 5.052. It passed in the 5.053 development version, and since the latter was used in standalone execution, it was found only during full example execution. Addressed with `reset_since_dst_edge`, which remembers the reset between edges, and verified passing in both versions.
+- `ap_receiver_release` initially reacted to mutation 2 first, preempting the check for `MC_STALE`. Targeted only requests with the same ID accepted after deassertion. Stale responses remain the scoreboard's responsibility.
 
-macOS arm64で、全例のsmokeとnightlyが108／108、全セルフテストが130グループ・1,211件（skipなし）で合格しました。`tools/tests`は201件です。kirimasim `97d5b0001e7c`では、smokeが107／107（lowering 938回、シミュレーション2,371回、終了コード0／1が1,561回／810回）、nightlyが107／107（シミュレーション2,719回、1,903回／816回）で、異常終了は0回です。
+On macOS arm64, all smoke and nightly tests passed with 108/108, and all self-tests passed with 130 groups and 1,211 tests (no skips). `tools/tests` has 201 items. In kirimasim `97d5b0001e7c`, smoke passed 107/107 (lowering 938 times, simulation 2,371 times, exit codes 0/1 occurred 1,561/810 times), nightly passed 107/107 (simulation 2,719 times, 1,903/816 times), and abnormal terminations occurred 0 times.
 
-次の点は未確認です。
+The following items remain unverified.
 
-- Linuxでの実行。pushした後のActionsで分かります。形式証明と画像SoCのテストは全セルフテストに含まれるので、Nightlyで実行されます。（追記：最初の3回のNightlyは形式証明のテストで失敗しました。修正後に合格しています。[下の節](#nightly-formal-fix-20261110)を見てください。）
-- kirimasimのnightlyは、macOSのビルドでの実行だけです。Actionsでは実行していません。Icarusとの出力の照合もしていません。
-- 形式証明は論理モデルの上の証明です。物理的なメタスタビリティは含みません。
-- クロック条件2は1つの比率です。全比率の試験ではありません。`check_tb_races.py`はテキスト検索で、全数を保証しません。
+- Execution on Linux. This can be seen in Actions after pushing. Formal verification and image SoC tests are included in all self-tests and are executed in Nightly. (Addendum: The first three Nightly runs failed due to formal verification tests.) It passes after the fix. See [The section below](#nightly-formal-fix-20261110). )
+- kirimasim's nightly runs only on macOS builds. We did not run this on GitHub Actions. Output comparison with Icarus is also not performed.
+- Formal verification is a proof on the logical model. It does not include physical metastability.
+- Clock condition 2 is a single ratio. Not all ratio tests. `check_tb_races.py` uses text search and does not guarantee all numbers.
 
 <a id="nightly-formal-fix-20261110"></a>
 
-## Nightlyの複数クロック形式検証の修正（2026-11-10）
+## Fix for nightly multi-clock formal verification (2026-11-10)
 
-GitHub ActionsのNightly verification `42737039795`（および同じ失敗を含む`42418277397`）で、セルフテスト`local-uvm-multiclock`の形式証明3件が`task/model/design_prep.il`を読めずに失敗しました。
+In GitHub Actions nightly verification `42737039795` (and `42418277397`, which includes the same failure), three formal proofs for self-test `local-uvm-multiclock` failed because they could not read `task/model/design_prep.il`.
 
-原因は、テストが`yowasp-sby`を直接起動し、その内部がPATH上の`yosys`・`yosys-smtbmc`を探していたことです。ローカル環境にはシステムのYosysがあるため成功しましたが、CIのセルフテスト手順は`yowasp-yosys`などのラッパーだけをPATHへ置いており、無接頭辞の`yosys`がありませんでした。そのため`sby`の`prep`が完了せず、生成物がありませんでした。
+The cause was that the test launched `yowasp-sby` directly, and its internals searched for `yosys` and `yosys-smtbmc` on the PATH. The local run passed because Yosys was installed system-wide. The CI self-test put only wrappers such as `yowasp-yosys` on PATH and lacked the unprefixed `yosys`. Consequently, the `prep` stage of `sby` did not finish and produced no output artifacts.
 
-テストは`YOSYS`・`SMTBMC`・`WITNESS`を`yowasp-yosys`・`yowasp-yosys-smtbmc`・`yowasp-yosys-witness`へ明示的に向け、生成物がない場合はsbyの標準出力・標準エラーを失敗メッセージへ含めるようにしました。無接頭辞のYosysを含めないCI相当のPATHで`local-uvm-multiclock`の14テストが成功し、通常のPATHでも同じ14テストが成功しました。GitHub Actionsの再実行はまだ行っていません。
+The test explicitly directs `YOSYS`, `SMTBMC`, and `WITNESS` to `yowasp-yosys`, `yowasp-yosys-smtbmc`, and `yowasp-yosys-witness`, and includes sby's standard output and standard error in the failure message if there are no artifacts. All 14 `local-uvm-multiclock` tests passed with a CI-like PATH that excluded the unprefixed Yosys executable. The same 14 tests also passed with the normal PATH. We had not yet rerun GitHub Actions.
 
-（2026-11-11追記）修正を含む`db8e657`で、定期実行のNightly verification `42923645700`が合格しました。全セルフテストはスキップを不合格にするので、形式証明3件と画像SoCの同一エッジのテストは、Linuxで実際に実行されて通っています。nightlyの全例108と、その報告の検査も合格です。失敗していたNightlyは、`42418277397`・`42529177368`・`42737039795`の3回です。同じ日の定期実行のKirimasim latest `42927683689`（kirimasim `7de185f776a1`）も合格で、UVMの状態は変わらず、`local-uvm`のloweringは同じ連想配列で止まります。
+Update on 2026-11-11: scheduled Nightly verification run `42923645700` passed at `db8e657`, which includes the fix. Since all self-tests treat skips as failures, the three formal proofs and the tests for the same edge of the image SoC were actually executed and passed on Linux. Nightly passed for all 108 examples, as did the checks of the report. The Nightlies that failed were `42418277397`, `42529177368`, and `42737039795`, three times in total. The scheduled Kirimasim latest run `42927683689` on the same day also passed (kirimasim `7de185f776a1`). UVM status was unchanged: lowering `local-uvm` still stops at the same associative array.
 
 <a id="repository-review-20261111"></a>
 
-## リポジトリのレビューと修正（2026-11-11）
+## Repository review and corrections (2026-11-11)
 
-`c6a2831`を、ツールとCI、2026-11-07以降に変更した6例、文書の整合の3つに分けてレビューしました。指摘は1件ずつ再現するか、該当箇所を読んで確かめてから直しました。
+We reviewed `c6a2831` in three parts: tools and CI, the six examples changed since 2026-11-07, and documentation consistency. Before fixing each finding, we reproduced it or verified it by inspecting the relevant code.
 
-### 見つけて直した問題
+### Issues found and fixed
 
-| 問題 | 直し方 |
+| Issue | Fix |
 | --- | --- |
-| バスへ出したロードが応答を待っている間に割り込みを受け付けると、コアはそのロードを取り下げますが、[`cpu_ahb`](examples/local-image-soc/rtl/cpu_ahb.sv)は取り下げられたアクセスを最後まで実行し、その応答をハンドラーの最初のロードへ返していました。NIC SoCの`bytes128-wait/drop-irq`では、ハンドラーがSTATUSとしてDROP_COUNTの値を読み、それをW1Cへ書いていました | [コア](examples/local-riscv-iss/rtl/rv32i_core.sv)は、データメモリへ出したアクセスが終わるまで割り込みを待ちます。コアの変異17はこの待ちを省きます |
-| 上の誤りを、NIC SoCのファームウェアは通していました。ハンドラーが見た状態にDROPのビットが含まれることだけを要求していたためです | DROPだけであることを要求します。修正前のRTLでは`bytes128-wait/drop-irq`が失敗することを確かめました。NIC SoCの変異6（コアの変異17）を加え、待ちのある構成で`NET_SOC_COMPLETION`として検出します。JUnitは53／57件です |
-| NIC SoCの`ownership/w1c-keeps-buffer`は、バッファを所有していなくても数えていました | 所有中で、RX_DONEが立っているときだけ数えます |
-| [`check_tb_races.py`](tools/check_tb_races.py)は、`always @(posedge clk) if(...) begin … end`の形のブロックを最初の`;`までしか読んでいませんでした。この形は114ベンチに17ブロックあり、「0件」はその分だけ空でした | 文全体（if／else、ループ、case）を読みます。テストを1件加えました |
-| 直した検出器が、2つのテストベンチで7件を見つけました。[`memory_order_tb.sv`](examples/local-memory-order/memory_order_tb.sv)は、同じ端の2つのブロックの間で、`=`で書いた台帳をもう一方が読んでいました。[`core_tb.sv`](examples/local-riscv-iss/tb/core_tb.sv)は、停止の端の`running`を同じ端の別ブロックが読んでいました | 前者は、モデルをタスクにして台帳の更新の後に呼びます。後者は、`running`と`dmem_ready`をノンブロッキング代入にしました。検出は0件です |
-| 複数クロックの形式証明で、鎖を壊すテストは補助の不変条件で失敗していて、目標のアサーションが失敗しうることは示していませんでした | 補助をすべて満たしたまま目標だけを破る壊し方のテストを加え、失敗したアサーションが目標の行だけであることを確かめます |
-| [`run_selftests.py`](tools/run_selftests.py)はSIGINTを扱わず、Ctrl-Cでは実行中のグループが終わるまで待っていました | SIGTERMと同じように止めて130を返します。テストは両方の信号で実行します |
-| NightlyとAffectedの証跡に`preflight.json`が含まれていませんでした | アップロードの一覧に加えました |
-| 文書の件数と状態が古くなっていました。例の一覧のJUnit件数、複数クロックのクロック条件の数、セルフテストの合計、WSL引き継ぎ文書のkirimasimの版とCIの状態、実行結果のページの見出し、この文書の壊れたリンク1件と「まだ」のままの2項目です | 現在の値に直し、追記しました |
-| 取り込んだ`Makefile`（2026-11-13に除きました）に、取り込み元の作業環境の絶対パスが残っていました | 実行ファイル名だけにしました。この例のランナーは、この変数を使いません |
+| When the core accepts an interrupt while a load issued to the bus is waiting for a response, the core cancels that load, but [`cpu_ahb`](examples/local-image-soc/rtl/cpu_ahb.sv) continued executing the cancelled access to completion and returned its response to the handler's first load. In the NIC SoC `bytes128-wait/drop-irq`, the handler read the value of DROP_COUNT as STATUS and wrote it to W1C. | [Core](examples/local-riscv-iss/rtl/rv32i_core.sv) waits for interrupts until accesses issued to the data memory complete. Core mutation 17 omits this stall |
+| The NIC SoC firmware passed over the above error. This is because it only required that the state seen by the handler include the DROP bit. | It requires only DROP. We verified that `bytes128-wait/drop-irq` fails in the pre-fix RTL. We added NIC SoC mutation 6 (core mutation 17). The configuration with wait states detects it as `NET_SOC_COMPLETION`. JUnit has 53/57 items. |
+| The NIC SoC's `ownership/w1c-keeps-buffer` counted even without owning the buffer. | Count only when owned and RX_DONE is asserted |
+| [`check_tb_races.py`](tools/check_tb_races.py) previously read a block of the form `always @(posedge clk) if(...) begin … end` only as far as the first `;`. Across the 114 testbenches, 17 blocks had this form. A report of zero findings therefore did not cover those blocks in full | Read the entire statement (if/else, loop, case) Added one test |
+| The fixed detector found 7 cases across two testbenches In [`memory_order_tb.sv`](examples/local-memory-order/memory_order_tb.sv), two blocks ran on the same edge. One read the ledger that the other wrote with `=`. [`core_tb.sv`](examples/local-riscv-iss/tb/core_tb.sv) had another block at the same end reading the `running` at the stopped end | The former is a model task called after the ledger update. The latter uses non-blocking assignments for `running` and `dmem_ready`. There are zero detections. |
+| In the multiclock proof, the test that broke the synchronizer chain failed an auxiliary invariant. It had not demonstrated that the target assertion itself could fail. | Add a breaking test that satisfies all auxiliaries while breaking only the target, and verify that the failed assertion is only on the target line. |
+| [`run_selftests.py`](tools/run_selftests.py) does not handle SIGINT and waits for the running group to end on Ctrl-C. | Stops like SIGTERM and returns 130. The test runs with both signals. |
+| The evidence for Nightly and Affected did not include `preflight.json`. | Added to the upload list. |
+| The document count and status were outdated. The corrections cover JUnit counts in the examples index, the number of multiclock conditions, the self-test total, the kirimasim version and CI status in the WSL handoff, the results-page heading, one broken link in this document, and two items still described as pending | Corrected to the current values and added supplementary notes. |
+| The imported `Makefile` (removed on 2026-11-13) retained the absolute path of the source working environment. | Changed to only the executable file name. The runner for this example does not use this variable. |
 
-### 確認
+### Checks
 
-macOS arm64で実行しました。
+Executed on macOS arm64.
 
-- コアを共有する6例（`local-riscv-iss`・`local-riscv-traps`・`local-branch-predictor`・`local-load-store`・`local-image-soc`・`local-network-soc`）と`local-memory-order`は、smokeとnightlyで合格しました。
-- lintは、警告の内容が変わらないことを確かめて、変更した2ファイルのハッシュだけを基準へ反映しました。
-- 全セルフテストは130グループ・1,213件（skipなし）のうち、129グループが合格しました。`tools/tests`は202件です。不合格は`local-spice-cosim`の1件で、このマシンに残っているngspiceの準備物が動かないためです。変更を退避した状態でも同じ失敗になるので、今回の変更によるものではありませんが、このグループは手元では確かめていません。
-- 文書検査は461判定で合格し、`check_tb_races.py`は114ベンチで0件です。
+- The six examples sharing the core (`local-riscv-iss`, `local-riscv-traps`, `local-branch-predictor`, `local-load-store`, `local-image-soc`, `local-network-soc`) and `local-memory-order` passed in smoke and nightly.
+- Lint confirmed that the warning contents did not change, and reflected only the hashes of the two modified files into the baseline.
+- Of the 130 self-test groups (1,213 cases with no skips), 129 groups passed. `tools/tests` consists of 202 items. The single failure is in `local-spice-cosim`, because the ngspice preparatory items remaining on this machine do not run. The same failure occurs even when changes are reverted, so it is not due to the current changes, but this group has not been verified locally.
+- The 461 documentation checks passed, and `check_tb_races.py` found zero candidates in 114 testbenches.
 
-### 直していないことと、未確認のこと
+### Outstanding fixes and unverified behavior
 
-- Nightlyは、文書検査が失敗すると、後ろのセルフテストと全例を実行しません。ジョブは失敗になるので見逃しにはなりませんが、その夜の回路の結果は得られません。ワークフローの構成の変更になるので、今回は変えていません。（追記：2026-11-12に直しました。Nightlyの全セルフテストと全例、Qualityのtoolsのセルフテストは、環境の準備が成功していれば、前の検査が失敗しても実行します。どれかが失敗すればジョブは失敗です。構成はテストで確かめますが、実際に検査を失敗させたActionsの実行では確かめていません。）
-- 全例のsmokeとnightly、Linux、kirimasimでは実行していません。pushした後のActionsで分かります。
-- 取り下げたアクセスの問題は、割り込み線がストアの完了で変わる単体のコアの例では起きません。待ちの途中の割り込みを確かめているのは、NIC SoCの1シナリオと変異1件だけです。画像SoCには、この状況を狙うシナリオはありません。（追記：2026-11-12に画像SoCへ加えました。下の段落を見てください。）
-- `local-vci-soclib`は、レビューでは実行していません。変異4と5は読んで確かめただけです。
-- レビューは、`tools/verification_plan.py`などの一部のツール、2026-11-07より前から変わっていない例、`docs/method/`の大半を、通読していません。
+- A documentation failure caused the Nightly workflow to skip all subsequent self-tests and example runs. The job still reported a failure, but it produced no circuit results for that night. We left this unchanged because it would require modifying the workflow configuration. (Addendum: Fixed on 2026-11-12. All self-tests and all examples in Nightly, and self-tests in Quality/tools, run even if previous checks fail, provided environment preparation succeeds. If any of them fail, the job fails. Tests verify the workflow configuration. It has not been exercised by deliberately failing a check on GitHub Actions. )
+- We did not run smoke and nightly for all examples, run on Linux, or test with kirimasim. This can be seen in Actions after pushing.
+- The issue of withdrawn accesses does not occur in the single-core example where the interrupt line changes upon store completion. Only one NIC SoC scenario and one mutation check interrupts during a wait. The image SoC has no scenarios targeting this situation. (Added: 2026-11-12 to the image SoC. See the paragraph below. )
+- The review did not execute `local-vci-soclib`. Mutations 4 and 5 were only read and verified.
+- The review did not read through some tools such as `tools/verification_plan.py`, examples unchanged since 2026-11-07, and most of `docs/method/`.
 
-同じ2026-11-12に、数え方の違いで食い違って見えた2つの記述もそろえました。[例の一覧](examples/README.md)の「集約7本、全12フォーマル例」と、kirimasimの事例の「`formal` 13行、集約9行」は、どちらも正しい値です。登録表の種別では、`formal`が子タスク1行を、`aggregate`が共通lintの2行を含みます。例の一覧にこの対応を書きました。
+On the same date, 2026-11-12, I also reconciled two descriptions that appeared to conflict due to differences in counting methods. Both the "7 aggregated, 12 total formal examples" of [List of examples](examples/README.md) and the "`formal` 13 lines, 9 aggregated lines" of the kirimasim case are correct values. In the registration table types, `formal` includes one line for a child task, and `aggregate` includes two lines for common lint. I recorded this mapping in the list of examples.
 
-同じ2026-11-12に、画像SoCで「待ちの途中の割り込み」を確かめられるようにしました。まず、コアの変異17を画像SoCの変異5として通すと、既存のシナリオはどちらの構成でも検出できませんでした。取り下げた応答がハンドラーのロードへ届くかどうかが、割り込みの時刻に左右されるためです。そこで、[テストベンチ](examples/local-image-soc/tb/image_soc_tb.sv)が、CPUが一度出したアクセスを応答まで保持することを毎サイクル確認するようにしました（`SOC_CPU_HOLD`）。変異5は、どちらの構成でもこのラベルで検出します。待ちのループでAPBも読むシナリオ`irq-during-read`と、観測目標`irq/waits-for-access`も加えました。この目標は、通常の実行で両方の構成が達成します。要求カタログは37目標、JUnitは44／48件、セルフテストは13件で、全セルフテストは1,214件です。macOS arm64で、この例のsmokeとnightly、lint、`tools/tests`の202件、文書検査が合格しました。NIC SoCのテストベンチには、同じ保持のチェックは入れていません。
+On the same date, 2026-11-12, I enabled verification of "interrupts during wait" in the image SoC. We first carried core mutation 17 into the image-processing SoC as mutation 5. The existing scenarios missed it in both configurations. This is because whether a withdrawn response reaches the handler's load depends on the interrupt timing. [Testbench](examples/local-image-soc/tb/image_soc_tb.sv) now checks every cycle that once the CPU issues an access, it holds the access until the response (`SOC_CPU_HOLD`). Mutation 5 is detected with this label in both configurations. Added a scenario `irq-during-read` where APB is also read in the wait loop, and the observation target `irq/waits-for-access`. Both configurations achieve this goal during normal execution. The request catalog has 37 goals, JUnit has 44/48 items, self-tests have 13 items, and total self-tests have 1,214 items. On macOS arm64, the smoke and nightly tests for this example, lint, 202 items of `tools/tests`, and document inspection passed. The NIC SoC testbench does not include the same hold check.
 
-続けて、NIC SoCの[テストベンチ](examples/local-network-soc/tb/network_soc_tb.sv)にも同じ保持のチェックを入れました（`NET_SOC_CPU_HOLD`）。変異6は、これまで待ちのある構成だけで、ファームウェアの確認を通して`NET_SOC_COMPLETION`として検出していました。今は両方の構成で、取り下げそのものを`NET_SOC_CPU_HOLD`として検出します。その結果、ファームウェアの「ハンドラーが見た状態はDROPだけ」という確認を単独で働かせる変異はなくなりました。この確認が修正前のRTLで失敗することは、2026-11-11に確かめたとおりです。観測目標`irq/waits-for-access`も加え、両方の構成の`drop-irq`が達成します。要求カタログは22目標、JUnitは54／58件です。macOS arm64で、この例のsmokeとnightly、セルフテスト、`check_tb_races.py`、`tools/tests`の202件、文書検査が合格しました。Linux、kirimasim、全例では実行していません。
+Subsequently, the same hold check was added to the NIC SoC [Testbench](examples/local-network-soc/tb/network_soc_tb.sv) (`NET_SOC_CPU_HOLD`). Previously, only the configuration with wait states detected mutation 6. A firmware check reported it as `NET_SOC_COMPLETION`. Now, in both configurations, the withdrawal itself is detected as `NET_SOC_CPU_HOLD`. As a result, there are no longer mutations that independently exercise the firmware check that "the state seen by the handler is only DROP." As confirmed on 2026-11-11, this check fails on the pre-fix RTL. With the addition of the observation target `irq/waits-for-access`, `drop-irq` is achieved in both configurations. The requirement catalog has 22 targets; JUnit has 54 out of 58 items. On macOS arm64, this example passed smoke, nightly, its self-tests, `check_tb_races.py`, all 202 tests in `tools/tests`, and the documentation checks. We did not run on Linux or kirimasim or run the full set of examples.
 
 <a id="wider-review-20261112"></a>
 
-## 残りの範囲のレビューと修正（2026-11-12）
+## Review and corrections for the remaining scope (2026-11-12)
 
-[前日のレビュー](#repository-review-20261111)で読んでいなかった範囲を、7つの領域に分けてレビューしました。バスとプロトコル、メモリ・DMA・CDC、CPUとシステム、形式と静的解析、UVM・カバレッジ・ホストモデル、共通ランナーと手法の例、文書です。指摘は、誤りを入れたRTLで再現するか、該当箇所を読んで確かめてから直しました。
+We divided the material not examined in [Previous day's review](#repository-review-20261111) into seven areas and reviewed them. The groups cover buses and protocols, memory/DMA/CDC, CPUs and systems, formal and static analysis, UVM/coverage/host models, the common runner and method examples, and documentation. I verified each comment by reproducing it with an RTL containing the error or by reading the relevant section, then made the corrections.
 
-DUTの不具合は見つかりませんでした。見つかったのは、誤りを入れても検証が通る、刺激とチェックの不足です。
+No DUT defects were found. What was found was a lack of stimulus and checks, such that verification passed even when errors were injected.
 
-### 誤りを入れても通っていたもの
+### Items that passed even when errors were injected
 
-「確かめた誤り」は、その誤りをRTLへ一時的に入れ、直す前は合格し、直した後は不合格になることを確かめたものです。
+The "verified error" is one that was temporarily inserted into the RTL, passed before the fix, and failed after the fix.
 
-| 例 | 確かめていなかったこと | 直し方 |
+| Example | Items not verified | Fix |
 | --- | --- | --- |
-| `local-spi` | モード0と2で、MISOをサンプルするエッジ | テストベンチはサンプルのエッジを過ぎたら反転した値を出します。反対のエッジで読む変異5を加えました |
-| `local-axi-reorder` | `release_enable`を下げても、出ている応答を保持すること | 応答が出ている間に下げる刺激と、取り下げる変異5を加えました |
-| `local-address-map` | タイマーのMATCHが下位16ビットだけで比較されること | 上位ビットを立てたMATCHで一致させる刺激を加えました |
-| `local-credit-link` | ラウンドロビンが優先するチャネルのクレジットが0のとき、送らないこと | その状態を作る固定の刺激を加えました。smokeでは一度も起きていませんでした |
-| `local-packet-crc` | `s_valid`と`s_ready`の両方が受理の条件であること | 結果を保持している間のビートと、validなしのデータを加えました |
-| `local-cache-dma` | 処理中と応答待ちの間は、要求を受理しないこと | 待ちの間じゅう別の要求を出し続けます |
-| `local-dma`・`local-stream-dma`・`local-dma-ownership` | AXIのIDと長さが未駆動（X／Z）でないこと | 比較を`!==`にしました。`!=`ではXとの比較が偽にならず、失敗しませんでした |
-| `local-dma`・`local-stream-dma` | 過大な長さと、領域外になる転送の拒否 | 最大長、最大長+1、終端を越える転送の固定ケースを加えました |
-| `local-stream-dma` | B応答の前に完了を出さないこと | 完了が出ている間の応答件数を確認します（`STREAM_RESPONSE`） |
-| `local-retry-link` | 送信側が、ready でない間の入力を無視すること | 回線の待ちの間に次のフレームを出し続ける刺激を加えました |
-| `local-counter-snapshot` | 読出し専用のCOUNTへの書込みの拒否 | 両方のワードへの書込みを加えました |
-| `local-uvm-random` | 変異3の検出がseedに依存しないこと | 固定の計画が全アドレスへ同じデータを書いていたので、アドレスごとに変えました。seed 18では検出できていませんでした |
-| RISC-Vの4例 | 直前に書いたレジスタを基底にしたロードとストア | 固定の命令列に加えました |
-| `local-riscv-traps` | MRETと予測の重なり、トラップ直後の予測の取消し、ロード直後のCSR命令、割り込みのmtvalが0であること | 固定の命令列とハンドラーに加えました |
-| `local-progress` | 要求していないソースへ許可しないこと | `ap_requested`を加えました（13条件） |
-| `local-divider`の形式 | 結果を渡した後に`out_valid`が下がること、`in_ready`の条件 | `ap_release`と`ap_ready`を加えました（15個のassert） |
+| `local-spi` | The edge for sampling MISO in modes 0 and 2 | The testbench outputs the inverted value after the sampling edge. Mutation 5 was added to read on the opposite edge. |
+| `local-axi-reorder` | Even if `release_enable` is lowered, the output response must be held. | Stimuli to lower the signal while a response is output, and mutation 5 to retract it, were added. |
+| `local-address-map` | The timer's MATCH is compared using only the lower 16 bits. | We added stimulus that matches a MATCH value with its upper bits set. |
+| `local-credit-link` | Do not send when the credit for the channel prioritized by round robin is 0. | Applied fixed stimulus to create that state. It never occurred in smoke. |
+| `local-packet-crc` | Acceptance requires both `s_valid` and `s_ready`. | Applied beats while holding the result, and data without valid. |
+| `local-cache-dma` | Do not accept requests while processing or waiting for a response. | Continue issuing other requests during the wait. |
+| `local-dma`, `local-stream-dma`, and `local-dma-ownership` | AXI ID and length must not be undriven (X/Z) | Changed comparison to `!==`. With `!=`, comparing a value containing X did not produce a definite mismatch, so the check did not fail |
+| `local-dma` and `local-stream-dma` | Rejection of transfers with excessive length and those that go out of bounds | Added fixed cases for maximum length, maximum length + 1, and transfers exceeding the boundary |
+| `local-stream-dma` | Do not issue completion before the B response | Verify the number of responses while completion is issued (`STREAM_RESPONSE`) |
+| `local-retry-link` | The transmitter must ignore inputs while not ready | Applied stimulus that continued to output the next frame during line wait states |
+| `local-counter-snapshot` | Rejection of writes to the read-only COUNT | Added writes to both words |
+| `local-uvm-random` | Detection of mutation 3 is independent of the seed | The fixed plan wrote the same data to all addresses, so it was changed per address Seed 18 had missed it |
+| Four examples in RISC-V | Load and store based on the register written immediately before | Added to the fixed instruction sequence |
+| `local-riscv-traps` | Overlap of MRET and prediction, cancellation of prediction immediately after a trap, CSR instruction immediately after a load, and mtval being 0 for interrupts | Added to the fixed instruction sequence and handler |
+| `local-progress` | Do not allow access to sources that were not requested | We added `ap_requested` (13 conditions) |
+| Format of `local-divider` | `out_valid` goes low after passing the result, condition of `in_ready` | Added `ap_release` and `ap_ready` (15 assertions) |
 
-`local-progress`、`local-divider`、`local-riscv-traps`のトラップ直後の予測の3種類は、レビューが同じ修正で確かめた結果を使い、私は直した後の合格だけを確かめました。
+For `local-progress`, `local-divider`, and prediction immediately after a trap in `local-riscv-traps`, I relied on the reviewer's results for the same fixes and independently checked only the post-fix passes.
 
-### そのほかの修正
+### Other fixes
 
-- **共通ランナー**：合格と検出に、波形ファイルがあることを要求します。これまでは、波形がなくても合格になりました。変異の数は4種類に固定していましたが、例が`MUTANTS`で宣言できるようにしました。
-- **判定規則のテスト**：1回の実行の判定（終了コード、完了行、ラベル）を、表で確かめるテストを加えました。これまでは、判定規則を消してもセルフテストは通りました。`Evidence.finish()`が失敗を返すことと、JUnitの失敗件数のテストも加えました。
-- **`local-uvm-hierarchy`**：初期値のあるインターフェース変数を連続代入で駆動していたので、`always_comb`に変えました。Verilatorは受け付けますが、Icarusは同じ形を拒否します。
-- **`local-axi4-formal`**：「W先行」のcoverは入力だけで成立していました。Wが受理されずに待つことを条件に加えました。
-- **`local-cdc-bridge`**：リセットの解除が`pclk`の立上りと重なることがありました。各クロックが低い間に解除します。
-- **`local-sta`のセルフテスト**：実行するディレクトリによって失敗していました。
-- **`local-mxfp4`**：合格行の照合を、行全体の一致にしました。
-- **文書**：IEEE 1800の事例で、4.5節のreactive領域の順序と、9.4.2.2の`always @*`についての判断が誤っていました。上流の訂正（`f0908394`）を確かめて直しました。古くなった「まだ」の記述、セルフテストの件数、フォーマル用の仮想環境のパスも直しました。初期の11例のセルフテストは132件ではなく136件でした。
+- **Shared runner** requires a waveform file both for a pass and for a mutation to count as detected. Before the fix, a run could pass without a waveform. The runner previously required exactly four mutation types. It now lets each example declare its own set in `MUTANTS`.
+- **Test of judgment rules**: Added a test to verify the judgment of a single execution (exit code, completion line, label) in a table. Previously, the self-test passed even if the judgment rules were removed. Added tests for `Evidence.finish()` returning failure and for the number of JUnit failures.
+- In **`local-uvm-hierarchy`**, a continuous assignment drove an interface variable that also had an initializer. We changed it to `always_comb`. Verilator accepts it, but Icarus rejects the same form.
+- **`local-axi4-formal`**: The cover for "W-precedence" was satisfied by inputs alone. Added the condition that W waits without being accepted.
+- **`local-cdc-bridge`**: Reset deassertion sometimes overlapped with the rising edge of `pclk`. Deassert while each clock is low.
+- **Self-test of `local-sta`**: Failed depending on the directory in which it was executed.
+- **`local-mxfp4`**: Changed matching of pass rows to full-line matches.
+- **Documentation**: in the IEEE 1800 case study, the interpretations of Reactive region ordering in clause 4.5 and of `always @*` in 9.4.2.2 were incorrect. Verified and corrected the upstream correction (`f0908394`). We also corrected outdated descriptions of work as pending, the self-test counts, and the virtual-environment path for formal verification. The initial 11 self-tests were 136 cases, not 132.
 
-### 確認
+### Checks
 
-macOS arm64で実行しました。
+Executed on macOS arm64.
 
-- シミュレーションの例のうち変更した25例（32ジョブ）は、最後の状態で、smokeとnightlyの両方に合格しました。`local-uvm-random`はseed 17・18・19のsmoke、`local-uvm-hierarchy`はsmokeで合格しました。形式の3例（`local-progress`、`local-divider`、`local-axi4-formal`）は、既定の構成で合格しました。
-- 全セルフテストは、最後の状態で130グループ・1,218件（skipなし）がすべて合格しました。
-- lintは、警告の内容が変わらないことを確かめて、変更したファイルのハッシュを基準へ反映しました。`check_tb_races.py`は0件、文書検査は合格です。
-- `ba559a3`で手元では確かめられなかった`local-spice-cosim`は、ngspiceを作り直して通りました。
+- All 25 modified simulation examples (32 jobs) passed both smoke and nightly in their final form. `local-uvm-random` passed smoke with seeds 17, 18, and 19; `local-uvm-hierarchy` passed smoke. The 3 formal examples (`local-progress`, `local-divider`, `local-axi4-formal`) passed with the default configuration.
+- All self-tests passed with 130 groups and 1,218 items (no skips) in the final state.
+- Lint confirmed that the warning contents did not change, and reflected the hashes of the modified files into the baseline. `check_tb_races.py` reported zero findings, and the documentation checks passed.
+- `local-spice-cosim`, which could not be verified locally with `ba559a3`, passed after rebuilding ngspice.
 
-### 直していないことと、未確認のこと
+### Outstanding fixes and unverified behavior
 
-- 全例のsmokeとnightlyは、手元では実行していません。OSS CAD SuiteとSystemCの準備物を消したためです。pushした後のActionsで分かります。Linuxとkirimasimも同じです。
-- 共通ランナーのテストの不足は、一部しか埋めていません。ホスト用・ネイティブ用・形式用のランナーの集計、`verification_plan.py`の9つのガード、`regression_report.py`のいくつかのガードは、消してもセルフテストが気づかないままです。今の判定に誤りは見つかっていません。（追記：同じ日に埋めました。共通・探索用・ホスト用・形式用・ネイティブ用のランナーと、`verification_plan.py`、`regression_report.py`に、合わせて44件のテストを加えました。各テストは、対応する規則を消すと失敗することを確かめています。試した113通りの変更のうち112通りで失敗し、残る1通りは、実際の実行関数が作らない状態なのでテストを加えていません。この作業で、形式用のランナーが空の計画を合格にすることが分かり、拒否するように直しました。全セルフテストは130グループ・1,262件で、`tools/tests`は218件です。形式用のランナーには、coverの不足だけで不合格になったときにJUnitへ失敗が出ない、という点が残っています。実際の例では起きません。）
-- `local-bus-formal`は、`ahb-wait3`と`axi-delay2`で、深さ12では書込み1回とその読出しまでしか届きません。深さは変えず、READMEに範囲を書きました。
-- `local-failure-reduction`の縮小は、どのbeat 1個でも再現する変異を使うので、常に1操作になります。READMEに書いただけで、履歴が必要な不具合には替えていません。
-- RISC-Vのテストベンチは、ストアのバス上の値と、停止時のデータメモリを比べていません。後のロードが読まないストアの誤りは見えません。（追記：同じ日に、停止時のデータメモリの全256ワードを、ISSが残したメモリと比べるようにしました（`ISS_MEM`）。ISSとの比較を使う4例がsmokeで合格しています。固定の命令列には、後のロードが読まないストアが1つあります。テストベンチでこのワードへの書込みを落とすと、比較がないときは固定の命令列が合格し、比較があると`ISS_MEM`で不合格になることを確かめました。コアに入れた誤りでは、この比較だけが捕まえるものは見つかっていません。）
-- `local-descriptor-dma`のPROGRAM中の中断と、`local-mbist`の最後の読出しの比較は、試されていないままです。
-- レビューが詳しく読まなかったファイルが残っています。`local-apb-irq-coverage`・`local-apb-uart`・`local-arbiter`のランナーの後半、`local-mxfp4`のRTLの大半、`local-liveness`の証明（手元にツールがなく実行していません）、`simulator-differences.md`の約400行の個別の記述などです。
+- We did not run the complete smoke and nightly suites locally. This is because the preparation items for OSS CAD Suite and SystemC were removed. This can be seen in Actions after pushing. Linux and kirimasim are the same.
+- The shortage of tests in the common runner has only been partially filled. Aggregation of host, native, and formal runners, along with nine guards in `verification_plan.py` and several guards in `regression_report.py`, remain undetected by self-tests even if removed. No errors have been found in the current judgment. (Addendum: I fixed them on the same day.) I added a total of 44 tests to the common, search, host, formal, and native runners, as well as to `verification_plan.py` and `regression_report.py`. Each test verifies that it fails when the corresponding rule is removed. Of the 113 variations tried, 112 failed; the remaining one does not produce a state that the actual execution function creates, so no test was added for it. This work revealed that the formal runner passes an empty plan, so I fixed it to reject such plans. The total self-tests consist of 130 groups and 1,262 items, with `tools/tests` containing 218 items. For the formal runner, it remains that JUnit does not report a failure when the only deficiency is insufficient coverage. This does not occur in actual examples. )
+- `local-bus-formal`, with `ahb-wait3` and `axi-delay2`, reaches only one write and its read at depth 12. The depth is unchanged; the range was written in the README.
+- The reduction of `local-failure-reduction` uses a mutation that reproduces with any single beat, so it always results in one operation. It was only written in the README and has not been fixed for bugs that require a history.
+- The RISC-V testbench does not compare the value on the store bus with the data memory at the time of stopping. Errors in stores that subsequent loads do not read are not visible. (Update: Later the same day, we added a comparison of all 256 data-memory words at halt against the ISS's final memory (`ISS_MEM`). The four cases using comparison with the ISS pass in smoke tests. The fixed instruction sequence contains one store that a subsequent load does not read. When the testbench dropped a write to this word, the fixed instruction sequence passed without the comparison. Enabling the comparison made it fail at `ISS_MEM`. Among the errors injected into the core, none was detected exclusively by this comparison. )
+- Two cases remained untested: interruption during PROGRAM in `local-descriptor-dma` and comparison of the final read in `local-mbist`.
+- There are files that reviewers did not read in detail. These include the latter portions of the `local-apb-irq-coverage`, `local-apb-uart`, and `local-arbiter` runners, most of the `local-mxfp4` RTL, the `local-liveness` proof (the local tools were unavailable, so we did not run it), and about 400 lines of individual entries in `simulator-differences.md`.
 
-### Actionsでの結果（2026-11-12追記）
+### Results in Actions (added 2026-11-12)
 
-この節の変更は、`fc00b39`・`e36f87c`・`728d63c`の3つのコミットです。3つとも、pushで起動したQuality、Affected verification、Kirimasim latestに合格しました。`fc00b39`と`728d63c`のAffected verificationは、全108例のsmokeを実行しています。
+The changes in this section span three commits: `fc00b39`, `e36f87c`, and `728d63c`. All three passed Quality, Affected verification, and Kirimasim latest triggered by push. The Affected verification workflows for `fc00b39` and `728d63c` ran smoke for all 108 examples.
 
-`728d63c`では、定期実行のNightly verification `43130080782`も合格しました。全セルフテスト（スキップがあれば不合格）、nightlyの全108例、その報告の検査を含みます。上で「手元では実行していない」とした全例のsmokeとnightly、Linuxでの実行は、これで確かめられました。同じ日の定期実行のKirimasim latest `43134667106`（kirimasim `cae3134e4c1a`）も107／107で合格です。UVMの状態は変わらず、`local-uvm`のloweringは未対応のままです。
+The scheduled Nightly verification workflow `43130080782` also passed for `728d63c`. The suite includes all self-tests (any skip fails the suite), nightly runs of all 108 examples, and validation of their reports. This verified the previously unconfirmed full smoke and nightly suites and their execution on Linux. The scheduled Kirimasim latest run `43134667106` on the same day (kirimasim `cae3134e4c1a`) also passed all 107 configurations. The UVM status was unchanged. Lowering remained unsupported for `local-uvm`.
 
-kirimasimでのnightlyは、Actionsでは実行していません。Icarusとの出力の照合もしていません。
+GitHub Actions did not run the kirimasim nightly suite. Output comparison with Icarus is also not performed.
 
 <a id="external-review-20261113"></a>
 
-## 外部レビューの指摘への対応（2026-11-13）
+## Response to external review comments (2026-11-13)
 
-`23eab6e`を対象にした外部のレビューを受けました。レビューはUbuntu 24.04のIcarus Verilog 12.0とslang 12.1で行われ、指摘は8件でした。対応した範囲は次のとおりです。
+Received an external review targeting `23eab6e`. The review was conducted using Icarus Verilog 12.0 and slang 12.1 on Ubuntu 24.04, yielding 8 comments. The scope of responses is as follows:
 
-- **変異5の検出がseedで変わる（指摘2）**：[画像SoC](examples/local-image-soc/README.md)の変異5（`SOC_CPU_HOLD`）は、seed 21・777・90210で生き残りました。固定版のIcarus 14系でも、seed 21で再現しました。割り込みがアクセスの保持中に届くかどうかを、seedで決まるメモリーの待ちに任せていたためです。2026-11-12の「どちらの構成でも検出」は、既定のseed 17での結果でした。[テストベンチ](examples/local-image-soc/tb/image_soc_tb.sv)は、シナリオ9で最後の画素の書き込みをCPUがRAMアクセスで待つまで止め、割り込みが1サイクル立つまでCPUを待たせるようにしました。レビューの13 seed（1、2、3、5、8、13、17、21、34、55、89、777、90210）すべてで合格し、変異5を検出します。以前に見逃した3 seedは[セルフテスト](examples/local-image-soc/tests/test_seed_independent.py)で確かめます。同じ仕組みの[NIC SoC](examples/local-network-soc/README.md)は、20 seed（4、6、7、9〜12、14〜16、21、100〜106、777、90210）で合格しましたが、決定的にはしていません。
-- **Icarus 12.0での誤った失敗（指摘3）**：`$isunknown`へ連接を渡す検査が、4つのテストベンチに12か所ありました。ほかのテストベンチと同じ`(^{...})===1'bx`へ置き換えました。Icarus 12.0は手元にないので、12.0での合格はレビューの報告によります。[README](README.md#最初のシミュレーション)に、確認に使っている版を書きました。
-- **READMEの履歴（指摘5）**：READMEの日付つきの経緯を、[この文書の末尾](#readme-history-20261101)へ移しました。この文書の分割はしていません。
-- **`CLAUDE.md`（指摘6）**：[CLAUDE.md](CLAUDE.md)を追加し、作業の約束の要点を置きました。
-- **RTLの書き方（指摘7）**：そろえずに、方針を[READMEの注意](README.md#注意)へ書きました。`` `timescale``のないRTLは97ではなく80ファイルでした（107ファイル中）。
-- **細かい点（指摘8）**：2つの図（`spice-rc-loop.svg`、`observation-order.svg`）の文字の重なりを直し、描画して確かめました。mxfp4の取り込みの記録から作業者視点の表現を除きました。
+- **Detection of mutation 5 depends on the seed (finding 2)**: Mutation 5 (`SOC_CPU_HOLD`) in [Image SoC](examples/local-image-soc/README.md) survived seeds 21, 777, and 90210. Reproduced with seed 21 even on the fixed Icarus 14 series. This was because whether an interrupt arrives during an access hold was left to the memory wait determined by the seed. The 2026-11-12 statement that both configurations detected the fault referred to the default seed, 17. [Testbench](examples/local-image-soc/tb/image_soc_tb.sv) stops the CPU from waiting for a RAM access to write the last pixel in scenario 9, and makes the CPU wait for one cycle for the interrupt. All 13 review seeds (1, 2, 3, 5, 8, 13, 17, 21, 34, 55, 89, 777, and 90210) passed and detected mutation 5. The 3 seeds previously missed are verified with [Self-tests](examples/local-image-soc/tests/test_seed_independent.py). [NIC SoC](examples/local-network-soc/README.md) uses the same mechanism. It passed with 20 seeds (4, 6, 7, 9–12, 14–16, 21, 100–106, 777, and 90210), but detection has not been made deterministic.
+- **Incorrect failure in Icarus 12.0 (point 3)**: We found 12 checks across four testbenches that passed concatenations to `$isunknown`. Replaced with the same construct as other testbenches: `(^{...})===1'bx`. Icarus 12.0 is not available locally, so passing in 12.0 is based on the reviewer's report. Wrote the version used for verification in [README](README.md#run-your-first-simulation).
+- **README history (point 5)**: We moved the dated history from the README to [End of this document](#readme-history-20261101). This document has not been split.
+- **`CLAUDE.md` (Comment 6)**: Added [CLAUDE.md](CLAUDE.md) and placed the key points of the work commitment.
+- **RTL coding style (Comment 7)**: Instead of aligning them, I wrote the policy in [README notes](README.md#notes). RTL files without `` `timescale`` were 80, not 97 (out of 107 files).
+- **Minor points (Comment 8)**: Fixed the character overlap in the two figures (`spice-rc-loop.svg`, `observation-order.svg`), rendered them, and verified. Removed worker-perspective phrasing from the record of incorporating mxfp4.
 
-- **非公開のmxfp4の内容（指摘1）**：`examples/local-mxfp4/upstream/`の106ファイルを、ランナーが使うRTL 17ファイルとプレーンSVのテストベンチ11ファイルの28ファイルに絞りました。仕様書・図・UVM環境・再現ケース・README・Makefileの78ファイルを除いています。Makefileが行っていた7回のlintは、同じ対象・オプションで[ランナー](examples/local-mxfp4/run.py)が実行します。非公開のリポジトリへのリンクは、リンクでない記述に変えました。除いたファイルは、このコミットより前の履歴には残っています。履歴は書き換えていません。
+- **Non-public mxfp4 content (Comment 1)**: Reduced the 106 files of `examples/local-mxfp4/upstream/` to 28 files: 17 RTL files used by the runner and 11 plain SV testbench files. Excluded 78 files: specification, diagrams, UVM environment, reproducer, README, and Makefile. The 7 lint runs performed by the Makefile are executed by [Runner](examples/local-mxfp4/run.py) with the same targets and options. Changed links to the non-public repository to non-link descriptions. The excluded files remain in the history prior to this commit. The history has not been rewritten.
 
-対応していない指摘は次のとおりです。
+The following points have not been addressed.
 
-- 1行に複数の文を詰めたコードの整形（指摘4）は、lintの基準の行番号と全例の再実行に関わるので、行っていません。
-- Cadenceの2つのURLは、こちらからも取得できず（HTTP 403）、確認できていません。Actionsの版を更新する仕組みは入れていません。
+- We did not reformat code that places multiple statements on one line (finding 4). Doing so would change line numbers in the lint baseline and require rerunning every example.
+- Both Cadence URLs also returned HTTP 403 from this environment, so we could not verify their contents. A mechanism to update the Actions version has not been implemented.
 
-セルフテストは130グループ・1,263件になりました（画像SoCが14件）。macOS arm64で、全セルフテスト、変更した4例のsmoke、画像SoCのnightly、lint、`check_tb_races.py`、文書検査が合格しました。Linux、kirimasim、全例では実行していません。
+The self-tests now total 130 groups and 1,263 items (14 items for the image SoC). On macOS arm64, the full self-test suite, smoke tests for the four changed examples, the image SoC nightly, lint, `check_tb_races.py`, and the documentation checks all passed. We did not run on Linux or kirimasim or run the full set of examples.
 
 <a id="gate-timing-20261120"></a>
 
-## 遅延つきのゲートレベルシミュレーションの例（2026-11-20）
+## Example of gate-level simulation with delays (2026-11-20)
 
-[遅延つきのゲートレベルシミュレーション](examples/local-gate-timing/README.md)を追加しました。これまでの[合成後ネットリストの例](examples/local-gate-sim/README.md)は遅延なしで、SDFとタイミング検査は扱っていませんでした。新しい例は、同じテストベンチを、RTL、遅延なしのネットリスト、SDFつきのネットリストの3構成で実行します。STAは合格し、SDFつきでだけ失敗する3種類の誤り（古いマルチサイクルパスの指定、遅い入力へのフォルスパス、理想クロックのままの解析）を確かめます。
+Added [Gate-level simulation with delays](examples/local-gate-timing/README.md). Previous [Example of a post-synthesis netlist](examples/local-gate-sim/README.md) had no delays and did not handle SDF and timing checks. The new example runs the same testbench in three configurations: RTL, netlist without delays, and netlist with SDF. STA passes, and three types of errors that fail only with SDF are verified: specification of an old multicycle path, a false path to a slow input, and analysis with an ideal clock.
 
-- **事前の確認**：Icarus Verilog 14は、OpenSTAが書いたSDFの経路遅延を`-gspecify -ginterconnect -Tmax`で反映しました。`$setup`・`$hold`とSDFの`TIMINGCHECK`には対応していませんでした。このため、教材用のセルモデルのフリップフロップが自分のデータ入力を検査し、限界値はランナーがSDFから読んで設定します。
-- **周期**：合成結果の遅延がYosysの版で変わっても成り立つように、周期はOpenSTAの測定から決めます。手元では1.75 nsでした（マルチサイクルの経路は遅延＋セットアップで3.28 ns）。
-- **変異**：3つとも、与えた制約でのSTAは合格し、`rtl`と`gate`の構成でも合格します。SDFつきでは`MC_DATA`・`MC_DATA`・`MC_X`で検出します。変異を正しく表す制約では、STAがセットアップ違反（−1.55 ns、−0.10 ns）とホールド違反（−0.05 ns）を報告します。ランナーはこの両方を要求します。変異1は、ランダム刺激74回の演算のうち70回で誤った結果になりました。
-- **共通ランナー**：構成ごとのコンパイルオプションを返す`iverilog_options`フックを加えました。定義しない例の動作は変わりません。
-- **登録**：統合計画は134登録項目・112ルートジョブ、共通lintは380構成になりました。この例はYosysとOpenSTAを使うので、kirimasimで実行する例には入りません。
+- **Preliminary check**: With `-gspecify -ginterconnect -Tmax`, Icarus Verilog 14 applied the path delays from the SDF produced by OpenSTA. The implementation did not support `$setup`, `$hold`, or the SDF `TIMINGCHECK` section. For this reason, the flip-flops in the cell models for instructional purposes check their own data inputs, and the limits are read and set from the SDF by the runner.
+- **Period**: Derive the period from OpenSTA measurements so that the check remains valid if the Yosys version changes synthesized delays. It was 1.75 ns on my end (the multi-cycle path delay plus setup is 3.28 ns).
+- **Mutation**: All three pass STA under the given constraints, and the `rtl` and `gate` configurations also pass. With SDF, the three cases are detected by `MC_DATA`, `MC_DATA`, and `MC_X`, respectively. With constraints that correctly represent the mutations, STA reports setup violations of −1.55 ns and −0.10 ns and a hold violation of −0.05 ns. The runner requires both of these. Mutation 1 produced an incorrect result in 70 of the 74 operations driven by random stimulus.
+- **Shared runner**: Added the `iverilog_options` hook that returns compile options for each configuration. The behavior of the undefined example remains unchanged.
+- **Registration**: The integrated plan now had 134 registered entries and 112 root jobs, and shared lint covered 380 configurations. This example uses Yosys and OpenSTA, so it is not included in examples run with kirimasim.
 
-macOS arm64で、この例のsmokeとnightly、seedを変えた5回のsmoke、全セルフテスト（134グループ・1,319件、うちこの例が18件）、lint、`check_tb_races.py`、文書検査が合格しました。Linux、全例のリグレッションでは実行していません。
+On macOS arm64, the example passed smoke, nightly, and five smoke runs with different seeds. The full self-test suite (134 groups, 1,319 tests, including 18 for this example), lint, `check_tb_races.py`, and documentation checks also passed. We did not run on Linux or run the regression for all examples.
 
-確かめていないことは、例のREADMEの「確認範囲」に書きました。遅延は架空のライブラリの定数で、配線の遅延は0、コーナーは1つです。
+Items not verified are described in the example README under "Verification Scope". Delays are constants of a fictional library; wiring delay is 0, and there is one corner.
 
 <a id="tmr-force-20261120"></a>
 
-## TMRの比較テストベンチの`force`の修正（2026-11-20）
+## Correcting `force` in the TMR comparison testbench (2026-11-20)
 
-`aae9fdf`のKirimasim latestは、`local-tmr`の比較の3構成がコンパイルエラーになり、109／110で不合格でした。[比較テストベンチ](examples/local-tmr/tb/tmr_compare_tb.sv)が、変数のビット選択へ`force`をかけていたためです。IEEE 1800-2023の10.6.2はこれを認めておらず、kirimasimはエラーにし、Icarus Verilogは受け付けます。kirimasimのバグではないので、Issueは発行していません。
+The Kirimasim latest workflow at `aae9fdf` failed with 109 of 110 examples passing. Three comparison configurations of `local-tmr` failed to compile. This occurred because [Comparison testbench](examples/local-tmr/tb/tmr_compare_tb.sv) applied `force` to a variable bit-select. IEEE 1800-2023 section 10.6.2 does not permit this; kirimasim treats it as an error, while Icarus Verilog accepts it. We did not open an issue because this was not a kirimasim bug.
 
-系統0の変数全体へ`force`をかけるように直しました。与える値は、bit 0が固定値、上位ビットが故障のない系統1の値です。macOS arm64のIcarus Verilogで、この例のsmokeとnightly、セルフテスト、`check_tb_races.py`、文書検査が合格しました。kirimasimでは手元で実行しておらず、Actionsで確かめます。
+The fix applies `force` to the entire variable in replica 0. The injected value fixes bit 0 and takes its upper bits from the fault-free replica 1. On macOS arm64 with Icarus Verilog, smoke, nightly, the self-tests, `check_tb_races.py`, and the documentation checks all passed for this example. It has not been executed locally with kirimasim; verification will be performed in Actions.
 
-同じ実行では、UVMのダウンロードのSHA-256も一致しませんでした。2026-11-20に同じURLから取得し直すと、記録した値と一致しました。配布物は変わっておらず、そのときの取得の失敗と判断しています。
+The SHA-256 digest for the UVM download also failed to match in that run. Retrieving from the same URL on 2026-11-20 matched the recorded values. The distribution was unchanged, so the failure was attributed to the download attempt.
 
 <a id="readme-history-20261101"></a>
 
-## READMEから移した追加の経緯（2026-11-01〜2026-11-02）
+## Additional history moved from the README (2026-11-01 to 2026-11-02)
 
-2026-11-13に、READMEの「分野から選ぶ」の下にあった日付つきの経緯をここへ移しました。件数は当時のものです。現在の件数は[集計と実行記録](examples/README.md#集計と実行記録)を参照してください。
+On 2026-11-13, the dated history that was under 'Select by field' in the README was moved here. The counts are those recorded at the time. Refer to [Counts and run history](examples/README.md#counts-and-run-history) for the current count.
 
-2026-11-01の拡充では、UVMの複数未完了・順不同応答、自動ミューテーションと等価性、公平性を前提とする期限のない進行証明、変更影響によるリグレッション選択を追加しました。環境の一括準備・診断、文書検査、変更時・毎晩のCIも用意しています。実行環境・合格条件・制限は上の各入口、追加時の実績は[追加と再検証の記録](#advanced-verification-20261101)を参照してください。
+The expansion on 2026-11-01 added UVM multiple incomplete and unordered responses, automated mutation and equivalence, fairness, a progress proof assuming no deadline, and change-based regression selection. It also provides bulk environment preparation and diagnosis, document inspection, and CI at change time and nightly. The links above describe the required environment, pass criteria, and limitations for each example. [Record of additions and re-verification](#advanced-verification-20261101) records the original results.
 
-続く全体レビューでは、固定版UVMの照合、差分実行の起動件数・検証済み表示、外部ツールの証跡、macOSでのプロセス終了処理を修正しました。修正内容は[全体レビュー記録](#evidence-review-20261101)にまとめています。用語集・FAQの整備履歴は[文書レビューの確認記録](#documentation-refresh-20261101)を参照してください。
+The subsequent repository-wide review corrected the pinned-UVM check, invocation counts and verified-status reporting in change-based runs, evidence for external tools, and process termination on macOS. The modifications are summarized in [Overall review records](#evidence-review-20261101). For the maintenance history of the glossary and FAQ, refer to [Document review confirmation records](#documentation-refresh-20261101).
 
-画像処理分野として、2ライン分の履歴を使うSobel IPと、CPU・ROM・RAM・AHB-Lite／APB／AXI4を実際に接続する小規模SoCを追加しました。単体の演算・境界・待ちと、ROM起動からDMA・IRQ・CPUの結果確認までを分けて学べます。最新の実行条件と確認実績は[画像処理IP・SoCの追加記録](#image-soc-20261101)を参照してください。
+As an image processing domain, we added a Sobel IP that uses history for two lines and a small-scale SoC that actually connects CPU, ROM, RAM, AHB-Lite, APB, and AXI4. You can learn separately about individual operations, boundaries, and waits, and from ROM boot through DMA, IRQ, and CPU result verification. Refer to [Addition records for image processing IP and SoC](#image-soc-20261101) for the latest execution conditions and verification results.
 
-ネットワーク分野には、停止できないRXと全フレーム破棄を扱うARP／UDPエコーIPと、CPUが応答を生成するNIC付きSoCを追加しました。既存のスイッチ・クレジット・CRC・再送・DMAとも関連付けています。PHYや規格全体への適合は対象外で、[対応範囲と確認記録](#network-20261101)を明記しています。
+Added an ARP/UDP echo IP handling non-stoppable RX and full frame discard, and an SoC with a NIC where the CPU generates responses, to the networking domain. Also linked to existing switches, credits, CRC, retransmissions, and DMA. The checks exclude the PHY and conformance to the entire standard. We explicitly document [Scope and verification records](#network-20261101).
 
-航空宇宙・高信頼システム分野には、TMR制御レジスタとECC・ウォッチドッグ付きFDIRサブシステムを追加しました。単一故障の保護、保証外の限界、異常時の取消・出力抑止、検査付き復帰を分けて学べます。航空と宇宙の保証活動、RTLで確認する範囲は[検証手順](docs/method/aerospace-verification.md)、実行条件は[追加記録](#aerospace-20261101)を参照してください。
+Added TMR control registers and an FDIR subsystem with ECC and watchdog to the aerospace and high-reliability systems domain. You can learn separately about single-fault protection, out-of-guarantee limits, cancellation and output inhibit during anomalies, and recovery with checks. See [Verification procedure](docs/method/aerospace-verification.md) for aviation and space assurance activities and the scope of RTL verification, and [Additional records](#aerospace-20261101) for run conditions.
 
-ロボティクス分野を追加した時点（125登録項目・103ルートジョブ）では、macOSのnightly全103ジョブ（既存の全12フォーマル例・23構成・175タスクを含む）の保存結果を現行入力へ再監査して成功を確認し、セルフテスト124グループ・1,028件と文書検査408判定も新しく実行して成功しました。Linuxでは全103ジョブのsmokeを新規実行し、監査まで成功しています。現在の計画は130登録項目・108ルートジョブです。最新の件数は[集計と実行記録](examples/README.md#集計と実行記録)を参照してください。
+At the robotics milestone (125 registered items and 103 root jobs), the archived results of all 103 macOS nightly jobs passed a fresh audit against the current inputs. These included all 12 existing formal examples, with 23 configurations and 175 tasks. We also reran all 1,028 self-tests in 124 groups and 408 documentation checks, all of which passed. On Linux, smoke tests for all 103 jobs were newly executed and succeeded through audit. The current plan comprises 130 registered items and 108 root jobs. Refer to [Counts and run history](examples/README.md#counts-and-run-history) for the latest counts.
 
-その時点のモーション制御2例は、Verilatorでも34ケース（通常25・変異9）を照合しました。モーション制御の12構成のlintは警告0件で、既存の指摘487件は増減なしです。
+The two motion-control examples available at the time also passed comparisons in Verilator for 34 cases, comprising 25 normal cases and nine mutant cases. Linting the 12 configurations for motion control produced zero warnings, and the existing 487 findings remained unchanged.
 
-ロボティクス・モーション制御分野には、相補PWM・直交エンコーダの単体例と、実際のPWM出力で簡易プラントを動かす1軸の閉ループ例を追加しました。固定小数点PI、追従窓、負荷変動、停止・再開、期限超過を自動確認します。正規化モデルと実機の評価範囲は[検証手順](docs/method/robotics-verification.md)、実行条件は[追加記録](#robotics-20261101)を参照してください。
+For the robotics and motion control domains, unit examples for complementary PWM and quadrature encoders were added, along with a single-axis closed-loop example driving a simple Plant with actual PWM output. Automatically verify fixed-point PI, tracking window, load fluctuations, stop/resume, and deadline violations. See [Verification procedure](docs/method/robotics-verification.md) for the respective scope of the normalized model and hardware evaluation, and [Additional records](#robotics-20261101) for execution conditions.
 
-オートモーティブ分野には、CRC・Data ID・シーケンス番号による通信保護と、窓付きウォッチドッグ・通信期限を組み合わせる小規模ECUを追加しました。不正データの破棄、故障と反映の競合、未完了指令の取消、復帰の許可を自動検査します。車載では長期使用や温度・電源・振動などの条件を考え、信頼性と、故障時の危険を抑える機能安全の両方を扱います。[信頼性・品質・機能安全の役割](docs/method/automotive-verification.md#車載で信頼性が重視される理由)と[追加記録](#automotive-20261103)に、教材で確認する範囲、部品・環境評価との役割分担、車載規格との対応を記載しています。
+Added small ECUs that combine communication protection using CRC, Data ID, and sequence numbers with window watchdogs and communication deadlines in the automotive field. Automatically inspect invalid data discard, race conditions between faults and reflections, cancellation of incomplete commands, and permission for resumption. In automotive applications, it addresses both reliability and functional safety to mitigate risks during faults, considering long-term use and conditions such as temperature, power supply, and vibration. [Roles of reliability, quality, and functional safety](docs/method/automotive-verification.md#reasons-for-prioritizing-reliability-in-in-vehicle-systems) and [Additional records](#automotive-20261103) explain what the exercises verify, how component and environmental evaluations complement them, and how the checks relate to automotive standards.
 
-最終レビューでは、セルフテスト中の入力変更と、文書の解析後・入力記録前の保存し直しを見逃す問題を修正しました。集計案内と分野別の点検表を更新し、ランダム検証も目的・学習項目から直接選べるようにしています。[今回の追加修正](#final-review-followup-20261102)と[前回の確認記録](#final-review-20261102)に、再現試験・入力の版・実行範囲を記録しています。
+In final review, we fixed two gaps: input changes during a self-test could go undetected, as could a document resaved after parsing but before its input hash was recorded. Updated the summary guide and domain-specific inspection tables, enabling random verification to be selected directly from objectives and learning items. Recorded reproduction test, input version, and execution scope in [This additional revision](#final-review-followup-20261102) and [Previous confirmation record](#final-review-20261102).
 
-## 非同期検証を独立した分野として整理（2026-11-18）
+## Asynchronous verification organized as a separate domain (2026-11-18)
 
-[非同期検証の手順](docs/method/asynchronous-verification.md)を追加し、READMEの目的別・学習項目・分野別の入口へ載せました。既存の点検手順にあったCDC/RDC・遅延注入を起点に、交差の棚卸し、同期構造、パルス・複数ビット転送、リコンバージェンス、非同期FIFO、リセット、停止復帰、物理評価を10項目へ分けています。用語集・FAQ・適用範囲の雛形と、既存の実行例へも対応付けました。
+Added [Verifying asynchronous crossings](docs/method/asynchronous-verification.md) and placed it under the README's objective-based, learning-item, and domain-based entry points. Starting from the existing CDC/RDC and delay-injection procedures, the guide organizes the review into ten items covering the inventory of crossings, synchronizers, pulse and multibit transfers, reconvergence, asynchronous FIFOs, resets, stop and restart behavior, and physical checks. Mapped to templates for the glossary, FAQ, and scope, as well as to existing execution examples.
 
-リコンバージェンスは、同一信号の多重同期、関連する制御、制御とデータ、リセット解除を分け、相対到着を変える条件と下流の判定を示しています。非同期FIFOは、Grayポインター、同期遅延を含むfull／empty、周回、リセット時の破棄と復帰、実メモリ・物理制約を整理しました。既存のIRQ・CDC例の18目標、FIFO例の共通リセット・固定同期段数と、追加で必要な検証範囲を区別しています。RTL・ランナー・要求カタログや登録ジョブ数の変更はありません。一次資料は各節のAccellera・AMD・Alteraの資料を参照しています。
+The discussion of reconvergence separates independently synchronized copies of one signal, related controls, control and data, and reset deassertion. For each, it identifies the conditions that change relative arrival times and the downstream result to check. The asynchronous FIFO organizes Gray-coded pointers, full/empty including synchronization delay, wraparound, discard and recovery at reset, and actual memory and physical constraints. We identify the 18 existing IRQ/CDC goals and the FIFO example's shared reset and fixed synchronizer depth separately from the additional verification still needed. There are no changes to the RTL, runner, requirement catalog, or registered job counts. Primary sources refer to the Accellera, AMD, and Altera documents in each section.
 
-用語集では、リコンバージェンスの定義とFAQへの参照を補い、同期器・多重同期・データ整合性・パルス伸長・toggle・req/ack・バススキュー・タイミング例外などを追加しました。FAQには、再収束の意味と試験、短パルス・複数ビット転送、FIFOのフラグ・Gray値・片側リセット、同一クロックのRDC、クロック関係、false pathについての10問（Q128〜Q137）を追加しました。既存の質問番号を維持し、冒頭の質問別案内・目次とCDC節から新しい質問へ進めます。
+The glossary supplements the definition of reconvergence and references to the FAQ, adding synchronizers, multiple synchronizers, data integrity, pulse stretching, toggle, req/ack, bus skew, and timing exceptions. The FAQ adds 10 questions (Q128–Q137) on the meaning and testing of reconvergence, short pulses and multi-bit transfers, FIFO flags, Gray values, one-sided reset, RDC on the same clock, clock relationships, and false paths. Existing question numbers are maintained, and navigation proceeds from the initial question-by-question guide and table of contents to the CDC section and then to new questions.
 
 <a id="dft-lbist-20261118"></a>
 
-## DFTの手順と並列LBISTの教材を追加（2026-11-18）
+## Added DFT procedures and parallel LBIST instructional materials (2026-11-18)
 
-[DFTの手順](docs/method/dft-verification.md)と、[LBISTの実行例](examples/local-lbist/README.md)を追加しました。既存のスキャン・ATPG、MBIST、JTAGと対比し、テストモードの開始・実行・観測・終了・復帰、故障分類と検出率の分母、実スキャン・OCC・at-speed・テスト電力・ATEで必要な追加確認を整理しています。README・用語集・FAQにも入口と説明を加えました。
+Added [DFT verification workflow](docs/method/dft-verification.md) and [LBIST example](examples/local-lbist/README.md). Comparisons with the existing scan/ATPG, MBIST, and JTAG examples explain test-mode entry, execution, observation, exit, and recovery, as well as fault classification, coverage denominators, and the extra work required for physical scan, OCC, at-speed testing, test power, and ATE. The README, glossary, and FAQ now also include entry points and explanations.
 
-LBISTは、小さな組合せ回路へ8ビットPRPGの下位4ビットを与え、4出力を8ビットMISRへ圧縮する新規のRTLです。16／32パターンを実行し、seedと期待署名の保持、ゼロseedの拒否、実行中の再開始、最終応答を含む比較、中断と通常出力の隔離を確認します。17目標、4種類の変異と、指定8出力縮退故障を扱います。応答を2回反転しても同じ署名になるエイリアシングは、実応答差を観測する診断として分け、通常カバレッジへ加算しません。
+LBIST is new RTL that applies the lower 4 bits of an 8-bit PRPG to small combinational circuits and compresses the 4 outputs into an 8-bit MISR. Executes 16/32 patterns and verifies seed and expected signature retention, rejection of zero seed, restart during execution, comparison including final response, and isolation of abort and normal outputs. The example covers 17 goals, four mutation types, and eight specified stuck-at output faults. Flipping a response twice can produce the same signature. A separate diagnostic observes the actual response differences in this aliasing case. It does not count toward normal coverage.
 
-Icarus Verilog 14.0開発版で、両構成のsmoke・nightlyと10セルフテスト、既存DFTの3例と合わせた4例の統合smokeが合格しました。製品のスキャン挿入、物理故障全体の検出率、Xマスキング、実テストクロック、製造試験を確認した結果ではありません。
+The Icarus Verilog 14.0 development build passed smoke and nightly for both configurations, all 10 self-tests, and an integrated smoke run combining this example with the three existing DFT examples. These results do not establish production scan insertion, detection coverage for all physical faults, X masking, behavior with physical test clocks, or manufacturing-test results.
 
-全体ランナー・変更影響の依存台帳・共通lintへ登録し、現在の統合計画は131登録項目・109ルートジョブ、共通シミュレーションは59例・126構成です。kirimasim向けの自動選択は81例・108構成になりますが、今回kirimasimでは実行していません。過去の80例・107構成の実測記録は維持しています。
+Registered in the overall runner, change-impact dependency ledger, and common lint; the current integration plan has 131 registered items and 109 root jobs, and the common simulation has 59 examples and 126 configurations. Automatic selection for kirimasim now covers 81 examples in 108 configurations. We did not run them with kirimasim in this round. We preserved the earlier measured results for 80 examples and 107 configurations.
 
-## 仕様書の作成と合成向けRTLの記述を案内（2026-11-18）
+## Guidance for writing specifications and synthesizable RTL (2026-11-18)
 
-[LSI仕様書の書き方](docs/method/lsi-specification-writing.md)と[仕様書の記入用テンプレート](docs/templates/lsi-specification.md)を追加し、READMEの目的別案内の先頭へ置きました。設計意図・規定・環境前提・実装制約を区別し、機能と契約を軸にした章立て、要求ID、受理・結果・時間、境界・競合・異常・復帰、CSR原本、図表、未確定事項と変更管理を扱います。割り込みのセット優先を題材に、意図から要求・時系列・検証項目へつなぐ記入例を載せました。
+We added [Writing an LSI specification](docs/method/lsi-specification-writing.md) and [Specification template](docs/templates/lsi-specification.md) at the start of the README's guide by purpose. The guide distinguishes design intent, requirements, environmental assumptions, and implementation constraints. It covers organizing chapters by function and contract, requirement IDs, acceptance, results and timing, boundaries, contention, errors and recovery, the CSR source of truth, figures and tables, open questions, and change control. A worked example uses set priority in an interrupt register to trace design intent through requirements, event timing, and verification items.
 
-続く目的別項目として、[合成向けRTLのルール](docs/method/synthesizable-rtl-guidelines.md)を追加しました。組合せ・順序処理、幅・符号、ラッチ・多重駆動、クロック・リセット、FSM・X、メモリ・初期値・パラメーター、合成後の確認を整理し、ASICとFPGAの実装依存を分けています。既存RTL全体が新しい様式へ準拠済みであるとは扱いません。既存の検証手順・項目作成例・記入用シート、用語集とFAQにも相互参照を追加しています。RTLや登録ジョブの変更はありません。
+As a subsequent purpose-specific item, [Synthesizable RTL guidelines](docs/method/synthesizable-rtl-guidelines.md) has been added. Combinational and sequential processing, width and signedness, latches and multiple drivers, clock and reset, FSM and X, memory, initial values, and parameters are organized, with implementation dependencies for ASIC and FPGA separated. This does not establish that all existing RTL already conforms to the new conventions. Cross-references are also added to existing verification procedures, item creation examples, entry sheets, the glossary, and the FAQ. There are no changes to the RTL or the registration job.
 
-記述ルールに掲載したカウンターと組合せ演算の2例は、幅1・8・16・32の計8組でIcarusのコンパイル・シミュレーション、Verilator 5.052の警告0件、YoWASP Yosys 0.70の汎用合成とラッチなしを確認しました。特定技術へのマッピングやSTAを実行した結果ではありません。仕様書の記入例とテンプレートは文書上の提案で、製品仕様の承認や既存カタログの変更を示しません。
+The two examples of counters and combinational logic published in the description rules were compiled and simulated with Icarus in 8 combinations of widths 1, 8, 16, and 32, with zero warnings from Verilator 5.052, and general synthesis with YoWASP Yosys 0.70 confirmed no latches. This is not the result of mapping to specific technologies or executing STA. The example specification and template are documentation proposals. They do not record approval of a product specification or changes to the existing catalog.
 
 <a id="video-async-20261118"></a>
 
-## 非同期FIFO付き画像パイプラインを追加（2026-11-18）
+## Added an image pipeline with an asynchronous FIFO (2026-11-18)
 
-[実行例](examples/local-video-async/README.md)に、カラーキー、YCbCr→RGB、straight alpha合成、固定タイミング表示を4クロックで動かすRTLを追加しました。58／26ビットの画素・制御パケットを3個のGrayポインタ式非同期FIFOで渡します。背景とalpha、SOF/EOLを同じエントリで保持し、透明画素も削除しません。既存の8ビットFIFOは変更していません。
+Added RTL to [Runnable example](examples/local-video-async/README.md) to drive color key, YCbCr→RGB, straight alpha compositing, and fixed-timing display in 4 clocks. Three Gray-pointer asynchronous FIFOs carry pixel and control packets that are 58 or 26 bits wide. Keep background and alpha, SOF/EOL in the same entry, and do not remove transparent pixels. The existing 8-bit FIFO has not been modified.
 
-標準64×32画素・3フレームについて、Pythonの独立整数参照モデルと全画素を比較します。深さ4／8のFIFO単体、同時刻の読み書き、ストリームのbubbleとstall、22 nsの処理クロックと20 nsのpixel clock、処理周期の変更、入力停止・80 nsへの低速化によるunderflow、固定同期を維持する黒表示、途中リセットと新しい世代での再開を検証します。画像PPM、画素と占有量のCSV、波形、ソース・生成入力ハッシュを保存します。
+For the default three frames of 64×32 pixels, compare every pixel against an independent integer reference model in Python. The checks cover standalone FIFOs of depth 4 and 8, simultaneous reads and writes, stream bubbles and stalls, a 22 ns processing clock and 20 ns pixel clock, and changes to the processing period. They also check underflow when input stops or slows to 80 ns, a black output that preserves sync timing, and restart with a new generation after a midstream reset. Save the image PPM, pixel and occupancy CSV, waveforms, and source/generated input hashes.
 
-2026-11-18〜19に、Icarus Verilog／vvp 14.0 (devel、`s20260301-411-gca6b8d376`)でsmoke 20件、nightly 22件がPASSし、23×11画素・変更した周期／位相／深さ・seed 123の個別実行も確認しました。13件のセルフテストには同一seedの再現、画像改変、演算係数・Gray符号・透明SOF削除・Xデータの負例を含みます。新規RTLの21構成はVerilator 5.052のlint警告0件です。
+On 2026-11-18 and 2026-11-19, all 20 smoke and 22 nightly cases passed with Icarus Verilog/vvp 14.0 (development build `s20260301-411-gca6b8d376`). We also verified a separate run with 23×11 pixels, modified period, phase, and depth, and seed 123. The 13 self-tests include reproduction with the same seed, image modification, and negative cases involving arithmetic coefficients, Gray code, removal of a transparent SOF, and X data. The 21 configurations of the new RTL have zero lint warnings in Verilator 5.052.
 
-この確認はRTL機能とプロトコルの範囲です。メタスタビリティ、CDC/RDC静的解析、同期FFの物理配置、Grayバスの遅延・スキュー、実メモリマクロ、PLL、物理表示インターフェース、合成・配置配線、実機、他のシミュレータでのTB実行は確認していません。
+This verification covers the scope of RTL functionality and protocol. We did not evaluate metastability, static CDC/RDC analysis, physical placement of synchronizer flip-flops, Gray-bus delay or skew, a physical memory macro, a PLL, a physical display interface, synthesis, place-and-route, or hardware. We did not run the testbench on other simulators.
 
 <a id="ram-ports-20261119"></a>
 
-## RAMのポート構成とWord／Byteアドレスの検証を追加（2026-11-19）
+## Added verification of RAM port configurations and Word/byte address validation (2026-11-19).
 
-[実行例](examples/local-ram-ports/README.md)にSingle port、1R1W／Simple dual port、2RW／True dual portを追加しました。共通クロックの同期読み出し、32／64ビット、Byte enable、Word番号とByteアドレスの変換、範囲・整列、先頭・末尾、13ワードの深さ、リセット後の内容保持を検証します。同一番地の読書きではREAD_FIRST／WRITE_FIRST／NO_CHANGEを比較し、有効な二重書き込みは両方を拒否します。
+Added [Runnable example](examples/local-ram-ports/README.md) for single port, 1R1W/simple dual port, and 2RW/true dual port. The checks cover synchronous reads on a common clock, 32- and 64-bit accesses, byte enables, conversion between word indices and byte addresses, range and alignment, first and last addresses, a depth of 13 words, and contents retained across reset. Compare READ_FIRST, WRITE_FIRST, and NO_CHANGE for reads and writes to the same address; valid double writes are rejected by both.
 
-Pythonはバイト配列で期待値を作り、RTLのアドレスビット切り出しをコピーしません。Word側で書いてByte側で読み、逆向きも確認します。エラー時の書き込みは再読出しで副作用を調べます。読み書きで同じ誤変換を使うと隠れる一対一の番地入れ替えと、ベース0x100で減算忘れが折り返しにより隠れる条件も実演し、ネイティブWord側との照合とベース0x108の構成で検出します。
+The Python model builds expected values from a byte array independently of the RTL's address-bit selection. Write on the Word side and read on the Byte side, and also verify the reverse. Examine side effects of writes on error by re-reading. The example also demonstrates two faults that ordinary readback can hide. A one-to-one address swap cancels when reads and writes use the same faulty mapping, and at base 0x100 wraparound can hide a missing base subtraction. Comparison against the native word port exposes the swap, and the 0x108 base configuration exposes the missing subtraction.
 
-Icarus Verilog／vvp 14.0 (devel、`s20260301-411-gca6b8d376`)で標準12構成、12種類の変異を実行し、smoke 38件／nightly 62件がPASSしています。10件のセルフテストには既知値、Byteレーン、衝突、保持、再現性、弱い試験の限界、Xと非同期読み出しの負例を含みます。新規RTLの27構成はVerilator 5.052のlint警告0件です。README・用語集・FAQからも実行例へ進めます。
+On Icarus Verilog/vvp 14.0 (development build `s20260301-411-gca6b8d376`), we ran the 12 standard configurations and 12 mutation types. All 38 smoke and 62 nightly cases passed. The 10 self-tests include known values, byte lanes, collisions, retention, reproducibility, limits of weak tests, and negative cases for X and asynchronous reads. All 27 configurations of the new RTL produced zero lint warnings with Verilator 5.052. You can proceed from the README, glossary, and FAQ to the execution examples.
 
-この結果はRTLの機能・要求・チェッカーの範囲です。実マクロへの合成・推論、独立クロックの衝突窓、メモリセルの故障、ECC／MBIST、STA、配置配線、実機、他のシミュレータでのTB実行は確認していません。
+This result covers the RTL functionality, requirements, and checker scope. The checks did not cover synthesis or inference of a physical memory macro, independent-clock collision windows, memory-cell faults, ECC/MBIST, static timing analysis, place-and-route, hardware, or running the testbench on other simulators.
 
 <a id="memory-integration-four"></a>
 
-## RAMを使う4つの発展教材を追加（2026-11-20）
+## Added four advanced materials using RAM (2026-11-20).
 
-[4教材の入口](examples/local-memory-common/README.md)に、既存のRAM・ECC・画像・CDC教材を組み合わせる次の例を追加しました。ルートREADMEの「目的から資料を選ぶ」と分野別一覧から進めます。
+Added the following example to [Entry point for the four lessons](examples/local-memory-common/README.md) by combining existing RAM, ECC, image, and CDC materials. Proceed from the root README's 'Select materials by purpose' to the field-specific list.
 
-- [ECC付きRAMの部分書込み](examples/local-ecc-rmw/README.md)：32／64bit SECDED、訂正後のByte enable更新とECC再生成、同一ワードへの次要求の待機、前景要求とスクラブの優先、訂正不能の無変更、RMW中断を確認します。Pythonは故障のないバイト配列と別管理の故障位置から期待値を作ります。
-- [画像ダブルバッファ](examples/local-video-double-buffer/README.md)：2面の同期RAM、別クロックの描画・固定表示、toggleによる所有権の受渡し、フレーム先頭での切替え、完成画像の再表示、協調リセット後の新世代を確認します。Pythonで全画素・入力受理・全同期周期を比較し、参照／実測PPMとCSVを保存します。
-- [同期RAM型非同期FIFO](examples/local-sync-ram-fifo/README.md)：読出し1／2段、先読みの予約と出力保持、外部消費後だけの領域解放、幅1／8／32、深さ4／8、速い／遅い／同時エッジ／位相差、途中リセットを確認します。受理した書込みの配列を独立した期待値にします。
-- [非整列アクセス](examples/local-unaligned-memory/README.md)：32／64bit、両エンディアン、全開始オフセットとサイズ、最大2ワードへの分割、Byte enable、範囲検査、後半エラーとリセットの前半だけの残存を、独立したバイト配列で確認します。
+- In [Partial writes in ECC RAM](examples/local-ecc-rmw/README.md): Verify 32/64-bit SECDED, update of Byte enable and ECC regeneration after correction, waiting for the next request to the same word, priority of foreground requests over scrubbing, no change for uncorrectable errors, and RMW interruption. Python generates expected values from a fault-free byte array and separately managed fault locations.
+- [Image double buffering](examples/local-video-double-buffer/README.md): Verifies a two-port synchronous RAM, separate clocks for drawing and fixed display, ownership transfer via toggle, switching at frame start, re-display of the completed image, and the new generation after coordinated reset. Python compares every pixel, every accepted input, and every display synchronization period. The run saves reference and observed PPM images and CSV traces.
+- [An asynchronous FIFO with synchronous RAM](examples/local-sync-ram-fifo/README.md): Verifies read-out 1/2 stages, prefetch reservation and output hold, area release only after external consumption, widths of 1/8/32, depths of 4/8, fast/slow/simultaneous edge/phase difference, and mid-operation reset. The array of accepted writes becomes an independent expected value.
+- [Unaligned accesses](examples/local-unaligned-memory/README.md): Verifies 32/64-bit, both endians, all start offsets and sizes, splitting into at most two words, byte enable, range checking, and that only the first half of an error and reset remain, using an independent byte array.
 
-各例にはRTL・自己判定TB・Pythonランナー・要求カタログ・セルフテスト・日本語READMEを用意しました。共有の証跡補助は既存のプロセス判定を再利用し、終了コードだけでなく完了件数・必須目標・入力ソースの版・波形を照合します。画像比較の破損ログや不足ログを、意図した変異の検出へ読み替えません。新規21セルフテストには、既知バイト値、全変異、seed再現、X、誤期待値、画像・同期の改変、不正SOF／EOL、欠落波形、重複件数、無関係な異常終了を含めます。
+Each example is provided with RTL, a self-checking testbench, a Python runner, a requirement catalog, self-tests, and a Japanese README. The shared evidence helper reuses the existing process-result checks and verifies completion counts, mandatory goals, source-input versions, and waveforms alongside the exit code. A corrupted or incomplete image-comparison log does not count as detection of the intended mutation. The 21 new self-tests cover known byte values, every mutation, repeatability by seed, unknown values, incorrect expectations, altered image or sync data, invalid SOF/EOL, missing waveforms, duplicate counts, and unrelated abnormal termination.
 
-macOS arm64・Python 3.14.7・Icarus Verilog／vvp 14.0 (devel、`s20260301-411-gca6b8d376`)で、最終のsmokeとnightlyを実行し、いずれもPASSしました。smokeはseed 17、nightlyは17／18／19です。4例合計のJUnitはsmoke 54件／nightly 84件で、各profileで16種類の誤実装を検出しています。正常試験と予定した変異を区別し、必要な目標は全通常構成で達成しました。
+On macOS arm64, Python 3.14.7, and Icarus Verilog/vvp 14.0 (devel, `s20260301-411-gca6b8d376`), executed the final smoke and nightly runs, both of which passed. Smoke uses seed 17; nightly uses 17/18/19. Across the four examples, JUnit recorded 54 smoke cases and 84 nightly cases. Both profiles detected all 16 types of deliberately faulty implementations. Distinguish between normal tests and intended mutations, and achieved all required targets in all typical configurations.
 
-証跡はGit管理外の`artifacts/memory-four-final-*-smoke-20261120/`と`artifacts/memory-four-final-nightly-20261120/`に保存しました。nightlyはルートの統合ランナーから4ジョブを実行し、個別JUnit・計画・ソースハッシュも照合しています。代表smokeは4例とも`--waves`付きで実行しました。画像の`fast-writer/seed17/`に参照／実測65～68番のPPM、全表示CSV、入力受理CSV、VCDを保存し、4組の画素バイト一致も確認しています。
+Saved evidence to `artifacts/memory-four-final-*-smoke-20261120/` and `artifacts/memory-four-final-nightly-20261120/`, which are outside Git management. Nightly executed four jobs from the root integrated runner and also cross-checked individual JUnit, plans, and source hashes. The representative smoke runs for all four examples used `--waves`. The image run saved reference and observed PPM files for frames 65–68, the full display trace and accepted-input trace as CSV, and a VCD in `fast-writer/seed17/`. The pixel bytes matched for all four pairs.
 
-Verilator 5.052で共通lintの全402構成が成功し、新規22構成は警告0件です。既存487警告は変更せず、新規例の警告0件と既存警告の差分なしを区別します。登録表は138項目・116ルートジョブ、RTLは147ファイル・148モジュールです。依存表には共通証跡補助と、ダブルバッファが使うリセット同期部品の共有関係も登録しました。全116ジョブのnightlyを実行し直した結果ではありません。
+All 402 common lint configurations succeeded with Verilator 5.052, and the 22 new configurations had zero warnings. The existing 487 warnings were unchanged. We report zero warnings for the new examples separately from the absence of changes to the existing warning baseline. The registration table has 138 items and 116 root jobs; the RTL has 147 files and 148 modules. Registered common evidence aids in the dependency table, as well as the sharing relationships of the reset synchronization components used by the double buffer. These results do not represent a fresh nightly run of all 116 jobs.
 
-変更前の文書検査462判定、TBレース検査122ベンチ・検出0件、全セルフテスト134グループ・1,319件も確認しています。セルフテストは最初に既定環境で不足が出たため、固定版Verilator、準備済みcocotb Python・formal環境、ngspiceのPATHを指定して再実行し、成功しました。変更後の最終文書検査は`artifacts/memory-four-final-docs-20261120/`、全セルフテストは`artifacts/memory-four-final-selftests-20261120/`へ保存します。文書も含む入力の更新有無をそれぞれ検査します。
+Before the change, we also verified 462 documentation checks, the testbench race check (122 benches, zero findings), and the full self-test suite (134 groups, 1,319 tests). Because the default environment initially lacked coverage in the self-test, the test was re-executed with fixed Verilator, pre-prepared cocotb Python and formal environments, and ngspice paths specified, and it succeeded. The final documentation checks after the change are stored in `artifacts/memory-four-final-docs-20261120/` and the full self-test results in `artifacts/memory-four-final-selftests-20261120/`. Check for updates to inputs, including documents.
 
-確認範囲はRTL機能・プロトコル・故障反応と判定器の検出力です。他シミュレータでのTB実行、実メモリマクロへの合成・推論、実装後STA、CDC/RDC静的解析、同期FFの配置、Grayバスや安定データの物理制約、メタスタビリティ、実機は未確認です。ECCの任意の3bit以上の保証や、非整列の分割書込み全体の原子性を主張しません。
+The checks cover RTL behavior, protocol operation, responses to faults, and the ability of the checkers to detect those faults. We did not run the testbench on other simulators or verify synthesis or inference of a physical memory macro, post-implementation STA, static CDC/RDC analysis, synchronizer flip-flop placement, physical constraints for the Gray bus or stable data, metastability, or hardware behavior. It does not claim guarantees for ECC with three or more arbitrary bit errors, nor atomicity for unaligned split writes as a whole.
 
 <a id="pll-adc-pwm"></a>
 
-## PLL・ADC・PWMの3教材を追加（2026-11-20）
+## Added three tutorials on PLL, ADC, and PWM (2026-11-20)
 
-[PLLのロック待ちと復帰](examples/local-pll-recovery/README.md)は、独立した常時動作クロックによるPLL出力の応答監視、ロックの連続確認、停止中のリセットアサート、PLLクロックでの2段同期解除を検証します。遅い／速いPLLの2構成で、ロックなし・短いロック通知・クロック停止中もHighの `LOCKED`・再開を確認します。
+[PLL lock acquisition and recovery](examples/local-pll-recovery/README.md) verifies PLL output response monitoring using an independent always-running clock, continuous lock confirmation, reset assertion during stop, and two-stage deassertion using the PLL clock. With two PLL configurations (slow/fast), verify that the `LOCKED` signal remains High even without lock, with a short lock notification, and during clock stop, and confirm resumption.
 
-[ADCの変換制御](examples/local-adc-conversion/README.md)は、8bit・2組の取り込み／変換時間を使います。取り込み時点の電圧と変換完了の時刻、すべての量子化境界、再要求、結果待ち、途中リセットを照合します。Pythonは絶対サイクルの期限と電圧の遷移境界から期待値を計算します。
+[ADC conversion control](examples/local-adc-conversion/README.md) uses an 8-bit ADC and two combinations of acquisition and conversion times. The checks cover the voltage at sampling, the conversion-completion time, every quantization boundary, repeated requests, waiting for a result, and reset during a conversion. Python computes the expected values from deadlines expressed in absolute cycles and the boundaries of voltage transitions.
 
-[中央揃えPWMとADC](examples/local-pwm-adc/README.md)は、PWMの上りカウントでだけADCを起動します。10／16クロック周期、周期先頭での2設定の同時反映、無効化時の起動抑止、結果待ち中の再トリガー、取り込みと変換のタイミングを照合します。ADCのRTLと独立モデルは単体例から再利用します。
+[Center-aligned PWM and ADC](examples/local-pwm-adc/README.md) starts the ADC only during the upward count of the PWM. Cross-check 10/16 clock cycles, simultaneous reflection of two settings at the cycle start, startup suppression when disabled, re-triggering during result waiting, and the timing of capture and conversion. Reuse the ADC RTL and independent model from the unit test.
 
-macOS arm64・Python 3.14.7・Icarus Verilog／vvp 14.0開発版（`s20260301-411-gca6b8d376`）で3例のsmoke 44件・nightly 56件が成功しました。各profileで13種類の意図的な誤実装を2構成ずつ検出しています。証跡は `artifacts/clock-adc-pwm-final-smoke/` と `artifacts/clock-adc-pwm-final-nightly/` に保存しました。ケース別のベクトル、ログ、`wave.vcd`、カバレッジ、JUnitを確認できます。
+Three examples of 44 smoke tests and 56 nightly tests succeeded on macOS arm64, Python 3.14.7, and Icarus Verilog/vvp 14.0 development version (`s20260301-411-gca6b8d376`). In each profile, both configurations detected all 13 types of deliberately incorrect implementations. We saved the evidence in `artifacts/clock-adc-pwm-final-smoke/` and `artifacts/clock-adc-pwm-final-nightly/`. Per-case vectors, logs, `wave.vcd`, coverage, and JUnit results can be confirmed.
 
-3例を回帰登録し、PWMがADCを参照する依存関係も記録しました。共通lintはVerilator 5.052の全408構成で成功し、新規6構成の警告は0件です。確認はデジタル動作モデルと周辺RTLの範囲です。実PLLのジッター・ロック特性、実ADCの精度と整定、PWM出力段の電気特性、物理CDC/RDC、実機と他シミュレータは未確認です。
+The three examples were registered for regression, and the dependency of PWM referencing ADC was also recorded. Common linting succeeded across all 408 configurations of Verilator 5.052, with zero warnings for the six new configurations. Verification covers the digital behavioral model and its surrounding RTL. We did not evaluate the physical PLL's jitter or lock characteristics, the ADC's accuracy or settling, the electrical characteristics of the PWM output stage, physical CDC/RDC, actual hardware, or other simulators.
 
 <a id="pwm-spice"></a>
 
-## PWM・RCとADCの取り込み時刻の実習（2026-11-20）
+## Practical Exercise on PWM/RC and ADC Sampling Times (2026-11-20)
 
-[実行例](examples/local-pwm-spice/README.md)は、PWMのRTL出力を観測し、実際のngspice共有ライブラリーで線形RCの電圧を求め、同じPWM設定で既存ADCのRTLへ電圧を再生します。時定数47µs／100µs、10µsクロックの2構成で全クロックの解析解と実測電圧を比較します。ADCのコードは取り込み時刻の電圧から独立に求め、変換の時刻・件数も照合します。
+[Runnable example](examples/local-pwm-spice/README.md) observes the PWM RTL output, determines the linear RC voltage using the actual ngspice shared library, and reproduces the voltage to the existing ADC RTL with the same PWM settings. Two configurations use time constants of 47 µs and 100 µs with a 10 µs clock. Each compares the measured voltage with the analytical solution on every clock. We independently derive the ADC code from the voltage at the sampling instant and check both the conversion times and the number of conversions.
 
-macOS arm64・Python 3.14.7・Icarus Verilog／vvp 14.0開発版（`s20260301-411-gca6b8d376`）・固定版ngspice 47で、smoke 15件とnightly 19件が合格しました。正のケースの最大電圧差は約7.16µVで、許容差0.5mV以内です。抵抗2倍と1クロック早い電圧再生を2構成ずつ検出しました。同じPWM波形に対して取り込みを40µs遅らせると、最後のコードは47µs構成で144から81へ、100µs構成で113から89へ変わりました。
+All 15 smoke and 19 nightly cases passed on macOS arm64 with Python 3.14.7, an Icarus Verilog/vvp 14.0 development build (`s20260301-411-gca6b8d376`), and pinned ngspice 47. The maximum voltage difference for the positive case is approximately 7.16µV, within the tolerance of 0.5mV. The runs detected a doubled resistance and voltage replay one clock too early, each in two configurations. With the PWM waveform unchanged, delaying sampling by 40 µs changed the last ADC code from 144 to 81 for the 47 µs configuration and from 113 to 89 for the 100 µs configuration.
 
-証跡は `artifacts/pwm-spice-final-smoke/` と `artifacts/pwm-spice-final-nightly/` に保存しました。nightlyは既存のADC・PWM＋ADC・SPICE協調と合わせて4ジョブを実行しました。`artifacts/pwm-spice-final-wave/` は相対パス指定・seed 42の実行で、参照・実測の比較CSV、回路、波形を含みます。相対パスで設定コマンドを指定するケースは、実ツールを使うセルフテストにも加えました。登録項目は142、全体回帰のルートジョブは120です。この例は既存RTLを再利用します。実ADCの入力負荷・サンプルホールド回路と実PWMの電力段は回路モデルの範囲外です。
+We saved the evidence in `artifacts/pwm-spice-final-smoke/` and `artifacts/pwm-spice-final-nightly/`. The nightly run executed four jobs, including the existing ADC+PWM and ADC+SPICE co-simulation. `artifacts/pwm-spice-final-wave/` records a run with relative paths and seed 42. It includes the reference-versus-measured CSV, circuit, and waveforms. Cases specifying configuration commands with relative paths were also added to self-tests using the actual tool. There are 142 registered items, and the root job for the full regression is 120. This example reuses the existing RTL. Circuit models exclude the physical ADC's input loading and sample-and-hold circuitry and the physical PWM power stage.
 
 <a id="pll-clock-quality"></a>
 
-## PLL出力の周期・パルス幅・ジッターの測定実習（2026-11-20）
+## Practical exercise on measuring the period, pulse width, and jitter of the PLL output (2026-11-20)
 
-[PLLクロックの測定実習](examples/local-pll-clock-quality/README.md)は既存のロック・停止監視RTLを再利用します。テストベンチが生成したクロックの実際のエッジ時刻から、High／Low幅・周期・公称周期を基準とするTIE・隣接周期の差を測ります。測定区間の開始時にロック・動作許可・リセット解除を確認し、区間の両エッジと全刺激行の数も照合します。
+[PLL clock measurement exercise](examples/local-pll-clock-quality/README.md) reuses the existing lock and stall monitoring RTL. Measure TIE relative to the High/Low width, period, and nominal period, and the difference between adjacent periods, from the actual edge times of the clock generated by the testbench. At the start of the measurement interval, check lock, operating enable, and reset deassertion. Also check both boundary edges and count every stimulus row.
 
-macOS arm64・Python 3.14.7・Icarus Verilog／vvp 14.0開発版（`s20260301-411-gca6b8d376`）で、20ns／34nsの2構成についてsmoke 16件とnightly 20件が成功しました。両構成で各7目標に到達し、短いHigh、短いLow、周期超過、蓄積する位相ずれ、隣接周期差の超過をそれぞれ検出しました。公称周期20nsの位相ずれケースでは、周期20.25ns・前周期との差0psのままTIEが1250psに達し、1000psの上限を超えました。そのときもロック・動作許可・リセット解除はHighでした。
+On macOS arm64 with Python 3.14.7 and the Icarus Verilog/vvp 14.0 development build (`s20260301-411-gca6b8d376`), both the 20 ns and 34 ns configurations passed. The runs comprised 16 smoke cases and 20 nightly cases. Both configurations met all seven goals and individually detected a short high pulse, a short low pulse, an excessive period, accumulating phase drift, and an excessive difference between adjacent periods. In the phase-drift case with a nominal period of 20 ns, the actual period remained 20.25 ns and the difference between consecutive periods remained 0 ps. TIE reached 1250 ps, exceeding the 1000 ps limit. At that time, lock, operation enable, and reset deassertion were all High.
 
-証跡は `artifacts/pll-quality-final-smoke/` と `artifacts/pll-quality-final-nightly/` に保存しました。nightlyではPLL復帰・PWMとRCの実習も同じ回帰で実行しました。VCDと実エッジのCSVを保存し、固定試験のHigh幅、Low幅、周期差、TIE、隣接周期差の境界値をCSVから再計算して照合しました。直接の負例実行も終了コード1と `PLL_TIE` を確認しています。登録表は143項目・121ルートジョブです。実PLLのジッター分布・位相ノイズ・電気特性の測定は未実施です。
+We saved the evidence in `artifacts/pll-quality-final-smoke/` and `artifacts/pll-quality-final-nightly/`. In the nightly run, PLL recovery, PWM, and RC exercises were also executed in the same regression. We saved the VCD and a CSV of actual edges, recomputed the directed test's high- and low-pulse widths, period error, TIE, and adjacent-period differences from the CSV, and checked the boundary values. Direct negative-case execution also confirmed exit code 1 and `PLL_TIE`. The registration table contains 143 items and 121 root jobs. Measurement of the actual PLL's jitter distribution, phase noise, and electrical characteristics has not been performed.
 
 <a id="review-additions-20261120"></a>
 
-## レビューに基づく不整合の修正・分野別の手順書・検証例の追加（2026-11-20）
+## Corrections and new domain-specific guides and verification examples following review (2026-11-20)
 
-2026-11-20のレビュー（対象コミット`00fb0b1`）で挙がった項目を、バッチに分けて進めた記録です。手元の環境はmacOS arm64、Python 3.14、Icarus Verilog 14.0開発版（`ca6b8d3`）、Verilator 5.052、YoWASP版Yosys 0.70、OpenSTA 3.1.0、ngspice 47です。Linux、kirimasim、全例のsmoke／nightlyは、手元では実行していません。
+This record follows the batches of work arising from the 2026-11-20 review of commit `00fb0b1`. The local environment is macOS arm64, Python 3.14, Icarus Verilog 14.0 development version (`ca6b8d3`), Verilator 5.052, YoWASP version Yosys 0.70, OpenSTA 3.1.0, and ngspice 47. We did not test locally on Linux or kirimasim, or run the complete smoke and nightly suites locally.
 
-### バッチ0：小さな不整合の修正
+### Batch 0: Correction of minor inconsistencies
 
-| 項目 | 直したこと |
+| Item | What was fixed |
 | --- | --- |
-| RTLのファイル数 | [README](README.md#注意)の「109ファイル中27」を「150ファイル中27」に直しました。分母は共通lintの台帳と同じ範囲（`examples/**/rtl/**`の`.sv`・`.v`。取り込んだMXFP4の上流RTL 17ファイルを含む）で、`` `timescale``を書いているのは27ファイルです |
-| 件数のずれの検出 | [`test_document_counts.py`](tools/tests/test_document_counts.py)を追加しました。RTLのファイル数と`` `timescale``の数、kirimasim向けの自動選択計画、登録項目数とルートジョブ数、共通lintの対象数を数え直し、文書の記載と照合します（6件）。修正前の文書では3件が失敗することを確かめました |
-| リンクのないディレクトリ | [検証例一覧](examples/README.md#共通処理集約ランナー)に「共通処理・集約ランナー」の節を作り、リンクのなかった11ディレクトリを含む13ディレクトリを載せました。ルートのREADMEからは、`local-native-common`と、この節へリンクしました |
-| 集計の段落 | 検証例一覧の「集計と実行記録」で、1つの段落に並んでいたJUnit件数を、例・smoke・nightly・ランナーの表に直しました。数値は変えていません |
-| kirimasim向けの計画 | `run_kirimasim_examples.py`に`--list`を追加しました。選択する例と構成数を表示するだけで、何も実行しません。現在の計画は91例・118構成で、README、[CIの説明](tools/CI.md)、[kirimasimの事例](docs/case-study-kirimasim/README.md)の「81例・108構成」を直しました。[公開DV環境の案内](docs/method/open-source-dv-environments.md)の「131登録項目・109ルートジョブ」も現在の143・121に直しました |
+| Number of RTL files | Fixed [README](README.md#notes) from "27 out of 109 files" to "27 out of 150 files". The denominator uses the common lint ledger’s scope (`.sv` and `.v` files under `examples/**/rtl/**`. including 17 upstream RTL files of MXFP4 incorporated), and 27 files contain `` `timescale`` |
+| Detection of count discrepancies | Added [`test_document_counts.py`](tools/tests/test_document_counts.py). Six checks recount the RTL files and `` `timescale`` directives, verify the automatic kirimasim selection plan, count the registered entries and top-level jobs, and compare the common lint inventory with the documentation. We verified that three checks failed on the documents before the fix |
+| Directories without links | Created a section titled "Common Processing and Aggregate Runner" in [Verification examples](examples/README.md#shared-utilities-and-aggregate-runners), listing 13 directories including the 11 that previously had no links. Added links to `local-native-common` and this section from the root README. |
+| Aggregation paragraph | In the verification example index, the “Totals and run records” section now lists JUnit counts by example, smoke, nightly, and runner in a table instead of one paragraph. The numerical values have not been changed. |
+| Plan for kirimasim | Added `--list` to `run_kirimasim_examples.py`. It only displays the selected examples and the number of configurations; it does not execute anything. The plan at this point had 91 examples and 118 configurations. We corrected the old figure of 81 examples and 108 configurations in the README, [CI guide](tools/CI.md), and [Cases for kirimasim](docs/case-study-kirimasim/README.md). Also corrected [Guide to the public DV environment](docs/method/open-source-dv-environments.md)'s "131 registered items and 109 root jobs" to the current 143 and 121. |
 
-`tools/tests`は218件から224件になりました。文書検査、`check_tb_races.py`（131テストベンチ・競合の候補0件）、ツールのセルフテスト224件が合格しました。
+`tools/tests` changed from 218 items to 224 items. The documentation checks, `check_tb_races.py` (131 testbenches, zero candidate races), and 224 tool self-tests passed.
 
-### バッチA：分野別の手順書（文書のみ）
+### Batch A: Domain-specific procedures (documents only)
 
-実行例は複数あるのに、分野としての手順書がなかった8領域について、[`docs/method/`](docs/method/)に手順書を追加しました。どれも文書だけの追加で、新しく実行した検証はありません。形式は航空宇宙・車載などの既存の手順書に合わせ、対象境界、要求への分解、重点クロス、独立した期待値、検出力、既存の実行例との対応表、まだ例がない項目、製品で追加する確認、参考にした一次資料を書きました。
+Added procedures to [`docs/method/`](docs/method/) for the 8 areas that had examples but lacked domain-specific procedures. These were documentation-only additions; no new verification was performed. Following the existing aerospace and automotive guides, this guide documents scope, requirement decomposition, priority crosses, independent expected values, detection capability, links to existing examples, gaps in the examples, additional product-level checks, and the primary sources consulted.
 
-| 手順書 | 対応付けた既存例 | 特に明記したこと |
+| Procedure | Existing examples that were mapped | Items explicitly specified |
 | --- | --- | --- |
-| [プロセッサ](docs/method/processor-verification.md) | プロセッサ11例と参照4例（Ibex、CVA6、CORE-V-VERIF、PicoRV32） | 自作ISSとコアが同じ誤解を共有する危険。外部の基準との照合は未実施 |
-| [低電力設計](docs/method/low-power-verification.md) | 低電力制御、クロック停止とリセット、PLLの復帰 | UPFを実行できない範囲。RTLの動作モデルの合格をパワーアウェアな検証の結果と読み替えない |
-| [セキュリティ](docs/method/security-verification.md) | アクセス保護、ライフサイクル、定時間、SHA-256、PMP | 拒否の応答だけでなく副作用のなさを見ること。物理的なサイドチャネルと故障注入は対象外 |
-| [ゲートレベルとタイミング](docs/method/gate-level-and-timing-verification.md) | gate-sim、gate-timing、sta、equivalence | 各手法が見つけるものと見つけられないもの。Xの楽観と悲観 |
-| [ハードウェアとソフトウェアの結合](docs/method/hw-sw-integration-verification.md) | SystemRDL、Cドライバ、cocotb、SoCの2例、DMA | 実行しているのはホスト上のCとRTLシミュレーションまで |
-| [メモリ](docs/method/memory-verification.md) | RAM、ECC、MBIST、キャッシュ、DRAM、FIFO | 機能検証と製造故障の検査を別の分母で扱うこと |
-| [バスプロトコル](docs/method/bus-protocol-verification.md) | APB・AHB・AXI・AXI4-Stream・VCIの各例 | プロトコルごとの対応表と、扱っていない機能の表（WRAP、狭い転送、排他アクセスなど） |
-| [演算データパス](docs/method/arithmetic-datapath-verification.md) | FIR、除算器、活性化、再量子化、MXFP4、SHA-256、CRC | ビット一致・許容誤差・統計の使い分け。統計的な判定の例はまだない |
+| [Processors](docs/method/processor-verification.md) | 11 processor examples and 4 reference examples (Ibex, CVA6, CORE-V-VERIF, PicoRV32) | Risk that the custom ISS and the core share the same misunderstanding. Cross-checking against external benchmarks has not been performed. |
+| [Low-power design](docs/method/low-power-verification.md) | Low-power control, clock gating and reset, and PLL recovery | Ranges where UPF cannot be executed. A passing RTL behavioral model does not establish power-aware verification |
+| [Security](docs/method/security-verification.md) | Access protection, lifecycle, timeout, SHA-256, PMP | Observe not only rejection responses but also side-effect freedom. Physical side channels and fault injection are outside the scope |
+| [Gate-level verification and timing](docs/method/gate-level-and-timing-verification.md) | gate-sim, gate-timing, sta, equivalence | What each method finds and what it does not find. X optimism and pessimism |
+| [Hardware/software integration](docs/method/hw-sw-integration-verification.md) | SystemRDL, C driver, cocotb, two SoC examples, DMA | Execution covered host-side C and RTL simulation only |
+| [Memory](docs/method/memory-verification.md) | RAM, ECC, MBIST, cache, DRAM, FIFO | Use separate denominators for functional verification and manufacturing fault testing |
+| [Bus protocols](docs/method/bus-protocol-verification.md) | Examples for APB, AHB, AXI, AXI4-Stream, and VCI | A correspondence table for each protocol and a table of unsupported features (such as WRAP, narrow transfers, exclusive access, etc.) |
+| [Arithmetic datapaths](docs/method/arithmetic-datapath-verification.md) | FIR, divider, activation, requantization, MXFP4, SHA-256, CRC | Differentiation in the use of bit matching, tolerance, and statistics. There are no examples of statistical determination yet |
 
-[README](README.md#目的から資料を選ぶ)の目的別の表に8行、分野別の表に8行を加え、[検証例一覧](examples/README.md)の該当する7節と、[検証計画の抜けの点検](docs/method/verification-gap-review.md#1-適用する検証領域を先に決める)の領域表からリンクしました。引用した外部URL 32件は、2026-11-20に応答を確かめました（ArmのAMBA仕様の4件は、自動取得を拒否する403でした）。規格の本文は写していません。文書検査は486項目で合格しました。
+Added 8 rows to the purpose-based table and 8 rows to the domain-based table in [README](README.md#find-a-guide-for-your-task), and linked them to the corresponding 7 sections in [Verification examples](examples/README.md) and the domain table in [Checking for gaps in the verification plan](docs/method/verification-gap-review.md#1-determine-applicable-verification-areas-first). Verified responses for the 32 cited external URLs on 2026-11-20 (4 of the Arm AMBA specification URLs returned 403 Forbidden, refusing automated retrieval). Did not copy the body text of the standard. All 486 documentation checks passed.
 
-### バッチB以降：9つの検証例
+### Batch B onwards: 9 verification examples
 
-[検証例一覧](examples/README.md)に、CDC／RDCの構造解析、クロックゲート・切替・奇数分周、複数電源領域、活動率からの電力見積り、RTLとネットリストの等価性、未達カバレッジの到達不能証明、遷移故障、メモリの修復、モード・コーナー別のSTAを加えました。
+[Verification examples](examples/README.md) now covers CDC and RDC structural analysis, clock gating, clock switching, odd clock division, multiple power domains, activity-based power estimation, RTL-to-netlist equivalence, proofs that uncovered targets are unreachable, transition faults, memory repair, and STA by mode and corner.
 
-macOS arm64で、9例の個別smokeと統合ランナーでのnightly 9ジョブが合格しました。nightlyでは各例のJUnit 238件と構成・ソースのハッシュを照合し、結果を `artifacts/field-examples-integrated-nightly/` に保存しました。追加したRTLのlint 28構成に警告はありませんでした。共通の登録表は152項目・130ルートジョブです。kirimasim向けの新しい自動選択計画は94例・121構成です。各例のモデルの範囲と実装時に残る確認は、個別のREADMEに記載しています。
+All nine examples passed their individual smoke runs on macOS arm64, and all nine nightly jobs passed through the integrated runner. For the nightly run we checked the examples' 238 JUnit cases and their configuration and source hashes. The results are in `artifacts/field-examples-integrated-nightly/`. Lint reported no warnings across the 28 added RTL configurations. The shared registry contains 152 entries and 130 root jobs. The new auto-selection plan for kirimasim covers 94 cases and 121 configurations. The README for each example states the model’s scope and the checks that remain for an implementation.
 
-### バッチB：項目ごとの記録
+### Batch B: Per-entry records
 
-上の節の9例について、項目ごとの数値と残る制限を記録します。9例の実装は、作業を分けて並行に行い、できあがった例を1つずつ手元で実行し直して確かめました。登録・索引の追加とpushは、同じリポジトリで並行して動いていた別の作業セッションが`a104bf4`で行いました。その後に、ここに書く個別の再実行、統合ランナーでのsmoke／nightly、全セルフテスト、残っていた索引（READMEの表、用語集、FAQ、検証領域の表、集計）の追加を行っています。
+For the 9 cases in the section above, per-entry values and remaining limitations are recorded. We divided implementation of the nine examples among parallel workstreams, then reran each completed example locally to verify it. The addition of registers and indices and the push were performed in `a104bf4` by another work session running in parallel in the same repository. Subsequently, individual re-executions documented here, smoke/nightly runs in the integrated runner, all self-tests, and the remaining indices (README table, glossary, FAQ, verification area table, and aggregations) were added.
 
-| 項目 | 例 | 構成 | JUnit（smoke／nightly） | 要求・目標 | 変異・負例と検出 | セルフテスト | ツール |
+| Item | Example | Configuration | JUnit (smoke / nightly) | Requirements and goals | Mutation and negative examples detection | Self-tests | Tools |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| B-1 | [CDC／RDCの構造解析](examples/local-cdc-structural/README.md) | 1 | 29／31 | 7要求・28目標 | 負例RTL 6、規則の無効化6、除外の負例3、読めない入力3。すべて予定どおり | 23 | Yosys＋Python |
-| B-2 | [RTLとネットリストの等価性](examples/local-lec-netlist/README.md) | 1 | 16（区別なし） | 5要求・12目標 | 一致の証明5、負例7（仮定を外す診断を含む）をすべて検出 | 17 | Yosys |
-| B-3 | [複数電源領域](examples/local-power-domains/README.md) | 2 | 20／24 | 6要求・23目標 | 変異7種類、2構成で14件を検出 | 21 | Icarus |
-| B-4 | [クロックゲーティング](examples/local-clock-gating/README.md) | 2 | 16／20 | 4要求・12目標 | 変異5種類、2構成で10件を検出 | 12 | Icarus |
-| B-5 | [未達カバレッジの到達不能証明](examples/local-coverage-unreachable/README.md) | 1 | 42／52 | 8要求・17項目 | 到達可能10、到達不能3、条件付きの除外1、未分類2、無効1。台帳の改ざん6種を拒否 | 21 | Verilator＋SBY |
-| B-6 | [遷移故障](examples/local-transition-fault/README.md) | 2 | 15／19 | 4要求・10目標 | 変異4種類で検出7件、低速では見えない診断2件 | 19 | Icarus＋Yosys＋OpenSTA |
-| B-7 | [メモリの修復](examples/local-memory-repair/README.md) | 2 | 18／22 | 6要求・19目標 | 変異6種類、2構成で12件を検出 | 12 | Icarus |
-| B-8 | [モード・コーナー別のSTA](examples/local-sta-modes/README.md) | 4 | 31（区別なし） | 契約：13経路・52個の期待スラック | 負例6種類×4構成＝24。検出17、その解析からは見えない診断7 | 14 | OpenSTA |
-| B-9 | [活動率からの電力見積り](examples/local-power-estimate/README.md) | 3 | 23（区別なし） | 契約：セルのエネルギーと3構成の比の範囲 | 負例4種類×3構成＝12。検出11、診断1 | 13 | Icarus＋OpenSTA |
+| B-1 | [Structural CDC/RDC analysis](examples/local-cdc-structural/README.md) | 1 | 29 / 31 | 7 requirements and 28 targets | 6 negative example RTLs, 6 rule invalidations, 3 excluded negative examples, 3 unreadable inputs. All as planned | 23 | Yosys＋Python |
+| B-2 | [RTL-to-netlist equivalence](examples/local-lec-netlist/README.md) | 1 | 16 (indistinguishable) | 5 requirements and 12 targets | All five equivalence proofs passed, and the checks detected all seven negative cases, including the diagnostic that removes an assumption. | 17 | Yosys |
+| B-3 | [Multiple power domains](examples/local-power-domains/README.md) | 2 | 20 / 24 | 6 requirements and 23 targets | Detected 14 cases with 7 mutation types and 2 configurations | 21 | Icarus |
+| B-4 | [Clock gating](examples/local-clock-gating/README.md) | 2 | 16 / 20 | 4 requirements and 12 targets | Detected 10 cases with 5 mutation types and 2 configurations | 12 | Icarus |
+| B-5 | [Proving unreachability for coverage gaps](examples/local-coverage-unreachable/README.md) | 1 | 42 / 52 | 8 requirements, 17 items | 10 reachable, 3 unreachable, 1 conditionally excluded, 2 unclassified, 1 invalid. Rejected 6 types of ledger tampering | 21 | Verilator＋SBY |
+| B-6 | [Transition fault](examples/local-transition-fault/README.md) | 2 | 15 / 19 | 4 requirements and 10 targets | 7 detected with 4 mutation types; 2 diagnostics not visible at low speed | 19 | Icarus＋Yosys＋OpenSTA |
+| B-7 | [Memory repair](examples/local-memory-repair/README.md) | 2 | 18 / 22 | 6 requirements and 19 targets | 12 detected with 6 mutation types across 2 configurations | 12 | Icarus |
+| B-8 | [STA across modes and corners](examples/local-sta-modes/README.md) | 4 | 31 (indistinguishable) | Contract: 13 paths, 52 expected slacks | 6 negative cases × 4 configurations = 24 17 detected; 7 diagnostics not visible from their analysis | 14 | OpenSTA |
+| B-9 | [Estimate power from switching activity](examples/local-power-estimate/README.md) | 3 | 23 (indistinguishable) | Contract: Range of the ratio of cell energy to the three configurations | 4 negative cases × 3 configurations = 12. 11 detections, 1 diagnosis | 13 | Icarus＋OpenSTA |
 
-項目ごとの補足です。
+Supplementary notes for each item.
 
-- **B-1**：既存3例の交差を台帳と照合しました。CDCハンドシェイクは同期器3本・指摘8件、非同期FIFOは同期器2本・指摘16件、IRQ・CDCの受信側は再収束の指摘2件で、すべて理由と失効条件つきの除外6件に対応します。CDCハンドシェイクの送信側と非同期FIFOの両領域は、非同期のリセットを同期解除なしで使っています。どちらも各例のREADMEが対象外としている範囲なので、不具合ではなく既知の不足（known-debt）として記録しました。除外は対象RTLのハッシュに結び付けたので、この3例のRTLを変えると、この例は見直すまで不合格になります。台帳の初版はチェッカーの出力から作り、RTLを読んで確かめたものです。完全に独立な期待値は、フリップフロップ数とランダム設計の構成です。
-- **B-2**：固定版の環境にEQYはなく、使っていません。Yosysの`equiv_make`・`equiv_simple`・`equiv_induct`による対応点ごとの証明と、`miter`＋`sat`によるリセットからの有界検査を続けて行います。対応付けは名前だけで、`synth -nofsm`で状態機械の再符号化を止めています。スキャン挿入は教材用のスクリプトです。「初期値の違い」は同期リセットの値の違いとして扱い、`initial`による電源投入時の値は扱っていません。
-- **B-3**：電源意図の表はJSONで、UPFではありません。「直前値」の隔離は、ラッチではなく常時動作側のレジスタに取っておく方式です。Xになるのは表に書いたレジスタだけで、表とRTLの突き合わせは領域モジュール直下の`reg`宣言に限ります。隔離の抜けの変異は、X注入がないと見つからないことをセルフテストで確かめています。
-- **B-4**：遅延のないRTLの動作で、実際のICGセルやSTAのクロックゲーティング検査は扱いません。入力はクロックの格子から100 ps以上ずらして与え、同時刻のイベントの実行順に依存しないようにしています。出力のエッジの記録は、作業ディレクトリではなく波形の隣（`wave.vcd.edges.csv`）へ書くように直しました。
-- **B-5**：コードカバレッジの例の`command_unit`は、Verilatorで実測した未達10件（行2・分岐4・FSM状態1・FSM遷移3）を項目と1対1に対応付け、到達例8件を再実行して実際のヒットを確かめました。式3件とtoggle 41件の未達は分類せず、件数の記録だけです。新しい`guarded_unit`はフォーマルだけで、カバレッジは実測していません。到達可能な項目を足した台帳を`--ledger`で渡すと、終了コード1で不合格になることを確かめました。
-- **B-6**：分母は名前付き6ノードの出力です。縮退故障は12／12を両構成で検出し、遷移故障は実速度で10／12、低速で0／12です。検出できない2故障は、縮退故障としては検出できます。遅延故障は、SDFの書換えではなくセルモデルで入れています。検出がグリッチで決まる69通りは計画から除きました。
-- **B-7**：割当は行の組をすべて数え上げる方式で、全探索で修復できる故障は必ず修復できます（4×4・予備1本ずつの構成で、故障3個以下の全697パターンが全探索と一致）。数え上げは2の行数乗のサイクルがかかるので、大きな配列には向きません。注入する故障は縮退故障だけです。参考にした文献はKuoとFuchsの1987年の論文で、本文や図は引用していません。
-- **B-8**：`set_clock_groups -asynchronous`は両方向の経路を解析から外し、片方向だけの`set_false_path`は逆方向の経路を残す、という差をOpenSTA 3.1.0で観測し、負例にしています。ネットリストは手書きで、Libertyは架空です。構成ごとにSTAを起動し、複数のモードとコーナーを一括で解析する方式ではありません。
-- **B-9**：依頼では「固定版で実行できなければ見送る」項目でしたが、OpenSTA 3.1.0の`read_vcd`と`report_power`で実行できました。測定値（ゲートなし／あり、µW）は、lowが15.682／3.275、midが18.149／7.574、highが28.224／24.895です。数値は架空のライブラリのもので、実際の電力ではありません。ネットリストは手書きで、Yosysでは合成していません。highの判定の範囲（比0.80以上）は、手元の値に余裕を持たせたもので、解析的な根拠はありません。ICGのイネーブルを定数1につなぐと、ゲート出力の内部電力が計算に入らない挙動を見つけ、入力ポートにつなぐ形で回避しました。原因は調べていません。
+- **B-1**: Cross-checked the intersection of the existing 3 cases with the ledger. The CDC handshake has three synchronizers and eight findings, the asynchronous FIFO has two synchronizers and 16 findings, and the IRQ/CDC receiver has two reconvergence findings. Six exclusions cover these findings, each with a rationale and a condition that invalidates it. The source side of the CDC handshake and both clock domains of the asynchronous FIFO use asynchronous reset without synchronized deassertion. Both behaviors fall outside the stated scope of the respective READMEs. We recorded them as known gaps (known-debt). The exclusions are tied to hashes of the target RTL. Changing the RTL in any of the three examples causes this example to fail until the exclusions are reviewed. The ledger's first edition was created from the checker's output and verified by reading the RTL. Fully independent expectations are the flip-flop count and the random design configuration.
+- **B-2**: The fixed version of the environment has no EQY and is not used. Yosys first uses `equiv_make`, `equiv_simple`, and `equiv_induct` to prove equivalence at individual compare points. A bounded check from reset then uses `miter` and `sat`. The mapping is by name only, and `synth -nofsm` stops state machine re-encoding. Scan insertion is a script for educational purposes. "Differences in initial values" are treated as differences in synchronous reset values, and `initial` values at power-on are not handled.
+- **B-3**: The power intent table is in JSON, not UPF. Isolation of the "previous value" is handled by storing it in a continuously operating register rather than a latch. Only the registers listed in the table become X, and cross-checking the table against the RTL is limited to `reg` declarations directly under the area module. The self-tests confirm that the missing-isolation mutation escapes detection unless X values are injected.
+- **B-4**: The example covers zero-delay RTL behavior and excludes physical ICG cells and STA clock-gating checks. Inputs change at least 100 ps away from the clock grid so the result is independent of the execution order of simultaneous events. Recording of output edges has been changed to write to the waveform's neighbor (`wave.vcd.edges.csv`) instead of the working directory.
+- **B-5**: For `command_unit` in the code coverage example, we mapped the ten points Verilator measured as unhit to individual entries: two lines, four branches, one FSM state, and three FSM transitions. We reran eight reachability cases and confirmed the actual hits. We recorded the counts of three unhit expression points and 41 unhit toggle points without classifying them. The new `guarded_unit` was checked only with formal verification. No measured coverage is available. Supplying a ledger with an additional reachable item through `--ledger` made the check fail with exit code 1, as expected.
+- **B-6**: The denominator is the output of the six named nodes. Both configurations detected all 12 stuck-at faults. At-speed testing detected 10 of the 12 transition faults, and low-speed testing detected none. The two undetected transition faults can both be detected when modeled as stuck-at faults. Delay faults are included via cell models, not by rewriting SDF. The plan excluded 69 cases in which detection depended on a glitch.
+- **B-7**: Allocation uses a method that counts all row pairs, ensuring that faults repairable by exhaustive search are always repaired (with a 4x4 configuration plus one spare each, all 697 patterns with three or fewer faults match the exhaustive search results). Counting takes 2^n cycles where n is the number of rows, so it is not suitable for large arrays. The injected faults are stuck-at faults only. The reference is the 1987 paper by Kuo and Fuchs. No text or figures were reproduced.
+- **B-8**: `set_clock_groups -asynchronous` excludes bidirectional paths from analysis, while `set_false_path`, which applies to only one direction, leaves the reverse path; this difference was observed in OpenSTA 3.1.0 and used as a negative example. The netlist is hand-written, and the Liberty file is fictional. STA is launched for each configuration; it does not analyze multiple modes and corners in a single batch.
+- **B-9**: The request was for items to be skipped if they could not be executed with the fixed version, but they could be executed with OpenSTA 3.1.0 using `read_vcd` and `report_power`. The measured values (without/with gate, µW) are: low 15.682/3.275, mid 18.149/7.574, high 28.224/24.895. The values are from a fictional library and do not represent actual power. The netlist is hand-written and was not synthesized with Yosys. For the high case, a ratio of 0.80 or greater passes. This threshold gives the locally measured value some margin and has no analytical derivation. Connecting the ICG enable to constant 1 revealed behavior where internal gate power was excluded from calculations; this was avoided by connecting it to an input port. The cause has not been investigated.
 
-追加したRTLの`event_meter`で、パラメーターを上書きしたときだけ出る幅の警告（WIDTHTRUNC）を1件見つけ、ビット選択を明示して解消しました。これで、追加した28構成のlintは警告0件です。
+In the added RTL `event_meter`, one WIDTHTRUNC warning that appears only when parameters are overridden was found and resolved by explicitly specifying bit selections. With this, the lint for the 28 added configurations has zero warnings.
 
-2026-11-21に、macOS arm64で次を実行し、すべて合格しました。
+The following checks all passed on macOS arm64 on 2026-11-21.
 
-- 9例それぞれのsmokeとnightly（区別のない3例は1回）、各例のセルフテスト。
-- 統合ランナーでの9例のsmokeとnightly（各9ジョブ。予定・JUnit・構成・ソースのハッシュの照合を含む）。
-- 共通lint（170 RTLファイル・171モジュール・436構成。差分なし）、`check_tb_races.py`（136テストベンチ・競合の候補0件）、文書検査（504項目）。
-- 全セルフテスト：149グループ・1,499件。skipはありません。
+- Smoke and nightly tests for each of the 9 cases (the 3 indistinguishable cases once each), and self-tests for each case.
+- 9 smoke and nightly (9 jobs each) in the integrated runner. This included checking hashes for the plan, JUnit results, configuration, and sources.
+- Common lint (170 RTL files, 171 modules, 436 configurations. No differences), `check_tb_races.py` (136 testbenches, 0 conflict candidates), document inspection (504 items).
+- Full self-test suite: 1,499 tests in 149 groups. No skips.
 
-共通シミュレーションランナーの計画は68例・145構成、JUnitはsmoke 1038件／nightly 1328件になりました。`a104bf4`のpushで起動したGitHub ActionsのQuality、Affected verification、Kirimasim latestは成功しています。Kirimasim latestのUVMの確認は変わらず、`local-uvm`のloweringは未対応です。全例のnightlyは手元では実行しておらず、定期実行のNightly verificationで確かめます。
+The common simulation runner plan has 68 items and 145 configurations; JUnit has 1,038 smoke and 1,328 nightly items. GitHub Actions Quality, Affected verification, and Kirimasim latest triggered by the `a104bf4` push have succeeded. The Kirimasim latest UVM check remains unchanged, and `local-uvm` lowering is not yet supported. Nightly runs for all cases have not been executed locally; they are verified via scheduled Nightly verification.
 
 
 <a id="processor-batch-20261121"></a>
 
-## プロセッサの検証例7項目を追加（2026-11-21）
+## Added seven processor verification cases (2026-11-21).
 
-2026-11-20のレビューに基づく追加のうち、バッチC（プロセッサ）の記録です。位置付けは[プロセッサの検証手順](docs/method/processor-verification.md)にあります。手元の環境はmacOS arm64、Python 3.14、Icarus Verilog 14.0開発版（`ca6b8d3`）、Verilator 5.052、YoWASP版Yosys 0.70とSBY、Z3 4.15.3、Homebrew版のLLVM（`llvm-mc`）です。Linuxとkirimasimでは、手元では実行していません。
+This entry records batch C (processors) of the additions prompted by the 2026-11-20 review. See [Processor verification workflow](docs/method/processor-verification.md) for their role in the verification flow. The local environment was macOS arm64, Python 3.14, Icarus Verilog 14.0 development build `ca6b8d3`, Verilator 5.052, YoWASP Yosys 0.70 and SBY, Z3 4.15.3, and Homebrew LLVM (`llvm-mc`). We did not run local tests on Linux or kirimasim.
 
-実装は項目ごとに分けて並行に行い、できあがった例を1つずつ手元で実行し直して確かめました。共有するコアを変える2項目（特権モード、デバッグ）は順番に行い、それぞれの後で、コアを使う既存の例の回帰を確かめています。
+We divided implementation by item and worked in parallel, then reran each completed example locally. Two cases that share different cores (Privilege mode, Debug) were performed sequentially, and regression of existing cases using the core was verified after each.
 
-| 項目 | 例 | 構成 | JUnit（smoke／nightly） | 要求・目標 | 変異・負例と検出 | セルフテスト | ツール |
+| Item | Example | Configuration | JUnit (smoke / nightly) | Requirements and goals | Mutation and negative examples detection | Self-tests | Tools |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| C-1 | [退出のフォーマル検査](examples/local-riscv-formal/README.md) | 1（内部で予測3構成） | 32／44 | 6要求、SBYタスク28／40 | 変異1〜5・8〜12で反例。6・7は見つからないことを診断として記録 | 14 | SBY |
-| C-2 | [公開の試験プログラム](examples/local-riscv-official-tests/README.md) | 3 | 214／225 | 6要求、rv32uiの40本 | データの書換えと再配置の誤りを検出。既存の変異1〜5・8〜12は見つかり、6・7・13〜17は見つからない | 17 | Icarus＋`llvm-mc` |
-| C-3 | [特権モードとPMPの統合](examples/local-riscv-priv/README.md) | 2 | 18／22 | 6要求・25目標 | 変異6種類（コアの18〜23）、12件を検出 | 15 | Icarus |
-| C-4 | [デバッグ](examples/local-riscv-debug/README.md) | 2 | 18／22 | 6要求・29目標 | 変異6種類（24〜29）、12件を検出 | 11 | Icarus |
-| C-5 | [LR／SCとAMO](examples/local-riscv-atomic/README.md) | 2 | 18／22 | 5要求・40目標 | 変異6種類、12件を検出 | 13 | Icarus |
-| C-6 | [リネーム・フリーリスト・ROB](examples/local-rename-rob/README.md) | 2＋フォーマル2 | 18／22、フォーマル16 | 6要求・17目標 | 変異6種類。シミュレーション12件、フォーマルの反例12件 | 18 | Icarus＋SBY |
-| C-7 | [浮動小数点の加算器](examples/local-fp-adder/README.md) | 2＋フォーマル2 | 30／34、フォーマル18 | 6要求・25目標 | 変異7種類。シミュレーション14件、フォーマルの反例14件 | 15 | Icarus＋SBY |
+| C-1 | [Formal checks at instruction retirement](examples/local-riscv-formal/README.md) | 1 (three internal predictors) | 32 / 44 | 6 requirements, 28/40 SBY tasks | Counterexamples for mutations 1–5 and 8–12. Record as diagnosis that 6 and 7 are not found. | 14 | SBY |
+| C-2 | [Public test programs](examples/local-riscv-official-tests/README.md) | 3 | 214 / 225 | 6 requirements, 40 rv32ui tests | Detect errors in data rewriting and relocation. Mutations 1–5 and 8–12 are found; 6, 7, and 13–17 are not found. | 17 | Icarus＋`llvm-mc` |
+| C-3 | [Privilege mode and PMP integration](examples/local-riscv-priv/README.md) | 2 | 18 / 22 | 6 requirements and 25 targets | Detected 12 cases across six mutation types (core mutations 18–23) | 15 | Icarus |
+| C-4 | [Debug](examples/local-riscv-debug/README.md) | 2 | 18 / 22 | 6 requirements and 29 targets | Six mutation types (24 through 29), with 12 detections | 11 | Icarus |
+| C-5 | [LR/SC and AMO](examples/local-riscv-atomic/README.md) | 2 | 18 / 22 | 5 requirements and 40 targets | 6 mutation types, 12 detected | 13 | Icarus |
+| C-6 | [Register renaming, free list, and ROB](examples/local-rename-rob/README.md) | 2 plus 2 formal cases | 18/22, plus 16 formal cases | 6 requirements and 17 targets | 6 mutation types. 12 simulation cases and 12 formal counterexamples | 18 | Icarus＋SBY |
+| C-7 | [Floating-point adder](examples/local-fp-adder/README.md) | 2 plus 2 formal cases | 30/34, plus 18 formal cases | 6 requirements and 25 targets | 7 mutation types. 14 simulation cases and 14 formal counterexamples | 15 | Icarus＋SBY |
 
-### 共有ファイルの変更
+### Changes to shared files
 
-- [`rv32i_core.sv`](examples/local-riscv-iss/rtl/rv32i_core.sv)に、パラメーター`PRIV`（M／Uモード、PMP、割り込みの拡張、変異18〜23）と`DEBUG`（デバッグモード、`dcsr`・`dpc`、1命令実行、変異24〜27）を加えました。どちらも既定値は0で、既定構成と既存のパラメーター構成の動作、既存の変異1〜17は変えていません。
-- `PRIV=1`では`irq`を3ビットに広げます。`DEBUG=1`では、デバッグの要求と応答を、新しいポートではなく`irq`と`halted`の上位ビットに載せます。画像処理SoCとネットワークSoCがコアの内部を階層参照しており、ポートを足すと両SoCのlintに未接続の警告が出るためです。名前つきの信号は、デバッグの例の`rv32i_debug_core.sv`が付けます。
-- [`jtag_tap.sv`](examples/local-jtag-tap/rtl/jtag_tap.sv)に、パラメーター`EXT`（既定0）を加えました。`EXT=1`のときだけ、デバッグ転送用の命令とデータレジスタを外へ出します。
-- [`pmp.sv`](examples/local-riscv-pmp/rtl/pmp.sv)から`` `timescale``の1行を削りました。コアへ取り込むと、Verilatorがモジュール間の不一致を警告するためです。
-- [`iss.py`](examples/local-riscv-iss/iss.py)に、特権つきの実行（`execute_privileged`）と、デバッグの境界の呼出しを加えました。既存の経路は変えていません。[`core_tb.sv`](examples/local-riscv-iss/tb/core_tb.sv)は、`PRIV`と3ビットの`irq`に対応しました。
+- We added two parameters to [`rv32i_core.sv`](examples/local-riscv-iss/rtl/rv32i_core.sv). `PRIV` enables M/U modes, PMP, extended interrupts, and mutations 18–23. `DEBUG` enables debug mode, `dcsr` and `dpc`, single-step execution, and mutations 24–27. Both parameters default to 0. The default and previously supported parameter configurations retain their behavior, as do mutations 1 through 17.
+- In `PRIV=1`, `irq` is extended to 3 bits. In `DEBUG=1`, debug requests and responses are carried on the upper bits of `irq` and `halted` rather than on new ports. The image-processing and network SoCs reference internal core signals by hierarchy. Adding ports would generate unconnected-port lint warnings in both SoCs. Named signals are assigned `rv32i_debug_core.sv` for the debugging example.
+- Added parameter `EXT` (default 0) to [`jtag_tap.sv`](examples/local-jtag-tap/rtl/jtag_tap.sv). The instruction and data registers for debug transfers are exposed externally only when `EXT=1`.
+- We removed the single `` `timescale`` line from [`pmp.sv`](examples/local-riscv-pmp/rtl/pmp.sv). Adding it to the core would cause Verilator to report a mismatch between modules.
+- Added privileged execution (`execute_privileged`) and calls at the debugging boundary to [`iss.py`](examples/local-riscv-iss/iss.py). Existing paths remain unchanged. [`core_tb.sv`](examples/local-riscv-iss/tb/core_tb.sv) now supports `PRIV` and a three-bit `irq`.
 
-変更の後、コアやTAPを使う既存の8例（コアとISSの比較、分岐予測器、ロード・ストア、例外・割り込み、PMP判定、画像処理SoC、ネットワークSoC、JTAG TAP）のsmokeとセルフテストが合格し、JUnit件数は変更前と同じです。
+After the change, smoke and self-tests passed for the eight existing examples using the core or TAP: core/ISS comparison, branch prediction, load/store, exceptions and interrupts, PMP checking, image-processing SoC, network SoC, and JTAG TAP. Their JUnit counts stayed the same.
 
-### 項目ごとの補足
+### Notes on individual items
 
-- **C-1**：検査はすべて有界で、帰納法の証明はありません。深さは結果とメモリが10、レジスタの一貫性とPCが11（nightlyは12）です。結果とメモリを深さ11にすると全体で約18分かかったので、10に留めました。コアの退出ポートには読んだレジスタの値と次のPCがないので、ラッパーがコアの外から作ります。レジスタの一貫性は、anyconstで選ぶレジスタを追跡する形で、観測できる読出しに限られます。対象は`TRAPS=0`の構成だけです。riscv-formalの方式を小さく写したもので、上流は使っていません。
-- **C-2**：riscv-tests `3df703cd52d5f0d8224e3c50bf03c6cb70efff98`とriscv-test-env `6de71edb142be36319e380ce782c3d1830c65d68`のアーカイブを取得し、SHA-256を照合します（どちらも同梱の`LICENSE`はカリフォルニア大学の3条項BSD形式）。リポジトリへは転載しません。前処理はclangまたは`cc`、アセンブルは`llvm-mc`で、リンカーの代わりにこの例の簡易リンクが配置と再配置を行います。rv32uiの42本のうち、`fence_i`（自己書換えコード）と`ma_data`（境界に合わないアクセスを正常に読み書きする試験）は対象外です。残り40本は、コアの3構成と自作ISSで`tohost`が1になり、退出の列も一致しました。上流の環境ヘッダー`env/p`はそのままでは通らず、この例の最小版を使っています。コアに`mhartid`がないことと、共有ISSがFENCEを実行できないことが理由で、前者はランナーが毎回確かめます。試験の本体とマクロは上流のままです。arch-test、Spike、Sailは実行していません。
-- **C-3**：タイマー・ソフトウェア割り込みの発生源（`mtimecmp`など）はなく、線はテストベンチが動かします。割り込みを受ける位置は、ストアの直後かWFIの待ちの中だけです。Sモード、ページングの統合、Smepmpは対象外です。
-- **C-4**：教材用の部分実装で、準拠した実装ではありません。RISC-V Debug Specificationの文書とは突き合わせておらず、READMEにそう明記しています。既存のTAPの命令レジスタが4ビットなので、`dtmcs`と`dmi`の命令の符号は仕様と違います。プログラムバッファ、システムバス、トリガー、複数ハート、認証は実装していません。`PRIV=1`と`DEBUG=1`の組合せ、WFI中の停止は確かめていません。外部のデバッガーとは接続していません。
-- **C-5**：命令を実行するコアではなく、ハート番号つきの操作ポートを受ける回路です。リトマス試験は5種類で、LR／SCのスピンロックは62状態・結果3通りで、2つのハートが同時にクリティカルセクションにいる状態は0です。ロードとストアだけのロックは64状態のうち13状態で両方が入ります。前進性は確かめていません。
-- **C-6**：保存則は、anyconstで選んだ1本の物理レジスタについて書き、Z3のk帰納法（深さ4）で非有界に証明しました。証明できたのはROB 4エントリーの2構成（約110秒と約30秒）です。ROB 8エントリーの構成は200秒で終わらず、シミュレーションだけの確認です。
-- **C-7**：8ビットの形式（指数4・仮数3）は、655,360通りを全数で実行し、8ビットと10ビットの形式はフォーマルで全入力を証明しました（約36秒と約150〜180秒）。binary32は、境界値62個の全組合せ38,440通りとランダムの範囲で、全入力の確認でも証明でもありません。乗算は実装していません。Berkeley TestFloatは取得しておらず、照合していません。
+- **C-1**: All checks are bounded, with no induction proofs. The depth is 10 for results and memory, and 11 for register consistency and PC (12 for nightly). Setting results and memory to depth 11 took about 18 minutes in total, so it was kept at 10. The core's retirement port lacks the read register values and the next PC, so the wrapper constructs them from outside the core. Register consistency is limited to observable reads, tracking registers selected with anyconst. The target is only the configuration of `TRAPS=0`. A scaled-down version of the riscv-formal approach; upstream is not used.
+- **C-2**: Fetch the archives for riscv-tests `3df703cd52d5f0d8224e3c50bf03c6cb70efff98` and riscv-test-env `6de71edb142be36319e380ce782c3d1830c65d68` and verify their SHA-256 hashes. Both include a `LICENSE` with the University of California's three-clause BSD terms. We do not redistribute those sources in this repository. Preprocessing is performed with clang or `cc`, assembly with `llvm-mc`, and a simple linker in this example handles placement and relocation instead of a linker. Of the 42 rv32ui tests, two are outside the scope: `fence_i` (self-modifying code) and `ma_data` (successful reads and writes at misaligned addresses). The remaining 40 tests achieved `tohost`=1 on all three core configurations and the custom ISS, and the retirement traces also matched. The upstream environment header `env/p` does not pass as-is, so the minimal version in this example is used. Because the core lacks `mhartid` and the shared ISS cannot execute FENCE, the runner verifies this every time. The test body and macros remain upstream. We did not run arch-test, Spike, or Sail.
+- **C-3**: There is no timer software interrupt source (such as `mtimecmp`); the testbench drives the line. Interrupts are received only immediately after a store or while waiting in WFI. The scope excludes S-mode, integrated paging, and Smepmp.
+- **C-4**: This is a partial implementation for instructional purposes and is not a compliant implementation. It has not been cross-checked against the RISC-V Debug Specification document, and this is explicitly stated in the README. Since the existing TAP instruction register is 4 bits, the instruction encoding for `dtmcs` and `dmi` differs from the specification. The implementation excludes a program buffer, system-bus access, triggers, multiple harts, and authentication. The combination of `PRIV=1` and `DEBUG=1`, and the halt during WFI, have not been verified. It is not connected to an external debugger.
+- **C-5**: It is a circuit that receives an operation port with a core number, not the core that executes instructions. There are five litmus tests; the LR/SC spin lock has 62 states and 3 results; the state where two cores are in the critical section simultaneously is 0. With a lock implemented using only loads and stores, both harts enter the critical section in 13 of the 64 states. Progress has not been verified.
+- **C-6**: The conservation law was written for one physical register selected by anyconst and proved unbounded using Z3's k-induction (depth 4). The proofs completed for the two configurations with four-entry ROBs, taking about 110 seconds and 30 seconds, respectively. The ROB 8-entry configuration did not finish within 200 seconds, so it was verified by simulation only.
+- **C-7**: The 8-bit format (4-bit exponent, 3-bit mantissa) was exhaustively executed across all 655,360 combinations, and the 8-bit and 10-bit formats were formally proven with all inputs (approximately 36 seconds and approximately 150–180 seconds). binary32 was neither verified nor proven for all inputs within the range of 38,440 combinations of 62 boundary values and random values. Multiplication is not implemented. Berkeley TestFloat was not obtained, and no cross-checking was performed.
 
-### 登録と確認
+### Registration and verification
 
-登録表は161項目・139ルートジョブ、共通シミュレーションランナーは73例・155構成（JUnit 1140／1450件）、kirimasim向けの自動選択は99例・126構成になりました。共通lintは177 RTLファイル・178モジュール・456構成です。追加した20構成のうち、JTAG TAPを含む4構成には、TAPの既存の既知の警告（`BYPASS`の未使用パラメーター）が1件ずつ出ます。新しい種類の警告はありません。コア・TAP・`pmp.sv`を変えたので、これらを使う既存18構成の基準のハッシュを更新しました。警告の内容と件数は変わっていません。
+The registration table contained 161 items and 139 root jobs; the common simulation runner covered 73 cases and 155 configurations (JUnit 1,140/1,450 tests); the automatic selection for kirimasim resulted in 99 cases and 126 configurations. The common lint covered 177 RTL files, 178 modules, and 456 configurations. Of the 20 added configurations, 4 including the JTAG TAP each produce one existing known warning for the TAP (unused parameter of `BYPASS`). No new types of warnings. Changes to the core, TAP, and `pmp.sv` required updating the baseline hashes of the 18 existing configurations that use them. The content and count of warnings have not changed.
 
-AffectedとNightlyのワークフローに、公開の試験プログラムを取得するステップを足しました。
+A step to fetch public RISC-V test programs (riscv-tests) was added to the Affected and Nightly workflows.
 
-2026-11-21に、macOS arm64で次を実行し、すべて合格しました。
+The following checks all passed on macOS arm64 on 2026-11-21.
 
-- 7項目それぞれのsmokeとnightly、フォーマル、各例のセルフテスト。
-- 統合ランナーでの、追加した9ジョブと、コアやTAPを使う既存8例のsmokeとnightly（各17ジョブ。予定・JUnit・構成・ソースのハッシュの照合を含む）。
-- 共通lint（456構成、差分なし）、`check_tb_races.py`（141テストベンチ・競合の候補0件）、文書検査（518項目）。
-- 全セルフテスト：156グループ・1,602件。skipはありません。この実行の後に変えたのは、この記録の文面だけです。
+- Smoke and nightly, formal, and self-tests for each of the 7 items.
+- Smoke and nightly for the 9 added jobs on the integrated runner, and for the 8 existing examples using the core and TAP (17 jobs each). This included checking hashes for the plan, JUnit results, configuration, and sources.
+- Common lint (456 configurations, no differences), `check_tb_races.py` (141 testbenches, 0 candidates for conflicts), and document inspection (518 items).
+- Full self-test suite: 1,602 tests in 156 groups. No skips. After this execution, only the wording of this record was changed.
 
-全例のnightlyは手元では実行しておらず、定期実行のNightly verificationで確かめます。公開の試験プログラムの例は、Linuxでの前処理（`cc -E`）とaptの`llvm-mc`での実行を、手元では確かめていません。
+Nightly runs for all cases have not been executed locally; they are verified via scheduled Nightly verification. For the public test-program example, we did not locally verify preprocessing on Linux (`cc -E`) or execution with the apt package's `llvm-mc`.
 
 <a id="document-review-20261121"></a>
 
-## 全文書の見直し（2026-11-21）
+## Review of the entire document (2026-11-21)
 
-追跡しているMarkdown 270ファイルを、現在のコード・登録表・実行結果と照合し、古くなった記述と誤りを直しました。読む作業は9つの範囲に分けて並行に行い、できた差分を1つずつ確かめています。この記録と、ファイル名や節に日付のある記録は、その時点の事実なので現在の値へは書き換えていません。IEEE 1800の事例のうち、上流リポジトリの作業を記録した12ファイルは、このリポジトリからは内容を確かめられないため、集計値の食い違いと「現在」「最新」の記述を検索で調べただけです。
+We compared 270 tracked Markdown files against the code, registry, and execution results current at the time and corrected stale or inaccurate statements. The reading work was performed in parallel across nine scopes, and the resulting differences were verified one by one. This record and records with dates in filenames or section headings reflect facts at that time, so they have not been updated to current values. Twelve files in the IEEE 1800 case study describe work in the upstream repository that cannot be verified here. The review only searched them for conflicting totals and claims using “current” or “latest.”
 
-直したのは文書30ファイルです。
+Fixed 30 document files.
 
-- **追加した例が反映されていなかった記述**：共有コアのREADMEの`PRIV`・`DEBUG`と変異18〜27、PMP・例外・電源制御・スキャン・ゲートレベルの各例と手順書の「扱いません」「未統合」、低電力・ゲートレベル・DFT・セキュリティ・演算の手順書の入口の表、共通SBYランナーと共通シミュレーションランナーの利用例の一覧（58例から73例）。
-- **古い件数**：初期11例のセルフテスト（132件から136件）、PMPとTLBのセルフテスト（7件から8件）、作業フロー集約のセルフテスト（45件から51件）、`--suite formal`の例数（12から16）、参照例2件が引用する登録数、kirimasimの「80例・107構成」を現在の値のように書いていた3か所、引き継ぎ資料の件数の表（2026-11-07の値と明記）。
-- **手順の抜け**：全例実行と引き継ぎ資料に、公開の試験プログラムの取得を追加。ツール一覧に`select_regression.py`・`setup_oss_cad.py`・`setup_ngspice.py`を追加。
-- **誤り**：SPI例の変異の数（4種類ではなく5種類）、プラグインのフックの数（2つではなく3つ）、検証領域の表が空行で2つに割れていた点、FAQの「既存の全例」（確かめたのはコアを使う例）、継続的リグレッションの手順書がCIを設計案としていた点。
+- **Descriptions where added examples were not reflected**: We updated the shared core README's `PRIV`, `DEBUG`, and mutations 18–27, the exclusions and integration status in the PMP, exception, power-control, scan, and gate-level examples and guides, the entry tables in the low-power, gate-level, DFT, security, and arithmetic guides, and the list of users of the common SBY and simulation runners (from 58 to 73 examples).
+- **Old counts**: We updated the self-test counts for the initial 11 examples (132 to 136), PMP and TLB (7 to 8), and workflow aggregation (45 to 51), the number of `--suite formal` examples (12 to 16), and registration counts cited by two reference examples. We corrected three places that presented kirimasim’s “80 examples and 107 configurations” as current and marked the handover count table as a snapshot from 2026-11-07.
+- **Missing procedures**: Added the step for obtaining the public test programs to the full-suite and handover instructions. Added `select_regression.py`, `setup_oss_cad.py`, and `setup_ngspice.py` to the tool list.
+- **Fault**: Errors in the SPI example: the number of mutations (5, not 4), the number of plugin hooks (3, not 2), the verification area table split into two by a blank line, the FAQ's "all existing examples" (only the example using the core was verified), and the continuous regression procedure document which designed CI as a proposal.
 
-参照例2件が引用する登録数は、件数のセルフテストの照合対象に加えました。
+The registration counts cited in the two reference examples were added as targets for cross-checking in the count self-test.
 
-確かめた方法は、各例の`run.py`・`requirements.json`・テストの数との照合と、例の再実行です。延べ約190例のsmoke（うち約60例はnightlyも）を実行し、READMEに書いたJUnit件数とすべて一致しました。フォーマルの例の一部、固定版OSS CAD Suiteが要る自動ミューテーションの例、外部ソースが要る参照例13件は再実行せず、静的な照合だけです。
+The verification method involved cross-checking each example against `run.py`, `requirements.json`, and the number of tests, along with re-running the examples. We ran about 190 example smoke runs in total, including nightly runs for about 60 examples. Every JUnit count agreed with the corresponding README. Some formal examples, the automatic mutation example requiring a pinned OSS CAD Suite, and the 13 reference examples requiring external sources received static checks only.
 
-直さずに残したものがあります。[kirimasimの実行結果](docs/case-study-kirimasim/results.md)には、2026-11-07より後の結果を追記していません。
+Some items were left uncorrected. [kirimasim run results](docs/case-study-kirimasim/results.md) contains no results later than 2026-11-07.
 
-同じ日に、見直しで保留にした4点も直しました。
+On the same day, the four items deferred during the review were also corrected.
 
-- [フォーマル検証の手順書](docs/method/formal-verification.md)の2026-10-25の記録にある「Z3 5.3.1」は、当初は誤記を疑いましたが、PyPIの公開履歴で2026-10-15に公開された実在の版と確かめました。記録は変えず、検証例の固定版（4.15.3）とは別の版だという注記を足しています。
-- 「この例では扱いません」と書いた範囲を、後から加えた別の例が扱っている箇所に、その例への案内を足しました（例のREADME 13件と、非同期・バス・セキュリティ・フォーマル・検証領域の手順書）。
-- [用語集](docs/glossary.md)に23節「プロセッサ」を作り、11節に入っていたプロセッサの6項目を移しました。項目の内容は変えていません。
-- 用語集と[FAQ](docs/faq.md)のQ24から、GitLabの名前と資料へのリンクを外しました。[継続的リグレッションの手順書](docs/method/continuous-regression.md)が一般の製品として挙げている箇所と、上流リポジトリのファイル名は残しています。
+- The "Z3 5.3.1" entry in the [Formal verification procedure document](docs/method/formal-verification.md) record dated 2026-10-25 was initially suspected to be a typo, but was confirmed as a real version published on PyPI on 2026-10-15. The record remains unchanged; a note has been added indicating that this is a different version from the fixed version of the verification example (4.15.3).
+- Where a later example covers a topic previously listed as out of scope, we added a link from the original. We updated 13 example READMEs and the asynchronous, bus, security, formal, and verification-area guides.
+- Created section 23 "Processor" in [Glossary](docs/glossary.md) and moved the six processor items from section 11. The content of the items has not been changed.
+- Removed the GitLab name and links to materials from the terminology glossary and [FAQ](docs/faq.md) Q24. The locations cited by [Continuous regression testing procedure document](docs/method/continuous-regression.md) as general products and the upstream repository file names are retained.
 
-最初の訂正の後と、保留の4点を直した後のそれぞれで、文書検査（518項目）と全セルフテスト（156グループ、skipなし）が合格しました。`check_tb_races.py`（141テストベンチ・候補0件）は最初の訂正の後に実行しています。最後の実行の後に変えたのは、この段落だけです。
+Documentation checks (518 items) and all self-tests (156 groups, no skips) passed both after the first correction and after the four pending issues were fixed. We ran `check_tb_races.py` (141 testbenches, zero candidates) after the first correction. The only change after the last execution was in this paragraph.
 
 <a id="readme-purpose-order-20261121"></a>
 
-## READMEの「目的から資料を選ぶ」を並べ替え（2026-11-21）
+## Reordering of "Selecting Materials from Objectives" in the README (2026-11-21)
 
-[目的別の表](README.md#目的から資料を選ぶ)の49行を、仕事を進める順（全体像、仕様とRTL、計画、テストベンチ、実行と回帰、十分さの確認）と、回路の種類別、個別の題材、応用分野、運用の資料に分け、10個の小見出しの下へ移しました。回路の種類別は、多くのIPで必要になる順にしています。各行の文言とリンクは変えていません。
+We reorganized the 49 rows of [Table by objective](README.md#find-a-guide-for-your-task) under ten subheadings. The first headings follow the work from orientation through specification and RTL, planning, testbench design, execution and regression, and verification closure. The rest group resources by circuit type, individual topic, application, and project operation. The circuit types are ordered by how commonly the checks are needed across IP blocks. The wording and links in each row were preserved.
 <a id="testbench-batch-20261121"></a>
 
-## テストベンチの技法の検証例9項目を追加（2026-11-21）
+## Added 9 verification examples of testbench techniques (2026-11-21)
 
-2026-11-20のレビューに基づく追加のうち、バッチD（DPI・UVM・SVA・フォーマル）の記録です。手元の環境はmacOS arm64、Python 3.13（フォーマルは3.14）、Icarus Verilog 14.0開発版（`ca6b8d3`）、Verilator 5.052、Accellera UVM 2020-3.2（`UVM_NO_DPI`）、YoWASP版Yosys 0.70とSBY、Z3 4.15.3です。Linuxとkirimasimでは、手元では実行していません。
+This record covers batch D (DPI, UVM, SVA, and formal verification) of the additions prompted by the 2026-11-20 review. The local environment is macOS arm64, Python 3.13 (formal is 3.14), Icarus Verilog 14.0 development version (`ca6b8d3`), Verilator 5.052, Accellera UVM 2020-3.2 (`UVM_NO_DPI`), YoWASP version Yosys 0.70 and SBY, and Z3 4.15.3. We did not run local tests on Linux or kirimasim.
 
-実装は項目ごとに分けて並行に行い、できあがった例を統合ランナーから実行し直して確かめました。UVMの3項目は、依頼どおり、固定版のVerilatorとUVMで各機能が動くかを先に小さく試しています。
+Implementations were performed in parallel for each item, and the completed examples were re-executed from the integration runner to verify them. For the 3 UVM items, as requested, we first conducted small-scale tests to check whether each function works with the fixed version of Verilator and UVM.
 
-| 項目 | 例 | 構成 | JUnit（smoke／nightly） | 要求・目標 | 変異・負例と検出 | セルフテスト | ツール |
+| Item | Example | Configuration | JUnit (smoke / nightly) | Requirements and goals | Mutation and negative examples detection | Self-tests | Tools |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| D-1 | [DPI-CによるCの参照モデルの接続](examples/local-dpi-model/README.md) | 2 | 58／74 | 6要求・30目標 | RTLの変異5種類を2方式で検出（20件）。Cモデルの誤り5種類をPythonとの比較で検出 | 18 | Verilator＋C＋Icarus |
-| D-2 | [UVMの応答側agent](examples/local-uvm-reactive/README.md) | 1（2テスト） | 20／24 | 7要求・22目標 | 変異9種類、検証環境側の対照5種類を検出 | 14 | Verilator＋UVM |
-| D-3 | [UVMの組込みレジスタシーケンス](examples/local-uvm-reg-sequences/README.md) | 1 | 26／28 | 8要求・34目標 | 変異9種類。うち4種類は組込みだけでは合格で終わり、専用試験が検出 | 15 | Verilator＋UVM |
-| D-4 | [UVMのsequenceの階層化](examples/local-uvm-layering/README.md) | 1 | 11／13 | 6要求・12目標 | RTLの変異4種類、テストベンチの誤った構成4種類を検出 | 16 | Verilator＋UVM |
-| D-5 | [再利用できるプロパティ集](examples/local-sva-patterns/README.md) | 1 | 79／95 | 9要求・78目標 | 変異7種類。シミュレーション7件、フォーマルの反例7件 | 20 | Verilator＋SBY |
-| D-6 | [1データ追跡によるデータの完全性](examples/local-formal-data-integrity/README.md) | 1 | 26（区別なし） | 4要求・26タスク | 証明5、変異の反例14、見つからないことの記録4 | 14 | SBY |
-| D-7 | [レジスタの性質の生成と証明](examples/local-register-formal/README.md) | 2 | 48／53 | 8要求、目標34／39 | 変異11種類（smoke 11件、nightly 14件）。生成器の誤り5種類を期待表で拒否 | 19 | SystemRDL＋SBY |
-| D-8 | [リセット後の値の確定](examples/local-reset-x-formal/README.md) | 2＋フォーマル2 | 32／36、フォーマル22 | 6要求・21目標 | 変異6種類。シミュレーションは検出12・見逃しの診断8、フォーマルは反例14・見逃しの診断2 | 23 | Icarus＋SBY |
-| D-9 | [長時間カウンターの時間短縮](examples/local-long-counter/README.md) | 4＋フォーマル2 | 37／45、フォーマル20 | 5要求・17目標 | 変異6種類。シミュレーションは検出17・見逃しの診断7、フォーマルは反例12 | 14 | Icarus＋SBY |
+| D-1 | [Connecting a C reference model through DPI-C](examples/local-dpi-model/README.md) | 2 | 58 / 74 | 6 requirements and 30 targets | Two methods detected five types of RTL mutation (20 cases). Comparison with Python caught five types of errors in the C model | 18 | Verilator＋C＋Icarus |
+| D-2 | [UVM responder agent](examples/local-uvm-reactive/README.md) | 1 (2 tests) | 20 / 24 | 7 requirements and 22 targets | Detected 9 types of mutations and 5 types of controls on the verification environment side | 14 | Verilator＋UVM |
+| D-3 | [Built-in UVM register sequences](examples/local-uvm-reg-sequences/README.md) | 1 | 26 / 28 | 8 requirements and 34 targets | 9 types of mutations. The built-in sequences alone passed for four of the mutations. Dedicated tests detected all four. | 15 | Verilator＋UVM |
+| D-4 | [UVM sequence layering](examples/local-uvm-layering/README.md) | 1 | 11 / 13 | 6 requirements and 12 targets | The checks detected four RTL mutations and four misconfigurations of the testbench. | 16 | Verilator＋UVM |
+| D-5 | [Reusable property patterns](examples/local-sva-patterns/README.md) | 1 | 79 / 95 | 9 requirements and 78 targets | 7 mutation types. 7 simulation cases and 7 formal counterexamples | 20 | Verilator＋SBY |
+| D-6 | [Checking data integrity by tracking a single item](examples/local-formal-data-integrity/README.md) | 1 | 26 (indistinguishable) | 4 requirements, 26 tasks | Five proofs, 14 mutation counterexamples, and four records of faults not detected | 14 | SBY |
+| D-7 | [Generating and proving register properties](examples/local-register-formal/README.md) | 2 | 48 / 53 | 8 requirements, 34/39 goals | Eleven mutation types (11 cases in smoke, 14 in nightly). Five generator errors rejected by the expectation table | 19 | SystemRDL＋SBY |
+| D-8 | [Prove values are defined after reset](examples/local-reset-x-formal/README.md) | 2 plus 2 formal cases | 32/36, plus 22 formal cases | 6 requirements and 21 targets | 6 mutation types. Simulation produced 12 detections and eight diagnostics for missed detections. Formal verification produced 14 counterexamples and two diagnostics for missed detections. | 23 | Icarus＋SBY |
+| D-9 | [Accelerating long-running counter tests](examples/local-long-counter/README.md) | 4 plus 2 formal cases | 37/45, plus 20 formal cases | 5 requirements and 17 targets | 6 mutation types. Simulation: 17 detections and seven diagnostics documenting misses. Formal: 12 counterexamples | 14 | Icarus＋SBY |
 
-新しく必要になったツールはありません。D-1のCコンパイラー（`cc`）は、既にSystemRDLの例が使っています。
+No new tools were required. The C compiler for D-1 (`cc`) already uses SystemRDL examples.
 
-### 固定版のツールで分かったこと
+### Findings from the fixed version of the tool
 
-- **Yosys 0.70**：並行アサーションと`bind`を読みません。上位からの階層参照はエラーにならず、警告だけで別の暗黙の線になります。性質が回路とつながらないまま成立するので、D-5・D-6・D-7は、ランナーが回路の写しへ検査を挿入するか、平坦化の後で配線をつなぎ、モデルに入ったアサーションの名前を期待表と照合します。
-- **Verilator 5.052のアサーション**：受理するのに正しく評価しない書き方を5つ見つけました（範囲つき遅延の前件、無限範囲の繰返しの後件、ローカル変数と`[->1]`の組合せなど）。最小例はD-5の`probes/eval.sv`にあり、毎回の実行で記録と照合します。複数クロックのプロパティは読みません。上流への報告はしていません。
-- **Verilator 5.052のDPI**：動的配列をオープン配列の引数に渡すと内部エラーになり、exportしたタスクの中の時間待ちは未対応です。`$fscanf`の読込み先にベクターのビット選択を書くと、生成されたC++がコンパイルできません。`logic`の引数のXは境界で消えます（2値のシミュレーターの性質）。
-- **UVM 2020-3.2（`UVM_NO_DPI`）**：コールバック、factoryの差替え、sequencer内のanalysis FIFO、lock・grab、仲裁モード、組込みのレジスタシーケンスとメモリのウォークは動きました。HDLパスのバックドアは`uvm_hdl_read`で止まるので、D-3は自作のバックドアで代替しています。バックドアを設定しないと、アクセスの確認は0件のまま成功で終わります。
+- **Yosys 0.70** does not read concurrent assertions and `bind`. Hierarchical references from the top level do not cause errors; they become separate implicit nets with only warnings. A property disconnected from the circuit can still pass. For D-5, D-6, and D-7, the runner inserts checks into a copy of the circuit or connects the nets after flattening, then compares the assertion names in the model with the expected list.
+- **Assertions in Verilator 5.052**. We found five forms it accepts but evaluates incorrectly, including an antecedent with a ranged delay, a consequent with unbounded repetition, and a local variable combined with `[->1]`. The minimal example is in D-5's `probes/eval.sv`. Each run compares the result with the record. Properties for multiple clocks are not read. No reporting to upstream has been performed.
+- **Verilator 5.052 DPI**: Passing a dynamic array to an open-array argument causes an internal error. Timing waits within an exported task are unsupported. Writing a vector bit-select to the read destination of `$fscanf` results in generated C++ that cannot be compiled. X in a `logic` argument is lost at the boundary, as expected in a two-state simulator.
+- **UVM 2020-3.2 (`UVM_NO_DPI`)**: Callbacks, factory overrides, analysis FIFOs within sequencers, lock/grab, arbitration modes, built-in register sequences, and memory walks worked. The HDL path backdoor stops at `uvm_hdl_read`, so D-3 is replaced with a custom backdoor. Without a configured backdoor, the test exits successfully even though it checked zero accesses.
 
-### 項目ごとの補足
+### Notes on individual items
 
-- **D-1**：DPIを実行したのはVerilatorだけで、4値のシミュレーターで`svLogicVecVal`にXが届く動作は実行していません。3つの実装（C、Python、RTL）は同じ人が同じ仕様から書いていて、外部の基準はCRCの公開の検査値2つだけです。IEEE 1800の節番号は未照合です。
-- **D-2**：未完了の要求は常に1件です。乱数のコールバックがseedどおりに引いたかは、Python側で再計算していません。
-- **D-3**：`uvm_mem_access_seq`など4つの組込みシーケンスは実行していません。フィールドは1レジスタに1つだけです。
-- **D-4**：固定版で観測した範囲では、`lock`と`grab`の差が出るのは、lockの保持者がいて、ほかの`lock`の要求も待っているときだけです。規格の本文とは未照合です。
-- **D-5**：対象回路での非有界の証明は4つ（保持、one-hot、期限つき応答、固定遅延）だけで、重複なし・データ順序・複数クロックは有界検査です。SBYで確かめたのは補助レジスタ形だけです。データ順序のアサーション形は、正しく評価するツールがなく、実行では意味を確かめられていません。
-- **D-6**：既存の同期FIFOとAXI4-StreamのRTLを編集せずに読みます。幅変換は、既存の例がストリームではないので新しく書きました。活性は証明していません。12段のFIFOの上書きは、深さ10の有界検査では見つからず、深さ24で反例が出ます。16段は時間上限に収まりませんでした。
-- **D-7**：生成器が対応するのはRW・RO・イベント保持のW1Cだけです。期待表が確かめるのは性質の表までで、表からSystemVerilogを書く部分は、証明・変異・名前の照合に頼っています。
-- **D-8**：単一クロック・同期リセットだけです。証明は2値で、Xを伝搬させるフォーマルの機能は使っていません。
-- **D-9**：検出と見逃しの表は固定シナリオについての結果です。帰納段階だけが失敗する結果を共通フォーマルランナーが予定どおりと判定できないので、補助の不変条件を外した対照は計画に入れず、手で実行してREADMEに記録しました。
+- **D-1**: Only Verilator ran the DPI tests. We did not run a four-state simulator to check an X reaching `svLogicVecVal`. The same person wrote all three implementations (C, Python, and RTL) from the same specification. The only external reference values are two published CRC check values. IEEE 1800 section numbers are unmatched.
+- **D-2**: There is always 1 unmet requirement. Python does not independently recompute the draws to verify that the randomized callback followed its seed.
+- **D-3**: We did not run the four built-in sequences, including `uvm_mem_access_seq`. There is only one field per register.
+- **D-4**: Within the observed scope of the fixed version, a difference between `lock` and `grab` occurs only when there is a lock holder and other `lock` requests are also waiting. Not cross-checked against the standard text.
+- **D-5**: Only four properties on the target circuit have unbounded proofs: stability, one-hot, bounded response, and fixed latency. No duplicates, data ordering, and multiclock behavior are bounded checks. Only the auxiliary-register form was verified with SBY. The assertion form for data order has no tool that evaluates it correctly, and its meaning has not been verified during execution.
+- **D-6**: Read the existing synchronous FIFO and AXI4-Stream RTL without modification. The width conversion was written anew because the existing example is not a stream. Liveness has not been proven. Overwriting of the 12-stage FIFO is not found in a bounded check with depth 10, but a counterexample is found at depth 24. The 16-stage design did not fit within the time limit.
+- **D-7**: The generator supports only RW, RO, and W1C event retention. The expectation table verifies properties up to the property table; the portion of the table used to write SystemVerilog relies on proof, mutation, and name matching.
+- **D-8**: Only single-clock and synchronous reset. The proof is two-valued; formal features for propagating X are not used.
+- **D-9**. The table records detections and misses for the fixed scenarios used here. The common formal runner cannot classify a failure confined to the induction step as an expected result. We therefore ran the control case without the auxiliary invariant manually and recorded it in the README, outside the planned campaign.
 
-### 登録と確認
+### Registration and verification
 
-登録表は172項目・150ルートジョブ、共通シミュレーションランナーは75例・161構成（JUnit 1209／1531件）、kirimasim向けの自動選択は101例・128構成になりました。共通lintは187 RTLファイル・188モジュール・473構成で、追加した17構成は警告0件です。既存の構成の基準は変わっていません。
+The registration table has 172 items and 150 root jobs; the common simulation runner has 75 examples and 161 configurations (JUnit 1209/1531 items); the automatic selection for kirimasim resulted in 101 examples and 128 configurations. The common lint covers 187 RTL files, 188 modules, and 473 configurations; the 17 added configurations produce zero warnings. The criteria for existing configurations have not changed.
 
-実行した確認は次のとおりです。
+The verifications performed are as follows.
 
-- 統合ランナーでの、追加した11ジョブのsmokeとnightly（予定・JUnit・構成・ソースのハッシュの照合を含む）。nightlyは、CIと同じ時間上限（`--command-timeout 60`など）を付けて実行しました。
-- 共通lint（473構成、差分なし）、`check_tb_races.py`（160テストベンチ・候補0件）、文書検査（533項目）。
-- 全セルフテスト：165グループ・1,755件。skipはありません。1回目の実行は、別の重い実行と重なって`local-ecc`の全数試験が時間切れになり、取り直しました。この実行の後に変えたのは、この記録と、件数を引用する2つの文書だけです。
+- Smoke and nightly runs of the 11 added jobs in the integrated runner, including checks of the plan, JUnit results, configurations, and source hashes Nightly used the same time limits as CI, including `--command-timeout 60`.
+- Common lint (473 configurations, no differences), `check_tb_races.py` (160 testbenches, zero candidates), document inspection (533 items).
+- Full self-test suite: 1,755 tests in 165 groups. No skips. The first run overlapped with another heavy run, causing the exhaustive test of `local-ecc` to time out; it was rerun. After this execution, the only changes made were to this record and to two documents that cite the counts.
 
-全例のnightlyは手元では実行しておらず、定期実行のNightly verificationで確かめます。あわせて、Kirimasim latestのSummaryに出るUVM確認の文面から、古い構成数（107構成）を外しました。
+Nightly runs for all cases have not been executed locally; they are verified via scheduled Nightly verification. Additionally, the old configuration count (107 configurations) was removed from the UVM verification text appearing in the Kirimasim latest Summary.
 
 <a id="repository-review-20261121"></a>
 
-## リポジトリ全体のレビューと修正（2026-11-21）
+## Repository-wide review and corrections (2026-11-21)
 
-文書の見直しに続けて、コードと仕組みを中心にリポジトリ全体をレビューしました。範囲を7つ（ツールとCI、共通ランナーと集約、各例を名前順に4つ、公開リポジトリとしての衛生）に分け、読み取り専用で並行に調べています。各例は、ランナーの計画と判定、テストベンチのチェッカー、期待値の独立性を読んだうえで、作業用の写しのRTLへ小さな誤り（演算子の入替えなど）を1か所ずつ入れてsmokeにかけ、合格のまま残った誤りを1つずつ読みました。入れた誤りは、共通シミュレーションランナーを使う例を中心に約1,100個です（担当ごとに264、225、288、約320個）。合格のまま残ったものの大半は、動作に差が出ない誤り（使われない分岐、すぐ上書きされるリセット値、フォーマル専用の記述）でした。
+Following the document review, the entire repository was reviewed with a focus on the code and mechanisms. We conducted the read-only review in parallel across seven areas: tools and CI, common runners and aggregation, four alphabetical groups of examples, and repository hygiene for public release. For each example, we examined the runner’s plan and pass criteria, the testbench checkers, and the independence of the expected values. We then introduced small faults one at a time in working copies of the RTL, such as replacing an operator, ran smoke, and reviewed every fault that survived. We injected about 1,100 faults, primarily in examples using the common simulation runner (264, 225, 288, and approximately 320 across the four assignments). Most surviving faults had no observable effect: unused branches, reset values overwritten immediately, or constructs present only during formal verification.
 
-合否を偽る重大な経路は見つかりませんでした。見つかったのは次の3種類で、この日に直しています。
+No critical paths that falsify pass/fail were found. The following three types were found and fixed on this day.
 
-### 判定の抜け（共通コード）
+### Judgment omissions (common code)
 
-- **共通フォーマルランナー**：失敗したアサーションの名前を、基本ケースと帰納段階の区別なくログ全体から集めていました。実際の反例が別の性質の違反でも、帰納段階（到達できない状態から）で予定の性質が破れていれば「予定どおりの検出」と数える経路です。帰納段階の行を除くようにしました。
-- **統合ランナーとフォーマルの予定**：共通フォーマルランナーのmanifestに、構成×タスクの固定の一覧（`check_ids`）がなく、1構成分のタスクが結果とJUnitの両方から抜けても合格になりました。一覧をmanifestへ書くようにし、実際の出力から1構成分を抜くと統合ランナーが拒否することを確かめました。
-- **`CHECK_FAIL`の行**：ラベルの後ろに詳細が付いた行を失敗と数えず、終了コード0と完了行がそろうと合格になる経路がありました。該当するテストベンチは今はありませんが、合格にしないようにしました。
-- **統合ランナーの`--suite`**：`--example`で名指しした例が選んだスイートに入らないとき、黙って外していました。エラーで止めます。
-- **Affectedのワークフロー**：変更時に走るセルフテストがツールの分だけで、例のテストだけを変えたpushは、翌朝のNightlyまでそのテストが走りませんでした。回路を1件以上選んだときは、全例のセルフテスト（skipなし）も実行します。
+- **Common formal runner**. The runner previously collected names of failed assertions from the entire log without distinguishing the base case from the induction step. Through this path, a run could count as an expected detection even when the actual counterexample violated another property: the designated property only needed to fail in the induction step from an unreachable state. We excluded lines from the inductive step.
+- **Integrated runner and formal verification plan**: the common formal runner’s manifest lacked a fixed configuration-by-task inventory (`check_ids`). The run could therefore pass even if both the results and JUnit omitted all tasks for one configuration. I verified that writing the list to the manifest causes the integration runner to reject it when one component is omitted from the actual output.
+- **The line for `CHECK_FAIL`**. Some lines with details after the failure label escaped detection. With exit code 0 and a completion line, the run could incorrectly pass. No current testbench triggers this case, but we changed the check so it cannot pass.
+- **The integration runner's `--suite`**: The runner silently omitted an example named with `--example` if that example was outside the selected suite. Stop with an error.
+- **Affected workflow**: Only tool self-tests ran on changes. If a push modified only an example's tests, those tests did not run until the following morning's nightly workflow. When one or more circuits are selected, all example self-tests (without skip) are also executed.
 
-それぞれにテストを足しています。
+Tests are added to each.
 
-### 試験の抜け（各例）
+### Test gaps (per example)
 
-誤ったRTLが合格することを再現できた例に、抜けていた場面の試験を足しました。RTLと既存の変異は変えていません。どの例も、足した後に、レビューで再現した誤りが不合格になることを写しのRTLで確かめています。JUnitのケース数は変わりません。
+For examples where faulty RTL could be shown to pass, we added tests for the missing scenarios. The RTL and existing mutations were not changed. After adding each check, we used a working copy of the RTL to confirm that the error reproduced by the reviewer caused the example to fail. The number of JUnit test cases has not changed.
 
-| 例 | 抜けていた場面 | 足した試験 |
+| Example | Missed scenarios | Added tests |
 | --- | --- | --- |
-| [アドレスマップ](examples/local-address-map/README.md) | W1Cのレジスタへ0を書いても保持すること | 要因が立っている状態と消えた状態での0の書込みと読み戻し |
-| [クロックゲーティング](examples/local-clock-gating/README.md) | クロック切替のリセット解除直後 | 片方を選んだままのリセットと、解除直後の観測 |
-| [活性化関数](examples/local-activation/README.md) | 出力がXのとき、許容誤差の比較が成り立たず合格する | 有効な出力のXを不合格にする検査 |
-| [JTAG TAP](examples/local-jtag-tap/README.md) | IR側のPause-IR／Exit2-IRを通らない | IR側のPause経路と、DR側・IR側に分けた目標 |
-| [インターコネクト](examples/local-interconnect/README.md)、[メモリ順序](examples/local-memory-order/README.md) | 未完了の間にアドレスのreadyを下げること | モニターの検査と、validを出し続ける刺激 |
-| [画像処理SoC](examples/local-image-soc/README.md) | メモリ側のready、DMAの誤り条件（BID、ビート数） | SoCのテストベンチの検査。DMAの誤り条件はブロック単体のセルフテスト |
-| [ECCの読み書き](examples/local-ecc-rmw/README.md) | スクラブが訂正の後に進む番地 | 全番地へ訂正可能な故障を置いて1巡させ、全番地を読み直す |
-| [DMA](examples/local-dma/README.md) | 転送先だけが境界に合わない設定 | 固定ベクトル1行 |
-| [ディスクリプターDMA](examples/local-descriptor-dma/README.md) | 中断の時刻が限られ、2か所の判定が互いに補い合う | 中断の時刻3通りと、開始前・取得中の検査 |
-| [Sv32ウォーク](examples/local-sv32/README.md) | 要求の握手（空きサイクル、処理中の要求）、W・Xの拒否 | 固定とランダムの刺激、拒否の固定シナリオと目標 |
-| [幅変換](examples/local-width-converter/README.md)、[Stream DMA](examples/local-stream-dma/README.md) | 処理中に来た要求の扱い、応答の受取りの時刻 | 処理中に次の要求を待たせる操作、受取りの済んだデータとの照合 |
-| [UART](examples/local-uart/README.md) | 受信のサンプル位置 | 各ビットが中央の半分でだけ正しい波形 |
-| [フレームの受信と返送](examples/local-network-echo/README.md)（[SoC](examples/local-network-soc/README.md)も同じモデル） | 最大長をちょうど1バイト超えるフレーム | 最大長＋1バイトのフレーム |
-| [ライフサイクル](examples/local-secure-lifecycle/README.md) | タンパー中の書込みの拒否 | 固定シナリオの手順と目標 |
-| [退出のフォーマル検査](examples/local-riscv-formal/README.md) | 到達目標「分岐の成立」がジャンプでも満たせる | 直前の退出が条件分岐だったことを条件に追加 |
+| [Address map](examples/local-address-map/README.md) | Write 0 to a W1C register and retain the value | Write and read back 0 in states where the factor is set and cleared |
+| [Clock gating](examples/local-clock-gating/README.md) | Immediately after reset deassertion during clock switching | Reset while one option is selected, and observation immediately after deassertion |
+| [Activation function](examples/local-activation/README.md) | When the output is X, the tolerance comparison fails to flag the error and the case passes | Check that treats an X in a valid output as a failure |
+| [JTAG TAP](examples/local-jtag-tap/README.md) | Does not pass through Pause-IR/Exit2-IR on the IR side | The Pause path on the IR side and the targets divided between the DR and IR sides |
+| [Interconnect](examples/local-interconnect/README.md), [Memory ordering](examples/local-memory-order/README.md) | Lowering the address ready during the incomplete state | Monitor checks and stimulus that keeps valid asserted |
+| [Image-processing SoC](examples/local-image-soc/README.md) | Memory-side ready and DMA error conditions (BID and beat count) | Checks in the SoC testbench. DMA error conditions are covered by block-level self-tests |
+| [ECC read/write](examples/local-ecc-rmw/README.md) | Address that the scrub advances to after correction | Place correctable faults at all addresses, run one iteration, and re-read all addresses |
+| [DMA](examples/local-dma/README.md) | Setting where only the transfer destination is misaligned | Single line of fixed vector |
+| [Descriptor DMA](examples/local-descriptor-dma/README.md) | Interrupt timing is limited, and two judgment points complement each other | Three interrupt timings, plus checks before start and during acquisition |
+| [Sv32 page-table walk](examples/local-sv32/README.md) | Request handshake (idle cycles, in-progress request), rejection of W and X | Fixed and random stimuli, fixed rejection scenario and target |
+| [Width converter](examples/local-width-converter/README.md), [Stream DMA](examples/local-stream-dma/README.md) | Handling of requests arriving during processing, and the timing of response reception | Operations that delay the next request during processing, and cross-checking with data already received |
+| [UART](examples/local-uart/README.md) | Sampling position of reception | Waveform in which each bit has the correct value only during its middle half |
+| [Frame reception and retransmission](examples/local-network-echo/README.md) ([SoC](examples/local-network-soc/README.md) uses the same model) | Frame exactly one byte over the maximum length | Frames of maximum length plus 1 byte |
+| [Lifecycle states](examples/local-secure-lifecycle/README.md) | Rejection of writes during tampering | Fixed-scenario procedures and objectives |
+| [Formal checks at instruction retirement](examples/local-riscv-formal/README.md) | The reachability goal "branch taken" can also be satisfied by a jump | Add the condition that the immediately preceding instruction was a conditional branch |
 
-規則に反しない動作は違反にしていません。幅変換とStream DMAが応答のreadyを先に上げておくこと、UARTのサンプル位置がビットの中央の半分に収まる範囲でずれることは、各READMEに「確かめていない」範囲として書きました。DUTの信号を`!=`で比べていたテストベンチ4本は、Xを見逃さない`!==`に直しました。
+Operations that do not violate the rules are not treated as violations. The relevant READMEs now identify limits in the tests: the width converter and Stream DMA assert response ready in advance, and the UART sample position is shifted only within the middle half of the bit period. We changed four testbenches that compared DUT signals using `!=` to use `!==`, which detects X values.
 
-### セルフテストと取り込みの記録
+### Self-test and capture records
 
-- セルフテストのなかった5例（[ADCの変換](examples/local-adc-conversion/README.md)、[PLLのロック待ちと復帰](examples/local-pll-recovery/README.md)、[PWMからのADC起動](examples/local-pwm-adc/README.md)、[PLL出力の品質](examples/local-pll-clock-quality/README.md)、[AIの提案のレビュー](examples/local-ai-review/README.md)）に、計39件を足しました。共通lintと履歴レポートの例は、同じ内容を`tools/tests`が確かめているので足していません。
-- [MXFP4の例](examples/local-mxfp4/README.md)の`upstream.json`に、取り込んだ28ファイルの現在のハッシュと、取り込み元と違う13ファイルの変更理由を記録し、照合するテスト2件を足しました。1ファイル（`rtl/quant_encoder.sv`）は、最初の取り込みの時点で元のハッシュと違い、理由の記録が残っていません。そのとおり「記録なし」と書いています。
-- cocotbの例のテストが、環境変数が未設定のときに`/tmp`の固定パスのPythonを実行する既定値を持っていました。既定値をなくし、未設定なら失敗します。
+- We added 39 self-tests across five examples that previously had none: [ADC conversion](examples/local-adc-conversion/README.md), [PLL lock acquisition and recovery](examples/local-pll-recovery/README.md), [PWM-triggered ADC conversion](examples/local-pwm-adc/README.md), [PLL output quality](examples/local-pll-clock-quality/README.md), and [Review of AI suggestions](examples/local-ai-review/README.md). The common lint and historical report examples were not added again because `tools/tests` already checks the same behavior.
+- In `upstream.json` for [MXFP4 example](examples/local-mxfp4/README.md), we recorded the current hashes of all 28 imported files and documented why 13 differ from upstream. We added two tests to verify those records. One file, `rtl/quant_encoder.sv`, already differed from the original hash when it was imported. No record explains the difference. The record therefore states “no record.”
+- The cocotb example test had a default value that executed the fixed-path Python of `/tmp` when environment variables were unset. Remove defaults; fail if not set.
 
-### 直さずに残したもの
+### Items left unchanged.
 
-- **MXFP4の取り込みファイルのライセンス**：取り込み元にライセンスの表示がなく、このリポジトリのどのライセンスが及ぶかを明示していませんでした。同じ日に著作者の判断を受けて、このリポジトリと同じライセンスを適用すると、ルートのREADME・例のREADME・`upstream.json`に明示しました。
-- **コミットの作者欄**：過去のコミットの作者欄にメールアドレスが入っています。そのままでよいと確認しました。
-- **独自ランナーの中断**：探索用の共通処理を使うランナーは、SIGTERMで止めたときに子のツールを残します。統合ランナー経由の停止は、プロセス木をたどって止めるので影響しません。
-- **集約ランナーの`--iverilog`・`--vvp`**：受け取ってmanifestに記録しますが、子へは渡しません。
-- **Pythonの依存のハッシュ固定**：版は固定していますが、配布物のハッシュは固定していません。
-- **`--out`の既定値**：共通ランナーを含む多くのランナーが、作業ディレクトリ基準の`artifacts/`を既定にしています。そろっているので変えていません。
-- **環境の診断の版の照合**：Icarusは「14.」で始まれば通ります。CIはビルド時のコミットの照合で守られています。
-- **集約ランナーの子の判定の重複**：子の合否を判定する処理が、集約ランナー5本に少しずつ違う形で重複しています。片方だけ直すと食い違うので、共通処理へ移す余地があります。このうち[バス検証の追加ランナー](examples/local-bus-validation/README.md)は、子の`success`だけを見ていたので、予定の完了と件数の一致も要求するように直しました（下の「追加の修正」）。
-- **到達目標の集約判定（共通フォーマルランナー）**：`scenario-cover`という名前のタスクを持つ例でだけ、到達目標の集約判定を作ります。持たない例では、個々の到達タスクの合否だけで判定します。該当するのは[1データ追跡の例](examples/local-formal-data-integrity/README.md)で、READMEに書いてあります。
-- **単独実行での入力の変更**：共通シミュレーションランナー、共通フォーマルランナー、探索用の共通処理は、終了時に入力のハッシュを照合し直しません。単独で実行している途中にRTLを書き換えると、manifestは開始時のハッシュのまま成功します。統合ランナー経由の実行は、親が照合します。
-- **公開の試験プログラムの取得**：AffectedとNightlyは、毎回ネットワークから取得します（ハッシュは照合します）。固定しているのは、GitHubがコミットから自動で作るアーカイブのハッシュです。取得先の障害や、アーカイブの作り方の変更があると、CIが外部の都合で失敗します。誤った合格にはなりません。
-- **テストベンチの失敗ラベル**：どの変異の予定にも出てこない失敗ラベルが多数あります。それらの検査が実際に発火するかは、個別には確かめていません。
+- **License for the imported MXFP4 files**: The upstream source had no license notice, and the repository had not stated which of its licenses applied to those files. That same day, following the author's decision, we stated in the root README, the example README, and `upstream.json` that the files use the same license as this repository.
+- **Commit author field**: Historical commits contain email addresses in the author field. Confirmed that leaving it as is is acceptable.
+- **Abortion of custom runners**: Runners using common processing for exploration leave child tools when stopped with SIGTERM. Stopping via the integrated runner does not cause issues because it stops processes by traversing the process tree.
+- **Aggregate runner's `--iverilog` and `--vvp`**: The aggregate runner accepts these options and records them in its manifest without passing them to the child runners.
+- **Hash pinning of Python dependencies**: The version is pinned, but the hash of the distribution is not pinned.
+- **Default value of `--out`**: Many runners, including the aggregate runner, default to `artifacts/` relative to the working directory. It is consistent, so it has not been changed.
+- **Cross-checking of environment diagnostic versions**: Icarus passes if it starts with "14.". CI is protected by cross-checking the commit at build time.
+- **Duplication of child pass/fail determination in the aggregate runner**: Five aggregate runners duplicate the logic for deciding whether their children passed, with small differences between them. Fixing only one side causes discrepancies, leaving room to move the common processing. [Additional runner for bus verification](examples/local-bus-validation/README.md) previously checked only the child's `success`. It now also requires the planned work to finish and the counts to match (see “Additional fixes” below).
+- **Aggregate verdict for reachability goals in the common formal runner**: Create an aggregate verdict for the cover goals only in examples with a task named `scenario-cover`. For examples that do not have it, the pass/fail of individual reachability tasks is used for the determination alone. The applicable one is [Example of tracking a single data item](examples/local-formal-data-integrity/README.md), which is described in the README.
+- **Changes to inputs during standalone execution**. The shared simulation runner, formal runner, and search utilities do not recheck input hashes at exit. If the RTL changes during a standalone run, the run can still pass with the initial hash in the manifest. Execution via the integrated runner is cross-checked by the parent.
+- **Acquisition of public RISC-V test programs (riscv-tests)**: Affected and Nightly are acquired from the network each time (hashes are cross-checked). What is fixed is the hash of the archive that GitHub automatically creates from commits. CI can fail if the download service is unavailable or if the upstream archive format changes. It does not result in a false pass.
+- **Testbench failure labels**. Many failure labels appear in none of the expected results for the mutations. We did not individually verify whether each of those checks actually fired.
 
-### レビューが届かなかった範囲
+### Areas that did not receive review
 
-- UVMの例は、ビルドに時間がかかるので、誤りの注入を5個しか試していません。不一致やUVM_ERRORが不合格へ伝わることは、10例のランナーを読んで確かめました。
-- フォーマルの例は、判定の仕組みを読みましたが、性質そのものが弱すぎないかは見ていません。
-- 各例の読み方は抜き取りです。名前順の前半の13例（APB、AHB、バスのフォーマル、cocotbの本体、コードカバレッジ、接続性など）と、後半の一部（SPICE協調、Top-K、VCI、UVMの6例のテストベンチ本体など）は、機械的な検索と誤りの注入だけで、通しては読んでいません。
-- バッチDで見つけた、固定版のVerilatorがアサーションを受理するのに正しく評価しない5つの書き方と、DPIの内部エラーは、上流へ報告していません。最小例は[プロパティ集の例](examples/local-sva-patterns/README.md)と[DPI-Cの例](examples/local-dpi-model/README.md)にあります。
+- For the UVM example, build time limited the campaign to five injected faults. We inspected the runners for ten examples and confirmed that mismatches and UVM_ERRORs propagate to the test verdict as failures.
+- For the formal examples we reviewed how the verdicts are determined. The review did not assess whether the properties themselves were strong enough.
+- Reading of each example is sampled. For the first 13 examples in alphabetical order (including APB, AHB, bus formal verification, the main cocotb testbench, code coverage, and connectivity), and some later files (including SPICE co-simulation, Top-K, VCI, and the main testbenches of six UVM examples), the review used automated searches and fault injection only. These files were not read end to end.
+- We did not report the batch D findings upstream: five assertion forms that the pinned Verilator accepts but evaluates incorrectly, and the DPI internal error. The minimal examples are in [Property pattern examples](examples/local-sva-patterns/README.md) and [DPI-C example](examples/local-dpi-model/README.md).
 
-### 確認
+### Checks
 
-- 統合ランナーでの、集約と外部ツールの要る例を除く161項目のsmoke（CIと同じ時間上限つき）。共通の判定コードの変更と、各例に足した試験を含む状態で、すべて合格しました。足した試験は、例ごとにnightlyと複数のseedでも確かめています。
-- 共通lint（473構成、差分なし。RTLは変えていません）、`check_tb_races.py`（160テストベンチ・候補0件）、文書検査（533項目）。
-- 全セルフテスト：170グループ・1,804件。skipはありません。この実行の後に変えたのは、この節と、件数を引用する2つの文書だけです。
+- 161 items in the integration runner, excluding examples requiring aggregation and external tools (smoke tests with the same CI time limit). All checks passed with both the shared verdict-code changes and the new tests in the individual examples present. The added tests were also verified with nightly runs and multiple seeds for each example.
+- Common lint (473 configurations, no differences. The RTL was unchanged), `check_tb_races.py` (160 testbenches and zero candidates), and the document checks (533 items).
+- Full self-test suite: 1,804 tests in 170 groups. No skips. After this execution, only this section and two documents citing item counts were changed.
 
-集約ランナー経由の実行、全例のnightly、Linuxでの実行は手元では行っておらず、AffectedとNightlyで確かめます。
+Execution via the Aggregate runner, nightly runs for all cases, and execution on Linux are not performed locally; verification is done with Affected and Nightly.
 
-### 追加の修正
+### Additional fixes
 
-上の確認の後に、残していた指摘のうち2件を直しました。
+After the above verification, two of the remaining issues were fixed.
 
-- [バス検証の追加ランナー](examples/local-bus-validation/README.md)は、子のリグレッションの合否を`success`だけで判定していました。予定の完了（`complete`）と、予定件数と結果件数の一致も要求します。テストを1件足しました。
-- [PLL出力の品質の例](examples/local-pll-clock-quality/README.md)のテストベンチは、エッジの記録を固定の名前で作業ディレクトリへ書いていました。共通ランナー経由ではケースごとのディレクトリに入るので実害はありませんでしたが、テストベンチを直接動かすとその場に残ります。クロックゲーティングの例と同じく、波形の隣（`wave.vcd.edges.csv`）へ書くようにしました。
+- The [Additional runner for bus verification](examples/local-bus-validation/README.md) previously used `success` alone to determine whether a child regression passed. It also requires that the scheduled completion (`complete`) matches the scheduled count and the result count. One test was added.
+- The [Example of PLL output quality](examples/local-pll-clock-quality/README.md) testbench used to write its edge log under a fixed name in the working directory. Using the common runner places each case in its own directory, so there is no practical impact, but running the testbench directly leaves files in place. As with the clock-gating example, writes are made to the adjacent file (`wave.vcd.edges.csv`).
 
-2例のセルフテストと、統合ランナーでのsmoke（PLLの例はnightlyも）が合格し、文書検査（533項目）と全セルフテスト（170グループ・1,805件、skipなし）も合格しました。この実行の後に変えたのは、この段落と、件数を引用する2つの文書だけです。
+The self-tests for the two examples passed, as did smoke through the integrated runner and nightly for the PLL example. The 533 documentation checks and all self-tests (170 groups, 1,805 cases, no skips) also passed. After that run, the only edits were to this paragraph and two documents that cite the counts.
 
 <a id="comm-dsp-batch-20261121"></a>
 
-## 通信・信号処理の検証例8項目を追加（2026-11-21）
+## Eight additional communications and signal-processing verification examples (2026-11-21)
 
-2026-11-20のレビューに基づく追加のうち、バッチE（通信・信号処理）の記録です。手元の環境はmacOS arm64、Python 3.13（フォーマルは3.14）、Icarus Verilog 14.0開発版（`ca6b8d3`）、Verilator 5.052（lintだけ）、YoWASP版Yosys 0.70とSBY、Z3 4.15.3です。Linuxとkirimasimでは、手元では実行していません。新しく必要になったツールはありません。
+This record covers batch E (communications and signal processing) of the additions prompted by the 2026-11-20 review. The local environment was macOS arm64 with Python 3.13 (3.14 for formal verification), an Icarus Verilog 14.0 development build (`ca6b8d3`), Verilator 5.052 for lint only, YoWASP Yosys 0.70 and SBY, and Z3 4.15.3. We did not run local tests on Linux or kirimasim. No new tools were required.
 
-実装は項目ごとに分けて並行に行い、できあがった例を統合ランナーから実行し直して確かめました。この日の[リポジトリ全体のレビュー](#repository-review-20261121)で見つかった「試験の抜け」を最初から避けるため、各項目で、できあがった後に作業用の写しのRTLへ小さな誤りを入れてsmokeにかけ、合格のまま残る誤りを1つずつ確かめています。
+Implementations were performed in parallel for each item, and the completed examples were re-executed from the integration runner to verify them. To catch the kinds of test gaps found in [Review of the entire repository](#repository-review-20261121) that day, we injected small faults into working RTL copies for each completed example, ran smoke, and individually examined the faults that survived.
 
-| 項目 | 例 | 構成 | JUnit（smoke／nightly） | 要求・目標 | 変異と検出 | 追加で入れた誤り | セルフテスト |
+| Item | Example | Configuration | JUnit (smoke / nightly) | Requirements and goals | Mutations and detection | Additional injected faults | Self-tests |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| E-1 | [CAN 2.0Aのコントローラー](examples/local-can/README.md) | 2 | 28／32 | 8要求・36目標 | 10種類、20件を検出 | 16個中15個を検出。3個は場面と検査を足して検出 | 22 |
-| E-2 | [8b/10b符号](examples/local-linecode-8b10b/README.md) | 1＋フォーマル1 | 12／14、フォーマル12 | 7要求・23目標 | 9種類。シミュレーション9件、フォーマルの反例7件 | 13個すべてを検出。1個は場面を足して検出 | 21 |
-| E-3 | [スクランブラーとPRBS](examples/local-scrambler-prbs/README.md) | 4＋フォーマル3 | 60／68、フォーマル30 | 9要求・29目標 | 12種類。シミュレーションは検出46・見逃しの診断2、フォーマルの反例15 | 13個中12個を検出。2個は場面を足して検出。残る1個は外から見えない | 21 |
-| E-4 | [AXI4の残りの機能](examples/local-axi4-full/README.md) | 1 | 10／12 | 8要求・64目標 | 7種類、7件を検出 | 30個すべてを検出。3個は行を足して検出 | 13 |
-| E-5 | [CORDIC](examples/local-cordic/README.md) | 2 | 26／30 | 5要求・27目標 | 6種類、12件を検出。診断2件 | 11個中10個を検出。残る1個は丸めた後の値が同じ | 14 |
-| E-6 | [CICデシメーター](examples/local-cic-decimator/README.md) | 2 | 26／30 | 5要求・14目標 | 7種類、16件を検出。診断2件 | 12個中10個を検出。残る2個は意味を定めていない値だけが変わる | 13 |
-| E-7 | [IIRフィルター（biquad）](examples/local-iir-biquad/README.md) | 5 | 80／90 | 5要求・20目標 | 9種類。検出43件、働かない構成での診断2件 | 16個中15個を検出。残る1個は動作に差が出ない | 27 |
-| E-8 | [誤り訂正と誤り率](examples/local-fec-ber/README.md) | 2 | 30／36 | 9要求・20目標 | 6種類、12件を検出。診断8件 | 12個中10個を検出。2個は場面を足して検出。残る2個は動作に差が出ない | 23 |
+| E-1 | [CAN 2.0A controller](examples/local-can/README.md) | 2 | 28 / 32 | 8 requirements and 36 targets | 10 types, 20 detections | Detected 15 of 16. Detected 3 by combining scenarios and checks | 22 |
+| E-2 | [8b/10b encoding](examples/local-linecode-8b10b/README.md) | 1 plus 1 formal case | 12/14, plus 12 formal cases | 7 requirements and 23 targets | Nine types. 9 simulation cases and 7 formal counterexamples | Detected all 13. One detected by adding scenarios. | 21 |
+| E-3 | [Scrambler and PRBS](examples/local-scrambler-prbs/README.md) | 4 plus 3 formal cases | 60/68, plus 30 formal cases | 9 requirements and 29 targets | Twelve types. Simulation: 46 detections and two diagnostics for missed detections. Formal verification: 15 counterexamples. | Detected 12 of 13. Two were detected by adding scenarios The remaining one is not visible from the outside | 21 |
+| E-4 | [Additional AXI4 features](examples/local-axi4-full/README.md) | 1 | 10 / 12 | 8 requirements and 64 targets | 7 types, 7 detections | Detected all 30. Three were detected by adding rows | 13 |
+| E-5 | [CORDIC](examples/local-cordic/README.md) | 2 | 26 / 30 | 5 requirements and 27 targets | 6 types, 12 detections. 2 diagnostics | Detected 10 of 11. The remaining 1 has the same value after rounding | 14 |
+| E-6 | [CIC decimator](examples/local-cic-decimator/README.md) | 2 | 26 / 30 | 5 requirements and 14 targets | 7 types, 16 detections. 2 diagnostics | Detected 10 of 12. The remaining two change only values whose meanings are unspecified | 13 |
+| E-7 | [IIR filter (biquad)](examples/local-iir-biquad/README.md) | 5 | 80 / 90 | 5 requirements and 20 targets | Nine types. 43 detections, 2 diagnoses in non-operational configurations | Detected 15 of 16. The remaining one shows no difference in behavior | 27 |
+| E-8 | [Error correction and error rate](examples/local-fec-ber/README.md) | 2 | 30 / 36 | 9 requirements and 20 targets | 6 types, 12 detections. 8 diagnostics | Detected 10 of 12. Two were detected by adding scenarios The remaining 2 show no difference in behavior | 23 |
 
-E-9（I2S、FFT、センサーのパケット層、公開規格のバスとAPBのブリッジ）は優先度が低く、着手していません。
+E-9 (I2S, FFT, the sensor packet layer, and the bridge from a published bus standard to APB) had lower priority and had not been started.
 
-### 項目ごとの補足
+### Notes on individual items
 
-- **E-1**：モデルとRTLは同じ人が同じ仕様の読み方で書いていて、外部の実装、公開のフレーム例、適合試験とは照合していません。Bosch CAN Specification 2.0の節番号は記憶によるもので、READMEに「未照合」と書いています。**位相のずれをSJWで打ち切る動作は確かめられていません。** 追加で入れた誤りのうち、打ち切らない誤りが合格のまま残りました。動作に差が出ない誤りではなく、ランを公称ビットに丸めて比べるこの環境では見えない誤りです。伝搬遅延は0、クロックの差は0.8%と0.5%だけです。ISO 11898への適合、CAN FD、物理層は対象外です。
-- **E-2**：符号表は、表を見ずに規則から生成し、性質（1の数、ディスパリティ、連続長、復号の一意性、コンマの位置）を全数で検算したものです。WidmerとFranaszekの論文、IEEE 802.3の表とは照合していません。整列回路はフォーマルの対象外です。Icarusで、表を`always @*`の`case`で書いた版は、リセット後の最初の符号がXになりました（入力が時刻0から変わらず、ブロックが評価されないため）。表を関数にして`assign`で使う形に直しています。
-- **E-3**：16ビット幅の検査器の等価性の証明は、300秒で終わりませんでした。フォーマルは8ビット幅にそろえ、16ビット幅はシミュレーションでモデルと照合します。58ビットの多項式では、リセット後の39ビットの間は差が外に出ないので、有界検査の深さを48にしています。状態の比較のため、RTLに`` `ifdef FORMAL``の中だけの出力を足しました。
-- **E-4**：書込みと読出しは1件ずつで、時間的に重ねた試験はありません。レーンの外の読出しを0にする、失敗した排他書込みが予約を使い切る、などは教材の仕様です。Arm IHI 0022の節番号とは照合していません。
-- **E-5**：回転の成分の許容誤差の上限は5で、全65,536角度で測った最大は2でした。導出した上限は最悪値の和なので、それ自体を1狭めても不合格にはなりません。上限がゆるすぎないことは、許容誤差を測った最大まで狭めたケースが合格し、さらに1狭めると不合格になることで示しています。合否に使うのは導出した上限です。全数は回転の角度だけで、ベクタリングは掃引とランダムです。
-- **E-6**：途中の段を切り詰めない構成だけです。幅と折返しは、2構成での実行とモデルの検算で確かめたもので、任意のパラメーターについての証明ではありません。
-- **E-7**：周波数応答の判定は、係数1 LSBの誤りを見分けられません（セルフテストで固定しています）。リミットサイクルと発振は、1組の係数と1つの入力列での観測です。NumPyは使わず、標準ライブラリで変換しています。
-- **E-8**：試行の単位はフレーム（600フレーム、各64ビット）です。誤りフレーム数は二項分布の区間、誤りビット数は歪度の補正を入れた区間で判定します。基準値は参照モデルを別のseedで実行した分布で、理論の上界はゆるい（約10倍）ので整合の確認にだけ使います。正しい回路を誤って不合格にする割合は、参照モデルの2,200 seedで3回（0.14%）でした。通信路は二元対称だけです。統計のケースの入力は、1フレームを1行に詰めてあります。1クロック1行のままでは、共通ランナーが入力を写す`manifest.json`がsmokeで88 MBになったためで、詰めた後は約5 MBです。
-- **証跡の大きさ**：共通シミュレーションランナーは、全ケースの入力を`manifest.json`へ写します。CORDICのnightlyは全角度の掃引のため約53 MBになります（smokeは約9 MB）。大きな入力をハッシュだけで残す形にするには共通ランナーの変更が要り、manifestの入力を読むセルフテストが10例あるので、今回は変えていません。
+- **E-1**. The same author implemented the model and RTL from the same interpretation of the specification. Neither was checked against an external implementation, published frame examples, or a conformance test. The section numbers for the Bosch CAN Specification 2.0 are from memory, and the README states "Unverified". **The behavior of truncating phase shifts with SJW has not been verified.** Among the additional injected faults, the one that omits the clamp still passed. The fault does change behavior, but this environment cannot observe the difference because it rounds run lengths to nominal bit counts for comparison. Propagation delay is 0, and clock differences are only 0.8% and 0.5%. The scope excludes ISO 11898 conformance, CAN FD, and the physical layer.
+- **E-2**: We generated the code table from the rules without consulting a table, then exhaustively checked its one-counts, running disparity, run lengths, decoding uniqueness, and comma positions. I have not cross-checked with the Widmer and Franaszek paper or the IEEE 802.3 table. The formal checks exclude the alignment circuit. In Icarus, the version of the table written with `always @*` and `case` resulted in the first bit after reset being X (because the input remains unchanged from time 0 and the block is not evaluated). I have converted the table into a function and used it with `assign`.
+- **E-3**: The proof of equivalence for the 16-bit width checker did not complete within 300 seconds. Align the formal verification to 8-bit width, and cross-check the 16-bit width against the model using simulation. With the 58-bit polynomial, the difference does not appear for 39 bits after reset, so the bounded verification depth is set to 48. For state comparison, the RTL exposes extra outputs only inside `` `ifdef FORMAL``.
+- **E-4**: Writes and reads are performed one at a time; no time-overlapping tests were conducted. The example specifies that reads outside the selected lanes return zero and a failed exclusive write consumes the reservation. Not cross-checked against section numbers in Arm IHI 0022.
+- **E-5**: The upper limit of the tolerance for the rotation component is 5, and the maximum measured across all 65,536 angles was 2. The derived bound sums worst-case values. Reducing that bound itself by one unit does not make the case fail. To check that the tolerance is reasonably tight, the case passes with the tolerance reduced to the largest measured error and fails when it is reduced by one more unit. The derived upper limit is used for pass/fail determination. The total count consists solely of rotation angles; vectoring is performed via sweep and random methods.
+- **E-6**: Only configurations that do not skip intermediate stages. We checked width and wraparound with two configurations and independent model calculations. This is not a proof for arbitrary parameters.
+- **E-7**: The frequency-response check cannot distinguish a one-LSB coefficient error, a limitation recorded by the self-test. Limit cycles and oscillations are observations with one set of coefficients and one input sequence. NumPy is not used; conversion is performed using the standard library.
+- **E-8**: The unit of trial is a frame (600 frames, each 64 bits). The check uses a binomial interval for the number of erroneous frames and a skewness-corrected interval for the number of bit errors. The reference value is the distribution obtained by running the reference model with a different seed, and the theoretical upper bound is loose (approximately 10 times), so it is used only for consistency confirmation. Across 2,200 reference-model seeds, the test falsely rejected correct circuit behavior three times (0.14%). The communication channel is binary symmetric only. The input for the statistical case has one frame packed into one line. Keeping one line per clock resulted in the common runner copying the input to `manifest.json` becoming 88 MB in smoke; after packing, it is about 5 MB.
+- **Size of the evidence**: The shared simulation runner copies the inputs for every case into `manifest.json`. The CORDIC nightly sweep of all angles results in about 53 MB (smoke is about 9 MB). To retain only the hash of large inputs requires changes to the common runner, and since there are 10 self-tests that read the manifest input, no changes were made this time.
 
-### 登録と確認
+### Registration and verification
 
-登録表は182項目・160ルートジョブ、共通シミュレーションランナーは83例・180構成（JUnit 1481／1843件）、kirimasim向けの自動選択は109例・136構成になりました。共通lintは203 RTLファイル・204モジュール・503構成で、追加した30構成は警告0件です。既存の構成の基準は変わっていません。
+The registration table has 182 items and 160 root jobs; the common simulation runner has 83 examples and 180 configurations (JUnit 1481/1843 items); automatic selection for kirimasim resulted in 109 examples and 136 configurations. The common lint has 203 RTL files, 204 modules, and 503 configurations; the 30 added configurations have 0 warnings. The criteria for existing configurations have not changed.
 
-手順書の「まだ例がない項目」の表から、この8項目と、前のバッチで埋まっていた2項目（プロパティ集、1データ追跡）を「実行例あり」に直しました。
+In the guide’s table of topics awaiting examples, these eight topics and two covered in the previous batch (property libraries and single-item tracking) are now marked as having runnable examples.
 
-実行した確認は次のとおりです。
+The verifications performed are as follows.
 
-- 統合ランナーでの、追加した10ジョブのsmokeとnightly（CIと同じ時間上限つき。予定・JUnit・構成・ソースのハッシュの照合を含む）。JUnit件数は上の表と一致しました。入力を詰め直した誤り訂正の例は、その後に取り直しています。
-- 共通lint（503構成、差分なし）、`check_tb_races.py`（168テストベンチ・候補0件）、文書検査（544項目）。
-- 全セルフテスト：178グループ・1,959件。skipはありません。この実行の後に変えたのは、この節と、件数を引用する2つの文書だけです。
+- Smoke and nightly ran for the ten added jobs through the integrated runner, with the same time limits as CI. This included checking hashes for the plan, JUnit results, configuration, and sources. The JUnit count matched the table above. We reran the error-correction example after repacking its inputs.
+- Common lint (503 configurations, no differences), `check_tb_races.py` (168 testbenches, 0 candidates), document inspection (544 items).
+- Full self-test suite: 1,959 tests in 178 groups. No skips. After this execution, only this section and two documents citing item counts were changed.
 
-全例のnightlyは手元では実行しておらず、定期実行のNightly verificationで確かめます。
+Nightly runs for all cases have not been executed locally; they are verified via scheduled Nightly verification.
 
 <a id="affected-selftests-linux-20261121"></a>
 
-## Affectedの全セルフテストの最初の実行で見つかった不具合（2026-11-21）
+## Defects found on the first full self-test run in Affected verification (2026-11-21)
 
-Affectedのワークフローへ足した全セルフテストは、`8ec8a7b`の実行がLinuxでの最初の実行でした。回帰の160ジョブはすべて合格し、セルフテストは170グループのうち[プロパティ集の例](examples/local-sva-patterns/README.md)の1件だけが不合格でした。
+All self-tests added to the Affected workflow had `8ec8a7b` as their first execution on Linux. All 160 regression jobs passed. Of the 170 self-test groups, only [Property pattern examples](examples/local-sva-patterns/README.md) failed.
 
-原因は、YoWASP版のYosysが、サンドボックスの中で`/tmp`を自前の一時領域に置き換えることです。このランナーは、ツールが構文を受理するかを確かめるスクリプトを絶対パスで渡していました。セルフテストは出力先に一時ディレクトリを使い、Linuxではそれが`/tmp`の下になるので、Yosysからはスクリプトが見えません。統合ランナー経由の実行は出力先がリポジトリの下なので合格し、macOSは一時ディレクトリが`/tmp`の下にないので、手元では再現しませんでした。`/tmp`の下に置いたスクリプトを絶対パスで渡すと読めず、同じディレクトリから相対パスで渡すと読めることを、最小の実行で確かめました。
+The cause is that YoWASP Yosys substitutes its own temporary directory for `/tmp` inside its sandbox. This runner passed scripts to a script that verifies whether the tool accepts the syntax, using absolute paths. The self-tests write to a temporary directory under `/tmp` on Linux. In that setup Yosys cannot see the script. Runs through the integrated runner passed because their output directory was inside the repository. We could not reproduce the issue locally on macOS, where the temporary directory was outside `/tmp`. We verified with a minimal execution that passing a script placed under `/tmp` via an absolute path fails to read it, while passing it via a relative path from the same directory succeeds.
 
-ランナーは、確認用のソースをスクリプトの隣へ写し、どちらも作業ディレクトリからの相対パスで渡すように直しました。ほかの例は、共通フォーマルランナーを含めて相対パスで渡しており、同じ実行で合格しています。直した後、この例の実行とセルフテスト20件は手元で合格しました。Linuxでの確認は、次のAffectedで行います。
+The runner was fixed to copy the verification source next to the script and pass both via relative paths from the working directory. The other examples, including those using the common formal runner, passed relative paths and succeeded in the same run. After the correction, the example and its 20 self-tests passed locally. Verification on Linux will be performed in the following Affected steps.
 
 <a id="comm-dsp-low-priority-20261121"></a>
 
-## 通信・信号処理の優先度の低い4例を追加（2026-11-21）
+## Added 4 examples with lower priority for communication and signal processing (2026-11-21).
 
-バッチEのE-9（優先度は低）の4例です。進め方と環境は[上の8項目](#comm-dsp-batch-20261121)と同じで、追加で入れた誤りの確認も行っています。公開規格のバスは、仕様が簡素なWishbone B4のクラシックを選びました。
+These are the 4 examples from E-9 of Batch E (low priority). The procedure and environment match [The above 8 items](#comm-dsp-batch-20261121). We also checked the additional injected errors. We chose the Classic interface of the openly specified Wishbone B4 bus for its simple protocol.
 
-| 例 | 構成 | JUnit（smoke／nightly） | 要求・目標 | 変異と検出 | 追加で入れた誤り | セルフテスト |
+| Example | Configuration | JUnit (smoke / nightly) | Requirements and goals | Mutations and detection | Additional injected faults | Self-tests |
 | --- | --- | --- | --- | --- | --- | --- |
-| [I2Sの送信器と受信器](examples/local-i2s-audio/README.md) | 2 | 20／24 | 6要求・17目標 | 7種類、14件を検出 | 16個中13個を検出。1個は場面を足して検出。残る3個は動作に差が出ない | 18 |
-| [固定小数点のFFT](examples/local-fft/README.md) | 3 | 45／51 | 5要求・19目標 | 10種類、30件を検出。上限を1狭めた診断3件 | 20個中16個を検出。2個はフレームを足して検出。残る4個は動作に差が出ない | 18 |
-| [センサーの受信パケット層](examples/local-sensor-packet/README.md) | 2 | 26／30 | 7要求・44目標 | 10種類、20件を検出 | 27個すべてを検出。3個は場面を足して検出 | 21 |
-| [Wishbone→APBブリッジ](examples/local-wishbone-apb/README.md) | 2 | 42／46 | 6要求・26目標 | 9種類、18件を検出。監視だけの実行は4種類を検出し、5種類は合格のまま残る診断 | 21個中19個を検出。残る2個は動作に差が出ない | 13 |
+| [I²S transmitter and receiver](examples/local-i2s-audio/README.md) | 2 | 20 / 24 | 6 requirements and 17 targets | 7 types, 14 detections | Detected 13 of 16. Detected 1 by adding a scenario The remaining 3 show no difference in behavior | 18 |
+| [Fixed-point FFT](examples/local-fft/README.md) | 3 | 45 / 51 | 5 requirements and 19 targets | 10 types, 30 detections. 3 diagnostic items with the upper limit narrowed by 1 | Detected 16 of 20. Detected 2 by adding a frame The remaining 4 show no difference in behavior | 18 |
+| [Sensor packet receiver](examples/local-sensor-packet/README.md) | 2 | 26 / 30 | 7 requirements and 44 targets | 10 types, 20 detections | Detected all 27. 3 detected by adding scenarios. | 21 |
+| [Wishbone-to-APB bridge](examples/local-wishbone-apb/README.md) | 2 | 42 / 46 | 6 requirements and 26 targets | 9 types, 18 detections. Monitor-only diagnostic: detects four types of errors, while five still pass | Detected 19 of 21. The remaining 2 show no difference in behavior | 13 |
 
-- **I2S**：左詰め・右詰め、TDM、MCLKは対象外です。PhilipsのI2Sバス仕様の節番号とは照合していません。
-- **FFT**：許容誤差の上限は、この教材で導いたもので、文献の式とは照合していません。正弦波のフレームでの上限は構成の順に6・9・4、同じ振幅のランダムなフレーム2,000個で測った最大は2・3・2でした。積の切捨てと表の1単位の誤りは上限の中に収まり、ビット一致だけが見つけます。
-- **センサーの受信パケット層**：形式は独自で、特定の規格の実装ではありません。レーンの層のモデルは、取り出す時刻まで照合するために回路と同じ構造です。構造を共有する誤りはモデルとの比較では見つからないので、許されるずれで画素の列が変わらないことを、セルフテストが別に確かめます。共通lintで、4レーンの構成に幅の警告が1件出たので、比較する定数の幅を明示して解消しました。
-- **Wishbone→APBブリッジ**：クラシックの標準モードだけです。応答の宛先の取り違えと二重の転送は、両側のプロトコルの規則を守るので監視だけでは見つからず、モデルとの比較が見つけます。Wishbone B4とAPBの仕様の節番号とは照合していません。
+- **I2S**: The scope excludes left-justified and right-justified formats, TDM, and MCLK. Not cross-checked against the section numbers of the Philips I2S bus specification.
+- **FFT**: The upper bound of the tolerance is derived in this material and has not been cross-checked against the formula in the literature. For sinusoidal frames, the bounds were 6, 9, and 4 in configuration order. The maxima measured over 2,000 random frames at the same amplitude were 2, 3, and 2. Product truncation and a one-unit table error both stay within the bound. Only the bit-exact check detects them.
+- **Sensor packet receiver**: The format is proprietary and is not an implementation of a specific standard. The lane-layer model shares the circuit’s structure so that the comparison can also check the exact cycle in which each item is removed. Comparison with the model can miss a structural mistake shared by both implementations. A separate self-test therefore checks that every permitted lane skew produces the same pixel sequence. The shared lint run reported one width warning in the four-lane configuration. Making the comparison constant’s width explicit resolved it.
+- **Wishbone-to-APB bridge**: Only in classic standard mode. Sending a response to the wrong destination and transferring an item twice both obey the protocol rules at each interface. Protocol monitoring alone misses them. Comparison with the model detects them. Not cross-checked against the section numbers of the Wishbone B4 and APB specifications.
 
-登録表は186項目・164ルートジョブ、共通シミュレーションランナーは87例・189構成（JUnit 1614／1994件）、kirimasim向けの自動選択は113例・140構成、共通lintは208 RTLファイル・209モジュール・514構成になりました。
+The registration table has 186 items and 164 root jobs; the common simulation runner has 87 examples and 189 configurations (JUnit 1614/1994 items); the automatic selection for kirimasim has 113 examples and 140 configurations; the common lint has 208 RTL files, 209 modules, and 514 configurations.
 
-確認したのは、統合ランナーでの4ジョブのsmokeとnightly（CIと同じ時間上限つき。幅の警告を直したパケット層の例は、その後に取り直しました）、共通lint（514構成、差分なし）、`check_tb_races.py`（172テストベンチ・候補0件）、文書検査（549項目）、全セルフテスト（182グループ・2,029件、skipなし）です。全セルフテストの後に変えたのは、この段落と、件数を引用する2つの文書だけです。Linuxとkirimasimでは、手元では実行していません。
+We checked smoke and nightly for four jobs through the integration runner, using the same time limits as CI. The packet-layer example where the width warning was fixed was subsequently re-run; common lint (514 configurations, no differences); `check_tb_races.py` (172 testbenches, 0 candidates); document inspection (549 items); all self-tests (182 groups, 2,029 items, no skips). The only things changed after the all self-tests were this paragraph and the two documents that cite the item counts. We did not run local tests on Linux or kirimasim.
 
 <a id="ams-spice-batch-20261121"></a>
 
-## アナログ・ミックスドシグナルとSPICEの検証例4項目を追加（2026-11-21）
+## Added four verification examples for analog/mixed-signal and SPICE (2026-11-21)
 
-2026-11-20のレビューに基づく追加のうち、バッチF（アナログ・ミックスドシグナルとSPICE）の記録です。既存のSPICE協調例と同じく、固定版のngspiceの共有ライブラリーをPythonから呼びます。固定版の導入先にはバッチ実行の実行ファイルがないためです。新しく必要になったツールはありません。モデルカード・回路の定数・Libertyはすべて自作・架空で、実PDKは使っていません。各READMEの冒頭にそう書いています。
+This is a record of additions based on the 2026-11-20 review, specifically for batch F (analog/mixed-signal and SPICE). As with existing SPICE co-simulation examples, it calls a fixed ngspice shared library from Python. This is because the installation directory for the fixed version lacks a batch-execution executable. No new tools were required. The model cards, circuit constants, and Liberty library were all created for the exercise and use illustrative values. No physical process design kit was used. Each README states this at the beginning.
 
-実装は項目ごとに分けて並行に行い、できあがった例を統合ランナーから実行し直して確かめました。作業の途中で3項目が利用上限で止まり、ディスクに残った作業から再開しています。バッチEと同じく、各項目で、できあがった後に作業用の写しへ小さな誤りを入れ、合格のまま残る誤りを確かめました。SPICEだけの項目では、ネットリストの値・モデルの値・判定の式へ入れています。
+Implementations were performed in parallel for each item, and the completed examples were re-executed from the integration runner to verify them. Three items stopped due to usage limits during the work, and the work was resumed from the remaining items on disk. As in Batch E, after completing each item we injected small faults into a working copy and checked which ones still passed. For SPICE-only items, we injected errors into netlist values, model values, and the formulas used by the checks.
 
-| 項目 | 例 | 構成 | JUnit（smoke／nightly） | 要求・目標 | 変異・負例と検出 | 追加で入れた誤り | セルフテスト |
+| Item | Example | Configuration | JUnit (smoke / nightly) | Requirements and goals | Mutation and negative examples detection | Additional injected faults | Self-tests |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| F-1 | [SAR型ADCの実数モデル](examples/local-rnm-sar-adc/README.md) | 2 | 47／51 | 7要求・28目標 | SAR論理の変異7種類、14件を検出。アナログ側の負例3種類×2構成 | 19個中14個を検出。残る5個は動作に差が出ない | 23 |
-| F-2 | [SPICEの回帰の自動判定](examples/local-spice-regression/README.md) | 1 | 32／34 | 8要求・34目標 | 負例12件をすべて予定のラベルで検出。診断1件 | 18個中15個を検出。最初の版では8個がすり抜け、許容を狭め上側の負例を足した | 30 |
-| F-3 | [LibertyとSPICEの対応付け](examples/local-liberty-vs-spice/README.md) | 1 | 31／35 | 7要求・27目標 | 負例10種類をすべて予定のラベルで検出 | 20個中19個を検出。最初の許容では2個がすり抜け、許容を詰めた | 31 |
-| F-4 | [電源の立上りとパワーオンリセット](examples/local-por-sequence/README.md) | 2 | 57／65 | 7要求・34目標 | RTLの変異9種類、18件を検出。アナログ側の負例4種類、8件を検出 | RTLへ14個中12個、ネットリストへ7個すべてを検出 | 26 |
+| F-1 | [Real-number model of a SAR ADC](examples/local-rnm-sar-adc/README.md) | 2 | 47 / 51 | 7 requirements and 28 targets | Detected all 14 cases across seven SAR logic mutation types. Three types of analog negative cases × two configurations | Detected 14 of 19. The remaining 5 show no difference in behavior | 23 |
+| F-2 | [Automated pass/fail checks for SPICE regressions](examples/local-spice-regression/README.md) | 1 | 32 / 34 | 8 requirements and 34 targets | All 12 negative cases detected with the expected labels. 1 diagnostic | Detected 15 of 18. In the first version, 8 slipped through; the tolerance was narrowed and additional negative examples were added. | 30 |
+| F-3 | [Relating Liberty timing to SPICE](examples/local-liberty-vs-spice/README.md) | 1 | 31 / 35 | 7 requirements and 27 targets | All 10 types of negative examples were detected with the intended labels. | Detected 19 of 20. In the initial tolerance, 2 slipped through; the tolerance was tightened. | 31 |
+| F-4 | [Supply ramp and power-on reset](examples/local-por-sequence/README.md) | 2 | 57 / 65 | 7 requirements and 34 targets | The checks detected 18 RTL mutation cases across nine mutation types. 4 types of analog negative examples, 8 cases detected. | The checks detected 12 of the 14 mutations injected into the RTL and all seven injected into the netlist. | 26 |
 
-F-5（I2Cのオープンドレイン、ΔΣ変調器）は優先度が低く、着手していません。
+F-5 (I2C open-drain behavior and the delta-sigma modulator) had lower priority and had not been started.
 
-### 項目ごとの補足
+### Notes on individual items
 
-- **F-1**：ngspiceとRTLは同時には動かしていません。Pythonの駆動がngspiceで探索し、その比較器の答えをRTLへ再生して一致を確かめます。遅いクロック（40 ns）では、実数モデルとngspiceのコードと上側の電極の電圧が一致しました（差の最大は約1 nVと約0.07 µV）。速いクロック（2 ns）では、ngspiceは64入力中63入力で誤ったコードを出し、実数モデルは合格のままです。使ってよい最短の周期を式で予測し（6ビットで8.4 ns、8ビットで18.6 ns）、その1.1倍以上では誤ったコードが0件であることを掃引で確かめました。スイッチは抵抗で、電荷注入・雑音・リークはありません。比較器はほぼ理想です。
-- **F-2**：ツールと無関係な式で判定できるのはRCだけです。インバーターとリングの期待値は同じツールでの記録なので、ngspiceの`meas`とPython側の測定の一致と、粗い手計算との桁の照合を組み合わせています。立上りが最も遅いコーナーは`ss`・−40 ℃・1.08 Vで、名前つきの`slow`ではありません。モンテカルロの受容域は二項分布の厳密な計算で、誤って不合格にする確率は片側0.001以下です。打ち切った過渡解析でもngspiceが終了コード0を返すことを見つけ、戻り値だけでは判定しないようにしています。
-- **F-3**：セットアップとホールドの合否の基準は、データを1 ns前に与えたときのCLK→Qの110%です。基準を「新しい値になればよい」に変えると、セットアップは3.91 psから−2.34 psへ変わります。既存の3つの教材用Libertyは架空の値なので、桁の比較に留め、一致は求めていません。作った`ff_measured.lib`は、OpenSTAには読み込ませていません。
-- **F-4**：SPICEを先に解いて、検出出力のイベント列をRTLへ渡す方式です。デジタル側からアナログ側へ戻る信号がないので、同時に動かしても結果は変わりません。比較器の基準電圧が電源の立上りの途中でも正しい、という仮定を置いています。フリップフロップの最小パルス幅、recovery／removal、メタスタビリティはRTLには現れないので、アナログ側でリセットのパルスの最短の幅を確かめます。
+- **F-1**: ngspice and RTL have not been run simultaneously. The Python driver performs the search with ngspice, then replays its comparator decisions into the RTL to check agreement. At a slow clock (40 ns), the real-number model, ngspice code, and upper electrode voltage matched (maximum difference was about 1 nV and about 0.07 µV). With a 2 ns clock, ngspice produces the wrong code for 63 of the 64 inputs, while the real-number model continues to pass. Predicted the minimum allowable period analytically (8.4 ns for 6 bits, 18.6 ns for 8 bits) and swept to verify that zero incorrect codes occurred at 1.1 times or more that value. The switch is a resistor; there is no charge injection, noise, or leakage. The comparator is nearly ideal.
+- **F-2**: Only RC can be determined with a tool-independent expression. The inverter and ring oscillator expected values were recorded with the same tool, so we combine the match between ngspice's `meas` and the Python-side measurements with a digit-level cross-check against rough hand calculations. The slowest rise occurs at `ss`, −40 °C, and 1.08 V. This differs from the corner named `slow`. The Monte Carlo acceptance interval uses an exact binomial calculation. The probability of a false failure is at most 0.001 in each tail. We found that ngspice returns exit code 0 even for truncated transient analyses, so we do not determine pass/fail based solely on the return value.
+- **F-3**: The pass/fail criteria for setup and hold are 110% of CLK→Q when data is provided 1 ns early. Changing the criterion to "it is sufficient for the value to become new" changes setup from 3.91 ps to −2.34 ps. The three existing example Liberty libraries use synthetic values. We compared orders of magnitude without requiring exact agreement. The created `ff_measured.lib` was not loaded into OpenSTA.
+- **F-4**. SPICE runs first, and its detector output is passed to the RTL as a sequence of events. Since there is no signal returning from the digital side to the analog side, the results do not change even when operated simultaneously. It assumes that the comparator reference voltage remains correct even during the power supply rise. The minimum pulse width of flip-flops, recovery/removal, and metastability do not appear in the RTL, so the shortest pulse width of the reset is verified on the analog side.
 
-### 登録と確認
+### Registration and verification
 
-登録表は190項目・168ルートジョブになりました。4例とも独自のランナーで、ngspiceを使うのでkirimasim向けの自動選択（113例・140構成）には入りません。共通lintは212 RTLファイル・213モジュール・522構成で、追加した8構成は警告0件です。RTLを持たない2例は、lint台帳では`workflow`の分類です。
+The registration table consists of 190 items and 168 root jobs. Each of the four examples has a dedicated runner and uses ngspice, so they are outside automatic kirimasim selection (113 examples and 140 configurations). The common lint covers 212 RTL files, 213 modules, and 522 configurations; the 8 added configurations have zero warnings. The two examples without RTL are classified as `workflow` in the lint ledger.
 
-手順書の「まだ例がない項目」から、パワーオンリセットとLibertyの値の出所を「実行例あり」に直し、SPICE協調の手順書に4例の位置付けを足しました。
+From the manual's "items with no examples yet," the sources for power-on reset and Liberty values were changed to "with execution examples," and the positioning of four examples was added to the SPICE coordination manual.
 
-確認したのは、統合ランナーでの4ジョブのsmokeとnightly（CIと同じ時間上限つき）、共通lint（522構成、差分なし）、`check_tb_races.py`（175テストベンチ・候補0件）、文書検査（555項目）、全セルフテスト（186グループ・2,139件、skipなし）です。全セルフテストの後に変えたのは、この段落と、件数を引用する2つの文書だけです。Linuxでは、手元では実行していません。浮動小数点の最後の桁がOSで違う影響は、各例の許容に対して小さいと考えていますが、未確認です。
+We verified four jobs in smoke and nightly through the integration runner with the CI time limits, shared lint across 522 configurations (no differences), `check_tb_races.py` (175 testbenches and zero candidates), 555 documentation checks, and all 2,139 self-tests across 186 groups with none skipped. The only things changed after the all self-tests were this paragraph and the two documents that cite the item counts. We did not run the checks locally on Linux. We expect OS-dependent differences in the last floating-point digit to be small relative to each example's tolerance, but we have not verified this.
 
 <a id="security-safety-batch-20261121"></a>
 
-## セキュリティ・機能安全の検証例6項目を追加（2026-11-21）
+## Added six verification examples for security and functional safety (2026-11-21).
 
-2026-11-20のレビューに基づく追加のうち、バッチG（セキュリティ・機能安全）の記録です。手元の環境はmacOS arm64、Python 3.13（フォーマルは3.14）、Icarus Verilog 14.0開発版（`ca6b8d3`）、Verilator 5.052（lintだけ）、YoWASP版Yosys 0.70とSBY、Z3 4.15.3です。新しく必要になったツールはありません。
+This entry records batch G (security and functional safety) of the additions prompted by the 2026-11-20 review. The local environment was macOS arm64 with Python 3.13 (3.14 for formal verification), an Icarus Verilog 14.0 development build (`ca6b8d3`), Verilator 5.052 for lint only, YoWASP Yosys 0.70 and SBY, and Z3 4.15.3. No new tools were required.
 
-どれも防御側の検証の教材で、攻撃の手順は書いていません。規格（ISO 26262、NIST SP 800-90B、FIPS 197）は、本文を写さず、節番号と自分の言葉で書きました。節番号はどれも本文と照合しておらず、各READMEに「未照合」と書いています。認証・適合・ASILの主張はしていません。
+All serve as teaching materials for defensive-side verification; attack procedures are not written. For ISO 26262, NIST SP 800-90B, and FIPS 197, we cite clause numbers and explain the relevant provisions in our own words. We did not reproduce the standards' text. None of the section numbers were cross-checked against the main text, and each README states "Uncross-checked". We make no claims of certification, compliance, or an ASIL rating.
 
-実装は項目ごとに分けて並行に行い、統合ランナーから実行し直して確かめました。同じ時間に次のバッチの作りかけの例が作業ツリーにあったので、確認は、コミット済みの内容にこのバッチの6例だけを足した別の作業ディレクトリで行っています。
+Implementations were performed in parallel for each item and verified by re-executing from the integration runner. Work in progress for the following batch was already in the working tree, so we ran these checks in a separate directory containing only the committed revision plus this batch of six examples.
 
-| 項目 | 例 | 構成 | JUnit（smoke／nightly） | 要求・目標 | 変異・負例と検出 | 追加で入れた誤り | セルフテスト |
+| Item | Example | Configuration | JUnit (smoke / nightly) | Requirements and goals | Mutation and negative examples detection | Additional injected faults | Self-tests |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| G-1 | [故障に強い状態機械](examples/local-fsm-hardening/README.md) | 2＋フォーマル2 | 28／32、フォーマル28 | 7要求・23目標 | 8種類。シミュレーション16件、フォーマルの反例16件 | 10個中9個を検出。2個は場面を足して検出。残る1個は要求に反しない | 16 |
-| G-2 | [鍵の情報の流れ](examples/local-secret-flow/README.md) | 2＋フォーマル2 | 18／22、フォーマル18 | 7要求・28目標 | 5種類。シミュレーション12件、フォーマルの反例12件。見逃しの診断2件 | 11個中9個を検出。1個は場面を足して検出。残る2個は出力から見えないか、動作に差が出ない | 19 |
-| G-3 | [故障注入キャンペーン](examples/local-fault-campaign/README.md) | 1 | 26／32 | 6要求・25目標 | 13件（題材の変異4、注入の誤り3、分類器・集計の誤り5、台帳の誤り1） | 12個すべてを検出。2個は固定の故障を足して検出 | 17 |
-| G-4 | [乱数源の健全性試験](examples/local-trng-health/README.md) | 2 | 26／34 | 7要求・27目標 | 8種類、16件を検出。回路とモデルが同じ誤りを統計で検出する場面1件と、見えない診断1件 | 15個中11個を検出。2個は場面を足して検出。残る4個は動作に差が出ない | 15 |
-| G-5 | [AES-128の暗号化コア](examples/local-aes/README.md) | 1＋フォーマル1 | 13／15、フォーマル7 | 6要求・22目標 | 9種類をすべて検出。ランダムだけでは見逃す診断1件 | 12個中11個を検出。残る1個は動作に差が出ない | 13 |
-| G-6 | [セキュアブート](examples/local-secure-boot/README.md) | 2 | 64／84 | 7要求・26目標 | 9種類、18件を検出 | 15個中10個を検出。2個はケースを足して検出。残る5個はこの例の範囲で動作に差が出ない | 16 |
+| G-1 | [Fault-tolerant state machines](examples/local-fsm-hardening/README.md) | 2 plus 2 formal cases | 28/32, plus 28 formal cases | 7 requirements and 23 targets | Eight types. 16 simulation cases and 16 formal counterexamples | Detected 9 of 10. Two were detected by adding scenarios The remaining 1 does not violate the requirement. | 16 |
+| G-2 | [Trace key information flow](examples/local-secret-flow/README.md) | 2 plus 2 formal cases | 18/22, plus 18 formal cases | 7 requirements and 28 targets | 5 types. Twelve simulation cases and twelve formal counterexamples. 2 missed diagnoses. | Detected 9 of 11. Detected 1 by adding a scenario The remaining 2 are not visible from the output or do not cause a difference in behavior. | 19 |
+| G-3 | [Fault injection campaign](examples/local-fault-campaign/README.md) | 1 | 26 / 32 | 6 requirements and 25 targets | 13 cases (four mutations in the example, three injection errors, five classifier or aggregation errors, and one ledger error) | Detected all 12. 2 detected by adding fixed faults. | 17 |
+| G-4 | [Entropy source health tests](examples/local-trng-health/README.md) | 2 | 26 / 34 | 7 requirements and 27 targets | 8 types, 16 detections. One scenario in which the statistical test detects an error shared by the circuit and model, and one unobservable diagnostic case | Detected 11 of 15. Two were detected by adding scenarios The remaining 4 show no difference in behavior | 15 |
+| G-5 | [AES-128 encryption core](examples/local-aes/README.md) | 1 plus 1 formal case | 13/15, plus 7 formal cases | 6 requirements and 22 targets | All 9 types detected. One diagnosis missed by random testing alone | Detected 11 of 12. The remaining one shows no difference in behavior | 13 |
+| G-6 | [Secure boot](examples/local-secure-boot/README.md) | 2 | 64 / 84 | 7 requirements and 26 targets | 9 types, 18 detections | Detected 10 of 15. The remaining 2 were detected by adding cases. The remaining 5 show no difference in behavior within the scope of this example | 16 |
 
-### 項目ごとの補足
+### Notes on individual items
 
-- **G-1**：反転は、検証用の入力でレジスタへ入れます。反転のマスクを自由な入力にし、1エッジ1ビットまでなら何回起きても権限を与えずERRORへ入ることを、k帰納法（深さ3）で証明しました。2ビット以上は保証の外として、カウンターを含む2ビットと状態の3ビットの反例を診断に分けています。同じロックを2進の符号にすると、1ビットの反転で権限のある状態へ移ります。保持ビットの一時的な反転だけが対象で、組み合わせ回路・検査回路・縮退は扱いません。合成ツールが状態機械を再符号化しないことは確かめていません。
-- **G-2**：方針の表（どの出力が、どの状態で鍵に依存してよいか）から性質を作ります。帰納法の補助の不変条件4つは、仮定ではなくアサーションとして証明しました。消去が読み戻し用の写しを残す誤りは、本番の出力には現れず、内部の検査だけが見つけます。ポートのデジタルの値とクロックだけが対象で、電力・電磁放射・遅延による漏れは扱いません。
-- **G-3**：題材はロックステップ監視のRTLで、編集せずに使います。故障リストはYosysのネットリストから抽出し、29ビット×3種類×21サイクルの1,827故障です。観測する出力へ届かない2ビット（126故障）を構造の解析で除外し、台帳に理由とRTLのハッシュを残しました。母集団の検出率は53.0%（714／1,346）です。題材の弱点も見つかりました。相違の8割以上は比較の対象外の`result`で起き、復帰の再同期が誤りを正常なコアへ広げ、警報が出て「検出」に数えても最後の値が誤ったままの故障があります。この値はISO 26262の診断網羅率ではありません。
-- **G-4**：雑音源は2値で、最小エントロピーを1と仮定しています。誤警報の確率は整数の動的計画法と二項分布の和で厳密に求め、全数の数え上げと一致しました。誤警報の確率がとても小さい構成では、回路とモデルに共通するカットオフの誤りは、現実的な試行数の統計では見えません。交互に変わる列のような壊れ方は、どちらの試験も見つけません。
-- **G-5**：S-boxは、独立モデルが逆元の全探索、回路が254乗で求め、書き方を分けています。フォーマルは、実際のデータパスのままでは帰納段階が終わらなかったので、ラウンドの結果と鍵の展開を任意の値に置き換えました。「どんなデータパスでも時間と消去が成り立つ」という形の証明で、暗号文の値はシミュレーションで照合します。暗号化だけで、サイドチャネルと故障注入への対策は対象外です。
-- **G-6**：既存のコア・SHA-256・ライフサイクルのRTLを、ファイルを変えずにつないだSoCです。ROMとイメージは、共有のISSのアセンブラーで機械語にします（`llvm-mc`は不要）。判定を無視して鍵を読む、割り込みの処理からイメージへ飛ぶ、などの誤ったROMを3つ用意し、ハードウェアの門が止めることを確かめます。署名の検証ではなく、OTPのハッシュ値との照合です。検証した後にフラッシュの内容が変わる場合は扱いません。
+- **G-1**: Inversion is entered into the register using verification inputs. We proved using k-induction (depth 3) that making the inversion mask a free input causes the system to enter ERROR without granting permission, regardless of how many times a 1-edge 1-bit event occurs. The guarantee covers a single-bit fault. A two-bit counterexample involving the counter and a three-bit state counterexample are recorded separately as diagnostics. When the same lock is encoded in 2's complement, a 1-bit inversion transitions it to a permitted state. Only transient flips in stored bits are in scope. The example excludes faults in combinational logic or checking logic, and stuck-at faults. We have not verified that the synthesis tool does not re-encode the state machine.
+- **G-2**: We derive properties from the policy table (which outputs may depend on the key in which states). We proved the four auxiliary inductive invariants as assertions rather than assumptions. A faulty clear operation that leaves a readback copy intact is invisible at the production outputs. Only the internal check detects it. The example observes only digital port values and clocks. It does not cover leakage through power, electromagnetic emissions, or delay.
+- **G-3**: The subject is lockstep-monitoring RTL, used without modification. The fault list is extracted from the Yosys netlist, totaling 1,827 faults (29 bits × 3 types × 21 cycles). Structural analysis identified two bits that cannot reach an observed output. We excluded their 126 faults and recorded the rationale and the RTL hash in the ledger. The detection rate across the population was 53.0% (714 of 1,346). Weaknesses in the subject were also identified. At least 80% of the differences occur in `result`, which the comparison excludes. In some cases, resynchronization during recovery propagates the error to the healthy core. The fault counts as detected because it raises an alarm, even though the final value remains wrong. This value is not the diagnostic coverage of ISO 26262.
+- **G-4**: The noise source is binary, assuming a minimum entropy of 2 and 1. The false alarm probability was determined exactly using integer dynamic programming and the binomial distribution, matching the total count enumeration. When the false-alarm probability is very low, a practical number of statistical trials cannot reveal an incorrect cutoff shared by the circuit and model. Failures such as alternating sequences are not detected by either test.
+- **G-5**: For the S-box, the independent model exhaustively searches for inverses, while the circuit computes the 254th power, using different formulations. Formal verification could not complete the induction step with the actual data path, so it replaced the round results and key expansion with arbitrary values. Proofs are structured as "time and elimination hold for any data path," and ciphertext values are cross-checked via simulation. The example covers encryption only. Countermeasures against side channels and fault injection are outside the scope.
+- **G-6**: An SoC that connects the existing core SHA-256 lifecycle RTL without changing files. ROM and images are converted to machine code using a shared ISS assembler (`llvm-mc` is not required). Prepare three incorrect ROMs, such as reading the key while ignoring the judgment and jumping to the image from interrupt processing, and verify that hardware gating stops them. This is matching against the OTP hash value, not signature verification. The example does not cover changes to flash contents after verification.
 
-### 登録と確認
+### Registration and verification
 
-登録表は199項目・177ルートジョブ、共通シミュレーションランナーは92例・198構成（JUnit 1763／2181件）、kirimasim向けの自動選択は118例・145構成、共通lintは218 RTLファイル・219モジュール・533構成になりました。追加した11構成は警告0件です。故障注入キャンペーンは、題材のRTLの既存の構成をlintの対象として共有します。
+The registration table has 199 items and 177 root jobs; the common simulation runner has 92 cases and 198 configurations (JUnit 1763/2181 items); the automatic selection for kirimasim has 118 cases and 145 configurations; and the common lint covers 218 RTL files, 219 modules, and 533 configurations. The 11 added configurations have zero warnings. The fault injection campaign shares the existing configurations of the target RTL as lint targets.
 
-手順書の「まだ例がない項目」から、6項目（セキュリティの手順書）と、AES（演算の手順書）、セキュアブート（HW/SWの手順書）を「実行例あり」に直しました。
+From the "items with no examples yet" in the manual, I changed six items (security manual), AES (operation manual), and Secure boot (HW/SW manual) to "with execution examples".
 
-確認したのは、統合ランナーでの9ジョブのsmokeとnightly（CIと同じ時間上限つき）、共通lint（533構成、差分なし）、`check_tb_races.py`（181テストベンチ・候補0件）、文書検査（564項目）、全セルフテスト（192グループ・2,235件、skipなし）です。全セルフテストの後に変えたのは、この段落と、件数を引用する2つの文書だけです。Linuxとkirimasimでは、手元では実行していません。
+The checks covered nine integration-runner jobs in smoke and nightly with the CI time limits, shared lint across 533 configurations (no differences), `check_tb_races.py` (181 testbenches and no candidates), 564 documentation items, and all 2,235 self-tests in 192 groups with none skipped. The only things changed after the all self-tests were this paragraph and the two documents that cite the item counts. We did not run local tests on Linux or kirimasim.
 
 <a id="affected-8b10b-linux-20261121"></a>
 
-## Affectedで見つかった8b/10bのフォーマルの予定の不一致（2026-11-21）
+## Formal task plan mismatch for 8b/10b found by the Affected workflow (2026-11-21)
 
-`b38cbc2`のAffectedで、全セルフテストはLinuxで合格し、前の不具合（[YoWASP版Yosysと`/tmp`](#affected-selftests-linux-20261121)）の修正を確かめられました。一方、回帰の168ジョブのうち[8b/10b符号のフォーマル](examples/local-linecode-8b10b/README.md)だけが不合格でした。復号器の変異6のタスクで、反例が予定の`ap_other`ではなく`ap_accept`を破ったためです。この変異は、反例の選び方しだいでどちらの性質も破れます。macOSでは`ap_other`、Linuxでは同じ固定版のツールが`ap_accept`の反例を選びました。実装した担当はこの可能性をREADMEに書いていましたが、予定は1つに決めていました。
+In Affected verification for `b38cbc2`, all Linux self-tests passed, confirming the fix for the earlier issue ([YoWASP version of Yosys and `/tmp`](#affected-selftests-linux-20261121)). Of the 168 regression jobs, only [8b/10b encoding formal](examples/local-linecode-8b10b/README.md) failed. In the task for decoder mutation 6, the counterexample violated `ap_accept` instead of the expected `ap_other`. This mutation can violate either property, depending on the counterexample the solver selects. The tool chose `ap_other` as its counterexample on macOS. The same pinned version chose `ap_accept` on Linux. The responsible implementer noted this possibility in the README, but the schedule was fixed to one item.
 
-変異6のタスクだけ、後ろ向きの性質のうち`ap_other`だけを有効にする形（`SIDE=3`）に直し、どの反例でも予定の性質が破れるようにしました。最初の修正では、前向きの性質の側の条件（`SIDE != 2`）も`SIDE=3`で有効になり、共通フォーマルランナーが「読み込んだ性質の一覧が計画と違う」として不合格にしました。前向きの側の条件も直し、全12タスクが予定どおりになること（変異6は`ap_other`だけが破れる）と、セルフテストの合格を手元で確かめました。Linuxでの確認は、次のAffectedで行います。
+For the mutation 6 task alone, we enabled only `ap_other` among the reverse-direction properties (`SIDE=3`), ensuring that every counterexample violates the intended property. The first fix also enabled the forward property condition (`SIDE != 2`) for `SIDE=3`. The common formal runner rejected the run because the loaded property list differed from the plan. We also corrected the forward property's condition. Local runs confirmed that all 12 tasks matched their expected results (only `ap_other` fails for mutation 6) and that the self-tests passed. Verification on Linux will be performed in the following Affected steps.
 
 <a id="soc-reuse-batch-20261121"></a>
 
-## SoC・再利用・試作・検証の管理の例と文書を追加（2026-11-21）
+## Added examples and documents for SoC, reuse, prototype, and verification management (2026-11-21)
 
-2026-11-20のレビューに基づく追加のうち、バッチH（SoC・再利用・試作・検証の管理）の記録です。手元の環境は[バッチG](#security-safety-batch-20261121)と同じで、ほかに固定版のSystemC 2.3.4（TLM-2.0のヘッダーを含む）を使いました。新しく必要になったツールはありません。H-7（VHDL版のAPB）は優先度が低く、固定版のOSS CAD SuiteにGHDLがあるかを手元で確かめられないので、着手していません。
+Among the additions based on the 2026-11-20 review, this is the record for batch H (SoC, reuse, prototyping, and verification management). The local environment matched [Batch G](#security-safety-batch-20261121), with the addition of pinned SystemC 2.3.4 and its TLM-2.0 headers. No new tools were required. H-7 (VHDL version of APB) has low priority, and since it is not possible to verify locally whether GHDL is available in the fixed version of OSS CAD Suite, work has not started.
 
-「考え方を小さく写した教材」（Portable Stimulus、TLM、高位合成）は、実際の言語やツールを実行していないことと、何を写したかを、各READMEの冒頭に書いています。
+The READMEs for the Portable Stimulus, TLM, and high-level synthesis examples explain up front which ideas they model in miniature and that they do not run the actual languages or tools.
 
-| 項目 | 例・文書 | 構成 | JUnit（smoke／nightly） | 要求・目標 | 変異・負例と検出 | 追加で入れた誤り | セルフテスト |
+| Item | Examples and documents | Configuration | JUnit (smoke / nightly) | Requirements and goals | Mutation and negative examples detection | Additional injected faults | Self-tests |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| H-1 | [テストの意図の再利用](examples/local-portable-scenario/README.md) | 2 | 50／90 | 6要求・25目標 | 6種類、20件を検出。SoCだけの誤りをブロック単体が見逃す診断4件 | 12個中9個を検出。2個は場面を足して検出。残る3個のうち2個は、制約が禁じる使い方と時刻に依る値で、この方式では見えない | 19 |
-| H-2 | [TLM-2.0とRTL](examples/local-tlm-platform/README.md) | 2 | 28／36 | 6要求・13目標 | RTLの変異7種類をすべて検出。TLMのモデルの誤り1件 | 12個すべてを検出。リセットの抜けは、RTLの初期値を乱数にして検出 | 14 |
-| H-3 | [合成できる自己判定テストベンチ](examples/local-synth-testbench/README.md) | 2 | 26／30 | 5要求・14目標 | 7種類を両構成で検出。合否だけでは見えない誤りの診断 | 11個中10個を検出。残る1個は動作に差が出ない | 13 |
-| H-3 | [トレースバッファ](examples/local-trace-buffer/README.md) | 2 | 26／30 | 5要求・18目標 | 7種類を両構成で検出 | 10個中8個を検出。残る2個は動作に差が出ない | 11 |
-| H-4 | [レイテンシに依らない比較](examples/local-latency-insensitive-compare/README.md) | 3 | 27／33 | 5要求、目標14〜16 | 9種類をすべて検出。診断4件 | 12個中10個を検出。残る2個は動作に差が出ない | 10 |
-| H-5 | [バッファ管理](examples/local-buffer-manager/README.md) | 2＋フォーマル2 | 20／24、フォーマル18 | 6要求・17目標 | 7種類をすべて検出。フォーマルの反例14件 | 12個中10個を検出。1個は場面を並べ替えて検出。残る2個は動作に差が出ない | 15 |
-| H-5 | [OTP](examples/local-otp-fuse/README.md) | 2 | 20／24 | 5要求・19目標 | 7種類をすべて検出 | 12個すべてを検出。3個は場面と規則を足して検出 | 13 |
-| H-5 | [トークンバケット](examples/local-rate-limiter/README.md) | 2＋フォーマル2 | 16／20、フォーマル26 | 5要求・16目標 | 5種類。シミュレーション10件、フォーマルの反例10件。上限だけでは見えない診断4件 | 9個中7個を検出。残る2個は動作に差が出ない | 13 |
-| H-5 | [縮小・拡大](examples/local-image-scaler/README.md) | 2 | 24／28 | 6要求・28目標 | 9種類、18件を検出 | 10個中9個を検出。1個は検査を足して検出 | 11 |
-| H-6 | [収束の指標の推移](examples/local-closure-trend/README.md) | 1 | 25／34 | 8要求 | 数え方の誤り9種類、入力の拒否7種類 | 生成器へ11個。3個は場面を足して、すべて検出 | 12 |
+| H-1 | [Reusing test intent](examples/local-portable-scenario/README.md) | 2 | 50 / 90 | 6 requirements and 25 targets | 6 types, 20 detections. Four diagnostic cases in which standalone block tests miss an SoC-only fault | Detected 9 of 12. Two were detected by adding scenarios Two of the three remaining errors are unobservable by this method. One requires usage excluded by the constraints, and the other involves a time-dependent value. | 19 |
+| H-2 | [TLM-2.0 and RTL](examples/local-tlm-platform/README.md) | 2 | 28 / 36 | 6 requirements and 13 targets | Detect all 7 types of RTL mutations. 1 error in the TLM model | Detected all 12. Reset omissions are detected by randomizing RTL initial values | 14 |
+| H-3 | [Synthesizable self-checking testbench](examples/local-synth-testbench/README.md) | 2 | 26 / 30 | 5 requirements and 14 targets | Detect all 7 types in both configurations. Diagnosis of errors invisible with pass/fail alone | Detected 10 of 11. The remaining one shows no difference in behavior | 13 |
+| H-3 | [Trace buffer](examples/local-trace-buffer/README.md) | 2 | 26 / 30 | 5 requirements and 18 targets | Detected all 7 types in both configurations | Detected 8 of 10. The remaining 2 show no difference in behavior | 11 |
+| H-4 | [Latency-insensitive comparison](examples/local-latency-insensitive-compare/README.md) | 3 | 27 / 33 | 5 requests, target 14–16 | All 9 types detected. 4 diagnostics | Detected 10 of 12. The remaining 2 show no difference in behavior | 10 |
+| H-5 | [Buffer management](examples/local-buffer-manager/README.md) | 2 plus 2 formal cases | 20/24, plus 18 formal cases | 6 requirements and 17 targets | Detected all 7 types 14 formal counterexamples | Detected 10 of 12. One detected by reordering the scenario The remaining 2 show no difference in behavior | 15 |
+| H-5 | [OTP](examples/local-otp-fuse/README.md) | 2 | 20 / 24 | 5 requirements and 19 targets | Detected all 7 types | Detected all 12. Detected 3 by adding scenarios and rules | 13 |
+| H-5 | [Token bucket](examples/local-rate-limiter/README.md) | 2 plus 2 formal cases | 16/20, plus 26 formal cases | 5 requirements and 16 targets | 5 types. Ten simulation cases and ten formal counterexamples. 4 diagnoses not visible with upper limits alone | Detected 7 of 9. The remaining 2 show no difference in behavior | 13 |
+| H-5 | [Downscaling and upscaling](examples/local-image-scaler/README.md) | 2 | 24 / 28 | 6 requirements and 28 targets | 9 types, 18 detections | Detected 9 of 10. One is detected by adding checks. | 11 |
+| H-6 | [Verification closure trends](examples/local-closure-trend/README.md) | 1 | 25 / 34 | 8 requirements | Nine counting errors and seven input-rejection cases | 11 to the generator. Three are detected by adding scenarios, all detected. | 12 |
 
-文書は、[検証の指標と収束](docs/method/verification-metrics-and-closure.md)、[シミュレーションの性能](docs/method/simulation-performance.md)、[試作と実機での評価](docs/method/prototyping-and-post-silicon.md)の3本と、`docs/templates/`の雛形5つ（[テストベンチ設計書](docs/templates/testbench-architecture.md)、[レビューの観点](docs/templates/review-checklists.md)、[故障注入の計画](docs/templates/fault-injection-plan.md)、[流出不具合の分析](docs/templates/escape-analysis.md)、[フォーマルの証明計画](docs/templates/formal-proof-plan.md)）です。レビューの観点には、この日のリポジトリ全体のレビューで見つかった試験の抜けの型を入れました。
+The documents are three: [Verification metrics and closure](docs/method/verification-metrics-and-closure.md), [Simulation performance](docs/method/simulation-performance.md), [Prototyping and post-silicon validation](docs/method/prototyping-and-post-silicon.md), and five templates of `docs/templates/` ([Testbench architecture template](docs/templates/testbench-architecture.md), [Review checklist](docs/templates/review-checklists.md), [Fault injection plan](docs/templates/fault-injection-plan.md), [Analyze a defect that escaped verification](docs/templates/escape-analysis.md), [Formal proof plan](docs/templates/formal-proof-plan.md)). The review perspective includes types of test omissions found in a review of the entire repository on this day.
 
-### 項目ごとの補足
+### Notes on individual items
 
-- **H-1**：固定版の環境にRV32IのCのコンパイラーとリンカーがないので、SoC側はCではなく、共有のISSのアセンブラーで作る命令列です。制約はソルバーではなく、構成的な生成と別の検査で表しています。
-- **H-2**：TLMのモデル・RTL・契約のモデルは同じ人が書いています。TLMの時間は意図して粗く、時間の正しさはRTLの側だけで確かめます。同じエッジのクリアと満了の競合は、ドライバーがRTLのサイクルの数え方を知っている前提で作っています。
-- **H-3**：FPGAツールでの合成、配置配線、実機は扱っていません。合成後の構造の確認はフリップフロップの数だけです。署名の別名の割合は、誤りの並びがすべて同じ確からしさで起きるという仮定の下の値です。
-- **H-4**：結果は受付の順に出る仕様だけです。レイテンシとスループットは比較の対象外です。
-- **H-5**：バッファ管理の非有界の証明は4バッファだけで、8バッファの構成は帰納段階が5分で終わらず外しました。OTPの書込みのパルスは全か無かで、弱いセルや読出しの余裕は扱いません。トークンバケットのフォーマルは小さい2構成だけです。縮小・拡大は最近傍だけで、双線形は重みの丸め方で期待値が揺れるので選びませんでした。
-- **H-6**：履歴は架空で、実際のプロジェクトの指標の値や目安ではありません。性能の文書の数値は、負荷の高い手元の計算機での測定で、CPU時間と壁時計の時間の両方を書いています。測定の途中で、同じseedの`$random(seed)`が、IcarusとVerilator 5.052で最初の値から違うことを観測しました。どちらが規格どおりかは照合しておらず、不具合とは断定していません。
+- **H-1**: Since the fixed version of the environment lacks an RV32I C compiler and linker, the SoC-side instruction sequence is written in the assembler of a shared ISS rather than in C. Constraints are expressed through constructive generation and separate checks, not via a solver.
+- **H-2**: The TLM model, RTL, and contract model are written by the same person. TLM time is intentionally coarse; time correctness is verified only on the RTL side. The race condition between clearing and expiring the same edge is built on the assumption that the driver knows the RTL's cycle counting method.
+- **H-3**: The example excludes synthesis with FPGA tools, place-and-route, and physical hardware testing. Verification of the post-synthesis structure is limited to counting flip-flops. The signature-aliasing rate assumes that all error sequences are equally likely.
+- **H-4**: The specification only specifies that results are output in the order of acceptance. Latency and throughput are outside the scope of the comparison.
+- **H-5**: The proof of unboundedness for buffer management uses only 4 buffers; the 8-buffer configuration was excluded because the inductive step did not finish within 5 minutes. The model treats OTP programming pulses as all-or-nothing. It does not cover weak cells or read margin. Token bucket formal verification covers only two small configurations. Reduction and expansion use only nearest-neighbor; bilinear was not chosen because weight rounding causes expected values to fluctuate.
+- **H-6**: The history is fictional and does not represent actual project metrics or guidelines. Performance document values are measured on a local high-load computer, reporting both CPU time and wall-clock time. During measurement, the same seed `$random(seed)` was observed to produce different initial values in Icarus and Verilator 5.052. We have not cross-checked which conforms to the standard, nor have we concluded that it is a defect.
 
-### kirimasimでの事前の確認
+### Preliminary checks with kirimasim
 
-このバッチとバッチGのIcarusだけで動く11例を、最新の`main`（`cd1bdfafc49e`）を手元でビルドしたkirimasimで流し、11／11とも合格しました。同じコミットで、バッチEで加えたCORDICの例は内部エラーで止まります（[kirimasimの#144](https://github.com/kurochan001/kirimasim/issues/144)）。
+A locally built kirimasim at the latest `main` (`cd1bdfafc49e`) passed all 11 Icarus-only examples from this batch and batch G. At the same commit, the CORDIC example added in batch E stops with an internal error ([kirimasim #144](https://github.com/kurochan001/kirimasim/issues/144)).
 
-### 登録と確認
+### Registration and verification
 
-登録表は211項目・189ルートジョブ、共通シミュレーションランナーは99例・212構成（JUnit 1945／2427件）、kirimasim向けの自動選択は124例・151構成、共通lintは235 RTLファイル・236モジュール・565構成になりました。追加した32構成は警告0件です。RTLを持たない収束の指標の例は、lint台帳では`workflow`の分類です。
+The registration table has 211 items and 189 root jobs; the common simulation runner has 99 examples and 212 configurations (JUnit 1945/2427 items); the automatic selection for kirimasim has 124 examples and 151 configurations; the common lint has 235 RTL files, 236 modules, and 565 configurations. The 32 added configurations have zero warnings. An example of a closure metric without RTL is the `workflow` classification in the lint ledger.
 
-手順書の「まだ例がない項目」から、TLM、シナリオの再利用、試作からの持ち帰り（HW/SWの手順書）、バッファ管理と一度だけ書ける記憶（メモリ・セキュリティの手順書）を「実行例あり」に直しました。
+From the "items with no examples yet" in the procedure manual, we changed TLM, scenario reuse, carry-over from prototyping (HW/SW procedure manual), buffer management, and once-writable memory (memory/security procedure manual) to "with execution examples".
 
-確認したのは、統合ランナーでの12ジョブのsmokeとnightly（CIと同じ時間上限つき）、共通lint（565構成、差分なし）、`check_tb_races.py`（188テストベンチ・候補0件）、文書検査（586項目）、全セルフテスト（202グループ・2,366件、skipなし）です。全セルフテストの後に変えたのは、この段落と、件数を引用する2つの文書だけです。Linuxでは、手元では実行していません。
+We ran smoke and nightly for 12 jobs through the integrated runner under the CI time limits, common lint (565 configurations, no differences), `check_tb_races.py` (188 testbenches, zero candidates), documentation checks (586 items), and all self-tests (202 groups, 2,366 cases, no skips). The only things changed after the all self-tests were this paragraph and the two documents that cite the item counts. We did not run the checks locally on Linux.
 
 <a id="ams-low-priority-20261121"></a>
 
-## アナログ・ミックスドシグナルの優先度の低い2例を追加（2026-11-21）
+## Added two low-priority analog/mixed-signal cases (2026-11-21).
 
-バッチFのF-5（優先度は低）の2例です。進め方と環境は[バッチF](#ams-spice-batch-20261121)と同じです。
+These are two cases of F-5 in Batch F (low priority). The procedure and environment are the same as [Batch F](#ams-spice-batch-20261121).
 
-| 例 | 構成 | JUnit（smoke／nightly） | 要求・目標 | 変異・負例と検出 | 追加で入れた誤り | セルフテスト |
+| Example | Configuration | JUnit (smoke / nightly) | Requirements and goals | Mutation and negative examples detection | Additional injected faults | Self-tests |
 | --- | --- | --- | --- | --- | --- | --- |
-| [I2Cのオープンドレインと取込みの時刻](examples/local-i2c-open-drain/README.md) | 3 | 72／84 | 4要求・15目標 | RTLの変異6種類、アナログ側の負例4種類をすべて検出 | RTLへ10個中9個、判定の式へ4個すべてを検出。1個は検査を足して検出 | 19 |
-| [ΔΣ変調器とCIC](examples/local-sigma-delta/README.md) | 2 | 38／42 | 6要求・14目標 | 8種類、16件を検出 | 12個中10個を検出。1個はセルフテストに検査を足して検出 | 17 |
+| [I²C open-drain signaling and sampling time](examples/local-i2c-open-drain/README.md) | 3 | 72 / 84 | 4 requirements and 15 targets | Detected all six RTL mutation types and four types of analog negative case | The checks detected nine of ten faults injected into RTL and all four faults injected into the verdict equations. One is detected by adding checks. | 19 |
+| [Delta-sigma modulator and CIC](examples/local-sigma-delta/README.md) | 2 | 38 / 42 | 6 requirements and 14 targets | 8 types, 16 detections | Detected 10 of 12. One is detected by adding checks to the self-test | 17 |
 
-- **I2Cのオープンドレイン**：SDAだけを解き、SCLは理想の信号です。読出し側のRTLは、既存のI2Cの例がターゲット側なので、この例の中に書きました。データの段階だけで、START・アドレス・ACKは扱いません。NXPのI2Cバス仕様とは照合していません。
-- **ΔΣ変調器とCIC**：CICの例のRTLを編集せずに使い、その構成（比32、2段と3段）をlintの対象に足しました。変調器の状態は分母が2^15の分数になるので、`real`とPythonの`float`は丸めなしで同じビット列を出します。熱雑音・ジッター・積分器の有限の利得は扱いません。統合ランナーで確かめたとき、実行の後に足すSNRの判定の名前が、シミュレーションのケースの名前（`order1-overload`など）と重なり、統合ランナーが「予定のJUnitのケースがあいまい」として不合格にしました。例の単独の実行では見えない誤りです。判定の名前を`<構成>-check-<判定>`に直し、名前が重ならないことのテストを足しました。
+- **I²C open-drain signaling**: Only SDA is released; SCL is an ideal signal. The read-side RTL is written within this example because the existing I2C example is the target side. The example covers only the data phase. START, address, and ACK are outside the scope. Not cross-checked against the NXP I2C bus specification.
+- **Delta-sigma modulator and CIC**: The CIC example RTL is used without modification, and its configurations (ratio 32, 2-stage and 3-stage) are added to the lint targets. Every modulator state is a fraction with denominator 2^15, so `real` and Python’s `float` produce the same bit sequence without rounding. The model excludes thermal noise, jitter, and finite integrator gain. During verification with the integrated runner, names of SNR checks added after execution collided with simulation case names such as `order1-overload`. The runner failed the run because the expected JUnit case was ambiguous. This is an error invisible in the example's standalone execution. We changed the check name to `<configuration>-check-<check>` and added a test for name collisions.
 
-登録表は213登録項目・191ルートジョブ、共通シミュレーションランナーは100例・214構成（JUnit 1983／2469件）、kirimasim向けの自動選択は125例・152構成、共通lintは236 RTLファイル・237モジュール・570構成です。手順書の「まだ例がない項目」から、ΔΣ変調器（演算の手順書）を「実行例あり」に直しました。
+The registration table has 213 registration items and 191 root jobs; the common simulation runner has 100 examples and 214 configurations (JUnit 1983/2469 items); the automatic selection for kirimasim has 125 examples and 152 configurations; the common lint has 236 RTL files, 237 modules, and 570 configurations. From the "items with no examples yet" in the manual, the Delta-sigma modulator (operation manual) was changed to "with execution example."
 
-確認したのは、統合ランナーでの2ジョブのsmokeとnightly（CIと同じ時間上限つき。名前を直したΔΣ変調器の例は、その後に取り直しました）、共通lint（570構成、差分なし）、`check_tb_races.py`（191テストベンチ・候補0件）、文書検査（589項目）、全セルフテスト（204グループ・2,402件、skipなし）です。FAQは、38節に2問を足したので、その後の問いの番号を振り直しました（番号を参照するリンクはありません）。全セルフテストの後に変えたのは、この段落と、件数を引用する2つの文書だけです。
+What was confirmed was the smoke and nightly of the 2 jobs in the integration runner (with the same time limit as CI. The example of the Delta-sigma modulator with the name corrected was redone subsequently: common lint (570 configurations, no diffs), `check_tb_races.py` (191 testbench candidates, 0 items), document inspection (589 items), all self-tests (204 groups, 2,402 items, no skips). Adding two questions to section 38 of the FAQ required renumbering the questions that follow. No links use those numbers. The only things changed after the all self-tests were this paragraph and the two documents that cite the item counts.
 
-上の確認の後、手元でビルドした最新の`main`のkirimasim（`cd1bdfafc49e`）でΔΣ変調器の例を流すと、テストベンチの`wire real`が拒否されました。`real`のネットは規格で許されない書き方（6.7.1）で、Icarusが拡張として受け付けていただけなので、kirimasimの不具合ではありません。`real`の変数を連続代入で駆動する形に直し、この例のセルフテスト、統合ランナーでのsmokeとnightly、kirimasimでのsmokeが合格しました。全セルフテストも取り直しています（下の段落）。リポジトリのほかの例に`wire real`はありません。
+After the above verification, running the Delta-sigma modulator example with the latest `main` kirimasim (`cd1bdfafc49e`) resulted in the testbench `wire real` being rejected. A `real` net in this form is prohibited by Clause 6.7.1. Icarus accepted it as an extension, so the difference was not a kirimasim defect. We changed the `real` variable to use a continuous assignment. The example passed its self-tests, the integrated smoke and nightly runs, and the kirimasim smoke run. All self-tests have also been redone (see the paragraph below). None of the other examples in the repository contain `wire real`.
 
-取り直した全セルフテストも、204グループ・2,402件（skipなし）で合格しました。この実行の後に変えたのは、この段落だけです。
+The full self-test rerun also passed: 2,402 tests in 204 groups, with no skips. The only change made after this execution is this paragraph.
 
 <a id="debug-spec-check-20261121"></a>
 
-## デバッグの例とRISC-V Debug Specificationの照合（2026-11-21）
+## Comparison of the debug example with the RISC-V Debug Specification (2026-11-21)
 
-バッチCで「仕様の文書と照合していない」として残していた[デバッグの例](examples/local-riscv-debug/README.md)を、批准済みのRISC-V Debug Specification 1.0（タグ`1.0`、コミット`5695c0aaa7a3`）と照合しました。照合したのは、この例が実装している範囲（DMIのレジスタの番地、`dmcontrol`・`dmstatus`・`abstractcs`のビット、抽象コマンドのレジスタアクセスの書式、`dcsr`・`dpc`、`dtmcs`・`dmi`の書式）です。仕様の本文は写していません。
+Cross-checked [Debug example](examples/local-riscv-debug/README.md), which was left as "not cross-checked against the specification" in batch C, with the approved RISC-V Debug Specification 1.0 (tag `1.0`, commit `5695c0aaa7a3`). The review covered the portions implemented here: DMI register addresses, the bits in `dmcontrol`, `dmstatus`, and `abstractcs`, the abstract register-access command format, `dcsr` and `dpc`, and the `dtmcs` and `dmi` formats. The specification body was not copied.
 
-違っていた2点を直しました。`dmcontrol.haltreq`は読むと0のフィールドなのに書いた値を読み返していたこと、ハートにないレジスタへのアクセスで`cmderr`を3ではなく2にしていたことです。固定のシナリオにハートにないレジスタへの読出しを足し、直す前の振る舞いでは不合格になることを確かめました。命令レジスタの符号（既存のTAPが4ビット）と、実装していない機能（`havereset`、`ndmreset`、`dmireset`など）は違うまま残し、例のREADMEに理由を書いています。共有コアとISSは変えていません。
+Fixed two discrepancies. `dmcontrol.haltreq` is a field that reads as 0, but the written value was being read back; and `cmderr` was set to 2 instead of 3 for accesses to registers not present in the hart. We added a read from a register absent from the hart to the fixed scenario and confirmed that the behavior before the fix makes the test fail. The README explains the remaining differences in instruction-register encoding (the existing TAP uses four bits) and the omitted features, including `havereset`, `ndmreset`, and `dmireset`. Did not change the shared core or the ISS.
 
-同じ日に、バッチCの残りの2点は今のままにすると決めました。デバッグの信号を既存のポートの上位ビットに載せる設計は、名前つきのポートにするとコアを使う2つのSoCのlintに未接続の警告が出るためです。公開の試験プログラムの環境ヘッダーは、上流版へ戻すには共有コアと共有ISSへの変更が要り、コアを使う多くの例に波及するためです。
+On the same day, we decided to leave the remaining two items of Batch C as is. Debug signals occupy the upper bits of an existing port. Giving them their own named port would trigger unconnected-port lint warnings in the two SoCs that use the core. The environment header of the public RISC-V test programs requires changes to the shared core and shared ISS to revert to the upstream version, affecting many examples using the core.
 
-直した後、この例のsmoke（18件）とnightly（22件）を統合ランナーから取り直し、lintの基準は、ソースのハッシュが変わった4つのターゲットだけを更新しました（指摘の件数は変わりません）。
+After fixing, we re-ran the 18 smoke and 22 nightly tests for this example from the integrated runner, and updated the lint baseline only for the four targets whose source hashes changed (the number of issues did not change).
 
-全セルフテストは、手元で別のプロジェクトのビルドが動いていて負荷が高く、2回とも別々の1件が不合格になりました。どちらも今回の変更とは関係ありません。
+A build from another project was putting the local machine under heavy load. Each of the two full self-test runs had one failure, in a different case each time. Neither is related to the changes in this instance.
 
-- 1回目は、[ECCの例](examples/local-ecc/README.md)の全数試験の時間切れでした。前にも1回起きたもので、単独で実行し直すと合格しました。
-- 2回目は、統合ランナーのテストの1件（`test_cancellation_stops_detached_grandchild`）が、子のプロセスの書いたpidのファイルを、作られた直後の空の状態で読みました。テストの時刻の競合で、負荷が高いと表に出ます。pidを一時的な名前に書いてから名前を変える形に直し、繰り返し実行して合格を確かめました。
+- The first time was a timeout for the full test of [ECC example](examples/local-ecc/README.md). This had occurred once before. Rerunning the test in isolation passed.
+- The second time, one of the integration runner tests (`test_cancellation_stops_detached_grandchild`) read the pid file written by the child process while it was in the empty state immediately after creation. Test time races become apparent under high load. We changed the code to write the PID under a temporary filename and then rename it. Repeated runs passed.
 
-3回目の全セルフテストは、204グループ・2,402件（skipなし）で合格しました。この実行の後に変えたのは、この段落だけです。
+The third full self-test run passed all 2,402 cases in 204 groups, with no skips. The only change made after this execution is this paragraph.
 
 <a id="affected-gcc-warning-20261121"></a>
 
-## Affectedで見つかったGCCの警告（2026-11-21）
+## GCC warnings found in Affected (2026-11-21)
 
-pushした`cf45659`のAffectedでは、回帰の191ジョブがLinuxですべて合格し、[8b/10bのフォーマルの修正](#affected-8b10b-linux-20261121)と、バッチG・H・F-5の例をLinuxで確かめられました。全セルフテストは、206の検査のうち[レイテンシに依らない比較の例](examples/local-latency-insensitive-compare/README.md)の1件だけが不合格でした。
+In the Affected workflow for pushed commit `cf45659`, all 191 regression jobs passed on Linux, confirming [Fix to the 8b/10b formal checks](#affected-8b10b-linux-20261121) and the Batch G, H, and F-5 examples on Linux. Across the full self-test suite, only one of 206 checks failed, in [Latency-independent comparison example](examples/local-latency-insensitive-compare/README.md).
 
-原因は、そのセルフテストが生成するC++のドライバーです。`while`と後続の文を1行に詰めて書いていたため、LinuxのGCCが`-Wmisleading-indentation`を出し、`-Werror`でコンパイルが止まりました。macOSのclangはこの警告を出さないので、手元では通っていました。手元のGCC 16で同じ設定でコンパイルして再現し、ドライバーを括弧と改行で書き直しました。コンパイルが止まったときには、コンパイラーのメッセージをテストの結果に出すようにしています。`c++`をGCC 16に差し替えた状態とclangの両方で、この例のセルフテストが合格することを確かめました。変えたのはこの例のテストのファイルだけなので、全セルフテストは取り直していません。Linuxでの確認は次のAffectedで行います。
+The cause was the C++ driver generated by that self-test. A `while` and the following statement shared a line. GCC on Linux issued `-Wmisleading-indentation`, and `-Werror` stopped compilation. macOS clang does not issue this warning, so it passed locally. We reproduced the issue locally by compiling with GCC 16 and the same options, then rewrote the driver using parentheses and line breaks. When compilation stops, the compiler message is included in the test results. This example’s self-tests passed both when `c++` selected GCC 16 and when it selected clang. Since only this example's test file changed, we did not rerun the entire self-test suite. Confirm Affected in Linux as follows.
 
 <a id="domain-expansion-20261123"></a>
 
-## 割り込み、メモリ順序、通信など12分野の検証例（2026-11-23）
+## Verification examples across 12 domains: interrupts, memory ordering, communication, etc. (2026-11-23)
 
-11月22日の作業ツリーにあったRTL・テストベンチと設計メモを引き継ぎ、[12例と集約の入口](examples/local-domain-expansion/README.md)を追加しました。各例のPythonモデル、RTL、要求、変異、テストはこのリポジトリ用に作成したものです。CAN FDとUSBで参照した公開資料、採用したフレーム形式とタイミングの近似は各例のREADMEに記載しました。
+We took over the RTL, testbenches, and design notes present in the November 22 working tree and added [Entry point for 12 examples and aggregation](examples/local-domain-expansion/README.md). Python models, RTL, requirements, mutations, and tests for each example were created for this repository. Public references consulted for CAN FD and USB, and the adopted frame formats and timing approximations are documented in each example's README.
 
-- Icarus Verilogで各例2構成。smokeは子144実行・構成別のカバレッジ24判定、nightlyは子192実行・同24判定。各プロファイルで、12例×2構成×4種類の変異を検出しました。親は子ごとの終了状態、JUnit、seed、プロファイル、カバレッジ、ソースハッシュを確認します。
-- SBY、Yosys、Z3で、乗算器の積が指定段数後に現れることと、両hartがフェンスを実行したSB試験で両方が0を読めないことを証明しました。coverによる到達と、対応する誤実装での反例を別々に確認しました。
-- Verilator 5.052の共通lintに15 RTLファイル、15モジュール、29構成を追加しました。新規構成はすべて警告0件です。既存の警告台帳はそのまま引き継いでいます。
+- Two configurations for each example in Icarus Verilog. smoke: 144 child executions, 24 coverage determinations per configuration; nightly: 192 child executions, 24 coverage determinations. Each profile detected all four mutation types in both configurations of all 12 examples. For each child, the parent checks exit status, JUnit, seed, profile, coverage, and source hashes.
+- With SBY, Yosys, and Z3, we proved that the multiplier product appears after the specified number of stages and that both harts cannot read zero in the SB test when both execute a fence. We verified cover reachability and the counterexample for each corresponding faulty implementation separately.
+- Added 15 RTL files, 15 modules, and 29 configurations to the common lint of Verilator 5.052. All new configurations have zero warnings. The existing warning ledger is carried over as is.
 
 <a id="review-interrupt-lin-20261129"></a>
 
-## 12例の組込みの修正、割り込みとLINの追加、UVM取得の診断（2026-11-29）
+## Fixes to the integration of 12 examples, interrupt and LIN additions, and UVM download diagnostics (2026-11-29)
 
-リポジトリをレビューし、見つけた問題を直しました。あわせて、割り込みの経路と車載バスを補う2例と手順書を追加しました。作業はUbuntu 24.04（x86-64、2論理CPU）で、Python 3.13.18、Node.js 22、GCC 13、固定コミットから構築したIcarus 14系（`ca6b8d3`）・Verilator 5.052・OpenSTA・SystemCを使いました。
+Reviewed the repository and fixed the issues found. Additionally, added two examples and procedures to supplement the interrupt paths and automotive bus. We used Ubuntu 24.04 (x86-64, two logical CPUs), Python 3.13.18, Node.js 22, GCC 13, and tools built from pinned commits: Icarus 14.x (`ca6b8d3`), Verilator 5.052, OpenSTA, and SystemC.
 
-### レビューで直したもの
+### Items fixed during review
 
-- **2026-11-23の12例が案内から辿れなかった**：12例は[集約の入口](examples/local-domain-expansion/README.md)からしかリンクされておらず、[検証例一覧](examples/README.md)の分野別の表、ルートのREADMEの分野表、各分野の手順書、[共通ランナー](examples/local-common/README.md)の一覧のどれにも載っていませんでした。12例を該当する分野の表と、[プロセッサ](docs/method/processor-verification.md)・[バスプロトコル](docs/method/bus-protocol-verification.md)・[オートモーティブ](docs/method/automotive-verification.md)・[メモリ](docs/method/memory-verification.md)・[低電力](docs/method/low-power-verification.md)・[非同期](docs/method/asynchronous-verification.md)・[ネットワーク](docs/method/network-verification.md)・[ハードウェアとソフトウェアの結合](docs/method/hw-sw-integration-verification.md)の手順書へ加えました。[検証領域の抜けの点検](docs/method/verification-gap-review.md)の表にも、例へのリンクを付けました。プロセッサの手順書の「まだ例がない項目」は、乗算器と割り込みの発生源の現状に合わせました。
-- **JTAG→APBの命令の割当て**：[JTAG→APBの例](examples/local-jtag-apb/README.md)は、全ビット1（2ビットの`3`）をAPBアクセスに、`2`をBYPASSに割り当てています。IEEE 1149.1は全ビット1をBYPASSにすると定めています。RTLは変えず、教材独自の割当てであることと、規格どおりの割当ては[JTAG TAPの例](examples/local-jtag-tap/README.md)にあることをREADMEに書きました。
-- **フラッシュのコマンドの番号**：[フラッシュ制御の例](examples/local-flash-ctrl/README.md)の番号は教材独自ですが、`D8`（多くのシリアルNORでは64KBのブロック消去）を全消去、`C7`（同じくチップ全体の消去）を障害解除に使っています。実デバイスの番号と取り違えやすいので、代表的なデータシートの番号を並べて注意を書きました。
-- **SBリトマスのフェンスの種類**：[SBリトマスの例](examples/local-rvwmo-litmus/README.md)のフェンスが、RISC-Vの`fence w,r`（または`fence rw,rw`）に当たることと、`fence.tso`ではこの結果を禁止しないことを書きました。
-- **USBの線路と剰余の表記**：[USBの例](examples/local-usb-linecode/README.md)の`J=01`が`{D−, D+}`の順であること、受信側で照合する`0x06`・`0xb001`が、USB 2.0仕様の剰余`01100b`・`1000000000001101b`をビットの逆順に並べた値であることを書きました。
+- **The 12 examples from 2026-11-23 were not reachable from the guide**: the 12 examples were linked only from [Aggregation entry point](examples/local-domain-expansion/README.md). They were absent from the topic tables in [Verification examples](examples/README.md) and the root README, the topic guides, and the list in [Shared runner](examples/local-common/README.md). Added the 12 examples to the domain tables and the procedure documents for [Processors](docs/method/processor-verification.md), [Bus protocols](docs/method/bus-protocol-verification.md), [Automotive systems](docs/method/automotive-verification.md), [Memory](docs/method/memory-verification.md), [Low power](docs/method/low-power-verification.md), [Asynchronous](docs/method/asynchronous-verification.md), [Networking](docs/method/network-verification.md), and [Hardware/software integration](docs/method/hw-sw-integration-verification.md). Added links to the examples in the [Inspection of gaps in the verification area](docs/method/verification-gap-review.md) table. Updated the "items with no examples yet" section in the processor procedure document to match the current state of the multiplier and interrupt sources.
+- **Assignment of JTAG-to-APB commands**. [JTAG-to-APB examples](examples/local-jtag-apb/README.md) assigns the all-ones instruction (the two-bit value `3`) to APB access and `2` to BYPASS. IEEE 1149.1 specifies that all 1s map to BYPASS. We kept the RTL and clarified in the README that the assignment was chosen for this tutorial. [JTAG TAP example](examples/local-jtag-tap/README.md) uses the assignment specified by the standard.
+- **Flash command numbers**: [Flash control example](examples/local-flash-ctrl/README.md) defines its own command numbers. It uses `D8` for erase-all and `C7` to clear a fault. On many serial NOR devices these codes instead mean 64 KB block erase and whole-chip erase, respectively. To avoid confusion with actual device numbers, I listed representative data sheet numbers and added a note.
+- **SB RISC-V fence types**: We clarified that the fence in [SB RISC-V example](examples/local-rvwmo-litmus/README.md) corresponds to RISC-V `fence w,r` (or `fence rw,rw`) and that `fence.tso` does not forbid this outcome.
+- **USB line and remainder notation**: We documented that `J=01` in [USB example](examples/local-usb-linecode/README.md) uses `{D−, D+}` bit order. The receiver compares `0x06` and `0xb001`, which are the bit-reversed forms of the USB 2.0 specification's residues `01100b` and `1000000000001101b`, respectively.
 
-CAN FDの例のCRC17・CRC21の多項式・初期値・固定スタッフの数、DLCとデータ長の対応、USBのPID・CRCの多項式は、公開資料の値と照合して誤りはありませんでした。
+We checked the CAN FD example's CRC17 and CRC21 polynomials, initial values and fixed-stuff-bit counts, its DLC-to-data-length mapping, and the USB PID and CRC polynomials against published values. No discrepancies were found.
 
-### CIの失敗の原因（未解決）
+### Cause of CI failure (unresolved)
 
-`df6d3e9`のNightlyは2026-11-26に合格し、11-27と11-28は環境の準備で失敗していました。GitHub ActionsのログからはKirimasim latestの11-28の実行で、`examples/local-uvm/setup_uvm.py`が`download SHA256 mismatch`で止まっていることが分かります。Accelleraの公式アーカイブの取得結果が、固定したSHA-256と一致しなくなっています。Nightlyの`setup_environment.py`も同じ取得を含みます。Nightlyの成果物は、この作業環境からは取得できず（配布元のホストへ接続できない）、どの検査が失敗したかは確認できていません（未確認）。
+The nightly run for `df6d3e9` passed on 2026-11-26. On November 27 and 28, environment setup failed. The GitHub Actions logs show that `examples/local-uvm/setup_uvm.py` stopped with `download SHA256 mismatch` during the November 28 Kirimasim latest run. The acquisition result from the Accellera official archive no longer matches the fixed SHA-256. Nightly `setup_environment.py` also includes the same acquisition. The work environment could not reach the artifact host to download the nightly outputs, so we could not identify which check had failed.
 
-配布元が中身を変えたのか、取得が別の内容（HTMLのページなど）を返したのかを切り分けられるよう、照合に失敗したときに受け取った内容のSHA-256・バイト数・先頭の形式（gzipかHTMLか）とHTTPの状態を表示するようにしました。あわせて、事前に取得したアーカイブを`setup_uvm.py --archive`、`setup_environment.py --uvm-archive`で渡せるようにしました。照合は同じです。固定したハッシュは変えていません。配布元の変更なら、内容を確かめてから固定値を更新する判断が要ります。
+When verification fails, the downloader now reports the received content’s SHA-256 hash, byte count, file signature (gzip or HTML), and HTTP status. These details help distinguish a changed upstream distribution from a download that returned different content, such as an HTML page. We also added `setup_uvm.py --archive` and `setup_environment.py --uvm-archive` as ways to supply a previously downloaded archive. The matching is the same. The fixed hash has not been changed. If the change is from the distribution source, a decision is required to verify the content before updating the fixed value.
 
-Kirimasim latestの不合格（163／164）は、既知の[CORDICの内部エラー](docs/case-study-kirimasim/README.md#cordicgenerateの中の定数の分岐kirimasimの144)だけです。11-27の実行ではUVMの確認がこれまでと同じ`src/base/uvm_policy.svh:51`で止まっており、UVM対応は進んでいません。
+The known [Internal error of CORDIC](docs/case-study-kirimasim/README.md#cordic-constant-branching-within-generate-kirimasim-144) was the only failure in Kirimasim latest (163 of 164 passed). In the 11-27 run, the UVM check stopped at `src/base/uvm_policy.svh:51` as before, so UVM support had not advanced.
 
-### 追加したもの
+### Added items
 
-- [割り込みの検証手順](docs/method/interrupt-verification.md)：発生源・保留と消去・許可・選択・CPUの受付・ソフトウェアの完了に分け、既存の割り込みの例を段階と競合ごとに対応付けました。まだ例がない項目（CLIC・AIA・MSI・遅延の実測など）も挙げています。
-- [mtime・mtimecmp](examples/local-clint/README.md)：SiFive CLINT互換の配置で、32ビットのAPBから64ビットのレジスタを読み書きする回路。符号なしの比較と等号、引き裂かれた読出しと読み直し、mtimecmpの2回と3回の更新手順（2回の手順だけで不要な割り込みが立つ）、2^64での折返しを、独立したPythonのモデルと毎クロック照合します。2構成、6要求・19目標、変異4種類。
-- [LINの応答ノード](examples/local-lin/README.md)：ブレーク（11ビットのしきい値）、同期、保護IDのパリティ、classic・enhancedのチェックサム、応答スペース、バイト間のすき間、ビット誤りでの解放、誤りの後の受け直しを、ビット時間単位のプロトコルモデルと照合します。2構成、5要求・19目標、変異4種類。保護IDは公開されている値（ID 0x00〜0x03、0x3C、0x3D）と一致することをセルフテストで確かめました。LINの規格（ISO 17987）の本文とは照合していません。
-- [用語集](docs/glossary.md)に8項目（mtime・mtimecmp、CLINT・ACLINT、spurious割り込み、請求と完了、SBリトマス、CAN FD、LIN、USBのNRZI）、[FAQ](docs/faq.md)に41節（Q184〜Q186）を加えました。
+- [Interrupt verification workflow](docs/method/interrupt-verification.md): Divided into source, pending and clearing, enabling, selection, CPU acceptance, and software completion, and mapped existing interrupt examples by stage and conflict. The guide also lists topics awaiting examples, including CLIC, AIA, MSI, and latency measurements.
+- [mtime and mtimecmp](examples/local-clint/README.md): Circuit for reading and writing 64-bit registers from 32-bit APB in a SiFive CLINT-compatible layout. An independent Python model checks each clock for unsigned comparison, including equality, torn reads and retries, the two-write and three-write mtimecmp update sequences, and wraparound at 2^64. Only the two-write sequence raises a spurious interrupt. Two configurations, six requirements, 19 coverage goals, and four mutation types.
+- [LIN responder node](examples/local-lin/README.md): A protocol model operating in bit times checks break detection at the 11-bit threshold, sync, protected-ID parity, classic and enhanced checksums, response spacing, interbyte gaps, release on a bit error, and reception after an error. Two configurations, five requirements, 19 goals, and four mutation types. The self-test checked the protected IDs against published values for IDs 0x00–0x03, 0x3C, and 0x3D. We did not compare the implementation against the text of the LIN standard (ISO 17987).
+- Added 8 items to [Glossary](docs/glossary.md) (mtime, mtimecmp, CLINT, ACLINT, spurious interrupts, claims and completions, SB Rutherford, CAN FD, LIN, USB NRZI) and 41 sections (Q184–Q186) to [FAQ](docs/faq.md).
 
-### 確認
+### Checks
 
-- 新しい2例：smoke（各12実行）とnightly（各16実行）が単独と統合ランナーの両方で合格し、各構成19/19目標、変異は各8/8を検出。セルフテストはmtime・mtimecmpが8件、LINが9件。
-- 12例の集約（smoke）と、READMEを直した例のセルフテスト（SBリトマスと乗算器はYoWASP版SBY・Yosys・Z3でフォーマルを含む）が合格。
-- 共通lint：606判定が合格。既存599構成は台帳と差分なし（Linuxで構築したVerilator 5.052でも同じ指摘）。新しい4構成は警告0件で台帳へ追加。
-- `check_tb_races.py`は205テストベンチで候補0件。文書検査は620判定が合格。
-- 全セルフテスト：219グループ・2,513件のうち212グループが合格。不合格の7グループ（I2Cのオープンドレイン、LibertyとSPICE、パワーオンリセット、PWMとSPICE、SAR型ADC、SPICE協調、SPICEの回帰）は、どれも`lsi-ngspice-config`がないことによるものです。ngspiceの取得元（SourceForge）へこの作業環境から接続できないため、構築できませんでした。この7グループの入力は今回変えていません。
+- Both new examples passed smoke (12 runs each) and nightly (16 each) when run directly and through the integrated runner. Each configuration met 19 of 19 goals, and each example detected all eight expected mutations. Self-tests: 8 cases for mtime/mtimecmp, 9 cases for LIN.
+- The aggregate smoke run for all 12 examples passed, as did self-tests for the examples whose READMEs were corrected. The SB litmus and multiplier self-tests included formal verification using YoWASP SBY, Yosys, and Z3.
+- Shared lint passed all 606 checks. The existing 599 configuration has no differences from the ledger (the same warnings are reported even with Verilator 5.052 built on Linux). The new 4 configuration has zero warnings and was added to the ledger.
+- `check_tb_races.py` has zero candidates in the 205 testbenches. Document inspection: 620 check passed.
+- Full self-test suite: 212 of 219 groups passed, across 2,513 tests. All seven failing groups (I2C open-drain, Liberty versus SPICE, power-on reset, PWM and SPICE, SAR ADC, SPICE cosimulation, and SPICE regression) failed because `lsi-ngspice-config` was missing. It could not be built because this working environment cannot connect to the ngspice source (SourceForge). The inputs for these seven groups have not been changed this time.
 
-公式UVM（Accellera）とngspiceの取得元へはこの作業環境から接続できないため、UVMの例と全例のnightlyは手元で実行していません。AffectedとNightlyで確かめます（Nightlyは上のUVMの取得が直るまで止まります）。
-
+The work environment could not reach the official Accellera UVM and ngspice sources, so we did not run the UVM examples or the full nightly suite locally. Verification is performed with Affected and Nightly (Nightly is halted until the UVM acquisition above is fixed).

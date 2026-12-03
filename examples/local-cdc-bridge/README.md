@@ -1,54 +1,56 @@
-# 非同期の要求・応答経路とAPBを結合検証する
+# Integrating asynchronous request and response paths with APB
 
-異なるクロックの要求元とAPBターゲットを、2本の非同期FIFOで接続する教材です。[既存の非同期FIFO](../local-async-fifo/README.md)を基に、ワード幅と各ドメインのリセット入力を分けた`packet_fifo.sv`を作成しています。元のFIFOの実装・ポートは変更しません。
+[日本語](README.ja.md)
 
-## 2本のFIFOで要求と応答を渡す
+This material connects a request source and an APB target with different clocks using two asynchronous FIFOs. Based on [Existing asynchronous FIFO](../local-async-fifo/README.md), `packet_fifo.sv` is created with separate word widths and reset inputs for each domain. The original FIFO implementation and ports are not modified.
 
-要求と応答を別の非同期FIFOで運び、どちらかのリセットで両方向とAPB状態を破棄します。
+## Pass requests and responses through two FIFOs
+
+Requests and responses are carried by separate asynchronous FIFOs, and both directions and the APB state are discarded on either reset.
 
 ```mermaid
 flowchart LR
-  accTitle: 2本のFIFOで要求と応答を渡す
-  accDescr: 要求と応答を別の非同期FIFOで運び、どちらかのリセットで両方向とAPB状態を破棄します。
-  S["要求元ドメイン"] --> Q["要求FIFO"] --> T["APB側ドメイン"]
-  T --> P["APBレジスタ"]
-  P --> R["応答FIFO"] --> S
-  Z["片側または両側のリセット"] -. "両方向を破棄" .-> Q
-  Z -. "両方向を破棄" .-> R
+  accTitle: Pass requests and responses through two FIFOs
+  accDescr: Requests and responses are carried by separate asynchronous FIFOs, and both directions and the APB state are discarded on either reset.
+  S["Request source domain"] --> Q["Request FIFO"] --> T["APB-side domain"]
+  T --> P["APB registers"]
+  P --> R["Response FIFO"] --> S
+  Z["Reset on one side or both sides"] -. "Discard both directions" .-> Q
+  Z -. "Discard both directions" .-> R
 ```
 
-リセット解除の同期段数と、FIFOポインターの同期段数は別の設定です。
+The number of reset-deassertion synchronization stages and the number of FIFO pointer synchronization stages are separate settings.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 通常転送 | 受付順とtagを保持 | APB要求と上位応答 |
-| 応答待ち | 受理されるまで値を保持 | VALID・tag・error・data |
-| 片側リセット | 全体破棄後に両側で同期解除 | 旧tagの消失と復帰 |
+| Normal transfer | Maintain reception order and tag | APB request and upper-level response |
+| Response wait | Hold the value until accepted | VALID, tag, error, data |
+| One-sided reset | Synchronously deassert reset on both sides after discarding all outstanding data | Loss and recovery of the old tag |
 
-## 契約
+## Contract
 
-要求はwrite・8ビット番地・32ビットデータ・16ビットtagを持つready／valid形式です。応答はerror・32ビットデータ・同じtagを返し、要求順を保持します。AXIチャネルをそのままクロックドメイン間で転送する実装ではありません。APB側は[既存レジスタ](../local-apb/README.md)を使い、0x00 CONFIG、0x04 ID、0x08 PENDINGを提供します。イベント入力は0に固定します。
+The request uses a ready/valid format with write, 8-bit address, 32-bit data, and 16-bit tag. The response returns error, 32-bit data, and the same tag, preserving request order. This is not an implementation that transfers AXI channels directly between clock domains. The APB side uses [Existing registers](../local-apb/README.md) and provides 0x00 CONFIG, 0x04 ID, and 0x08 PENDING. Fix the event input to 0.
 
-深さ4の要求／応答FIFOでGrayポインターを同期します。要求読出しと応答読出しには各1件の取得中状態を持ち、FIFOの登録済み読出しデータを二重に取得しません。応答を上位へ保持している間も、残りのFIFO容量までは処理できます。
+Each of the depth-four request and response FIFOs synchronizes its Gray-coded pointers across clock domains. The request read and response read each hold one in-flight state, so the FIFO does not double-fetch registered read data. While holding the response at the upper level, processing can continue up to the remaining FIFO capacity.
 
-**どちらかのリセットで、両方向とAPBレジスタをまとめて破棄する**仕様です。片側だけを独立して継続させる機能ではありません。リセットを共通に非同期アサートし、各クロックで2段同期して解除します。FIFOのポインター同期段数は別に2／3段を設定します。解除の同期とポインター同期を混同しないでください。
+This is the **On either reset, discard both directions and the APB registers together** specification. It is not a function that allows one side to continue independently. Assert the common reset asynchronously. Each clock domain deasserts its reset through a two-stage synchronizer. Set the FIFO pointer synchronization stages to either two or three stages separately. Do not confuse deassertion synchronization with pointer synchronization.
 
-## 検査
+## Checks
 
-テストベンチは要求元の受付順に独立した台帳を作り、APBの実番地・方向・書込み値と、SETUP後のACCESS・構成どおりの待ち数を照合します。参照レジスタで期待するAPB応答を作り、要求元へ戻るtag・error・データと比較します。応答待ち中の保持、消失・重複、件数、リセット後のAPBレジスタ初期化も確認します。Pythonでも応答列のチェックサムと件数を計算し、最後に照合します。
+The testbench records requests independently in the order of acceptance at the requester interface. It checks the actual APB address, direction, and write data, verifies that ACCESS follows SETUP, and compares the number of wait states with the configuration. Generate the expected APB response using the reference register, and compare the tag, error, and data returned to the requester. Also verify retention during response waiting, loss or duplication, count, and APB register initialization after reset. Python also calculates the checksum and count of the response sequence, and performs a final cross-check.
 
-固定シナリオは通常転送、APBエラー、応答待ち、未受理の応答を保持した状態での要求元のみ／ターゲットのみ／両側リセット、その後の転送です。リセット前の要求tag=0x8000を破棄し、復帰後は1から使います。破棄された要求は受付・APB件数へ含め、通常の完了数へは含めません。
+Fixed scenarios cover normal transfers, APB errors, response stalls, and source-only, target-only, or simultaneous reset while an unaccepted response is held, followed by another transfer. Reset discards the earlier request tagged 0x8000. After reset, new tags start at 1. Discarded requests are included in the acceptance count and APB count, but not in the normal completion count.
 
-構成は次の2つです。全パラメーターの直積を試した結果ではありません。
+The example has two configurations. The results are not from testing the Cartesian product of all parameters.
 
-- `source-fast`：クロック半周期3／7ns、ポインター同期2段、APB待ち2。
-- `target-fast`：半周期7／3ns、同期3段、APB待ち0。
+- `source-fast`: Clock half-period 3/7 ns, two-stage pointer synchronization, APB wait 2.
+- `target-fast`: Half-period 7/3 ns, three-stage synchronization, APB wait 0.
 
-ターゲットクロックに初期位相を付けています。新しい例では固定クロック比を使い、ジッター探索は既存FIFO例で扱います。デジタルでの転送・破棄の検証であり、メタスタビリティの物理モデル、静的CDC／RDC、MTBF、配置配線後の制約確認を実行したとは扱いません。
+An initial phase is applied to the target clock. The new example uses a fixed clock ratio, and jitter exploration is handled in the existing FIFO example. This covers verification of digital transfer and discard, but does not cover physical metastability models, static CDC/RDC, MTBF, or post-layout constraint checks.
 
-[要求カタログ](requirements.json)は3要求・7目標。4種類の変異はtag反転、APB番地変換の誤り、ターゲットリセット時の保留応答消去漏れ、エラーの隠蔽です。
+[Requirements catalog](requirements.json) has 3 requirements and 7 targets. The four mutations invert a tag, mistranslate an APB address, fail to clear a pending response on target reset, or mask an error.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-cdc-bridge/run.py
@@ -56,4 +58,4 @@ python3 examples/local-cdc-bridge/run.py --profile nightly
 python3 -m unittest discover -s examples/local-cdc-bridge/tests -v
 ```
 
-[共通手順](../local-common/README.md)を利用します。1ベクトルは1回の初期化・任意の破棄試験・5〜16要求の転送列です。smokeは12列×1 seed、nightlyは100×3 seedで、固定4列を別に実行します。JUnitは2構成合計14／18件です。クロック停止や片側だけの再開、リセット時に保持すべきトランザクションの再送は別仕様になります。
+Use [Shared procedure](../local-common/README.md). One vector consists of one initialization, any discard test, and a transfer sequence of 5 to 16 requests. Smoke tests run 12 sequences with 1 seed, nightly tests run 100 with 3 seeds, and 4 fixed sequences are run separately. JUnit has a total of 14/18 items across 2 configurations. Clock stoppage, restarting just one side, and retransmitting transactions that must survive a reset would each require a different specification.

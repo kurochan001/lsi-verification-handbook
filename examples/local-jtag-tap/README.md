@@ -1,20 +1,22 @@
-# JTAG TAP・IDCODE・BYPASS・境界走査を検証する
+# Verifying JTAG TAP, IDCODE, BYPASS, and boundary scan
 
-IEEE 1149.1のTAP状態遷移、命令レジスタ（IR）、IDCODE、BYPASS、SAMPLE/PRELOAD、EXTESTを小さな回路で確認する教材です。TCKの立上りで状態・Capture・Shiftを更新し、立下りでIR・出力保持段とTDOを更新します。IR/DRのLSB先行シフト、Updateのタイミング、境界走査レジスタからピンへの駆動を分けて判定します。
+[日本語](README.ja.md)
 
-## TAPとデータレジスタ
+This example uses a small circuit to exercise IEEE 1149.1 TAP state transitions, the instruction register (IR), IDCODE, BYPASS, SAMPLE/PRELOAD, and EXTEST. On the rising edge of TCK, states, Capture, and Shift are updated; on the falling edge, IR, the output hold stage, and TDO are updated. LSB-first shifting of IR/DR, Update timing, and driving from the boundary scan register to pins are evaluated separately.
+
+## TAP and data registers
 
 ```mermaid
 flowchart LR
-  accTitle: TAPの状態とIR/DR
-  accDescr: TMSで16状態を遷移し、IRでIDCODE・BYPASS・境界走査レジスタを選ぶ。
-  T["TCK・TMS"] --> F["16状態のTAP FSM"]
-  F --> I["IRシフト・更新"]
-  F --> D["DRキャプチャ・シフト・更新"]
+  accTitle: TAP states and IR/DR
+  accDescr: TMS transitions through 16 states, and IR selects the IDCODE, BYPASS, and boundary scan registers.
+  T["TCK and TMS"] --> F["16-state TAP FSM"]
+  F --> I["IR shift-update"]
+  F --> D["DR capture-shift-update"]
   I --> M{"IR"}
   M --> ID["IDCODE 32bit"]
   M --> BP["BYPASS 1bit"]
-  M --> BS["境界走査 8bit"]
+  M --> BS["Boundary scan 8-bit"]
   BS --> P["pin_out"]
   PI["pin_in"] --> BS
   D --> O["TDO"]
@@ -22,79 +24,79 @@ flowchart LR
   BP --> O
 ```
 
-図は教材で実装した命令とデータレジスタの関係です。実デバイスの全命令・全ビット長を再現したものではありません。
+The figure shows the relationship between the instructions and data registers implemented in the teaching material. It does not reproduce all instructions and all bit lengths of the actual device.
 
-## 仕様
+## Specification
 
-| 命令 | IR | DR | 動作 |
+| Instruction | IR | DR | Behavior |
 | --- | --- | --- | --- |
-| IDCODE | 0001 | 32ビット | リセット後の既定命令。IDCODEをLSB先行で読み出す |
-| BYPASS | 1111 | 1ビット | 1ビット遅延 |
-| SAMPLE/PRELOAD | 0010 | 8ビット | Captureで`pin_in`を取り込み、Updateで出力保持段へPRELOADする |
-| EXTEST | 0011 | 8ビット | 出力保持段を`pin_out`へ駆動し、Updateで新しい値へ切り替える |
+| IDCODE | 0001 | 32 bits | Default instruction after reset. Read IDCODE in LSB-first order. |
+| BYPASS | 1111 | 1 bit | 1-bit delay |
+| SAMPLE/PRELOAD | 0010 | 8 bits | Capture `pin_in` and preload to the output hold stage during Update |
+| EXTEST | 0011 | 8 bits | Drive the output hold stage to `pin_out` and switch to the new value during Update |
 
-- TAPは16状態を持ち、TMSで遷移します。Test-Logic-ResetではIRをIDCODEへ戻します。
-- Capture-IRは`0001`をロードし、Shift-IRはLSB先行で4ビットをシフトします。Update-IRの立下りでIRを更新します。
-- Capture-DRは命令に応じてIDCODE・BYPASS・境界走査レジスタをロードします。Shift-DRはLSB先行です。
-- SAMPLE/PRELOADとEXTESTのUpdate-DR立下りで、シフト値を別の出力保持段へ反映します。EXTEST以外では`pin_in`を通常機能のピン値としてそのまま出力します。
-- `trst_n`は非同期リセットです。TDOはシフト状態以外の立下りで0にします。
-- TDOはTCKの立下りで更新し、テストベンチは立上り前の値を比較します。
-- パラメーター`EXT`（既定0）を1にすると、`pin_in`と`pin_out`の上位に、外部のデータレジスタ用の信号を載せます。[デバッグの例](../local-riscv-debug/README.md)が使います。この例の2構成は既定の0で、上の動作とポートの幅は変わりません。
+- The TAP has 16 states and transitions via TMS. In Test-Logic-Reset, the IR returns to IDCODE.
+- Capture-IR loads `0001`, and Shift-IR shifts 4 bits LSB-first. Update the instruction register on the falling edge of TCK in Update-IR.
+- Capture-DR loads the IDCODE, BYPASS, or boundary scan register depending on the instruction. Shift-DR is LSB-first.
+- On the falling edge of TCK in Update-DR, SAMPLE/PRELOAD and EXTEST copy the shifted value into a separate output holding stage. For modes other than EXTEST, `pin_in` is output as-is as the pin value for normal functionality.
+- `trst_n` is an asynchronous reset. On each falling edge of TCK outside a shift state, drive TDO low.
+- TDO is updated at the TCK falling edge, and the testbench compares the value before the rising edge.
+- Setting parameter `EXT` (default 0) to 1 places signals for an external data register on top of `pin_in` and `pin_out`. [Debug example](../local-riscv-debug/README.md) is used. The two configurations in this example default to 0, and the behavior and port width remain unchanged.
 
-## PRELOADした値をEXTESTで出す
+## Output the PRELOAD value in EXTEST.
 
-Capture/Shift用のBSRと出力保持段を分けることで、EXTEST中に次の値をシフトしても出力が変わりません。命令番号は教材独自です。未実装のIR値は1ビットのBYPASSを選びます。
+By separating the BSR for Capture/Shift from the output hold stage, the output does not change even if the next value is shifted during EXTEST. The instruction numbers are specific to the educational material. Unimplemented IR values select the 1-bit BYPASS.
 
 ```mermaid
 sequenceDiagram
-  accTitle: PRELOADとEXTESTの出力保持
-  accDescr: PRELOADで保持した値をEXTEST選択時に駆動し、次のDR更新まではシフトしても出力を維持する。
-  participant H as JTAGホスト
-  participant S as Capture・Shift段
-  participant U as 出力保持段・ピン
-  H->>S: 0x3Cをシフト<br/>SAMPLE/PRELOAD
-  S->>U: Update-DR立下りで0x3Cを保持
-  Note over U: 通常値を出力
-  H->>U: Update-IR立下りでEXTEST選択
-  Note over U: 0x3Cを駆動
-  H->>S: 次の0xA5をシフト
-  Note over U: 出力は0x3Cを維持
-  S->>U: Update-DR立下りで0xA5へ更新
+  accTitle: Output hold for PRELOAD and EXTEST.
+  accDescr: Drive the value held by PRELOAD when EXTEST is selected, and maintain the output even if shifting occurs until the next DR update.
+  participant H as JTAG host
+  participant S as Capture/Shift phase
+  participant U as Output hold phase/pins
+  H->>S: Shift 0x3C <br/>SAMPLE/PRELOAD
+  S->>U: Latch 0x3C on the falling edge of TCK in Update-DR
+  Note over U: Output normal value
+  H->>U: Select EXTEST on Update-IR falling edge
+  Note over U: Drive 0x3C
+  H->>S: Shift next 0xA5
+  Note over U: The output maintains 0x3C
+  S->>U: Update to 0xA5 on the falling edge of TCK in Update-DR
 ```
 
-| クロック・状態 | 更新するもの | ピン出力への影響 |
+| Clock and state | Items to update | Impact on pin outputs |
 | --- | --- | --- |
-| 立上り・Capture-DR | 選択したDRへ入力値を取り込む | EXTESTの保持値を維持 |
-| 立上り・Shift-IR／DR | LSB先行でシフト | 保持値を維持 |
-| 立下り・Update-DR | SAMPLE／EXTESTの出力保持段 | EXTEST中なら新しい保持値を駆動 |
-| 立下り・Update-IR | IRを確定 | EXTEST選択で保持値へ、それ以外は通常値へ切替 |
-| 立下り・Shift-IR／DR | 次に読み出すTDOを提示 | 出力保持段は変更しない |
+| Rising edge and Capture-DR | Captures input values into the selected DR | Maintains the EXTEST held value |
+| Rising edge, Shift-IR/DR | Shift with LSB first | Maintain held value |
+| Falling edge, Update-DR | Output hold stage of SAMPLE/EXTEST | Drive new held value during EXTEST |
+| Falling edge, Update-IR | Latch IR | Switch to held values in EXTEST selection, otherwise to normal values |
+| Falling edge, Shift-IR/DR | Present the TDO to be read next | Do not modify the output hold stage |
 
-IDCODEのLSB=1は[AMDのIDCODE説明](https://docs.amd.com/r/en-US/ug570-ultrascale-configuration/Device-Identification-IDCODE-Register)、PRELOADと更新の時点は[Intelの境界走査資料](https://cdrdv2-public.intel.com/820039/ug-ag-jtagbst-820038-820039.pdf)を参照しました。2つのID値は架空の試験値で、JEDEC登録された製品IDを示しません。
+Referenced [AMD's IDCODE description](https://docs.amd.com/r/en-US/ug570-ultrascale-configuration/Device-Identification-IDCODE-Register) for IDCODE LSB=1, and [Intel's boundary scan documentation](https://cdrdv2-public.intel.com/820039/ug-ag-jtagbst-820038-820039.pdf) for the PRELOAD and update timing. The two ID values are fictitious test values and do not indicate JEDEC-registered product IDs.
 
-## 独立した期待値と構成
+## Independent expected results and testbench structure
 
-Pythonは16状態の遷移表、IR/DRのビット列をLSB先頭のリストで保持し、Capture・Shift・UpdateをRTLと別に計算します。TDOだけでなく、内部の状態番号とIRも比較するため、シフト方向やUpdate位置の誤りを分離できます。
+Python maintains a 16-state transition table and IR/DR bit sequences as LSB-first lists, and computes Capture, Shift, and Update separately from the RTL. By comparing not only TDO but also internal state numbers and IR, errors in shift direction and Update position can be isolated.
 
-| 構成 | IDCODE |
+| Configuration | IDCODE |
 | --- | --- |
 | `id12345679` | 0x12345679 |
 | `iddeadbeef` | 0xDEADBEEF |
 
-[要求カタログ](requirements.json)は3要求・16目標です。固定シナリオはIDCODEの32ビット読出し、BYPASS、SAMPLEのCapture、EXTESTの8ビット駆動、DR側とIR側それぞれのPause／Exit2を通る経路（IR側はExit2-IRからShift-IRへ戻って残りを送る）、IRの連続更新、リセット復帰を含みます。
+[Requirements catalog](requirements.json) lists 3 requirements and 16 targets. The fixed scenario includes reading the 32-bit IDCODE, BYPASS, Capture for SAMPLE, driving 8 bits for EXTEST, paths through Pause/Exit2 on both the DR and IR sides (on the IR side, returning from Exit2-IR to Shift-IR to send the remainder), continuous IR updates, and reset recovery.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | IDCODEの1ビットを反転 | JTAG_TDO |
-| 2 | Update-IRでIRを誤る | JTAG_IR |
-| 3 | EXTESTのUpdateでpin_outを駆動しない | JTAG_BOUNDARY |
-| 4 | Exit2-DRからShift-DRへ戻る遷移を誤る | JTAG_STATE |
+| 1 | Inverting 1 bit of IDCODE | JTAG_TDO |
+| 2 | Corrupting IR during Update-IR | JTAG_IR |
+| 3 | Not driving pin_out during EXTEST Update | JTAG_BOUNDARY |
+| 4 | Corrupting the transition from Exit2-DR back to Shift-DR | JTAG_STATE |
 
-状態番号・IR・TDO・ピン出力を別々に比較するため、変異の影響を該当する判定へ対応付けられます。ネガティブテストの観測は通常の16目標へ加算しません。
+State numbers, IR, TDO, and pin outputs are compared separately, allowing mutation effects to be mapped to the corresponding checks. Negative-test observations do not count toward the 16 normal targets.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-jtag-tap/run.py --out artifacts/jtag-tap
@@ -102,14 +104,14 @@ python3 examples/local-jtag-tap/run.py --profile nightly --out artifacts/jtag-ni
 python3 -m unittest discover -s examples/local-jtag-tap/tests -v
 ```
 
-smokeは8回のランダム命令・DR操作×1 seed、nightlyは20回×3 seedを固定シナリオへ加えます。各構成7／9件、全体14／18件のJUnitで、セルフテストは10件です。
+Smoke adds 8 random instruction/DR operations × 1 seed to the fixed scenario; nightly adds 20 × 3 seeds. With 7/9 items per configuration and 14/18 items overall in JUnit, self-tests comprise 10 items.
 
-## 確認範囲
+## Verification scope
 
-2026-10-28にPython 3.14.7、Icarus Verilog 14.0開発版で両構成のsmoke／nightly、12目標、4種類の変異、確認6件が成功しました。
+On 2026-10-28, Python 3.14.7 and Icarus Verilog 14.0 development version, smoke/nightly for both configurations, 12 targets, 4 types of mutations, and 6 checks succeeded.
 
-2026-10-29のレビュー修正後も両構成のsmoke／nightlyが成功し、セルフテストは9件です。再発防止ケースと図表を追加し、実行したソースハッシュを現行ファイルと照合しています。
+After review fixes on 2026-10-29, smoke/nightly for both configurations succeeded, and self-tests comprise 9 items. Added recurrence-prevention cases and figures, and cross-checked the executed source hash against the current file.
 
-2026-11-21のレビューで見つかった試験の抜けを補いました。それまでの固定シナリオはIR側のPause-IR／Exit2-IRを一度も通らず、目標`pause/exit2`はDR側だけで埋まっていました。IR側でPauseして再開する経路を足し、目標を`pause/dr`・`pause/ir`・`pause/ir-resume`に分けました（14目標から16目標）。作業用の写しでPause-IRとExit2-IRの遷移先を誤らせると、どちらもsmokeの`JTAG_STATE`で不合格になります。JUnitの件数は変わらず、セルフテストは10件です。
+Filled in the test gaps found in the 2026-11-21 review. The previous fixed scenarios never passed through Pause-IR/Exit2-IR on the IR side, and target `pause/exit2` was covered only on the DR side. A path to pause and resume on the IR side was added, and targets were divided into `pause/dr`, `pause/ir`, and `pause/ir-resume` (from 14 targets to 16 targets). Changing the destination of the transition out of either Pause-IR or Exit2-IR in the working copy makes the smoke test fail with `JTAG_STATE`. The number of JUnit tests remains unchanged, with 10 self-tests.
 
-この教材はTAPのデジタル動作と8ビット境界走査の教材であり、IEEE 1149.1の全命令・全必須動作の適合証明ではありません。実JTAGのTCK周波数、セットアップ・ホールド、TDOの実配線遅延、BSDL、ATPG、スキャンチェーン、故障検出率、実チップのDFTは対象外です。
+This material covers the digital operation of the TAP and 8-bit boundary scanning, and is not a conformance proof for all IEEE 1149.1 instructions and all mandatory behaviors. Real JTAG TCK frequency, setup/hold times, TDO routing delay, BSDL, ATPG, scan chains, fault detection rate, and real chip DFT are out of scope.

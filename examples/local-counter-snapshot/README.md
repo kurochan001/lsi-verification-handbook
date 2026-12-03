@@ -1,69 +1,71 @@
-# 64ビットカウンターを32ビットAPBから一貫して読む
+# Reading a coherent 64-bit counter over 32-bit APB
 
-カウンターが動き続ける間の下位32ビットの桁上がりと、上下を別々に読むアクセスを組み合わせます。下位読出し時に上位を保存する、教材独自のスナップショット方式です。
+[日本語](README.ja.md)
 
-## スナップショットの時点
+Combines the carry of the lower 32 bits while the counter continues to run with accesses that read the upper and lower parts separately. A snapshot method unique to this instructional material that saves the upper part during a lower part read.
+
+## The point in time of the snapshot
 
 ```mermaid
 sequenceDiagram
-  accTitle: 下位読出し時の上位値を保存する
-  accDescr: カウントが進んでも、次の上位読出しは下位と同じ時点の上位値を返す。
-  participant H as APBホスト
-  participant C as 64ビットカウンター
-  participant S as 上位スナップショット
-  H->>C: COUNT_LO読出し完了
-  C-->>H: エッジ更新前の下位値
-  C->>S: 同じ時点の上位値を保存
-  Note over C: カウンターは桁上がりを含めて継続
-  H->>S: COUNT_HI読出し完了
-  S-->>H: 保存した上位値を返して消費
+  accTitle: Saving the upper value at the time of the lower part read
+  accDescr: Even as the count advances, the next upper part read returns the upper value from the same point in time as the lower part.
+  participant H as APB host
+  participant C as 64-bit counter
+  participant S as Upper part snapshot
+  H->>C: COUNT_LO read completion
+  C-->>H: Lower value before edge update
+  C->>S: Save the upper value at the same point in time
+  Note over C: The counter continues including carry
+  H->>S: COUNT_HI readout complete
+  S-->>H: Return and consume the saved upper value
 ```
 
-新しいCOUNT_LO読出しはスナップショットを上書きし、COUNT_HIは保存済み値を消費します。保存済み値がなければ現在の上位を返します。ホストはLO→HIの順で1組を読みます。複数ホストが同じスナップショットを競合して使う仕様ではありません。
+A new COUNT_LO read overwrites the snapshot. A COUNT_HI read consumes the saved value. If no saved value exists, return the current upper value. The host reads one pair in LO→HI order. The interface does not support concurrent use of the same snapshot by multiple hosts.
 
-| 番地 | 操作 | 動作 |
+| Address | Operation | Behavior |
 | --- | --- | --- |
-| 0x00／0x04 | COUNT_LO／HI・RO | 上記のスナップショット読出し |
-| 0x08／0x0C | LOAD_LO／HI・WO | LOを保持し、HI書込みで64ビットを一括反映 |
-| 0x10／0x14 | COMPARE_LO／HI | LOを保持し、HI書込みで比較値を一括反映。読出しは確定済み値 |
-| 0x18 | CONTROL | bit0=count enable、bit1=IRQ enable |
-| 0x1C | STATUS | IRQ pending。bit0へのW1Cでクリア |
+| 0x00 / 0x04 | COUNT_LO/HI, RO | Snapshot readout described above |
+| 0x08 / 0x0C | LOAD_LO/HI, WO | Retain LO and apply 64-bit updates in a single batch via HI write |
+| 0x10 / 0x14 | COMPARE_LO / HI | Buffer the LO value. A write to HI commits the full compare value atomically. Readout is of committed values |
+| 0x18 | CONTROL | bit0=count enable, bit1=IRQ enable |
+| 0x1C | STATUS | IRQ pending. Clear via W1C to bit0 |
 
-カウンターはenable中に1ずつ進み、64ビットで折り返します。次の値が確定済み比較値に等しくなるとpendingをセットします。LOAD_HI完了は加算と比較イベントより優先します。W1Cと比較イベントが同時ならイベント優先です。過去の比較値を設定しただけでは即座にIRQを出す仕様ではありません。
+The counter increments by one during enable and wraps around at 64 bits. Pending is set when the next value equals the committed comparison value. LOAD_HI completion takes priority over addition and comparison events. When W1C and a comparison event occur simultaneously, the event takes priority. Setting a past comparison value does not immediately trigger an IRQ.
 
-## 桁上がりを挟んだ読出しと書込みの確定
+## Committed read and write across a carry.
 
-次の表は、LO／HIの間に上位32ビットが変わる例です。APBのSETUP・待ちサイクルは省略し、読出しが完了する時点の値を示します。
+The following table shows examples where the upper 32 bits change between LO and HI. APB SETUP and wait cycles are omitted, showing the value at the point when the read completes.
 
-| 観測時点 | 実カウンター | 保存した上位 | ホストの読出し値 |
+| Observation time | Actual counter | Saved upper bits | Host read value |
 | --- | --- | --- | --- |
-| COUNT_LO読出し完了直前 | `0x00000005_FFFFFFFE` | この完了で`0x00000005`を保存 | LO=`0xFFFFFFFE` |
-| その後の加算 | `0x00000006_00000002` | `0x00000005`のまま | 読出しなし |
-| 続くCOUNT_HI読出し完了直前 | 上位は`0x00000006`へ更新済み | 完了まで`0x00000005`を維持 | HI=`0x00000005`を返して消費 |
+| Just before COUNT_LO read completion | `0x00000005_FFFFFFFE` | Save `0x00000005` upon this completion | LO=`0xFFFFFFFE` |
+| Subsequent addition | `0x00000006_00000002` | Remains `0x00000005` | No read |
+| Immediately before the subsequent COUNT_HI read completes | The upper part has already been updated to `0x00000006` | Maintain `0x00000005` until completion | Return and consume HI=`0x00000005` |
 
-組み立てた値は`0x00000005_FFFFFFFE`で、LOを読んだ時点の64ビット値です。間に別のCOUNT_LO読出しやリセット・LOAD_HI書込みを入れると、保存値の上書き・破棄が起きるため、この手順の条件を外れます。
+The assembled value is `0x00000005_FFFFFFFE`, which is the 64-bit value at the time LO was read. If another COUNT_LO read, reset, or LOAD_HI write occurs in between, the saved value will be overwritten or discarded, thus falling outside the conditions of this procedure.
 
 ```mermaid
 flowchart TD
-  accTitle: LOADの一括反映とIRQの競合優先順位
-  accDescr: LOADはHI完了時に64ビットを反映し、同時の加算と比較イベントを抑止する。比較イベントはW1Cより優先する。
-  L["LOAD_LO書込み完了"] --> S["下位値だけを保持"]
-  S --> H["LOAD_HI書込み完了"]
-  H --> C["HIと保持LOを一括反映・snapshot破棄"]
-  C --> N["このクロックの加算・比較イベントを抑止"]
-  E["LOAD_HI完了がないクロック"] --> I["enable中なら加算・更新前の比較値と照合"]
-  I --> M{"比較イベントあり？"}
-  M -->|あり| P["pending=1：W1Cと同時でもセット"]
-  M -->|なし| W{"STATUSのW1C完了？"}
-  W -->|あり| Z["pending=0"]
-  W -->|なし| K["pendingを保持"]
+  accTitle: Atomic application of LOAD and IRQ priority when events coincide
+  accDescr: At completion of the HI write, LOAD commits all 64 bits and suppresses any simultaneous increment and compare event. Comparison events take precedence over W1C.
+  L["LOAD_LO write completion"] --> S["Retains only the lower value"]
+  S --> H["LOAD_HI write completion"]
+  H --> C["Bulk reflection of HI and retained LO, discard snapshot"]
+  C --> N["Suppresses addition and comparison events for this clock"]
+  E["Clock without LOAD_HI completion"] --> I["If enabled, cross-check with the comparison value before addition and update"]
+  I --> M{"Is there a comparison event?"}
+  M -->|Present| P["When pending=1, set even simultaneously with W1C"]
+  M -->|None| W{"Has the W1C completion for STATUS occurred?"}
+  W -->|Present| Z["pending=0"]
+  W -->|None| K["Retain pending"]
 ```
 
-図はリセット解除中の優先関係です。LOAD_LOだけではカウンターをロードせず、enable中の加算は続きます。COMPAREもLOを保持してHIで一括反映し、その完了クロックの比較には更新前の比較値を使います。
+The figure shows the priority rules while reset is inactive. LOAD_LO alone does not load the counter; additions during enable continue. COMPARE likewise stages the low word and commits both halves on the high-word write. The comparison on that completion edge uses the old compare value.
 
-## 確認と実行
+## Verification and execution
 
-Pythonの広い整数と64ビットマスクから、APBの応答、カウンター、スナップショット、IRQを毎クロック予測します。下位の桁上がりを挟むLO／HI、64ビット全体の折り返し、書込み途中の保持、比較とクリアの競合、enable中のLOAD_HI・COMPARE_HIと比較イベントの同時成立、リセットを検査します。桁上がりと全体折り返しのカバレッジは、有効な加算で実際に境界を越えた場合だけを数え、LOAD_HIやリセットによる値の変化では加算しません。
+Predict APB response, counter, snapshot, and IRQ every clock from Python's arbitrary-precision integers and 64-bit masks. The checks cover LO and HI reads on opposite sides of a low-word carry, full 64-bit wraparound, retention during a partial write, a simultaneous compare event and clear, a LOAD_HI or COMPARE_HI write coincident with a compare event while enabled, and reset. Coverage for carry and full wraparound counts only cases where the boundary is actually crossed with a valid addition, excluding value changes due to LOAD_HI or reset.
 
 ```sh
 python3 examples/local-counter-snapshot/run.py --out artifacts/counter-snapshot
@@ -71,4 +73,4 @@ python3 examples/local-counter-snapshot/run.py --profile nightly
 python3 -m unittest discover -s examples/local-counter-snapshot/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。APB待ち0／2の各10目標。smoke20操作列、nightly150列×3 seedを固定シナリオへ加えます。保存した上位値ではなく現在の上位値を返す、下位だけを加算する、イベントよりクリアを優先する、LOAD_LOの書込み時点で値を反映する、という4種類の変異を検出します。JUnit14／18件、確認6件。実時間精度・クロック誤差・CPU命令の原子性・特定製品のタイマー互換性は対象外です。
+Use [Shared procedure](../local-common/README.md). 10 targets each for APB wait 0 and 2. Both profiles include the directed scenarios. Smoke adds 20 operation sequences, and nightly adds 150 for each of three seeds. The tests detect four mutations: returning the current high word instead of the saved high word, incrementing only the low word, giving clear priority over an event, and applying a new value as soon as LOAD_LO is written. 14/18 JUnit cases, six checks. Real-time accuracy, clock error, atomicity of CPU instructions, and compatibility with specific product timers are out of scope.

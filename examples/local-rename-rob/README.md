@@ -1,147 +1,151 @@
-# リネーム表・フリーリスト・リオーダーバッファの保存則を証明する
+# Proving conservation in a rename table, free list, and reorder buffer
 
-アウトオブオーダーのプロセッサは、命令が書く論理レジスタに、命令ごとに別の物理レジスタを割り当てます（レジスタリネーミング）。物理レジスタは、フリーリストから取り出し、要らなくなったらフリーリストへ返します。返し忘れると、空きが減り続けて、いつか止まります（リーク）。2回返すと、同じ物理レジスタが2つの命令に渡り、値が壊れます（二重解放）。どちらも、起きてから長い時間がたって初めて症状が出るので、シミュレーションの出力の比較だけでは見つけにくい誤りです。
+[日本語](README.ja.md)
 
-この教材では、リネーム表・フリーリスト・リオーダーバッファだけを持つ小さな回路について、「どの物理レジスタも、ちょうど1か所にある」という保存則を、すべての入力列についてフォーマルに証明します。あわせて、リネームをしない逐次実行のモデルと、シミュレーションで比べます。
+An out-of-order processor assigns a distinct physical register to the logical register written by each instruction (register renaming). Physical registers are taken from the free list and returned to the free list when no longer needed. If a register is not returned, the available count decreases continuously until the processor stops (leak). If a register is returned twice, the same physical register is shared by two instructions, corrupting the value (double free). In both cases, symptoms appear only after a long time has passed since the error occurred, making them difficult to detect by comparing simulation outputs alone.
 
-プロセッサの検証全体での位置付けは、[プロセッサの検証手順](../../docs/method/processor-verification.md)にあります。命令そのものの実行は、[コアとISSの比較](../local-riscv-iss/README.md)で扱います。
+In this material, we formally prove the invariant that "each physical register exists in exactly one location" for a small circuit having only a rename table, free list, and reorder buffer, across all input sequences. Additionally, we compare it with a sequential execution model that does not perform renaming using simulation.
 
-## 保存則
+The position of this work within the overall processor verification is described in [Processor verification workflow](../../docs/method/processor-verification.md). Execution of the instruction itself is handled in [Compare a processor core with an ISS](../local-riscv-iss/README.md).
 
-物理レジスタの居場所は、次の3つです。
+## Invariants
+
+A physical register resides in one of the following three locations.
 
 ```mermaid
 flowchart LR
-  accTitle: 物理レジスタの3つの居場所と、その間の移動
-  accDescr: 物理レジスタは、フリーリスト、最新の対応表、リオーダーバッファが覚えている古い対応の、ちょうど1か所にある。割当で、空きの1本が対応表へ入り、それまで対応表にあった1本が古い対応としてバッファへ移る。退出で、古い対応の1本がフリーリストへ戻る。取消しでは、割当の逆に、対応表の1本がフリーリストへ戻り、古い対応の1本が対応表へ戻る。
-  F["フリーリスト<br/>空き"] -->|"割当"| M["最新の対応表<br/>論理レジスタが指す"]
-  M -->|"割当：前の対応を覚える"| O["リオーダーバッファ<br/>古い対応"]
-  O -->|"退出：古い対応を解放"| F
-  M -->|"取消し：割当を戻す"| F
-  O -->|"取消し：前の対応へ戻す"| M
+  accTitle: The three locations of a physical register and the transitions between them
+  accDescr: A physical register is located in exactly one of the following: the free list, the latest mapping, or the old mapping stored in the reorder buffer. On allocation, one free entry enters the mapping table, and the entry previously in the mapping table moves to the buffer as an old mapping. On retirement, one old mapping entry returns to the free list. On squashing, in reverse of allocation, one entry from the mapping table returns to the free list, and one old mapping entry returns to the mapping table.
+  F["Free list <br/> free"] -->|&quot,Allocation&quot,| M["Latest mapping <br/> logical register points to"]
+  M -->|&quot,Allocation: remember previous mapping&quot,| O["Reorder buffer <br/> old mapping"]
+  O -->|&quot,Retirement: release old mapping&quot,| F
+  M -->|&quot,Undo: revert allocation&quot,| F
+  O -->|&quot,Undo: revert to previous mapping&quot,| M
 ```
 
-| 居場所 | 意味 |
+| Location | Meaning |
 | --- | --- |
-| 空き | フリーリストにある |
-| 割当済み | 最新の対応表で、どれかの論理レジスタが指している |
-| 退出待ち | バッファの中の命令が「自分が置き換えた古い対応」として覚えている。その命令が退出すると解放される |
+| Availability | In the free list |
+| Allocated | Pointed to by any logical register in the latest mapping |
+| Pending retirement | The instruction in the buffer remembers "the old mapping it replaced". It is freed when the instruction retires |
 
-保存則は、「どの物理レジスタも、この3つのうちちょうど1か所にある」です。0か所ならリーク、2か所以上なら二重解放か対応表の壊れです。
+The conservation law states that each physical register is located in exactly one of these three places. If it is in zero places, it is a leak; if in two or more places, it is a double free or a broken mapping table.
 
-同じ物理レジスタを、持ち主から見ることもできます。持ち主は、フリーリスト、退出済みの対応表（コミット済みの状態）、バッファの中の命令（自分の結果を書く先）のどれか1つです。この2つ目の見方は、「コミット済みの値を、実行中の命令が上書きしない」ことの証明に使います。
+The same physical register can also be viewed from the owner's perspective. The owner is exactly one of the following: the free list, the retired mapping table (committed state), or an instruction in the buffer (the destination to which it writes its result). This second viewpoint is used to prove that executing instructions do not overwrite committed values.
 
-保存則から、空きの数についての関係も出ます。物理レジスタの数をP、論理レジスタの数をL、バッファの中の命令の数をnとすると、空きの数は常にP−L−nです。したがって、フリーリストが空になるのは、n＝P−Lのときだけです。バッファの大きさとP−Lの小さいほうが、同時に実行できる命令の数の上限になります。
+From the conservation law, a relationship regarding the number of free entries also follows. If the number of physical registers is P, the number of logical registers is L, and the number of instructions in the buffer is n, then the number of free entries is always P − L − n. Therefore, the free list becomes empty only when n = P − L. The maximum number of instructions that can be in flight is the smaller of the buffer size and P−L.
 
-## 対象回路
+## Circuit under test
 
-[`rename_rob.sv`](rtl/rename_rob.sv)は、1サイクルに1命令を割り当て、1命令を退出させます。命令は、論理レジスタを1つ書くものだけです。
+[`rename_rob.sv`](rtl/rename_rob.sv) allocates one instruction per cycle and retires one instruction. Instructions write only to one logical register.
 
-| 操作 | 入力 | 動作 |
+| Operation | Input | Behavior |
 | --- | --- | --- |
-| 割当 | `alloc_valid`・`alloc_dst` | 番号の最も小さい空きの物理レジスタと、バッファの末尾の場所（`alloc_tag`）を与える。`alloc_ready`が0なら受け付けない |
-| 完了 | `done_valid`・`done_tag`・`done_value`・`done_exc` | その命令の結果を物理レジスタへ書き、完了の印を付ける。例外つきの完了もある |
-| フラッシュ | `flush_valid`・`flush_tag` | `flush_tag`の命令より若い命令をすべて取り消す。`flush_tag`の命令は残る（分岐の予測外れ） |
-| コミット | `commit_en` | 先頭の命令が完了していれば、そのサイクルに退出（`retire_valid`）または例外（`trap_valid`）を出す |
-| 読出し | `rd_addr` | コミット済みの値（`rd_value`） |
+| Assignment | `alloc_valid` and `alloc_dst` | Provide the physical register with the smallest index that is free and the buffer tail location (`alloc_tag`). If `alloc_ready` is 0, do not accept. |
+| Complete | `done_valid`, `done_tag`, `done_value`, `done_exc` | Write the instruction result to the physical register and mark it as complete. Completion with exceptions also occurs. |
+| Flash memory | `flush_valid` and `flush_tag` | Cancel all instructions younger than the instruction in `flush_tag`. Instructions in `flush_tag` remain (branch misprediction) |
+| Commit | `commit_en` | If the head instruction has completed, it retires (`retire_valid`) or issues a trap (`trap_valid`) in that cycle |
+| Read | `rd_addr` | Committed value (`rd_value`) |
 
-決めたことは次のとおりです。
+The decisions are as follows
 
-- **受け付けない条件**：バッファが満杯のとき、空きの物理レジスタがないとき、取消しの途中、フラッシュか例外を受けたサイクル。同じサイクルの退出で空く場所とレジスタは、そのサイクルの割当には使えません。
-- **取消しの方式**：チェックポイントは持ちません。バッファの末尾から1サイクルに1命令ずつ戻します（巻戻し）。戻す命令の論理レジスタに古い対応を書き戻し、その命令の物理レジスタをフリーリストへ返します。途中は`walking`が1で、割当・退出・新しいフラッシュを受け付けません。完了は受け付けます。
-- **精密な例外**：例外つきで完了した命令は退出しません。先頭に来たときに`trap_valid`を出し、その命令自身と、それより若い命令をすべて巻き戻します。巻戻しが終わると、最新の対応表は退出済みの対応表と同じになり、コミット済みの値は例外の命令の直前の状態です。
-- **完了の無視**：バッファにない場所への完了と、すでに完了した命令への2回目の完了は、何も変えません。取り消した命令の場所が次の命令に使われた後は、古い命令の完了を送らないことが、環境側の約束です。
-- **リセット**：同期リセットです。論理レジスタiは物理レジスタiに対応し、値は0、残りの物理レジスタが空きになります。
+- **Conditions for rejection**: When the buffer is full, when there are no free physical registers, during undo, or in the cycle a flush or exception was received Locations and registers freed by retirement in the same cycle cannot be used for allocation in that cycle
+- **Undo method**: Does not maintain checkpoints Return one instruction per cycle from the end of the buffer (rollback). Write back the old mapping to the logical register of the returned instruction, and return the physical register of that instruction to the free list. In the middle, `walking` is 1, and it does not accept allocation, retirement, or new flushes. It accepts completion.
+- **Precise exception**: Instructions that complete with an exception do not retire. When it reaches the head, `trap_valid` is asserted, and it rolls back that instruction itself and all younger instructions. When the rollback ends, the latest mapping becomes the same as the retired mapping, and the committed values are in the state immediately before the exception instruction.
+- **Ignoring completions**: Completions to locations not in the buffer and second completions to already-completed instructions do not change anything. It is an environmental promise not to send completions for old instructions after the location of a canceled instruction has been reused by the next instruction.
+- **Reset**: Synchronous reset. Logical register i corresponds to physical register i, with its value set to 0, leaving the remaining physical registers free.
 
-## フォーマルで証明すること
+## Properties to prove formally
 
-[`formal.py`](formal.py)は、[共通フォーマル手順](../local-formal-common/README.md)で、RTLの中の`` `ifdef FORMAL``の部分に書いた性質を証明します。入力には、最初にリセットをかけること以外の制約を置きません。割当・完了・フラッシュ・コミットは、どの値でも、どの順でも、同時にでも来ます。
+[`formal.py`](formal.py) proves the properties written in the `` `ifdef FORMAL`` section of the RTL using [Shared formal verification procedure](../local-formal-common/README.md). No constraints other than applying reset initially are placed on the inputs. Allocation, completion, flush, and commit can arrive with any values, in any order, and simultaneously.
 
-保存則は、「自由に選んだ1本の物理レジスタ」について書きます。番号を表す定数`f_p`を、ソルバーが自由に選べる値（`anyconst`）にして、その1本の居場所を数えます。どの番号を選んでも成り立つことを証明するので、全部の物理レジスタについての証明になります。全レジスタをループで数える書き方では、証明が時間内に終わりませんでした（[証明の大きさ](#証明できた大きさ)）。
+The conservation law is stated for 'any one chosen physical register'. Give the solver a free choice of the register number `f_p` (`anyconst`), then count all locations that contain that one register. Since it is proven to hold regardless of which number is chosen, it becomes a proof for all physical registers. The approach of counting all registers in a loop did not finish the proof in time ([Proof size](#provable-size)).
 
-| 検査 | 内容 |
+| Checks | Description |
 | --- | --- |
-| `ap_no_leak` | 選んだ物理レジスタは、空き・割当済み・退出待ちのどこかにある |
-| `ap_no_double` | 2か所以上にはない |
-| `ap_owner` | 持ち主は、フリーリスト・退出済みの対応表・バッファの中の命令の、ちょうど1つ |
-| `ap_restore` | 最新の対応表は、どの論理レジスタについても、それを書く最も若い命令の物理レジスタを指す。なければ退出済みの対応を指す。巻戻しの後に対応表が正しく戻ることと、バッファが空のとき2つの対応表が一致することを含む |
-| `ap_stall` | 割当を受けるのは、バッファに空きがあり、空きの物理レジスタがあるときだけ |
-| `ap_trap` | 例外つきの命令は退出しない |
-| `ap_flush_keeps` | フラッシュで名指しされた命令は、巻戻しが終わるまでバッファに残る |
-| `ap_committed_stable` | 選んだ物理レジスタがコミット済みであり続ける間、その値は変わらない |
+| `ap_no_leak` | The selected physical register is in one of: free, allocated, or waiting for retirement. |
+| `ap_no_double` | Cannot be present in more than one location |
+| `ap_owner` | The owner is exactly one of: the free list, the retirement mapping, or an instruction in the buffer. |
+| `ap_restore` | The latest mapping points to the physical register of the youngest instruction that writes it, for any logical register. If none, it points to the retired mapping. Including that the mapping table is correctly restored after rollback, and that the two mapping tables match when the buffer is empty |
+| `ap_stall` | Allocation occurs only when there is space in the buffer and there are free physical registers |
+| `ap_trap` | Instructions with exceptions do not retire |
+| `ap_flush_keeps` | Instructions explicitly targeted by a flush remain in the buffer until rollback is complete |
+| `ap_committed_stable` | While the selected physical register remains committed, its value does not change |
 
-帰納法には、補助の不変条件が3つ要りました。これらも同じタスクで証明します。仮定（assume）にはしていません。
+The induction proof required three auxiliary invariants. These are also proven in the same task. They are not specified as assumptions (assume).
 
-| 補助 | 内容 |
+| Auxiliary | Description |
 | --- | --- |
-| `ai_chain` | 命令が覚えている古い対応は、同じ論理レジスタを書く直前の命令の物理レジスタである。なければ退出済みの対応である |
-| `ai_range` | 表の中の番号は、存在する物理レジスタと論理レジスタを指す |
-| `ai_count` | 命令の数はバッファの大きさ以下 |
+| `ai_chain` | The old mapping remembered by the instruction is the physical register of the instruction that wrote to the same logical register immediately before. It is the corresponding entry that has been retired |
+| `ai_range` | The numbers in the table refer to the physical and logical registers that exist |
+| `ai_count` | The number of instructions is less than or equal to the buffer size |
 
-`ai_chain`がないと、巻戻しで書き戻す古い対応が正しいことを、1ステップの帰納法では示せません。
+Without `ai_chain`, the correctness of the old entry written back during rollback cannot be shown by one-step induction.
 
-`scenario-cover`は、受け付けない割当、退出と同じサイクルの割当、同じ論理レジスタを書く2命令の巻戻し、若い命令を持つ例外、巻戻しの後の割当の5つに到達できることを確かめます。
+`scenario-cover` checks that five scenarios can occur: a rejected allocation, allocation and retirement in the same cycle, rollback of two instructions writing the same architectural register, an exception with younger instructions in flight, and allocation after rollback.
 
-### 証明できた大きさ
+<a id="証明できた大きさ"></a>
 
-証明は、Z3によるk帰納法（深さ4）です。有界の検査ではなく、すべての長さの入力列についての証明です。
+### Provable size
 
-| 構成 | 論理・物理・バッファ | 上限を決めるもの | 証明 |
+The proof is k-induction (depth 4) using Z3. It is a proof for input sequences of all lengths, not a bounded check.
+
+| Configuration | Logical, physical, and buffer | The upper bound | Proof |
 | --- | --- | --- | --- |
-| `rob4` | 4・10・4 | バッファ（空きは6本ある） | 成立（約110秒） |
-| `free3` | 4・7・4 | フリーリスト（空きは3本） | 成立（約30秒） |
+| `rob4` | 4, 10, 4 | Buffer (6 entries available) | Proven (approx. 110 seconds) |
+| `free3` | 4, 7, 4 | Free list (3 entries available) | Holds (approx. 30 seconds) |
 
-バッファが8エントリー（4・7・8）の証明は、手元では200秒で終わらず、証明できていません。8エントリーの構成は、シミュレーションだけで確かめています。有界の検査が通ったことを、証明とは書きません。
+For the eight-entry buffer configuration (4, 7, 8), the local run timed out after 200 seconds. No proof was obtained. The configuration with 8 entries has been verified using simulation only. A passing bounded check is reported as a bounded result, without claiming an unbounded proof.
 
-証明しているのは、表の管理（保存則、対応表、受付、例外とフラッシュの扱い）と、コミット済みの値が変わらないことです。実行中の命令の値が正しく退出することは、証明していません。シミュレーションで確かめます。
+The proof covers resource conservation, register mappings, acceptance, exception and flush handling, and preservation of committed values. We do not prove that the values of in-flight instructions are correctly retired. We verify this with simulation.
 
-## シミュレーションで確かめること
+## What simulation checks
 
-[`model.py`](model.py)は、リネームをしないモデルです。実行中の命令をプログラムの順に並べたリストと、論理レジスタごとのコミット済みの値だけを持ちます。物理レジスタ、ポインター、フリーリストは持ちません。受け付けられる命令の数は、「バッファの大きさと、P−Lの小さいほう」という仕様から求めます。
+[`model.py`](model.py) is a model that does not perform register renaming. It holds only a list of in-flight instructions ordered by program order and the committed values for each logical register. It does not hold physical registers, pointers, or a free list. We determine the number of acceptable instructions from the specification: 'the smaller of the buffer size and P−L'.
 
-テストベンチ[`rename_rob_tb.sv`](tb/rename_rob_tb.sv)は、1行に1操作を実行します。`alloc_tag`は実装が決める値なので、命令の通し番号との対応をテストベンチが覚えます。物理レジスタの番号は、期待値と比べません。
+The [`rename_rob_tb.sv`](tb/rename_rob_tb.sv) testbench executes one operation per row. Because the implementation chooses `alloc_tag`, the testbench tracks its association with each instruction sequence number. Physical register numbers are not compared against expected values.
 
-| 検査ラベル | 内容 |
+| Check label | Description |
 | --- | --- |
-| `RR_READY` | 割当を受けるか断るかが、モデルと同じ |
-| `RR_RETIRE` | 退出する命令と順序、退出しないはずのサイクルに退出しない |
-| `RR_VALUE` | 退出する値 |
-| `RR_TRAP` | 例外の命令は退出せず、例外として報告され、バッファが空になる |
-| `RR_FLUSH` | フラッシュの後に残る命令の数 |
-| `RR_STATE` | コミット済みの値を全論理レジスタについて読んだ結果 |
-| `RR_RESTORE` | 毎サイクル：最新の対応表が、最も若い命令か退出済みの対応を指す |
-| `RR_DOUBLE`・`RR_LEAK` | 毎サイクル：物理レジスタが2か所以上にある・どこにもない |
-| `RR_RESET`・`RR_WALK`・`RR_X` | リセット後に空であること、巻戻しが終わること、出力と表にXがないこと |
+| `RR_READY` | Whether allocation is accepted or rejected matches the model. |
+| `RR_RETIRE` | Instructions retire in the correct order, and cycles where instructions should not retire do not see retirement. |
+| `RR_VALUE` | Values that retire. |
+| `RR_TRAP` | Exceptional instructions do not retire; they are reported as exceptions, and the buffer empties. |
+| `RR_FLUSH` | The number of instructions remaining after a flush. |
+| `RR_STATE` | Results of reading committed values from all architectural registers |
+| `RR_RESTORE` | Every cycle: the latest mapping points to the youngest instruction or a retired mapping |
+| `RR_DOUBLE` and `RR_LEAK` | Every cycle: a physical register exists in two or more locations or in no location |
+| `RR_RESET`, `RR_WALK`, and `RR_X` | Empty after reset, unwinding is complete, and there are no Xs in the outputs and the table |
 
-毎サイクルの3つの検査は、回路の表（検査用の出力ポート）をテストベンチが数え直すものです。フォーマルの性質と同じ内容を、別の書き方（全レジスタのループ）で見ています。
+The three checks every cycle involve the testbench recounting the circuit's table (an output port for checking) The same content as the formal properties is viewed using a different notation (a loop over all registers)
 
-### 固定シナリオと目標
+### Directed scenarios and goals
 
-固定シナリオは66操作で、構成によらず同じ手順です。同じ論理レジスタを書く2命令のフラッシュ、上限までの割当と断られる割当、2回目の完了、若い命令のないフラッシュ、退出と同じサイクルの割当（断られる場合と受けられる場合）、若い命令を持つ例外、取り消した命令への完了、単独の例外、命令が残っている状態でのリセットを含みます。ランダム刺激は、これらの操作を重み付きで選びます。
+The fixed scenario consists of 66 operations and follows the same procedure regardless of configuration The scenarios cover flushing two instructions that write the same architectural register, filling the allocation capacity and rejecting further allocations, a duplicate completion, a flush with no younger instructions, allocation concurrent with retirement (accepted and rejected cases), a precise exception with younger instructions, completion for a cancelled instruction, an exception alone, and reset with instructions still in flight. Random stimuli select these operations with weights.
 
-[要求カタログ](requirements.json)は6要求・17目標です。どちらの構成でも、固定シナリオだけで17目標に達します。完了件数は、操作の数、受け付けた割当、退出、例外、フラッシュの5種類を照合します。
+[Requirements catalog](requirements.json) lists 6 requirements and 17 targets. In either configuration, the fixed scenario alone reaches all 17 targets. The completion count cross-checks five categories: number of operations, accepted allocations, retirements, exceptions, and flushes.
 
-## 6つの誤りと、見つける検査
+## Six errors and the tests that find them
 
-| 番号 | 誤り | シミュレーション | フォーマルの反例 |
+| ID | Fault | Simulation | Formal counterexamples |
 | --- | --- | --- | --- |
-| 1 | 巻戻しで、取り消した命令の物理レジスタをフリーリストへ返さない（リーク） | `RR_LEAK` | `ap_no_leak` |
-| 2 | 退出で、古い対応に加えて、いまコミットした物理レジスタも解放する（二重解放） | `RR_DOUBLE` | `ap_no_double` |
-| 3 | 巻戻しで、1つ前の対応ではなく、退出済みの対応を書き戻す | `RR_RESTORE` | `ap_restore` |
-| 4 | 割当が、バッファと空きの残りを見ない | `RR_READY` | `ap_stall` |
-| 5 | フラッシュが、名指しされた命令まで取り消す | `RR_FLUSH` | `ap_flush_keeps` |
-| 6 | 例外つきの命令を、そのまま退出させる | `RR_TRAP` | `ap_trap` |
+| 1 | On rollback, do not return the physical registers of the canceled instructions to the free list (leak). | `RR_LEAK` | `ap_no_leak` |
+| 2 | On retirement, free the physical registers just committed in addition to the old mappings (double free). | `RR_DOUBLE` | `ap_no_double` |
+| 3 | On rollback, write back the mapping of the retired instruction rather than the one from the previous step. | `RR_RESTORE` | `ap_restore` |
+| 4 | Allocation does not check the buffer and remaining free entries. | `RR_READY` | `ap_stall` |
+| 5 | The faulty flush also cancels the named instruction. | `RR_FLUSH` | `ap_flush_keeps` |
+| 6 | Retires instructions with exceptions as-is. | `RR_TRAP` | `ap_trap` |
 
-- **変異1**は、出力には長い間現れません。受け付けられる命令が1つずつ減っていき、空きがなくなって初めて止まります。保存則の検査は、返し忘れたそのサイクルに見つけます。
-- **変異2**では、解放された物理レジスタは対応表にも残っています。次の割当がそれを取ると、2つの論理レジスタが同じ物理レジスタを指し、コミット済みの値が上書きされます。フォーマルでは、持ち主が2つになるので`ap_owner`も同時に失敗します。
-- **変異3**は、同じ論理レジスタを書く命令が2つ実行中で、若いほうだけを取り消すときにだけ現れます。同じ論理レジスタを書く命令が1つなら、1つ前の対応と退出済みの対応は同じです。固定シナリオは、この並びを作っています。
-- **変異4**は、構成`rob4`では満杯のバッファの先頭を上書きし、構成`free3-rob8`では空きのないフリーリストから割り当てます。どちらも、断るはずの割当を受けた時点で見つけます。
+- **Mutation 1** does not appear in the output for a long time. Each accepted instruction consumes one free entry. Acceptance stops only when no entries remain. The conservation-law check finds the error in the cycle where it was forgotten to be returned.
+- In **Mutation 2**, released physical registers remain in the mapping table. When the next allocation takes it, two logical registers point to the same physical register, and the committed value is overwritten. In formal verification, the owner becomes two, so `ap_owner` also fails simultaneously.
+- **Mutation 3** appears only when two instructions writing the same logical register are executing, and only the younger one is squashed. If only one instruction writes the same logical register, the previous mapping and the retired mapping are the same. The fixed scenario creates this sequence.
+- **Mutation 4** overwrites the head of a full buffer in configuration `rob4`, and allocates from a free list with no space in configuration `free3-rob8`. Both are detected at the point of receiving an allocation that should have been rejected.
 
-フォーマルの反例は、有界検査（深さ12）で、表の検査が失敗することを要求します。ビルドの失敗、時間切れ、別の検査だけの失敗は、検出に数えません。
+The formal counterexample requires that the test in the table fails under bounded verification (depth 12). Build failures, timeouts, and failures of other tests alone are not counted as detections.
 
-## 実行
+## Run the example
 
-シミュレーションはIcarus Verilogだけで動きます。フォーマルは[共通フォーマル手順](../local-formal-common/README.md)の固定版のYosys・SBY・Z3を使います。
+Simulation runs only with Icarus Verilog. The formal method uses the fixed version of [Shared formal verification procedure](../local-formal-common/README.md) with Yosys, SBY, and Z3.
 
 ```sh
 python3 examples/local-rename-rob/run.py --out artifacts/rename-rob
@@ -151,35 +155,35 @@ python3 examples/local-rename-rob/formal.py --out artifacts/rename-rob-formal
 python3 -m unittest discover -s examples/local-rename-rob/tests -v
 ```
 
-シミュレーションは[共通手順](../local-common/README.md)を使います。構成は`rob4`（論理4・物理10・バッファ4）と`free3-rob8`（論理4・物理7・バッファ8）です。smokeは300操作×1 seed、nightlyは3,000操作×3 seedで、固定シナリオが加わります。`--demo-bug 1..6`は、通常の検証へ変異を入れて失敗させます。フォーマルの`--demo-bug`は、共通手順の都合で1〜4だけを受け付けます。変異5と6の反例は、通常の計画の`detect-mutation5`・`detect-mutation6`で確かめます。
+The simulation uses [Shared procedure](../local-common/README.md). The configurations are `rob4` (4 logical, 10 physical, 4 buffers) and `free3-rob8` (4 logical, 7 physical, 8 buffers). Smoke tests use 300 operations × 1 seed, and nightly tests use 3,000 operations × 3 seeds, with fixed scenarios added. `--demo-bug 1..6` introduces mutations into normal verification to cause failures. Formal `--demo-bug` accepts only 1 through 4 due to common procedure constraints. Counterexamples for mutations 5 and 6 are verified using `detect-mutation5` and `detect-mutation6` of the normal plan.
 
-## 証跡
+## Evidence
 
-シミュレーションは、共通手順の`manifest.json`、`builds.json`、ケースごとの`vectors.txt`・`simulation.log`・`wave.vcd`・`result.json`、`coverage.json`、`summary.json`、`junit.xml`を残します。フォーマルは、タスクごとのSBYの作業ディレクトリ、コンパイルされた性質の一覧（`inventory`）、反例と到達例の波形とその証人ファイル、`coverage.json`、`summary.json`、`junit.xml`を残します。性質の一覧が計画と違えば、証明が成立しても不合格です。
+Simulation saves the common workflow’s `manifest.json` and `builds.json`, per-case `vectors.txt`, `simulation.log`, `wave.vcd`, and `result.json`, plus `coverage.json`, `summary.json`, and `junit.xml`. Formal verification retains the SBY working directory per task, a list of compiled properties (`inventory`), waveforms and witness files for counterexamples and reachability examples, `coverage.json`, `summary.json`, `junit.xml`. If the list of properties differs from the plan, the proof is considered failed even if it holds.
 
-## 確認範囲
+## Verification scope
 
-2026-11-21に、macOS arm64のPython 3.14、Icarus Verilog 14.0開発版、YoWASP版Yosys 0.70（SBYを含む）、Z3 4.15.3で、次が成功しました。
+On 2026-11-21, the following succeeded with Python 3.14 on macOS arm64, Icarus Verilog 14.0 development version, YoWASP version of Yosys 0.70 (including SBY), and Z3 4.15.3.
 
-- シミュレーション：2構成のsmoke 18件／nightly 22件（JUnit）、17目標、6変異の検出（構成ごと）。追加のseed 1・2・3・99の2,000操作も合格。
-- フォーマル：2構成×8タスクの16件（JUnit）。証明2件、到達5目標×2構成、6変異の反例×2構成。所要時間は全体で約4分、証明は約110秒（`rob4`）と約30秒（`free3`）でした。
-- セルフテスト18件。`verilator --lint-only -Wall`は、既定と2構成のパラメーターで警告0件。YoWASP版Yosysの`synth`でラッチなし。
+- Simulation: 18 smoke tests and 22 nightly tests (JUnit) for 2 configurations, 17 targets, and detection of 6 mutations (per configuration). Additional seeds 1, 2, 3, and 99 with 2,000 operations also passed.
+- Formal: 16 tests (JUnit) for 2 configurations × 8 tasks. 2 proofs, 5 targets × 2 configurations reached, and 6 counterexamples for mutations × 2 configurations. Total time was approximately 4 minutes, with proofs taking approximately 110 seconds (`rob4`) and approximately 30 seconds (`free3`).
+- 18 self-tests. `verilator --lint-only -Wall` had 0 warnings with default and 2 configuration parameters. Latch-free with Yosys `synth` in the YoWASP version.
 
-Linuxとkirimasimでは実行していません。
+This example has not been run on Linux or with kirimasim.
 
-この教材で確かめていないことは次のとおりです。
+The following items are outside the scope of this exercise.
 
-- 命令の実行そのものは扱いません。発行キュー、オペランドの待ち合わせ、ロード・ストアキュー、分岐の予測、命令のデコードはありません。命令は論理レジスタを1つ書くものだけで、書かない命令や、ゼロレジスタの特別扱いもありません。
-- 1サイクルに1命令の割当と1命令の退出だけです。複数命令の同時割当・同時退出（スーパースカラー）は扱いません。
-- 取消しは巻戻しだけです。チェックポイントによる1サイクルの復元や、巻戻しの間の性能は扱いません。
-- フォーマルで証明した大きさは、論理4・物理10または7・バッファ4です。バッファ8は証明できていません。実行中の命令の値と退出の順序は、シミュレーションだけで確かめています。
-- 取り消した命令の場所が再利用された後に届く古い完了は、環境が送らない約束です。実際のコアでは、実行側の取消しと合わせて検証する必要があります。
-- 実際のコアへの統合、面積、動作周波数は扱いません。
+- Instruction execution itself is not handled. There is no issue queue, operand waiting, load/store queue, branch prediction, or instruction decode. Instructions only write one logical register; there are no instructions that do not write, nor special handling for the zero register.
+- Only one instruction allocation and one instruction retirement per cycle. Simultaneous allocation and retirement of multiple instructions (superscalar) are not handled.
+- Rollback is the only form of cancellation. One-cycle restoration via checkpoints and performance during rollback are not handled.
+- The formal proofs cover configurations with four logical registers, either ten or seven physical registers, and four buffer entries. The configuration with an eight-entry buffer has not been proved. The values of in-flight instructions and the order of retirement are verified using simulation only.
+- The environment is guaranteed not to send stale completions arriving after the location of a cancelled instruction has been reused. In an actual core, it must be verified together with execution-side cancellation.
+- Integration into an actual core, area, and operating frequency are not addressed.
 
-## 参考にした一次資料
+## Primary sources
 
-- J. E. Smith and A. R. Pleszkun, "Implementing Precise Interrupts in Pipelined Processors," IEEE Transactions on Computers, vol. 37, no. 5, 1988：リオーダーバッファによる精密な例外の考え方。本文や図は引用していません。
-- K. C. Yeager, "The MIPS R10000 Superscalar Microprocessor," IEEE Micro, vol. 16, no. 2, 1996：対応表・フリーリスト・古い対応を退出時に解放する方式の、公開された説明。この教材の回路は、その方式の考え方だけを使った独自のものです。
-- [BOOM（Berkeley Out-of-Order Machine）のリネーム段の説明](https://docs.boom-core.org/en/latest/sections/rename-stage.html)：公開されているアウトオブオーダーのコアでの、対応表とフリーリストの構成。
-- [SBYの文書](https://yosyshq.readthedocs.io/projects/sby/en/latest/)：k帰納法と`anyconst`の扱い。
-- [フォーマル検証の手順](../../docs/method/formal-verification.md)：補助の不変条件を仮定にせず証明すること、有界検査と証明の読み分け。
+- J. E. Smith and A. R. Pleszkun, "Implementing Precise Interrupts in Pipelined Processors," IEEE Transactions on Computers, vol. 37, no. 5, 1988: The concept of precise exceptions using a reorder buffer. The text and figures are not reproduced here.
+- K. C. Yeager, "The MIPS R10000 Superscalar Microprocessor," IEEE Micro, vol. 16, no. 2, 1996: A published explanation of the method that uses a mapping table, a free list, and releases old mappings upon instruction retirement. The circuit in this material is an original design that uses only the concepts of that method.
+- [Explanation of the rename stage in BOOM (Berkeley Out-of-Order Machine)](https://docs.boom-core.org/en/latest/sections/rename-stage.html): Configuration of the mapping table and free list in a publicly available out-of-order core.
+- [SBY documentation](https://yosyshq.readthedocs.io/projects/sby/en/latest/): Handling of induction on k and `anyconst`.
+- [Formal verification procedure](../../docs/method/formal-verification.md): Prove auxiliary invariants without assuming them; distinguish between bounded verification and proof.

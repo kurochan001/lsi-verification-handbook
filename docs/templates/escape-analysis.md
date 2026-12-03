@@ -1,72 +1,74 @@
-# 流出不具合の分析の雛形
+# Escaped defect analysis template
 
-検証を終えた後（上位の結合、試作、シリコンの評価、出荷後）に見つかった不具合を振り返る記録です。目的は責任の追及ではなく、検証の計画と手段のどこに抜けがあったかを知り、同じ型の見逃しを防ぐことです。考え方は[検証の指標と収束の判断](../method/verification-metrics-and-closure.md#6-流出した不具合の振り返り)にあります。以下は未記入の雛形です。
+[日本語](escape-analysis.ja.md)
 
-## 不具合
+Use this record for a defect discovered after verification, during higher-level integration, prototyping, silicon evaluation or field use. The review identifies gaps in the verification plan or its execution and actions that can prevent similar escapes. Keep the discussion focused on the evidence and contributing conditions. See [Verification metrics and closure](../method/verification-metrics-and-closure.md#6-review-escaped-defects). The following fields are blank.
 
-| 項目 | 記入欄 |
+## Defect
+
+| Field | Entry |
 | --- | --- |
-| ID・題名・担当 |  |
-| 見つかった段階（上位の結合、FPGA、シリコンの立上げ、出荷後） |  |
-| 見つかった日と、そのときの対象の版 |  |
-| 現象と影響（機能、性能、安全、回避策の有無） |  |
-| 不具合票（[雛形](verification-issue.md)）へのリンク |  |
-| 最後に合格していた回帰の実行と、その版 |  |
+| ID, title and owner |  |
+| Stage of discovery (higher-level integration, FPGA, silicon bring-up or field use) |  |
+| Date of discovery and revision under test |  |
+| Symptoms and impact on functionality, performance or safety, and any workaround |  |
+| Link to the defect record ([template](verification-issue.md)) |  |
+| Last passing regression run and its revision |  |
 
-## なぜ見逃したか
+## Why did verification miss it?
 
-当てはまるものをすべて選び、根拠を書きます。
+Select all contributing factors and record the supporting evidence.
 
-| 段階 | 当てはまるか | 根拠 |
+| Stage | Applies? | Evidence |
 | --- | --- | --- |
-| 仕様：書かれていない、曖昧、読み違えた |  |  |
-| 計画：場面や組合せが計画にない |  |  |
-| 刺激：計画にはあるが、刺激が届かない（空きサイクル、処理中の要求、境界の片側だけ） |  |  |
-| チェッカー：届いたが、判定がない、弱い、Xを見逃す |  |  |
-| 期待値：DUTとモデルが同じ誤りを持つ |  |  |
-| カバレッジ：目標がない、別の指標と合算されて見えない |  |  |
-| フォーマル：仮定が強すぎる、深さが足りない、縮めた構成だけの証明 |  |  |
-| 環境：構成・パラメーター・ツールの版が、実物と違う |  |  |
-| レビュー：観点がない、読んだ範囲の外 |  |  |
-| 運用：回帰から外していた、揺れとして無視した、時間切れを放置した |  |  |
+| Specification — the requirement was missing, ambiguous or misinterpreted |  |  |
+| Plan — a scenario or combination was absent |  |  |
+| Stimulus — the plan included the case but the stimulus missed it (idle cycles, requests while busy, or exercising only one side of a boundary) |  |  |
+| Checker — the stimulus reached the case, but checking was absent, too weak or insensitive to X |  |  |
+| Expected value — the DUT and reference model shared the same mistake |  |  |
+| Coverage — the target was missing or aggregation with another metric hid the gap |  |  |
+| Formal — assumptions were too strong, the depth was insufficient, or the proof covered only a reduced configuration |  |  |
+| Environment — the configuration, parameters or tool version differed from the system in which the defect was found |  |  |
+| Review — the checklist omitted the issue, or the affected material fell outside the review |  |  |
+| Regression operation — the test was excluded, its failures were dismissed as flaky, or a timeout went unresolved |  |  |
 
-## どこで見つかるはずだったか
+## Where should verification have detected it?
 
-| 項目 | 記入欄 |
+| Field | Entry |
 | --- | --- |
-| 見つけられたはずの検査（ブロック、テスト、性質） |  |
-| その検査に足りなかったもの |  |
-| 足りないものを足した試験で、修正前の回路が不合格になることを確かめたか |  |
-| 同じ版の、修正前と修正後の実行ID |  |
+| Check that should have caught the defect (block, test, property) |  |
+| What the check was missing |  |
+| Did the revised test fail on the original circuit when the missing element was added? |  |
+| Run IDs before and after the fix on the same baseline |  |
 
-修正前の回路で不合格になることを確かめない再発防止の試験は、実際に見つける力があるか分かりません。
+To demonstrate that the regression test can detect the defect, retain a failing run on the circuit before the fix.
 
-## 再発防止
+## Preventing recurrence
 
-| 種類 | 内容 | 記録先 |
+| Action | Details | Record location |
 | --- | --- | --- |
-| 固定の回帰に足す試験 |  |  |
-| チェッカー・性質の追加 |  |  |
-| カバレッジの目標の追加 |  |  |
-| 検証計画の項目の追加 |  |  |
-| レビューの観点の追加（[観点の雛形](review-checklists.md)） |  |  |
+| Add a test to the fixed regression suite |  |  |
+| Add a checker or property |  |  |
+| Add a coverage target |  |  |
+| Add an item to the verification plan |  |  |
+| Add a review question ([checklist template](review-checklists.md)) |  |  |
 
-## 水平展開
+## Checking for similar gaps elsewhere
 
-| 項目 | 記入欄 |
+| Field | Entry |
 | --- | --- |
-| 同じ型の抜けがありうる、ほかのブロック・テストベンチ |  |
-| 調べた範囲と結果 |  |
-| 調べていない範囲と理由 |  |
+| Other blocks or testbenches that could have the same gap |  |
+| Scope examined and findings |  |
+| Scope still unexamined and reason |  |
 
-## 記入例（抜粋）
+## Completed example (excerpt)
 
-[収束の傾向の例](../../examples/local-closure-trend/README.md)の架空の流出 ESC-001 を題材にした抜粋です。
+The [closure trend example](../../examples/local-closure-trend/README.md) includes the fictitious escaped defect ESC-001.
 
-| 項目 | 記入例 |
+| Field | Example entry |
 | --- | --- |
-| 見つかった段階 | 上位の結合 |
-| 現象 | DMAが、前の応答を待っている間に、次の要求を受け付ける |
-| なぜ見逃したか | 刺激：ブロックの試験は、応答を待つ間に次の要求を出さなかった |
-| 足りなかった検査 | 転送の途中で要求を出し続け、受け付けないことを確かめる行 |
-| 水平展開 | 同じ握手の書き方の、ほかのマスター側のブロックの刺激を調べる |
+| Stage of discovery | Higher-level integration |
+| Symptom | The DMA accepts the next request while waiting for the response to the previous one. |
+| Why verification missed it | The block-level tests never issued a second request while waiting for the response. |
+| Missing check | Keep the request asserted during a transfer and check that the DUT does not accept it. |
+| Checking other blocks | Inspect stimulus for other master-side blocks that implement the handshake the same way. |

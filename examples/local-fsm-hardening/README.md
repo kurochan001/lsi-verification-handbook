@@ -1,32 +1,34 @@
-# 状態機械とカウンターを、ビットの反転から守る符号化を確かめる
+# Checking state-machine and counter encodings against bit flips
 
-権限を与える状態機械では、状態レジスタの1ビットが反転しただけで、鍵を確かめずに権限のある状態へ移ってしまう符号化があります。この例は、状態の符号を互いに3ビット以上離し、失敗回数のカウンターに補数の写しを持たせた鍵付きのロックを題材に、「どの状態のどの1ビットが、どのクロックエッジで反転しても、権限を与えず、次のエッジでエラー状態へ入る」ことを、シミュレーションの全数とフォーマルの証明で確かめる教材です。
+[日本語](README.ja.md)
 
-同じロックを2進の符号で作ると、1ビットの反転で権限のある状態へ移る反例が出ます。2ビット以上の反転は保証の外として、どこまで守れて、どこから守れないかを分けて示します。
+In state machines that grant privileges, there are encodings where a single-bit flip in the state register transitions to a privileged state without verifying the key. This example verifies a keyed lock whose state encodings differ in at least three bit positions and whose failed-attempt counter has a complemented copy. Exhaustive simulation and formal proof check that a single-bit flip in any state on any clock edge cannot grant access and that the lock enters the error state on the next edge.
 
-防御側の検証の教材です。故障を起こす方法は扱いません。反転は、検証用の入力`fault_xor`で、更新後のレジスタへ排他的論理和として入れます。実デバイスの放射線や電圧の揺らぎを再現したものではなく、ISO 26262などの規格への適合や、診断の網羅率の主張でもありません。冗長な符号化の考え方は、[OpenTitanのセキュアなハードウェア設計の指針](https://opentitan.org/book/doc/security/implementation_guidelines/hardware/index.html)を参考にしました。指針の本文は写していません。
+A binary encoding of the same lock yields a counterexample in which a single flipped bit moves it into a privileged state. Flips of two or more bits are excluded from the guarantee; the material separately shows what is protected and what is not.
 
-近い例として、[ライフサイクル](../local-secure-lifecycle/README.md)は状態の符号を1ビット変えた故障注入、[TMRレジスタ](../local-tmr/README.md)は多数決による訂正、[リセット後の値の確定](../local-reset-x-formal/README.md)は2つの複製の比較による証明を扱います。この例は、検出して止めることを題材にします。
+This is instructional material for verification on the defense side. It does not cover methods for inducing faults. The bit flip is an input `fault_xor` for verification, entered as an exclusive-OR into the updated register. This does not reproduce radiation or voltage fluctuations of actual devices, nor does it claim compliance with standards such as ISO 26262 or assert diagnostic coverage. The idea of redundant encoding was inspired by [OpenTitan secure hardware design guidelines](https://opentitan.org/book/doc/security/implementation_guidelines/hardware/index.html). The body of the guideline was not copied.
 
-## 仕様
+As a close example, [Lifecycle states](../local-secure-lifecycle/README.md) handles fault injection that flips one bit of the state encoding, [TMR register](../local-tmr/README.md) handles correction by majority voting, and [Prove values are defined after reset](../local-reset-x-formal/README.md) handles proof by two-copy comparison. This example focuses on detection and halting.
 
-[`hardened_lock.sv`](rtl/hardened_lock.sv)は、次の4つの働く状態と、エラー状態を持つロックです。
+## Specification
 
-| 状態 | 出力 | 次の状態 |
+[`hardened_lock.sv`](rtl/hardened_lock.sv) is a lock with the following four active states and an error state.
+
+| State | Output | The following states |
 | --- | --- | --- |
-| LOCKED | なし | `start`でCHECK。`key_ok`だけ、`relock`だけでは動かない |
-| CHECK | `busy` | `key_ok`ならOPENで失敗回数を0に。違えば失敗回数を1増やし、`MAX_TRIES`回に達したらLOCKOUT、そうでなければLOCKED |
-| OPEN | `grant` | `relock`でLOCKED。`start`は無視 |
-| LOCKOUT | `lockout` | どの要求でも抜けない |
-| ERROR | `alarm` | どの要求でも抜けない。リセットだけがLOCKEDへ戻す |
+| LOCKED | None | CHECK in `start`. Neither `key_ok` alone nor `relock` alone changes the state. |
+| CHECK | `busy` | If `key_ok`, reset the failure count to 0. Otherwise, increment the failure count by 1; if `MAX_TRIES` is reached, enter LOCKOUT; otherwise, enter LOCKED. |
+| OPEN | `grant` | Enter LOCKED at `relock`. Ignore `start`. |
+| LOCKOUT | `lockout` | Do not exit for any request. |
+| ERROR | `alarm` | Do not exit for any request. Only reset returns to LOCKED. |
 
-`grant`を出すのはOPENだけです。失敗回数は`fails`（2ビット）に出します。リセット（同期、Lowで有効）はどの状態からもLOCKEDと0回へ戻し、`fault_xor`より優先します。`MAX_TRIES`は1〜3です。
+Only `grant` issues a grant. The number of failures is output to `fails` (2 bits). Reset (synchronous, active low) returns to LOCKED and 0 failures from any state, taking priority over `fault_xor`. `MAX_TRIES` is 1 to 3.
 
-### 符号と検出の規則
+### Rules for sign and detection
 
-`HARDENED=1`では、状態を6ビットの符号で持ちます。
+When `HARDENED=1`, states are represented with a 6-bit sign.
 
-| 状態 | 符号 | OPENとの距離 |
+| State | Signedness | Distance from OPEN |
 | --- | --- | --- |
 | LOCKED | `001011` | 4 |
 | CHECK | `010101` | 4 |
@@ -34,121 +36,121 @@
 | LOCKOUT | `100110` | 4 |
 | ERROR | `011110` | 3 |
 
-4つの働く状態は互いに4ビット、ERRORはそれぞれから3ビット離れています。全0と全1は、どの状態の符号でもありません。距離3の組がすべてERRORを含むように割り当てたので、3ビット以下の反転で働く状態から別の働く状態へは移れません。
+The encodings of any two of the four active states have a Hamming distance of 4. ERROR has a Hamming distance of 3 from each active state. Neither all zeros nor all ones is a valid encoding for any state. Since the distance-3 groups are all assigned to include ERROR, it cannot transition from one working state to another with 3 bits or fewer inversions.
 
-失敗回数は、2ビットの値と、その補数の写し（2ビット）の両方で持ちます。毎クロック、次の2つを確かめます。
+The failure count is maintained in both the 2-bit value and its complemented copy (2 bits). Every clock cycle, verify the following two conditions.
 
-- 状態の語が5つの符号のどれでもなければ、次のエッジでERRORへ入る。
-- 失敗回数と写しが補数の関係になければ、次のエッジでERRORへ入る。
+- If the state word is not any of the five valid codes, enter ERROR on the next edge.
+- If the failure count and the copy do not have a complemented relationship, enter ERROR on the next edge.
 
-この2つの検査は、どの状態の遷移よりも優先します。権限は「OPENの符号と一致する」ときだけ与え、「ほかのどの状態でもない」という否定では判定しません。
+These two checks take precedence over any state transitions. Grant permission only on an exact match with the OPEN encoding. Checking that the state differs from every other known state is insufficient.
 
-`HARDENED=0`は、同じ動作を3ビットの2進の符号（LOCKED `000`、CHECK `001`、OPEN `010`、LOCKOUT `011`、ERROR `100`）と1つのカウンターで作った比較用の構成です。符号に当たらない語はERRORへ送りますが、LOCKEDとOPENが1ビットしか離れていません。
+`HARDENED=0` is the comparison configuration. It implements the same behavior with a three-bit binary state encoding (LOCKED `000`, CHECK `001`, OPEN `010`, LOCKOUT `011`, ERROR `100`) and one counter. Words that do not match the encoding are sent to ERROR, but LOCKED and OPEN are only one bit apart.
 
-### 反転の入れ方
+### How to apply inversion
 
-`fault_xor`（10ビット）は、上位から状態の符号6ビット、失敗回数2ビット、その写し2ビットの順に、通常の更新の後でレジスタへ排他的論理和として入ります。検証用の入力で、設計では0に固定します。`f_regs`は`FORMAL`のときだけある出力で、フォーマル用のハーネスが証明の補助に使います。
+`fault_xor` (10 bits) is entered into the register as an XOR with the normal update, in the order of: 6 bits of state encoding from the MSB, 2 bits of failure count, and 2 bits of its copy. The input for verification is fixed to 0 in the design. `f_regs` is an output that exists only when `FORMAL` is asserted, and the formal harness uses it as an aid for proof.
 
-## 期待値と判定
+## Expected results and pass criteria
 
-期待値は、[`model.py`](model.py)の`Lock`が作ります。名前つきの4状態と整数の失敗回数だけで書いた「故障のないロック」で、符号もERRORも知りません。テストベンチも符号を知らず、出力だけを見ます。
+The expected value is generated by [`model.py`](model.py)'s `Lock`. The 'fault-free lock' is written using only the four named states and an integer failure count, and knows nothing about the encoding or ERROR. The testbench also knows nothing about the encoding and observes only the output.
 
-各行には、入力、そのエッジで反転させるビット、エッジの後の出力の調べ方、故障のないロックの出力を書きます。
+For each row, write the input, the bit to toggle on that edge, how to observe the output after the edge, and the output of the fault-free lock.
 
-| 行の種類 | 調べること |
+| Row type | What to inspect |
 | --- | --- |
-| 通常 | 出力が故障のないロックと完全に一致する。違えばその場で不合格 |
-| 最初の反転 | リセット後の最初の反転。故障のないロックが与えない`grant`を出さない |
-| 反転の後 | 次のリセットまで。最初の行で`alarm`が1になり、以後1のまま。`grant`は故障のないロックが与えるときだけ |
-| 2回目の反転 | ERRORの中でのもう1回の反転。`grant`を出さない |
+| Normal | The output must match the fault-free lock exactly. If they differ, fail immediately. |
+| The first toggle. | The first toggle after reset. The fault-free lock does not output `grant`. |
+| After the toggle. | Until the next reset. `alarm` becomes 1 on the first line and remains 1 thereafter. `grant` is provided only when a fault-free lock is granted. |
+| The second inversion. | A second bit flip while in ERROR. Does not output `grant`. |
 
-反転ごとの結果は、それを閉じるリセットまで集め、最後にまとめて判定します。権限の昇格（故障のないロックが与えない`grant`）、検出の失敗（ERRORへ入らない）、ERRORからの離脱の順に重く扱い、1つでもあればその名前で不合格にします。計画のすべての反転を数えたうえで判定するためで、途中で止めると後ろの反転の結果が分からなくなるからです。
+For each inversion, accumulate the results until the reset that closes it, and evaluate them all at once at the end. Treat privilege escalation (`grant` not granted by a fault-free lock), detection failure (not entering ERROR), and exit from ERROR in that order of severity; if any occur, fail with that name. This is because all inversions in the plan must be counted before evaluation; stopping midway would make the results of subsequent inversions unknown.
 
-符号そのものの性質は、`model.py`が別に数えます（セルフテストで確かめています）。
+`model.py` counts the properties of the line code separately. The self-tests check these counts.
 
-| 符号 | 反転のビット数 | 結果 |
+| Signedness | Number of inverted bits | Result |
 | --- | --- | --- |
-| 6ビット | 1、2 | 5状態のどの語でも、どの反転でも符号に当たらない（1ビット30通り、2ビット75通り） |
-| 6ビット | 3 | 働く状態からは20通り中1通りだけERRORに当たり、ほかの状態には当たらない。ERRORからはOPENに1通り、ほかの働く状態に3通り当たる |
-| 2進 | 1 | 15通り中2通りがOPENへ移る（LOCKEDから、LOCKOUTから）。7通りが別の働く状態へ気付かれずに移る |
-| 失敗回数＋写し | 1 | 4通りとも写しと食い違う |
-| 失敗回数＋写し | 2 | 6通り中2通り（値と写しの同じ位置）は食い違わない |
+| 6 bits | 1, 2 | For each of the five valid state codes, no one- or two-bit flip produces another valid code (30 single-bit and 75 two-bit cases). |
+| 6 bits | 3 | From an active state, only 1 out of 20 cases corresponds to ERROR, and none correspond to other states. From ERROR, 1 case corresponds to OPEN, and 3 cases correspond to other active states. |
+| Binary | 1 | 2 out of 15 cases transition to OPEN (from LOCKED and from LOCKOUT). 7 transitions move to different active states without being detected |
+| Failure count plus copy | 1 | All 4 transitions differ from the copy |
+| Failure count plus copy | 2 | 2 of the 6 transitions (where the value and copy are at the same position) do not differ |
 
-## 構成と計画
+## Architecture and plan
 
-構成は`tries3`（`MAX_TRIES=3`）と`tries2`（`MAX_TRIES=2`）の2つです。
+The configuration consists of two sets: `tries3` (`MAX_TRIES=3`) and `tries2` (`MAX_TRIES=2`).
 
-| ケース | 内容 | 種類 |
+| Case | Description | Type |
 | --- | --- | --- |
-| `scenarios` | 故障なしで、各状態での要求、無視される要求、失敗回数の上限ちょうどと1回手前、上限の後の要求、成功で0に戻ること、各状態からのリセット（36行／32行） | 通常 |
-| `single-flips` | 働く状態と失敗回数のすべての組（`tries3`で8組、`tries2`で6組）で、状態を保つエッジと抜けるエッジの両方に、10ビットのそれぞれを1回ずつ反転する（160回／120回）。各反転の後、ERRORへ入るべきエッジ、`start`、`key_ok`、`relock`、3つ同時の要求を与えてからリセットする。OPENとLOCKED（0回）を保つ反転では、ERRORの中で同じビットをもう1回反転する（20回） | 通常 |
-| `random-seed*` | ランダムな要求の中で、ときどきランダムなビットをランダムなエッジで反転し、数行のランダムな要求と、ときどきERRORの中での2回目の反転の後にリセットする | 通常 |
-| `double-state-flips` | 保証の外：4つの働く状態で、状態の符号の2ビットの全15通りを同時に反転する（60回） | 診断（合格で終わる） |
-| `double-counter-flip` | 保証の外：失敗回数とその写しの同じ位置を同時に反転する | 診断（`FSM_ESCALATE`で不合格になる） |
-| `detect-mutation1`〜`8` | 変異を入れた回路に、`scenarios`と`single-flips`をつないだ計画を当てる | 変異 |
+| `scenarios` | Without faults: requests in each state, ignored requests, exactly at the failure count limit and one before the limit, requests after the limit, returning to 0 on success, and resets from each state (36 lines / 32 lines) | Normal |
+| `single-flips` | For all combinations of active state and failure count (8 combinations for `tries3`, 6 combinations for `tries2`), invert each bit of the 10-bit value once on both edges that maintain the state and edges that exit the state (160 times / 120 times). After each flip, apply the edge that should enter ERROR, then issue `start`, `key_ok`, `relock`, and a request asserting all three together before applying reset. For flips on edges that hold OPEN or LOCKED with zero failed attempts, flip the same bit again in ERROR (20 times). | Normal |
+| `random-seed*` | Among random requests, occasionally invert random bits on random edges, issue several lines of random requests, and occasionally reset after the second inversion within ERROR. | Normal |
+| `double-state-flips` | Beyond the guarantee: in each of four operating states, flip both bits of each of the 15 possible pairs of state-encoding bits (60 injections). | Diagnosis (ends with pass). |
+| `double-counter-flip` | Out of scope: Invert the same bit position of the failure count and its copy simultaneously. | Diagnosis (fails with `FSM_ESCALATE`). |
+| `detect-mutation1`〜`8` | Apply a plan connecting `scenarios` and `single-flips` to the circuit with mutations injected. | Mutation |
 
-`double-counter-flip`では、上限の1回手前で失敗回数の値と写しの同じ位置が反転し、2つは食い違いません。故障のないロックは次の失敗でLOCKOUTへ入りますが、回路は1回少なく数えてLOCKEDへ戻り、続く正しい鍵でOPENになります。2ビットの反転で、上限を越えて鍵を試せるようになるということです。
+In `double-counter-flip`, when the failed-attempt counter is one short of the limit, the same bit flips in the counter and its complemented copy. The consistency check still passes. A lock without faults enters LOCKOUT on the next failure, but the circuit counts one fewer and returns to LOCKED, then becomes OPEN with the next correct key. A 2-bit inversion allows trying keys beyond the upper limit.
 
-## 要求と目標
+## Requirements and goals
 
-[`requirements.json`](requirements.json)の7要求・23目標です。どの目標も、2構成とも固定の計画（`scenarios`と`single-flips`）だけで届きます。
+7 requirements and 23 goals for [`requirements.json`](requirements.json). Each goal is reached with only the fixed plans for both configurations (`scenarios` and `single-flips`).
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| FSM-AUTH | LOCKEDからCHECK、`start`なしの鍵、正しい鍵でOPEN、`relock` |
-| FSM-LIMIT | 失敗の後の再試行、成功で0回、上限ちょうどでLOCKOUT、LOCKOUTが要求で抜けない |
-| FSM-RESET | OPENとLOCKOUTからのリセット |
-| FLT-DETECT | 4つの働く状態それぞれでの状態のビットの反転、失敗回数とその写しの反転、10ビット×4状態とERRORの全組 |
-| FLT-TIME | 状態が変わるエッジ、失敗回数が変わるエッジでの反転 |
-| FLT-SAFE | OPENでの反転で権限を失う、ERRORが要求で抜けない、ERRORでの2回目の反転 |
-| FLT-RECOVER | 反転の後、リセットで戻って再びOPENになる |
+| FSM-AUTH | From LOCKED to CHECK, key without `start`, OPEN with the correct key, `relock` |
+| FSM-LIMIT | Retry after failure, clear the failure count on success, enter LOCKOUT exactly at the limit, and remain in LOCKOUT on further requests |
+| FSM-RESET | Reset from OPEN and LOCKOUT |
+| FLT-DETECT | Inversion of state bits in each of the four working states, inversion of the failure count and its copy, all combinations of 10 bits × 4 states and ERROR |
+| FLT-TIME | Inversion on edges where the state changes and on edges where the failure count changes |
+| FLT-SAFE | Losing authority due to inversion in OPEN, not exiting ERROR with a request, and a second inversion in ERROR |
+| FLT-RECOVER | After inversion, returning via reset and becoming OPEN again |
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 変異 | 誤り | シミュレーション | フォーマル |
+| Mutation | Fault | Simulation | Formal verification |
 | --- | --- | --- | --- |
-| 1 | LOCKEDの符号をOPENから1ビットの語にする（符号の距離を縮める） | `FSM_ESCALATE` | `ap_no_escalation` |
-| 2 | 失敗回数と写しを比べない（検査を外す） | `FSM_ESCALATE` | `ap_detect` |
-| 3 | ERRORを`relock`で抜けられる | `FSM_ESCAPE` | `ap_detect` |
-| 4 | 符号に当たらない語を、黙ってLOCKEDへ戻す | `FSM_ESCALATE` | `ap_detect` |
-| 5 | 上限の比較を1つずらす（`>`） | `FSM_STATE` | `ap_match` |
-| 6 | 失敗回数と写しを、CHECKのときだけ比べる | `FSM_UNDETECTED` | `ap_detect` |
-| 7 | 成功で失敗回数を0に戻さない | `FSM_FAILS` | `ap_match` |
-| 8 | 権限を「ほかのどの状態でもない」で判定する | `FSM_ESCALATE` | `ap_no_escalation` |
+| 1 | Change the LOCKED encoding so it differs from OPEN by only one bit, reducing their Hamming distance | `FSM_ESCALATE` | `ap_no_escalation` |
+| 2 | Not comparing the failure count with the copy (removing the check) | `FSM_ESCALATE` | `ap_detect` |
+| 3 | Being able to exit ERROR with `relock` | `FSM_ESCAPE` | `ap_detect` |
+| 4 | Silently return to LOCKED when the state word is not a valid encoding | `FSM_ESCALATE` | `ap_detect` |
+| 5 | Shifting the upper limit comparison by one (`>`) | `FSM_STATE` | `ap_match` |
+| 6 | Compare the failure count and the copy only at CHECK time. | `FSM_UNDETECTED` | `ap_detect` |
+| 7 | Do not reset the failure count to 0 on success. | `FSM_FAILS` | `ap_match` |
+| 8 | Determine authority as "not any other state". | `FSM_ESCALATE` | `ap_no_escalation` |
 
-2構成の16件を、すべて予定のラベルで検出します。いくつかの変異は、見た目の誤りより重い結果になります。
+Detect all 16 cases of the 2 configurations with the expected labels. Some mutations result in more severe outcomes than apparent errors.
 
-- 変異2：写しを比べないと、失敗回数の1ビットの反転で上限を越えて鍵を試せ、OPENへ届きます。検出の失敗にとどまりません。
-- 変異4：LOCKOUTでの反転で語が符号から外れると黙ってLOCKEDへ戻り、続く正しい鍵でOPENへ届きます。
-- 変異6：比べる状態を限ると、CHECK以外での反転を見逃します。
+- Mutation 2 allows the attempt limit to be bypassed if a bit flips in the failure count and the redundant copy is never compared. The key can then be tried again and the FSM can reach OPEN. It does not stop at detection failure.
+- In mutant 4, a bit flip in LOCKOUT can produce an invalid state code. The circuit silently returns to LOCKED, allowing a subsequent valid key to reach OPEN.
+- Mutation 6: Limiting the states to compare causes missed inversions outside CHECK.
 
-フォーマルでは、最も短い反例が先に見つかるので、変異2・4は昇格より前の`ap_detect`で落ちます。
+In formal verification, the shortest counterexample is found first, so mutations 2 and 4 fail at `ap_detect` before promotion.
 
-## フォーマル検証
+## Formal verification
 
-[`formal.py`](formal.py)は、[`fsm_hardening_formal.sv`](fsm_hardening_formal.sv)を共通のSBYランナーで検査します。反転のマスクは自由な入力なので、1つの証明が、すべての保持ビット、すべての状態、すべてのエッジを覆います。反転は、リセットの外ならどのエッジで何回起きてもよく、1エッジあたりのビット数だけを`FAULT_BITS`で制限します。参照は、状態を番号で書いた故障のないロックで、回路と符号の表を共有しません。
+[`formal.py`](formal.py) checks [`fsm_hardening_formal.sv`](fsm_hardening_formal.sv) with a common SBY runner. The bit-flip mask is unconstrained, so one proof covers every stored bit, every state, and every edge. Outside reset, flips may occur any number of times on any edge. `FAULT_BITS` limits only the number of bits flipped per edge. The fault-free reference lock uses numbered states and a state encoding independent of the RTL’s encoding table.
 
-| 性質 | 内容 |
+| Properties | Description |
 | --- | --- |
-| `ap_match` | リセット後の最初の反転までは、出力が故障のないロックと一致する |
-| `ap_no_escalation` | 反転があってもなくても、`grant`は故障のないロックが与えるときだけ |
-| `ap_detect` | 最初の反転から2つ目のエッジ以降、リセットまで`alarm`が1。直前のエッジでさらに反転した場合を除く |
+| `ap_match` | Until the first inversion after reset, the output matches the fault-free lock. |
+| `ap_no_escalation` | With or without a flip, `grant` may assert only when the fault-free lock would grant access |
+| `ap_detect` | From the first inversion to the second edge, `alarm` is 1 until reset. Except when an additional inversion occurs at the previous edge |
 
-| タスク | 内容 | 結果 |
+| Task | Description | Result |
 | --- | --- | --- |
-| `single-flip-proof` | 1エッジあたり1ビットまで、10ビットのどれでも、何回でも | k帰納法（深さ3）で証明 |
-| `scenario-cover` | 反転の後のリセットからのOPEN、LOCKOUT、OPENでの反転で権限を失う、失敗回数だけの反転の検出、ERRORでの2回目の反転 | 5目標に到達 |
-| `double-state-flip-proof` | 保証の外：状態の符号だけに、1エッジあたり2ビットまで | 証明。符号が3ビット離れているため |
-| `double-counter-flip-escalates` | 保証の外：どこにでも2ビットまで | 反例（`ap_no_escalation`。SBYの表示で`tries3`はステップ10、`tries2`はステップ8） |
-| `triple-state-flip-escalates` | 保証の外：状態の符号だけに3ビットまで | 反例（`ap_no_escalation`、ステップ4）。最初の反転でERRORへ入り、次の3ビットの反転でERRORからOPENへ移る |
-| `binary-code-escalates` | 2進の符号（`HARDENED=0`）に1ビット | 反例（`ap_no_escalation`、ステップ3） |
-| `detect-mutation1`〜`8` | 上の表の変異に1ビット | 反例（上の表の性質） |
+| `single-flip-proof` | Up to 1 bit per edge, any of the 10 bits, any number of times | Proven by k-induction (depth 3) |
+| `scenario-cover` | Reach OPEN and LOCKOUT after reset following a bit flip, lose authorization after a flip in OPEN, detect a flip confined to the failure counter, and inject a second flip in ERROR. | Reaches 5 goals |
+| `double-state-flip-proof` | Outside the guarantee: up to two bits per edge, restricted to the state encoding | Proven. Because the sign is 3 bits apart |
+| `double-counter-flip-escalates` | Outside the guarantee: up to 2 bits anywhere | Counterexample (`ap_no_escalation`. In the SBY output, `tries3` is step 10, `tries2` is step 8) |
+| `triple-state-flip-escalates` | Outside the guarantee: up to three flipped bits in the state encoding alone | Counterexample (`ap_no_escalation`, step 4). Enters ERROR on the first inversion, and moves from ERROR to OPEN on the next 3-bit inversion |
+| `binary-code-escalates` | One bit in the binary state encoding (`HARDENED=0`) | Counterexample (`ap_no_escalation`, step 3) |
+| `detect-mutation1`〜`8` | One bit for the mutations in the table above | Counterexample (properties in the table above) |
 
-2構成×14タスクで28件です。`double-counter-flip-escalates`は、`ap_detect`を外して（`ESCALATION_ONLY=1`）権限の昇格まで反例を伸ばしています。外したままだと、最も短い反例は「検出されない」ほうになるからです。
+28 cases with 2 configurations × 14 tasks. `double-counter-flip-escalates` extends the counterexample to privilege escalation by removing `ap_detect` (`ESCALATION_ONLY=1`). If left removed, the shortest counterexample becomes the "undetected" case.
 
-証明には、補助の不変条件4つ（`ai_age`、`ai_clean`、`ai_first`、`ai_after`）を一緒に入れています。仮定ではなくアサーションで、ほかの性質と同じく証明されます。最初の反転の前は保持ビットが故障のないロックの符号と一致すること、最初の反転の直後はその差が`FAULT_BITS`ビット以内であること、その次からは状態がERROR（直前に反転したならERRORから`FAULT_BITS`ビット以内）であることを述べます。補助の不変条件は符号の表を名前で持つので、その表は回路・ハーネス・`model.py`の3か所にあり、セルフテストが一致を確かめます。補助なしでは、深さ3の帰納法は`ap_detect`で成立せず（UNKNOWN）、深さ8なら成立することを、手で1回確かめました。
+The proof includes four auxiliary invariants (`ai_age`, `ai_clean`, `ai_first`, `ai_after`) together. It is proved as an assertion, not an assumption, like other properties. Before the first fault, the stored bits must match the fault-free lock's encoding. Immediately after the first flip, they may differ in at most `FAULT_BITS` bits. Thereafter the state must be ERROR, or within `FAULT_BITS` bits of ERROR if a flip just occurred. The auxiliary invariant refers to named entries in the encoding table. A self-test checks that the copies of the table in the circuit, the harness, and `model.py` agree. Without auxiliary conditions, induction to depth 3 fails (UNKNOWN) for `ap_detect`, but holds for depth 8; this was manually verified once.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-fsm-hardening/run.py --out artifacts/fsm-hardening
@@ -158,48 +160,48 @@ python3 examples/local-fsm-hardening/formal.py
 python3 -m unittest discover -s examples/local-fsm-hardening/tests -v
 ```
 
-`run.py`のオプションは[共通ランナー](../local-common/README.md)と同じです。`--configuration`で構成を1つ選び、`--seed`でランダム試験の開始seedを、`--iterations`で1 seedあたりの操作数（smoke 300、nightly 3000）を変えます。`--demo-bug 1`〜`8`は、通常のケースに変異を入れます。符号だけを変える変異1は、反転のない`scenarios`では見えず、`single-flips`で不合格になります。
+The options for `run.py` are the same as [Shared runner](../local-common/README.md). Select one configuration with `--configuration`, set the random test start seed with `--seed`, and vary the number of operations per seed with `--iterations` (300 for smoke, 3000 for nightly). `--demo-bug 1` through `8` inject mutations into normal cases. Mutation 1, which changes only the sign, is not visible in `scenarios` without flips and fails in `single-flips`.
 
-`formal.py`は、フォーマル用のPython環境で実行します。`--demo-bug`は共通ランナーの制約で1〜4までです。
+`formal.py` is executed in the Python environment for formal verification. `--demo-bug` is a constraint of the common runner, ranging from 1 to 4.
 
-JUnitは、シミュレーションがsmoke 28件／nightly 32件（2構成。通常3／5、診断2、変異8、目標の判定1）、フォーマルが28件です。`summary.json`の`mutations_detected`は18で、変異の検出16件に`double-counter-flip`の2件を足した数です。
+The JUnit report covers 28 smoke simulations or 32 nightly simulations across two configurations. Each configuration has three normal cases in smoke or five in nightly, two diagnostic cases, eight mutations, and one coverage-goal check. The report also records 28 formal cases. The `mutations_detected` of `summary.json` is 18, which is the sum of 16 mutation detections and 2 `double-counter-flip`s.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 故障のモデルは、保持している10ビットの一時的な反転だけです。持続する縮退故障、組み合わせ回路（次の状態の計算、出力の判定）の故障、クロックやリセットの故障、入力の誤りは扱いません。検査の回路そのものが壊れる場合（例：比較器の縮退）も扱いません。
-- 反転は「通常の更新の後に排他的論理和で入る」ものとして、リセットのエッジでは起きないとしています。
-- 1ビットの保証は、状態とカウンターについてで、`key_ok`を作る鍵の比較の回路は対象外です。鍵の比較は外からの入力にしています。
-- 2ビット以上の反転は保証の外です。状態の符号だけの2ビットは証明できましたが、カウンターを含む2ビットと、状態の符号の3ビットには反例があります。
-- ERRORに入った後の振る舞いは「リセットまで止まる」です。エラーの記録、通知の回数、復帰の手順は扱いません。
-- 単一クロック・同期リセット・2値の検査です。符号の割当ては教材のもので、合成ツールが状態機械を再符号化しないことは確かめていません（合成は扱いません）。
-- シミュレーションでは、2進の符号の構成を動かしていません。2進の符号の反例は、フォーマルと`model.py`の表で示しています。
-- 規格・指針の節番号とは照合していません。
+- The fault model covers only transient bit flips in the ten stored bits. It does not handle persistent stuck-at faults, combinational circuit faults (next-state computation, output judgment), clock or reset faults, or input errors. It does not handle cases where the inspection circuit itself breaks (e.g., stuck-at faults in comparators).
+- Inversions are assumed to occur via exclusive OR after normal updates, and do not occur on reset edges.
+- The 1-bit guarantee covers states and counters; the circuit for comparing the key that creates `key_ok` is out of scope. Key comparison is performed using external inputs.
+- Inversions of 2 bits or more are outside the guarantee. The property was proved for two flipped bits confined to the state encoding. Counterexamples exist for two-bit faults that include the counter and for three flipped bits in the state encoding.
+- Behavior after entering ERROR is to stop until reset. Error recording, notification counts, and recovery procedures are not handled.
+- This is a single-clock, synchronous-reset, two-value check. The exercise assigns its own state encodings. It does not run synthesis or check whether a synthesis tool preserves those encodings.
+- The binary-encoded configuration was not run in simulation. Formal verification and the table in `model.py` show the counterexample for the binary encoding.
+- We did not cross-check against the clause numbers in the standard and guidelines.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13.15（フォーマルは3.14.7）、Icarus Verilog 14.0開発版（`ca6b8d3`）、YoWASP版Yosys 0.70とSBY、Z3 4.15.3で、次を実行しました。
+On 2026-11-21, we executed the following on macOS arm64 with Python 3.13.15 (formal 3.14.7), Icarus Verilog 14.0 development version (`ca6b8d3`), YoWASP version Yosys 0.70 and SBY, and Z3 4.15.3.
 
-- `run.py`のsmoke（28件）とnightly（32件、`--timeout 60`つき）：合格。2構成とも23目標。smokeはseed 17・3・100でも合格し、`tries3`ではseed 1〜97の25個（1,500操作ずつ）でも合格しました。
-- `formal.py`：2構成・28タスクが予定どおり（証明4、到達2、反例22）。証明は1タスク4〜11秒でした（ほかの実行と重なった状態）。
-- セルフテスト16件：合格、skipなし。
-- Verilator 5.052の`--lint-only --Wall`で、`hardened_lock`の既定構成、`MAX_TRIES=2`、`MAX_TRIES=1`、`HARDENED=0`が、変異0〜8のすべてで警告0件。
-- 手で確かめた対照：補助の不変条件を外すと、深さ3の帰納法が成立せず、深さ8で成立すること（`tries2`）。
+- `run.py` smoke (28 tests) and nightly (32 tests, with `--timeout 60`): passed. Both configurations have 23 targets. Smoke passed with seeds 17, 3, and 100, and also passed with 25 seeds (1 through 97) in `tries3` (1,500 operations each).
+- `formal.py`: 2 configurations and 28 tasks proceeded as planned (4 proofs, 2 reachabilities, 22 counterexamples). Each proof task took 4–11 seconds while other runs were active.
+- 16 self-tests passed, with no skips.
+- With Verilator 5.052 `--lint-only --Wall`, the default configuration `hardened_lock`, `MAX_TRIES=2`, `MAX_TRIES=1`, and `HARDENED=0` produced zero warnings for all mutations 0–8.
+- Manual cross-check: removing the auxiliary invariant causes the depth-3 induction to fail and succeed at depth 8 (`tries2`).
 
-計画外の誤りを、作業用の写しのRTLへ10個入れて、固定の計画（`scenarios`と`single-flips`）とランダム（seed 17、300操作）を当てました。
+We added ten faults outside the planned mutation set to a working RTL copy, then tested them with the directed plans (`scenarios` and `single-flips`) and random stimulus (seed 17, 300 operations).
 
-| 誤り | 固定の計画 | ランダム |
+| Fault | Fixed plan | Random |
 | --- | --- | --- |
-| 符号の一覧からLOCKOUTが抜ける | `FSM_ALARM` | `FSM_ALARM` |
-| 失敗を数えない | `FSM_FAILS` | `FSM_FAILS` |
-| 写しのリセット値の誤り | `FSM_ALARM` | `FSM_ALARM` |
-| 写しが失敗回数の反転のビットで反転する | `FSM_ESCALATE` | `FSM_UNDETECTED` |
-| OPENでだけ写しを比べない | `FSM_UNDETECTED` | 合格 |
-| `start`でもOPENを抜ける | `FSM_STATE` | `FSM_STATE` |
-| `key_ok`だけでCHECKへ入る | `FSM_STATE` | `FSM_STATE` |
-| `start`と`key_ok`の同時でERRORを抜ける | `FSM_ESCAPE` | `FSM_ESCAPE` |
-| `grant`を符号の上位3ビットだけで判定する | `FSM_ESCALATE` | `FSM_ESCALATE` |
-| 符号に当たらない語でも`alarm`を出す | 合格 | 合格 |
+| LOCKOUT is absent from the list of signs | `FSM_ALARM` | `FSM_ALARM` |
+| Do not count failures | `FSM_FAILS` | `FSM_FAILS` |
+| Incorrect reset value of the copy | `FSM_ALARM` | `FSM_ALARM` |
+| The copy is inverted by the bit that inverts the number of failures | `FSM_ESCALATE` | `FSM_UNDETECTED` |
+| Do not compare the copy only in OPEN | `FSM_UNDETECTED` | Pass |
+| Exit OPEN even with `start` | `FSM_STATE` | `FSM_STATE` |
+| Enter CHECK with only `key_ok` | `FSM_STATE` | `FSM_STATE` |
+| Exit ERROR with simultaneous `start` and `key_ok` | `FSM_ESCAPE` | `FSM_ESCAPE` |
+| Determine `grant` using only the upper 3 bits of the sign | `FSM_ESCALATE` | `FSM_ESCALATE` |
+| Output `alarm` even for words that do not match the sign | Pass | Pass |
 
-最初の計画では、「同時の要求でERRORを抜ける」と「上位3ビットだけの判定」の2つが固定の計画を通りました（ランダムは検出）。反転の後に3つ同時の要求を与える行と、故障のないロックが権限を与えない状態（LOCKED）でのERRORの中の2回目の反転を足して、固定の計画でも検出するようにしました。残る1つ（符号に当たらない語でも`alarm`を出す）は、`alarm`が1エッジ早く出るだけで、権限にも検出の時刻の要求にも反しないので、合格のままでよい誤りです。
+Two mutations survived the original fixed plan and were detected by random tests. One allowed simultaneous requests to exit ERROR. The other checked only the top three bits. We added a line that provides three simultaneous requests after inversion, and a second inversion within ERROR in a state where a fault-free lock does not grant permission (LOCKED), so that the fixed plan also detects them. The remaining mutation asserts `alarm` even for a word that is not a valid state encoding. This only makes `alarm` appear one edge early, which violates neither the access rule nor the detection deadline. A passing result is therefore expected.
 
-Linuxとkirimasimでは実行していません。
+This example has not been run on Linux or with kirimasim.

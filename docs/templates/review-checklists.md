@@ -1,73 +1,75 @@
-# レビューの観点の雛形
+# Verification review checklist template
 
-テストベンチ・SVA・カバレッジ・フォーマルの検証環境をレビューするときの観点です。観点ごとに「確かめた」「該当しない」「指摘あり」を記入し、指摘は[不具合票](verification-issue.md)へ移します。観点の多くは、このリポジトリの全体のレビュー（2026-11-21）で実際に見つかった試験の抜けと判定の抜けから作りました。そのときの記録は[由来](../../PROVENANCE.md#repository-review-20261121)にあります。
+[日本語](review-checklists.ja.md)
 
-以下は未記入の雛形です。対象に合わない観点は「該当しない」と理由を書きます。
+Use these questions when reviewing a testbench, SVA, coverage, or a formal verification environment. Mark each item “checked,” “not applicable” or “finding.” Transfer findings to a [defect record](verification-issue.md). Many questions come from gaps in tests and verdicts found in the repository-wide review on 2026-11-21. See the [review history](../../PROVENANCE.md#repository-review-20261121).
 
-## レビューの対象
+Use the blank fields below. Give a reason for each item marked “not applicable.”
 
-- 対象の検証環境と版：
-- 対象のDUTと版：
-- レビューの日付・担当：
-- 実行して確かめたもの（コマンド、seed、出力先）：
+## Review scope
 
-## テストベンチ
+- Verification environment and revision
+- DUT and revision
+- Review date and reviewer
+- Checks actually run, with commands, seeds and output locations
 
-| 観点 | 見つかる誤りの例 | 確かめ方 | 結果 |
+## Testbench
+
+| Review question | Fault that could escape | How to check | Result |
 | --- | --- | --- | --- |
-| 受付可能なのに要求を出さない空きサイクルがある | validがないのに受け付ける回路が合格する | 刺激の列で、ready=1・valid=0のサイクルを数える |  |
-| 処理中に次の要求を出し続けるサイクルがある | 処理中の要求を受理して捨てる回路、readyを下げない回路が合格する | 応答待ちの間に要求を保持する行が固定シナリオにあるか |  |
-| 境界の「ちょうど」と「1つ超え」が両方ある | 最大長を1だけ超えるフレームを受理する回路が合格する | 境界の値ごとに、両側の行を探す |  |
-| 拒否・エラーの規則ごとに、その規則だけに反する行がある | 2つの規則が互いに補い合い、片方を外しても合格する | 規則ごとに、ほかの規則では受理される入力を作る |  |
-| 比較が `!==`・`===` で、有効な出力のXを不合格にする | `!=` の比較がXで成り立たず、検査を素通りする | 比較の演算子を検索する。出力をXにした写しで不合格になるか |  |
-| 期待値がDUTと独立している | DUTとモデルが同じ誤りを持ち、比較が合格する | 期待値の作り方を読む。外部の基準（公開の値、別の書き方）があるか |  |
-| 固定シナリオだけで全目標に届く | ランダムに当たらなかった回だけ誤りを見逃す | ランダムを止めて、目標の到達を確かめる |  |
-| 時間切れのラベルが検査の失敗と別 | 変異で回路が固まり、時間切れで落ちたのを「検出」に数える | ラベルの一覧と、変異の予定のラベルを照合する |  |
-| 失敗の行の形が判定と一致する | 詳細つきの失敗の行を、判定が失敗と数えない | 判定の正規表現に、詳細つきの行を与える |  |
-| 作業ディレクトリへ固定の名前で書かない | 並列の実行で、記録が互いに上書きされる | テストベンチの `$fopen` の名前を探す |  |
-| 計画外の誤りを入れて、残ったものを1つずつ読んだ | 「動作に差が出ない」と「場面が足りない」を区別していない | 注入の記録と、残った誤りの説明を見る |  |
+| Are there idle cycles when the interface is ready but no request is issued? | A design accepts a request without valid. | Count cycles with ready=1 and valid=0 in the stimulus. |  |
+| Does the next request stay asserted while the current operation is in progress? | The design accepts and drops a request while busy, or fails to deassert ready. | Look for a directed case that holds a request while waiting for a response. |  |
+| Does stimulus exercise both the exact boundary and one beyond it? | The design accepts a frame one unit longer than the maximum. | Find cases on both sides of each boundary. |  |
+| Does one row violate each rejection or error rule in isolation? | Two rules mask each other and the test still passes when either one is removed. | For each rule, construct an input that every other rule would accept. |  |
+| Do comparisons use `!==` or `===` to fail on X in a valid output? | A `!=` comparison evaluates to X and skips the failure branch. | Inspect the operators and confirm that a version driving the output to X fails. |  |
+| Are expected values independent of the DUT? | The DUT and reference model share an error and compare equal. | Inspect the derivation and look for an independent reference such as a published value or a different calculation. |  |
+| Can directed scenarios reach all targets on their own? | A defect escapes whenever a random run misses the relevant case. | Disable random stimulus and verify target reachability. |  |
+| Does a timeout have its own failure label? | A mutation hangs the design and its timeout is credited as detection by a checker. | Compare the reported label with the label expected for the mutation. |  |
+| Does the verdict parser recognize the actual format of failure lines? | A failure line with extra detail is ignored. | Feed the matching expression a failure line containing the detail. |  |
+| Do concurrent runs use distinct output filenames? | One run overwrites evidence from another. | Inspect filenames passed to `$fopen` in the testbench. |  |
+| Has each surviving unplanned fault been examined? | Equivalent behavior and gaps in stimulus are counted together. | Read the injection log and the explanation for each survivor. |  |
 
 ## SVA
 
-| 観点 | 見つかる誤りの例 | 確かめ方 | 結果 |
+| Review question | Fault that could escape | How to check | Result |
 | --- | --- | --- | --- |
-| 各プロパティに、正例・違反・空虚な成立の3つの試験がある | 前件が一度も成立せず、違反0件で合格する | 前件のcoverと、違反を入れた試験の結果を見る |  |
-| ツールが受理した構文を、正しく評価している | 受理するのに違反を報告しない書き方がある | 違反を入れた短いトレースで、報告の時刻まで照合する |  |
-| `bind` や階層参照が、ツールで黙って切れていない | 性質が回路とつながらないまま成立する | モデルに入ったアサーションの名前と数を照合する |  |
-| リセット中・リセット直後の扱いが仕様と合う | `disable iff` の範囲が広すぎて、検査が働かない |  リセットをまたぐ違反を入れて確かめる |  |
+| Does every property have a positive case, a violation and a vacuous case? | The antecedent never occurs and the run reports zero violations. | Inspect antecedent cover and the run with an injected violation. |  |
+| Does the tool evaluate the syntax it accepts? | The tool accepts the property but never reports its violation. | Use a short trace with a violation and check the time at which it is reported. |  |
+| Are `bind` and hierarchical references actually connected in this tool? | A disconnected property passes. | Compare names and counts of assertions present in the model. |  |
+| Does behavior during and immediately after reset match the specification? | An overly broad `disable iff` suppresses the check. | Inject a violation that spans reset. |  |
 
-## カバレッジ
+## Coverage
 
-| 観点 | 見つかる誤りの例 | 確かめ方 | 結果 |
+| Review question | Fault that could escape | How to check | Result |
 | --- | --- | --- | --- |
-| 指標ごとに分けて報告している | 機能とコードの割合を合算し、どちらの完了も示さない | 報告の分母の内訳を見る |  |
-| 合格した実行の分だけを計上している | 不合格の実行で届いた目標を数える | 不合格の実行の扱いを読む |  |
-| 計上しなかった構成の数を書いている | 一部の構成だけで100%に見える | 分母と構成の一覧を照合する |  |
-| 分母の変更を記録している | 目標を足して割合が下がったのを、後退と読む | 計画の版と分母の推移を見る |  |
-| 除外の理由と失効の条件がある | 有界の検査で届かなかっただけの項目を除外する | 除外の台帳に、証明と対象のハッシュがあるか |  |
+| Is each metric reported separately? | Combining functional and code coverage obscures completion of both. | Inspect the denominator breakdown in the report. |  |
+| Do only passing runs earn coverage credit? | Targets reached during failed runs receive credit. | Check the treatment of failed runs. |  |
+| Is the number of configurations omitted from the count visible? | Coverage appears to reach 100% using only a subset of configurations. | Compare the denominator with the configuration list. |  |
+| Are denominator changes recorded? | The rate falls after a target is added and is interpreted as a regression. | Compare plan revisions and the denominator over time. |  |
+| Does each exclusion have a reason and an expiry condition? | A target is excluded solely because a bounded run did not reach it. | Look for a proof and a hash identifying the target in the exclusion register. |  |
 
-## フォーマル
+## Formal verification
 
-| 観点 | 見つかる誤りの例 | 確かめ方 | 結果 |
+| Review question | Fault that could escape | How to check | Result |
 | --- | --- | --- | --- |
-| 反例を、基本ケース（または有界の検査）の違反で数える | 帰納段階の違反（到達できない状態から）を、予定の反例に数える | 判定がログのどの行を読むかを確かめる |  |
-| 予定のタスクを固定の一覧と照合する | 1構成分のタスクが結果から抜けても合格する | マニフェストの予定とJUnitを照合する |  |
-| 仮定が強すぎない | 仮定のために、必要な動作にも届かない | 同じ仮定の下で、到達の目標（cover）に届くか |  |
-| 補助の不変条件を、仮定ではなく証明する性質として置く | 仮定の不変条件が、誤った回路を隠す | `assume` の一覧を見る。外すと帰納法が失敗するか |  |
-| 有界の検査の深さに根拠がある | 深さが足りず、深い所の誤りを見逃す | 深さを延ばした検査で、反例の出る深さを確かめる |  |
-| 縮めた構成と元の構成の関係を書いている | 小さな構成の証明を、元の構成の証明として引用する | 文書の主張と、証明した構成を照合する |  |
+| Does a counted counterexample violate the base case or a bounded check? | An inductive-step failure from an unreachable state counts as the expected counterexample. | Inspect the log lines used to classify the result. |  |
+| Are planned tasks compared against a fixed list? | The run passes despite omitting all tasks for a configuration. | Compare planned tasks in the manifest with JUnit results. |  |
+| Do assumptions permit all required behaviors? | Assumptions exclude a required behavior. | Check cover targets under the same assumptions. |  |
+| Are auxiliary invariants asserted and proved? | Assuming an invariant hides faulty RTL. | Inspect the `assume` list. Check whether induction fails when the supporting invariant is removed. |  |
+| Is the bounded-check depth justified? | A shallow bound misses a deeper fault. | Increase the depth and find where the counterexample appears. |  |
+| Is the relationship between reduced and original configurations documented? | A proof on a small configuration is cited as proof for the original configuration. | Compare the documented claim with the configuration actually proved. |  |
 
-## ランナーと証跡
+## Runner and evidence
 
-| 観点 | 見つかる誤りの例 | 確かめ方 | 結果 |
+| Review question | Fault that could escape | How to check | Result |
 | --- | --- | --- | --- |
-| 時間切れ・起動しなかった実行を、合格にも検出にも数えない | 時間切れを合格にする | 時間切れを起こした実行で、終了コードと集計を見る |  |
-| 子の結果を、成功の印だけでなく、予定の完了と件数で判定する | 不完全な結果を書いた子を合格にする | 子の結果の検査の条件を読む |  |
-| 入力のハッシュを記録し、実行中の変更を検出する | 実行中に書き換わった入力の結果を、古いハッシュで残す | 実行の終わりに照合しているか |  |
-| 失敗の証跡を、再実行の成功で上書きしない | 揺れた試験を、2回目の合格で隠す | 履歴の保存のしかたを見る |  |
+| Are timeouts and runs that never started excluded from both passes and detections? | A timeout counts as a pass. | Trigger a timeout and inspect the exit code and totals. |  |
+| Does the parent verify every child's planned completions and counts as well as its success marker? | A child writes a partial result that the parent accepts. | Inspect the child-result validation conditions. |  |
+| Are inputs hashed and changes during execution detected? | A run reports the original hash for input that changed mid-run. | Verify that hashes are checked again at the end. |  |
+| Is failure evidence retained when a rerun passes? | A second run hides an intermittent failure. | Inspect how run history is stored. |  |
 
-## 指摘のまとめ
+## Findings
 
-| 指摘 | 重要度 | 再現の方法 | 不具合票 |
+| Finding | Severity | Reproduction procedure | Defect record |
 | --- | --- | --- | --- |
 |  |  |  |  |

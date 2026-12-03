@@ -1,42 +1,44 @@
-# オンチップのトレースバッファと、実機の不具合を固定回帰へ持ち帰る流れ
+# Using an on-chip trace buffer to turn a hardware failure into a fixed regression
 
-実機や試作では、回路の中を波形で見ることができません。この例は、回路の入力を毎クロック記録するオンチップのトレースバッファと、それで取り出した記録をシミュレーションの入力に直して、固定回帰にする流れを小さく示します。
+[日本語](README.ja.md)
 
-1. 「実機」で、監視する回路（フレームの長さの検査）が、正しい通信に対してエラーを出す。トレースバッファは、そのエラーをトリガーにして前後の入力を記録する。
-2. 記録を読み出す。読み出した内容は[`field/issue-0001.trace`](field/issue-0001.trace)です。
-3. [`replay.py`](replay.py)が、記録を「既知の状態から始まる入力の列」に直す。
-4. その列で、古い版の回路を動かすとエラーが再現し、直した版では出ない。これを毎回の回帰に入れる。
+On silicon or prototypes, you cannot observe waveforms inside the circuit. This example captures circuit inputs every clock in an on-chip trace buffer, converts a captured trace into simulation input, and keeps it as a reproducible regression case.
 
-実機・FPGAでは何も実行していません。「実機」は、古い版の回路とトレースバッファをシミュレーションで動かしたものです。試作と実機の評価で、シミュレーションと何が違うかは、[試作と実機評価の手順](../../docs/method/prototyping-and-post-silicon.md)にまとめています。
+1. In the simulated field unit, the monitored frame-length checker flags valid traffic as an error. The trace buffer records inputs before and after triggering on that error.
+2. Read out the records. The content of the record is [`field/issue-0001.trace`](field/issue-0001.trace).
+3. [`replay.py`](replay.py) converts the record into a sequence of inputs starting from a known state.
+4. Running the older version of the circuit with that sequence reproduces the error, while the fixed version does not. Include this in every regression run.
 
-## 仕様
+No execution is performed on the actual hardware or FPGA. "Actual hardware" refers to the simulation of an older version of the circuit and the trace buffer. The differences between simulation and evaluation of prototypes and actual chips are summarized in [Prototyping and post-silicon validation](../../docs/method/prototyping-and-post-silicon.md).
 
-### トレースバッファ（`rtl/trace_buffer.sv`）
+## Specification
 
-| 入力・状態 | 動作 |
+### Trace buffer (`rtl/trace_buffer.sv`)
+
+| Input / State | Behavior |
 | --- | --- |
-| `arm`（1クロックのパルス） | `post`・トリガーの選択・値・マスクを取り込み、次のクロックから捕捉を始める。捕捉中の`arm`は捕捉をやり直す |
-| 捕捉中 | 毎クロック、`sample`（9ビット）をリングへ書く。`kept`は書いた数で、`DEPTH`で止まる |
-| トリガー | `trig_sel=0`は`(sample & mask) == (value & mask)`、`trig_sel=1`は外部の信号（ここでは監視する回路のエラー）。捕捉中の最初の1回だけで、`post`の間は掛け直さない |
-| トリガーの後 | `post`個（0〜`DEPTH-1`）を書いて止まる（`done`）。窓は最後の`min(書いた数, DEPTH)`個で、トリガーが早いと前の部分が短くなる |
-| 読出し | `done`の間、`rd_req`ごとに、次のクロックで窓の次のサンプルを返す。古いものから順で、トリガーのサンプルに`rd_trig`、最後に`rd_last`を付ける。最後の後の要求と、`done`の前の要求は無視する |
-| リセット | すべてを初期値へ戻す。窓も読めなくなる |
+| `arm` (one-clock pulse) | Capture the `post`, trigger selection, value, and mask, and begin capturing from the next clock cycle. `arm` during capture restarts the capture |
+| Capturing | Write `sample` (9 bits) to the ring every clock. `kept` is the number written, stop at `DEPTH`. |
+| Trigger | `trig_sel=0` is `(sample & mask) == (value & mask)`, `trig_sel=1` is an external signal (here, an error in the monitored circuit). Trigger only on the first match during capture. Do not retrigger during `post`. |
+| After trigger | Write `post` (0 to `DEPTH-1`) and stop (`done`). The window contains the last `min(writes, DEPTH)` entries; if the trigger fires early, the preceding portion is shorter. |
+| Read | During `done`, for each `rd_req`, return the next sample in the window on the following clock. In order from oldest, attach `rd_trig` to the trigger sample and `rd_last` to the last sample. Ignore requests after the last one and requests before `done`. |
+| Reset | Reset everything to initial values. The window also becomes unreadable. |
 
-構成は`DEPTH=16`（`d16`）と`DEPTH=8`（`d8`）の2つです。
+The configuration consists of two sets: `DEPTH=16` (`d16`) and `DEPTH=8` (`d8`).
 
-### 監視する回路（`rtl/frame_monitor.sv`）
+### The monitored circuit (`rtl/frame_monitor.sv`)
 
-フラグ（`0x7e`）の間のバイトの並びをフレームとし、フレームが`MAXLEN`（4）バイトを超えたとき、そのバイトの次のクロックに1クロックだけ`error`を出します。2つ続くフラグも、ちょうど4バイトのフレームも正しい通信です。
+Bytes between `0x7e` flags form one frame. If the frame exceeds `MAXLEN` (4) bytes, assert `error` for one cycle on the clock after the byte that crosses the limit. Two consecutive flags and a frame of exactly 4 bytes are both valid communications.
 
-`MUTATION=1`は、実機に載っていた古い版です。フラグの直後のフラグをデータとして数えるので、2つ続くフラグの後のちょうど4バイトのフレームを長すぎると誤って報告します。正しい通信の中では、まれにしか起きない並びです。
+`MUTATION=1` is an older version that was mounted on the actual hardware. Because the flag immediately following a flag is counted as data, a frame of exactly 4 bytes following two consecutive flags is incorrectly reported as too long. This is a sequence that rarely occurs in valid communications.
 
-テストベンチは、監視する回路の入力`{valid, data}`をトレースバッファの`sample`へ、`error`を外部のトリガーへつなぎます。
+The testbench connects the input `{valid, data}` of the monitored circuit to the `sample` of the trace buffer, and `error` to an external trigger.
 
-## 持ち帰りの流れ
+## Takeaway flow
 
-`field-old-revision`のケースが「実機」です。古い版の回路に、約200クロックの正しい通信を流します。その中に、2つ続くフラグと4バイトのフレームが1回だけあります。トレースバッファは`post=3`・外部のトリガーで捕捉し、止まった後に読み出します。`d16`の読出しの内容は、保存したダンプと一致します（セルフテストが照合します）。
+The `field-old-revision` simulation stands in for the field hardware in this example. A valid communication of approximately 200 clocks is fed into the older version of the circuit. Among them, there is one instance of two consecutive flags and a 4-byte frame. The trace buffer is captured by `post=3` and an external trigger, and read out after stopping. The content read from `d16` matches the saved dump (the self-test performs cross-checking).
 
-ダンプは1行に1サンプルで、番号、`valid`、`data`、トリガーの印です。
+The dump contains one sample per line: a number, `valid`, `data`, and a trigger mark.
 
 ```text
 05 1 7e 0
@@ -49,68 +51,68 @@
 0c 1 7e 1
 ```
 
-`replay.py`は、ダンプを次の規則で入力の列に直します。
+`replay.py` converts the dump into an input sequence according to the following rules.
 
-- **既知の状態から始める。** 窓の先頭の時点で、回路の中の状態（フレームの長さ）は分かりません。データの後のフラグの直後は、どの版でも長さが0なので、窓の中で最初のその点から再生を始めます。再生の前にリセットをかけます。
-- **トリガーより前に既知の状態が要る。** トリガーのサンプルに見えるエラーは、それより前のバイトから生まれるので、既知の状態はトリガーより前になければなりません。満たさない窓は、短すぎるとして拒否します。
-- **形の崩れたダンプは拒否する。** 番号の順、値の範囲、トリガーの印がちょうど1つであること、深さを超えないことを確かめます。
+- At the beginning of the **Start from a known state.** window, the state within the circuit (frame length) is unknown. Immediately after the flag following the data, the length is 0 in all versions, so playback starts from that first point within the window. Reset before replay.
+- **A known state is required before the trigger.** The error visible in the trigger sample originates in an earlier byte, so the known state must precede the trigger. Windows that are too short are rejected.
+- **Corrupted dumps are rejected.** Check the record order, value ranges, presence of exactly one trigger marker, and that the dump fits the buffer depth.
 
-`d8`の窓では、トリガーの前に4サンプルしか残らず、その中にフラグがありません。`replay.py`はこの窓を拒否します（セルフテスト）。トリガーの前に何サンプル残すか（`DEPTH-1-post`）は、再生できるかどうかを決める設計の判断です。
+In the `d8` window, only four samples remain before the trigger, and none of them contain a flag. `replay.py` rejects this window (self-test). The number of samples to retain before the trigger (`DEPTH-1-post`) is a design decision that determines whether it can be replayed.
 
-再生の列は`replay-field-issue-0001`のケースになります。期待値は仕様どおりの回路のモデルなので、直した版は合格し、古い版（`detect-mutation1-by-replay`）は、トリガーと同じ位置で`TR_DUT`になります。
+The replay sequence corresponds to the `replay-field-issue-0001` case. The expected results come from a model of the specified behavior. The fixed version passes, while replay of the older version (`detect-mutation1-by-replay`) reports `TR_DUT` at the trigger position.
 
-## 独立した期待値
+## Independent expected results
 
-`model.py`は、仕様を書き直したモデルです。
+`model.py` is the model with the specification rewritten.
 
-- トレースバッファは、`arm`の後の全サンプルのリストを持ち、止まったときに最後の`min(書いた数, DEPTH)`個を窓にします。リングもポインターも持ちません。セルフテストは、ポインターで書いた3つ目の実装と、ランダムな400通りで窓を照合します。
-- 監視する回路は、フラグからのバイト数を数えるだけのモデルです。古い版も同じモデルの切替えで持ちます。
+- The trace buffer holds a list of all samples after `arm` and uses the last `min(writes, DEPTH)` samples as the window when stopped. It has neither a ring buffer nor pointers. Across 400 random cases, the self-test compares the windows with a third implementation that uses pointers.
+- The monitored circuit is a model that simply counts the number of bytes from the flag. Older versions also use the same model switching.
 
-テストベンチは各行の入力を与え、エッジの前の出力をビット一致で比べます。
+The testbench provides inputs for each line and compares the output before the edge with bit-exact matching.
 
-| 比べるもの | 失敗のラベル |
+| Items to compare | Failure label |
 | --- | --- |
-| 出力が未知でないこと | `TR_X` |
-| 監視する回路の`error` | `TR_DUT` |
-| `busy`・`done` | `TR_STATUS` |
+| The output must not be unknown. | `TR_X` |
+| The circuit to monitor `error` | `TR_DUT` |
+| `busy` and `done` | `TR_STATUS` |
 | `kept` | `TR_COUNT` |
-| `rd_valid`・`rd_last`・読み出した値 | `TR_READ` |
+| `rd_valid`, `rd_last`, and the read value | `TR_READ` |
 | `rd_trig` | `TR_MARK` |
 
-## 刺激
+## Stimulus
 
-- **`capture`**：全目標に届く固定の場面です。何も捕捉していないときの読出し、リングが一周した後の一致のトリガー（`post`の中に同じ値をもう1つ置き、掛け直さないことを確かめる）、最後の後の読出し、マスクつきの早いトリガーと`post=0`、`post=DEPTH-1`、捕捉のやり直し、捕捉中のリセット、監視する回路のエラーを使う外部のトリガー、完了の後の`arm`を通します。
-- **`field-fixed-revision`**：「実機」と同じ通信を、直した版で流します。エラーが出ないのでトリガーは掛からず、捕捉は続き、読出しは無視されます。
-- **`replay-field-issue-0001`**：保存したダンプから作った再生の列です。
-- **`random-seed*`**：seedから、一致のトリガーの捕捉、外部のトリガーの捕捉、リセット、通信だけの区間、`arm`と同時の入力を混ぜます。smokeは6操作、nightlyは20操作×3 seedです。
+- **`capture`**: A fixed scenario that reaches all targets. The cases exercise reading before any capture, a matching trigger after the ring wraps (repeat the value during `post` to check it does not retrigger), reading past the last entry, an early masked trigger with `post=0`, `post=DEPTH-1`, rearming capture, reset during capture, an external trigger from the monitored circuit's error signal, and `arm` after completion.
+- **`field-fixed-revision`**: Stream the same communication as the "actual device" through the fixed version. No error occurs, so the trigger does not fire, capture continues, and reads are ignored.
+- **`replay-field-issue-0001`**: A sequence of replays created from a saved dump.
+- **`random-seed*`**: Using the seed, mix captures triggered by a value match or an external signal with resets, communication-only intervals, and input concurrent with `arm`. Smoke has 6 operations; nightly has 20 operations × 3 seeds.
 
-## 要求と目標
+## Requirements and goals
 
-5要求・18目標です（`requirements.json`）。
+5 requirements and 18 targets (`requirements.json`).
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| `TR-CAPTURE` | リングが一周、早いトリガー、`post=0`、`post=DEPTH-1` |
-| `TR-TRIGGER` | 一致、マスクつきの一致、外部の信号 |
-| `TR-READ` | トリガーの印、最後の印、最後の後の要求、止まる前の要求 |
-| `TR-CONTROL` | アイドルからの`arm`、完了の後の`arm`、捕捉のやり直し、捕捉中のリセット |
-| `TR-FIELD` | 2つ続くフラグ、ちょうど4バイトのフレーム、長すぎるフレームのエラー |
+| `TR-CAPTURE` | One ring traversal, early trigger, `post=0`, `post=DEPTH-1` |
+| `TR-TRIGGER` | Match, match with mask, external signal |
+| `TR-READ` | Trigger mark, last mark, request after the last, request before stopping |
+| `TR-CONTROL` | `arm` from idle, `arm` after completion, restarting capture, and reset during capture |
+| `TR-FIELD` | Two consecutive flags, exactly 4-byte frames, error for frames that are too long |
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 変異 | 内容 | 検出するケース | 予定のラベル |
+| Mutation | Description | Cases to detect | scheduled label |
 | --- | --- | --- | --- |
-| 1 | 監視する回路の古い版（実機の不具合） | `detect-mutation1-by-replay` | `TR_DUT` |
-| 2 | `post`より1つ多く書く | `detect-mutation2` | `TR_STATUS` |
-| 3 | 窓の先頭を、書いた数に関係なく「1周前」とする | `detect-mutation3` | `TR_READ` |
-| 4 | `kept`が`DEPTH`で止まらない | `detect-mutation4` | `TR_COUNT` |
-| 5 | `post`の間の一致でトリガーを掛け直す | `detect-mutation5` | `TR_STATUS` |
-| 6 | マスクを無視して全ビットで比べる | `detect-mutation6` | `TR_STATUS` |
-| 7 | トリガーの印を1つ後ろのサンプルに付ける | `detect-mutation7` | `TR_MARK` |
+| 1 | Old version of the monitored circuit (hardware bug) | `detect-mutation1-by-replay` | `TR_DUT` |
+| 2 | Write one more than `post` | `detect-mutation2` | `TR_STATUS` |
+| 3 | Set the window head to 'one lap ago' regardless of the number written | `detect-mutation3` | `TR_READ` |
+| 4 | `kept` does not stop at `DEPTH` | `detect-mutation4` | `TR_COUNT` |
+| 5 | Retrigger on a match during `post` | `detect-mutation5` | `TR_STATUS` |
+| 6 | Compare all bits, ignoring the mask | `detect-mutation6` | `TR_STATUS` |
+| 7 | Place the trigger marker one sample too late | `detect-mutation7` | `TR_MARK` |
 
-変異2〜7は`capture`で、変異1は再生の列で、両構成とも予定のラベルで検出します。`field-old-revision`は、古い版を入れて、トレースバッファの捕捉と読出しが期待どおりであることを確かめる診断です。
+Mutations 2–7 are `capture`, mutation 1 is in the replay sequence, and both configurations detect them with the expected labels. `field-old-revision` is a diagnostic that installs the old revision and checks that trace capture and readout still work as expected.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-trace-buffer/run.py --out artifacts/local-trace-buffer-smoke
@@ -119,35 +121,35 @@ python3 examples/local-trace-buffer/replay.py examples/local-trace-buffer/field/
 python3 -m unittest discover -s examples/local-trace-buffer/tests
 ```
 
-必要なツールはIcarus Verilogだけです。`replay.py`は、再生の列を1行に1クロック（`valid data`）で出し、拒否したときは理由を出して終了コード1で終わります。`--demo-bug 1`〜`7`は通常のケースにも変異を入れ、終了コード1になることを確かめます。
+The only required tool is Icarus Verilog. `replay.py` emits one clock cycle per line (`valid data`). On rejection it prints the reason and exits with status 1. `--demo-bug 1` to `7` introduce mutations into normal cases and verify that the exit code becomes 1.
 
-出力は[共通ランナー](../local-common/README.md)の形式です。JUnitは、2構成でsmoke 26件／nightly 30件です（構成ごとに、固定3＋ランダム1／3＋診断1＋変異の検出7＋目標の判定1）。
+The output is in the format of [Shared runner](../local-common/README.md). JUnit reports 26 smoke cases and 30 nightly cases across two configurations. Each configuration contributes three directed cases, one random case for smoke or three for nightly, one diagnostic, seven mutation detections, and one coverage-goal check.
 
-セルフテストは11件です。ポインターで書いた3つ目の実装との窓の照合、監視する回路の2つの版、正しい通信で両方の版がエラーを出さないこと、保存したダンプが古い版の読出しと一致すること、再生で古い版のエラーが同じ位置に出て直した版では出ないこと、短すぎる窓の拒否、形の崩れたダンプ6種類の拒否、コマンドの出力と拒否、件数、全構成の実行と証跡と`--demo-bug`、seedの再現を確かめます。Icarusが見つからなければ、skipせずに失敗します。
+There are 11 self-tests. The checks compare capture windows with a third, pointer-based implementation and exercise both versions of the monitored circuit. Both must accept valid traffic without reporting an error. A saved dump must match the old version's readout, and replay must reproduce its error at the same position while the fixed version stays error-free. Other checks cover rejection of an undersized window and six malformed dumps, command output and rejection behavior, counts, all configurations and their evidence, `--demo-bug`, and seed reproducibility. If Icarus is not found, fail without skipping.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- サンプルは監視する回路の入力の9ビットだけで、時刻の印はありません。毎クロック記録するので、窓の中の時間の並びはそのまま再生できます。クロックを止めて記録する方式や、圧縮した記録は扱いません。
-- 読出しは、テストベンチから`rd_req`で行う形です。JTAGやUARTなど、実機で外へ取り出す経路は持ちません。
-- 再生は、回路の状態が分かる点から始められる場合に限ります。この例の回路は状態が小さく、既知の状態を作る点（データの後のフラグ）がはっきりしています。状態の大きい回路では、スキャンの読出しなどで状態そのものを取り出す必要があります。
-- 記録が実機の入力そのものだという前提です。実機では、クロックの乗換えや取込みの時刻で、記録と実際の入力がずれることがあります。
-- 窓の`DEPTH`と`post`は2組だけで確かめています。
+- The sample has only 9 bits of input to the monitored circuit, with no timestamps. Since recording occurs every clock cycle, the time sequence within the window can be played back as-is. It does not handle methods that stop the clock to record or compressed recordings.
+- Reading is performed via `rd_req` from the testbench. It does not have paths to extract data externally on actual hardware, such as JTAG or UART.
+- Trace replay is possible only if it can start at a point where the circuit state is known. The circuit in this example has a small state, and the point of establishing a known state (the flag after the data) is clear. In circuits with large state, it is necessary to extract the state itself, for example by reading out scan chains.
+- This assumes that the recorded data is the actual input to the hardware. On the actual hardware, the recorded data and the actual inputs may shift relative to each other at clock switching or capture times.
+- We have verified only two sets of `DEPTH` and `post` windows.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、Python 3.13とIcarus Verilog 14.0開発版で、smoke（seed 17・3・100）とnightly（`--timeout 60`）が合格し、全目標18／18に両構成で届きました。セルフテスト11件も合格しました。RTLはVerilator 5.052の`--lint-only --Wall`で、トレースバッファの変異0・2〜7と`DEPTH=8`、監視する回路の変異0・1で警告0件でした。
+On 2026-11-21, smoke (seeds 17, 3, and 100) and nightly (`--timeout 60`) passed with Python 3.13 and an Icarus Verilog 14.0 development build. Both configurations reached all 18 goals. All 11 self-tests also passed. Verilator 5.052 reported zero warnings with `--lint-only --Wall` for trace-buffer mutations 0 and 2–7 at `DEPTH=8` and for monitored-circuit mutations 0 and 1.
 
-計画の外の誤りを、作業用の写しのRTLへ10個入れてsmokeにかけ、8個が不合格になりました。
+We added ten unplanned faults to a working copy of the RTL and ran smoke. Eight caused the test to fail.
 
-| 誤り | 最初に落ちた検査 |
+| Fault | First failing check |
 | --- | --- |
-| 最後の印を1つ前に付ける | `TR_READ` |
-| `arm`で`kept`を消さない | `TR_COUNT` |
-| トリガーの位置を1つ後ろで覚える | `TR_MARK` |
-| `post`の間のサンプルを書かない | `TR_READ` |
-| 1つ先のサンプルを読み出す | `TR_READ` |
-| `post=0`のとき、読み出す数を1つ少なくする | `TR_READ` |
-| 一致の比較で`valid`のビットを見ない | `TR_STATUS` |
-| 監視する回路の数え方が7で止まらず一周する | `TR_DUT` |
-| `done`でないときの読出しの要求も受け付ける | 合格のまま。`done`の前は、読み出す数がいつも0なので、動作に差が出ない |
-| 監視する回路が、フラグでもエラーを出しうる | 合格のまま。直した版では、フラグはいつもエラーの判定を通らない分岐に入るので、動作に差が出ない |
+| Place the last mark one position earlier | `TR_READ` |
+| Do not erase `kept` with `arm` | `TR_COUNT` |
+| Remember the trigger position one position later | `TR_MARK` |
+| Do not write samples between `post` | `TR_READ` |
+| Read the sample one position ahead | `TR_READ` |
+| When `post=0`, reduce the number of reads by one | `TR_READ` |
+| Do not look at the `valid` bit in the match comparison | `TR_STATUS` |
+| The counter for the monitored circuit does not stop at 7 but wraps around | `TR_DUT` |
+| Also accepts read requests when `done` is not set | Remains passing. Before `done`, the number of reads is always 0, so there is no difference in behavior |
+| The monitored circuit can also output an error via a flag | Remains passing. In the fixed version, the flag always enters a branch that does not pass the error determination, so there is no difference in behavior |

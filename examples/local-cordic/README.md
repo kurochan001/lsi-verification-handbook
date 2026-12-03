@@ -1,172 +1,174 @@
-# CORDICを、ビット一致と、根拠のある許容誤差の2段で確かめる
+# Checking CORDIC with a bit-exact reference and a derived error bound
 
-CORDICは、シフトと加減算だけで回転・三角関数・大きさと角度を求める反復法です。結果は数学的な値の近似なので、「正しい」の意味が2つあります。
+[日本語](README.ja.md)
 
-1. 回路は、決めたとおりの整数演算をしているか（**ビット一致**）。
-2. その整数演算の結果は、数学的な値にどこまで近いか（**許容誤差**）。
+CORDIC is an iterative method that computes rotation, trigonometric functions, magnitude, and angle using only shifts and additions/subtractions. Because the results are approximations of mathematical values, there are two meanings of "correct."
 
-この教材は、1クロックに1演算を受け付けるパイプラインのCORDIC（回転とベクタリング）を、この2段で確かめます。回路を数学的な値と許容誤差だけで比べると、丸めの1ビットの誤りや、反復を1回省いた誤りが許容の中に隠れます。逆にビット一致だけでは、整数演算そのものが目的の精度に届いているかが分かりません。判定の使い分けは[演算データパスの検証手順](../../docs/method/arithmetic-datapath-verification.md)にあります。
+1. Whether the circuit performs integer arithmetic as specified (**Bit-exact match**).
+2. How close the result of that integer arithmetic is to the mathematical value (**Tolerance**).
+
+This tutorial verifies a pipelined CORDIC (rotation and vectoring) that accepts one operation per clock cycle using these two stages. Comparing the circuit only against mathematical values and tolerance hides errors such as a one-bit rounding error or an error from skipping one iteration. Conversely, bit-exact matching alone does not reveal whether the integer arithmetic itself achieves the target precision. The distinction in judgment lies in [Arithmetic datapath verification guide](../../docs/method/arithmetic-datapath-verification.md).
 
 ```mermaid
 flowchart LR
-  accTitle: CORDICの2段の判定
-  accDescr: RTLの出力を、同じ整数演算を行うPythonのモデルとビット一致で比べる。同じ出力を、数学的な値を丸めた基準と、導出した上限の範囲で比べる。上限は反復の回数とビット幅から計算し、測定した最大の誤差とは別に持つ。
-  R["RTL<br/>cordic.sv"] -->|"ビット一致<br/>CORDIC_DATA"| I["整数モデル<br/>model.cordic"]
-  R -->|"上限以内<br/>CORDIC_TOLERANCE"| F["数学的な値<br/>model.reference"]
-  B["導出した上限<br/>model.tolerance"] --> F
+  accTitle: Two-stage verification of CORDIC
+  accDescr: Compare the RTL output with a Python model performing the same integer arithmetic using bit-exact matching. Compare the same output against a reference obtained by rounding the mathematical value, within a derived upper-bound range. Calculate the upper bound from the number of iterations and bit width, and keep it separate from the measured maximum error.
+  R["RTL<br/>cordic.sv"] -->|&quot,Bit-exact match <br/>CORDIC_DATA&quot,| I["Integer model <br/>model.cordic"]
+  R -->|&quot,Within upper bound <br/>CORDIC_TOLERANCE&quot,| F["Mathematical value <br/>model.reference"]
+  B["Derived upper bound<br/>model.tolerance"] --> F
 ```
 
-## 仕様
+## Specification
 
-[`rtl/cordic.sv`](rtl/cordic.sv)は、`in_valid`が1のクロックの入力を受け付け、`ITER + 2`クロック後に`out_valid`を1クロックだけ1にして結果を出します。待たせる信号（ready）はなく、毎クロック受け付けられます。リセットは、パイプラインの途中にある演算を捨てます。
+[`rtl/cordic.sv`](rtl/cordic.sv) accepts the input on any clock when `in_valid` is 1. After `ITER + 2` clocks, it outputs the result and asserts `out_valid` for one clock. There is no ready signal to stall; it accepts inputs every clock. Reset discards computations in the middle of the pipeline.
 
-| 信号 | 幅 | 意味 |
+| Signal | Width | Meaning |
 | --- | --- | --- |
-| `mode` | 1 | 0：回転、1：ベクタリング |
-| `x_in`、`y_in` | 符号つき`WIDTH` | 入力のベクトル |
-| `z_in` | 16 | 回転の角度。1周を65,536とする（`16'h4000`が90度）。ベクタリングでは無視する |
-| `x_out`、`y_out` | 符号つき`WIDTH + 1` | 回転：回した後のベクトル。ベクタリング：`x_out`が大きさ、`y_out`は反復が残した成分（0に近い） |
-| `z_out` | 16 | 回転：反復が回しきれなかった角度（0に近い）。ベクタリング：x軸からの角度 |
+| `mode` | 1 | 0: rotation, 1: vectoring |
+| `x_in`, `y_in` | Signed `WIDTH` | Input vector |
+| `z_in` | 16 | Rotation angle. One revolution is 65,536 (`16'h4000` is 90 degrees). Ignored in vectoring. |
+| `x_out`, `y_out` | Signed `WIDTH + 1` | Rotation: the vector after rotation. Vectoring: `x_out` is the magnitude, `y_out` is the residual component left by iterations (close to 0). |
+| `z_out` | 16 | Rotation: the angle that iterations could not complete (close to 0). Vectoring: the angle from the x-axis. |
 
-- **回転**：`(x_out, y_out)`は、`(x_in, y_in)`を`z_in`だけ反時計回りに回したものです。
-- **ベクタリング**：`x_out`は`sqrt(x_in² + y_in²)`、`z_out`は`atan2(y_in, x_in)`です。大きさが0のベクトルの角度は規定しません。
-- **出力の幅**：回したベクトルの成分は、入力の成分の最大値の√2倍まで伸びます。出力を1ビット広くしているので、飽和はありません。
+- **Rotation**: `(x_out, y_out)` is `(x_in, y_in)` rotated counterclockwise by `z_in`.
+- **Vectoring**: `x_out` is `sqrt(x_in² + y_in²)` and `z_out` is `atan2(y_in, x_in)`. The angle of a vector with magnitude 0 is unspecified.
+- **Output width**: A component of the rotated vector can reach √2 times the maximum input component magnitude. The output is widened by 1 bit, so there is no saturation.
 
-### 回路の構成
+### Circuit configuration
 
-| 段 | 内容 |
+| Stage | Description |
 | --- | --- |
-| 段0（折返し） | 反復が収束するのは、おおよそ±99.9度までです。回転では、角度が[−90度, 90度)の外なら、ベクトルを先に180度回し（xとyの符号を反転）、角度から180度を引きます。ベクタリングでは、`x_in`が負ならベクトルを180度回し、角度の初期値を180度にします |
-| 段1〜`ITER`（反復） | 反復iは、ベクトルを`atan(2^-i)`だけ、角度（回転）または`y`（ベクタリング）を0へ近づける向きに回します。`x`・`y`・角度には、下位に`GUARD`ビットの余裕を持たせます。シフトは算術シフトで、切捨てです |
-| 最終段（ゲイン補正） | 反復はベクトルを約1.6468倍に伸ばすので、`K = round(2^17 / ゲイン)`を掛け、四捨五入（中間は正の方向）して余裕のビットを落とします。角度も16ビットへ四捨五入します |
+| Stage 0 (folding) | Convergence of iteration occurs up to approximately ±99.9 degrees. In rotation, if the angle is outside [−90 degrees, 90 degrees), rotate the vector by 180 degrees first (invert the signs of x and y) and subtract 180 degrees from the angle. In vectoring, if `x_in` is negative, rotate the vector by 180 degrees and set the initial angle value to 180 degrees. |
+| Stage 1 to `ITER` (iteration) | Iteration i rotates the vector by `atan(2^-i)` in a direction that approaches the angle (rotation) or `y` (vectoring) toward zero. Ensure `x`, `y`, and the angle have `GUARD` bits of guard room at the lower end. Shifts are arithmetic shifts with truncation. |
+| Final stage (gain correction) | The iteration expands the vector by approximately 1.6468 times, so multiply by `K = round(2^17 / gain)`, round (towards positive infinity for midpoints), and discard excess bits. Angles are also rounded to 16 bits. |
 
-角度の表（`atan(2^-i)`を1周に対する比で表し、2³²倍して丸めた値）と`K`は、RTLに定数で書いてあります。セルフテストが、RTLの定数を、Pythonが`math.atan`と`math.sqrt`から計算した値と照合します。
+The angle table (`atan(2^-i)` expressed as a ratio to one full cycle, multiplied by 2³² and rounded) and `K` are written as constants in the RTL. The self-test cross-checks the RTL constants against values calculated by Python from `math.atan` and `math.sqrt`.
 
-## 期待値は3つに分ける
+## Expected values are divided into three parts.
 
-[`model.py`](model.py)は、役割の違う3つを別々に持ちます。
+[`model.py`](model.py) keeps three separate components with distinct roles.
 
-| 関数 | 何か | 何と比べるか |
+| Function | Something | What to compare against |
 | --- | --- | --- |
-| `cordic` | RTLと同じ手順の整数演算（折返し、切捨てのシフト、表の値、ゲイン補正の丸め） | RTLの出力とビット一致 |
-| `reference` | `math.sin`・`math.cos`・`math.hypot`・`math.atan2`で求めた数学的な値を、整数へ丸めたもの | RTLの出力と、上限の範囲で一致 |
-| `tolerance` | 反復の回数とビット幅から導いた、`cordic`と`reference`の差の上限 | 測定値ではなく、下の式から計算する |
+| `cordic` | Integer arithmetic follows the RTL's steps: wraparound, truncating shifts, lookup-table values, and rounding for gain compensation. | Bitwise match with the RTL output |
+| `reference` | Mathematical values computed using `math.sin`, `math.cos`, `math.hypot`, and `math.atan2`, rounded to integers | Match with the RTL output within the upper bound range |
+| `tolerance` | Upper bound of the difference between `cordic` and `reference`, derived from the number of iterations and bit width | Computed from the formula below, not measured |
 
-`cordic`は、RTLと同じ人が同じ手順で書いているので、手順そのものの誤り（表の値、折返しの向き）は共有しえます。それを見つけるのが`reference`との比較です。一方、`reference`との比較だけでは、許容の中に収まる誤りを見逃します。下の「意図的な誤実装」に、両方の例があります。
+`cordic` and the RTL were written by the same author following the same procedure, so they can share errors in the table or the direction of angle folding. Comparing with `reference` is how to find them. On the other hand, comparison with `reference` alone causes errors within the tolerance to be missed. Both examples are in the "intentional incorrect implementation" below.
 
-## 許容誤差の上限とその根拠
+## Upper limit of tolerance and its basis
 
-記号は次のとおりです。nは反復の回数（`ITER`）、Gは余裕のビット数（`GUARD`）、Rは入力のベクトルの長さ、Aはゲイン（n = 16で1.6467602…）です。角度の内部の単位は、1周の`2^-(16+G)`です。
+The symbols are as follows. n is the number of iterations (`ITER`), G is the number of guard bits (`GUARD`), R is the length of the input vector, and A is the gain (1.6467602… at n = 16). The internal unit of angle is `2^-(16+G)` of a full revolution.
 
-### 回転
+### Rotation
 
-出力の各成分の誤差は、次の4項の和を超えません。
+The error of each output component does not exceed the sum of the following four terms.
 
-| 項 | 式 | 理由 |
+| Terms | Expression | Reason |
 | --- | --- | --- |
-| 角度の残差 | `R × (z_left + n/2) × 2π / 2^(16+G)` | 反復が残す角度`z_left`と、表の各値が`atan(2^-i)`から最大0.5単位ずれることの積み重ね（n回で`n/2`単位） |
-| シフトの切捨て | `E_shift / (2^G × A)` | 反復j（j ≥ 1）は、各成分から1単位未満を捨てます（ベクトルの長さで√2未満）。後の反復がそれを`√(1 + 4^-k)`倍ずつ伸ばすので、`E_shift = √2 × Σ_{j=1}^{n-1} Π_{k=j+1}^{n-1} √(1 + 4^-k)` |
-| `K`の量子化 | `(A × R + E_shift / 2^G) × 2^-18` | `K / 2^17`は`1 / A`から最大`2^-18`ずれます |
-| 丸め | `0.5 + 0.5` | 出力の四捨五入と、基準を整数へ丸めること |
+| Angle residual | `R × (z_left + n/2) × 2π / 2^(16+G)` | Accumulation of the angle left by the iteration `z_left` and the table values deviating by up to 0.5 units from `atan(2^-i)` (n iterations result in `n/2` units) |
+| Shift truncation | `E_shift / (2^G × A)` | Iteration j (j ≥ 1) discards less than 1 unit from each component (less than √2 in vector length). Subsequent iterations expand it by a factor of `√(1 + 4^-k)` each, resulting in `E_shift = √2 × Σ_{j=1}^{n-1} Π_{k=j+1}^{n-1} √(1 + 4^-k)` |
+| Quantization of `K` | `(A × R + E_shift / 2^G) × 2^-18` | `K / 2^17` deviates from `1 / A` by at most `2^-18` |
+| Rounding | `0.5 + 0.5` | Rounding of the output and rounding the reference to an integer |
 
-`z_left`は、表の整数の値から漸化式で求めます。折返しの後の角度は90度以内です。反復iは角度を表の値`step(i)`だけ0へ近づけるので、反復の後の絶対値は`max(上限 − step(i), step(i))`を超えません。この上限は反復ごとに求まり、テストベンチが、RTLの各段が持つ角度をこの上限と比べます（`CORDIC_RESIDUAL`）。
+`z_left` is derived from the table's integer values using a recurrence relation. The angle after folding is within 90 degrees. Iteration i brings the angle closer to 0 by the table value `step(i)`, so the absolute value after iteration does not exceed `max(limit − step(i), step(i))`. This upper bound is calculated per iteration, and the testbench compares the angle of each stage of the RTL against this upper bound (`CORDIC_RESIDUAL`).
 
-| 構成 | n | G | 角度の残差 | シフト | `K` | 丸め | 合計 | 上限（切上げ） | 全角度で測った最大 |
+| Configuration | n | G | Angle residual | Shifts | `K` | Rounding | Total | Upper bound (ceiling) | Maximum measured over all angles |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `w16-i16-g4`（R = 32767） | 16 | 4 | 2.75 | 0.81 | 0.21 | 1.00 | 4.76 | 5 | 2 |
-| `w12-i12-g2`（R = 2047） | 12 | 2 | 1.32 | 2.37 | 0.01 | 1.00 | 4.71 | 5 | 2 |
+| `w16-i16-g4` (R = 32767) | 16 | 4 | 2.75 | 0.81 | 0.21 | 1.00 | 4.76 | 5 | 2 |
+| `w12-i12-g2` (R = 2047) | 12 | 2 | 1.32 | 2.37 | 0.01 | 1.00 | 4.71 | 5 | 2 |
 
-「全角度で測った最大」は、長さRのベクトル`(R, 0)`を、16ビットの角度の全65,536通りで回したときの、整数モデルと数学的な値の差の最大です。上限は測定値の2.5倍で、この種の上限としては普通の緩さです。どの項も最悪の向きにそろうと仮定しているためです。入力の成分が両方とも最大のとき（R = 46340）は、同じ式で上限が6になります。上限は入力ごとに計算し、ベクトルの長さに比例する項を、その入力の長さで評価します。
+The "maximum measured over all angles" is the maximum difference between the integer model and the mathematical value when the vector `(R, 0)` of length R is rotated through all 65,536 possible 16-bit angles. The upper limit is 2.5 times the measured value, which is a typical looseness for this type of upper limit. The bound assumes that every error term points in the same worst-case direction. When both input components are at their maximum (R = 46340), the same formula yields an upper limit of 6. The upper limit is calculated per input, evaluating the term proportional to the vector length using that input's length.
 
-回転で`z_out`に残る角度の上限は、`ceil((z_left + 2^(G-1)) / 2^G)`です（`w16-i16-g4`で1、`w12-i12-g2`で6）。
+The upper limit on the angle remaining after rotation for `z_out` is `ceil((z_left + 2^(G-1)) / 2^G)` (1 for `w16-i16-g4`, 6 for `w12-i12-g2`).
 
-### ベクタリング
+### Vectoring
 
-ベクタリングは、`y`の符号を見て回す向きを決めます。シフトの切捨てで`y`の符号を見誤ることがあり、それは真の`y`が切捨ての誤差`E_shift / 2^G`より小さいときだけです。このとき、ベクトルの向きの残り`ψ`は、`asin(E_shift / (2^G × R))`以内です。これを収束の条件（`atan(2^-i)`は、それより後の反復の角度の和と最後の角度の和を超えない）と合わせると、最後に残る向きは次の値を超えません。
+In vectoring mode, the sign of `y` determines the direction of rotation. Truncating shifts can yield the wrong sign for `y` only when the magnitude of the true `y` is less than the truncation error `E_shift / 2^G`. At this time, the remaining vector direction `ψ` is within `asin(E_shift / (2^G × R))`. Combining this with the convergence condition (`atan(2^-i)` does not exceed the sum of angles of subsequent iterations and the final angle), the remaining direction at the end does not exceed the following value.
 
 `ψ_max = atan(2^-(n-1)) + asin(E_shift / (2^G × R))`
 
-| 出力 | 上限 |
+| Output | Upper limit |
 | --- | --- |
-| 大きさ `x_out` | `R × (1 − cos ψ_max)` ＋ シフト ＋ `K` ＋ 丸め |
-| 残り `y_out` | `R × sin ψ_max` ＋ シフト ＋ `K` ＋ 丸め |
-| 角度 `z_out` | `(ψ_max の内部単位 + n/2) / 2^G + 1`（16ビットへの丸めと、基準の丸め） |
+| Magnitude `x_out` | `R × (1 − cos ψ_max)` + shift + `K` + rounding |
+| Remainder `y_out` | `R × sin ψ_max` + shift + `K` + rounding |
+| Angle `z_out` | `(ψ_max in internal units + n/2) / 2^G + 1` (rounding to 16 bits and rounding in the reference) |
 
-角度の上限は、ベクトルが短いほど大きくなります。`E_shift / 2^G`以下の長さのベクトル（`w16-i16-g4`で長さ1.33以下、`w12-i12-g2`で3.91以下）は、切捨ての誤差に埋もれて向きが決まらないので、角度の上限を半周（検査なし）とします。大きさが0のベクトルもここに入ります。
+The angular error bound grows as the vector gets shorter. For vectors of length `E_shift / 2^G` or less (up to 1.33 for `w16-i16-g4` and 3.91 for `w12-i12-g2`), truncation error obscures the direction. The angular error bound is therefore half a revolution, which imposes no angular check. Vectors with a magnitude of 0 are also included here.
 
-| 構成 | R | 大きさ | 残り | 角度 | 円周上の掃引で測った最大（大きさ／残り／角度） |
+| Configuration | R | Magnitude | Remaining work | Angle | Maximum (magnitude / remainder / angle) measured by sweeping on the circumference |
 | --- | --- | --- | --- | --- | --- |
-| `w16-i16-g4` | 32767 | 3 | 5 | 3 | 1／1／1 |
-| `w12-i12-g2` | 2047 | 4 | 9 | 28 | 1／1／8 |
+| `w16-i16-g4` | 32767 | 3 | 5 | 3 | 1 / 1 / 1 |
+| `w12-i12-g2` | 2047 | 4 | 9 | 28 | 1 / 1 / 8 |
 
-### 上限が緩すぎないことの確認
+### Confirmation that the upper limit is not too loose
 
-導出した上限は安全側なので、それだけでは「テストベンチの許容誤差の検査が実際に効いている」ことを示せません。そこで、次の2つを分けて確かめます。
+The derived upper bound is on the safe side, so by itself it does not demonstrate that the testbench's tolerance check is actually effective. Therefore, the following two points are verified separately.
 
-- **上限は破られない**：セルフテストが、回転の全65,536角度と、両モードのランダムな入力で、整数モデルの誤差が上限以内であることを確かめます。測った最大の3倍が上限以上であること（上限が桁違いに緩くないこと）も確かめます。
-- **検査は1単位で効く**：ケース`limit-observed`は、許容誤差を「4,096角度の組で測った最大の誤差」（両構成とも2）まで狭めて実行し、合格します。ケース`limit-one-less`は、それをさらに1だけ狭めて実行し、`CORDIC_TOLERANCE`で不合格になることを要求します。対象は正しい回路です。
+- **The upper bound is not violated**: The self-test verifies that the integer model's error is within the upper bound for all 65,536 rotation angles and random inputs in both modes. Also check that three times the measured maximum is at least the bound, to ensure the bound is not orders of magnitude too loose.
+- **The check is effective at 1 unit**: Case `limit-observed` executes with the tolerance narrowed to the maximum error measured over 4,096 angle pairs (2 for both configurations) and passes. Case `limit-one-less` requires executing with it narrowed by 1 further, resulting in failure in `CORDIC_TOLERANCE`. The target is a correct circuit.
 
-つまり、合否に使う上限は式から導いた値で、測った最大はそれより小さく、テストベンチの比較はその1単位を区別できます。測った最大を上限として採用しているわけではありません。
+That is, the upper limit used for pass/fail is the value derived from the equation, the measured maximum is smaller than that, and the testbench comparison can distinguish by one unit. The measured maximum is not adopted as the upper limit.
 
-## 検証すること
+## What to verify
 
-テストベンチ[`tb/cordic_tb.sv`](tb/cordic_tb.sv)は、ベクトルファイルの1行を1クロックとして読み、出力が有効な行で次の順に検査します。
+[`tb/cordic_tb.sv`](tb/cordic_tb.sv) reads one line of the vector file as one clock cycle and checks the following in order for lines where the output is valid.
 
-| ラベル | 検査 |
+| Label | Checks |
 | --- | --- |
-| `CORDIC_VALID` | `out_valid`が、予定したクロックだけ1である（早い・遅い・余分・欠落） |
-| `CORDIC_UNKNOWN` | 有効な出力にXやZがない |
-| `CORDIC_TOLERANCE` | `x_out`・`y_out`・`z_out`が、数学的な値から上限以内にある（角度は円周上の距離） |
-| `CORDIC_DATA` | 3つの出力が、整数モデルとビットごとに一致する |
-| `CORDIC_RESIDUAL` | 回転の演算が通る各段の角度が、その段の上限以内にある（RTLの内部を参照） |
+| `CORDIC_VALID` | `out_valid` is high only on the expected clock cycles. Check for early, late, extra, or missing assertions. |
+| `CORDIC_UNKNOWN` | No X or Z in valid outputs. |
+| `CORDIC_TOLERANCE` | `x_out`, `y_out`, and `z_out` are within the upper limit from the mathematical value (angle is the distance on the circumference). |
+| `CORDIC_DATA` | The three outputs match the integer model bit by bit. |
+| `CORDIC_RESIDUAL` | The angles at each stage through which the rotation operation passes are within the upper limit of that stage (refer to the RTL internals). |
 
-待ち合わせのないテストベンチなので、テストベンチ自身のタイムアウトはありません。時間切れは、ランナーのコマンドの上限で判定します。
+The testbench has no blocking wait for a handshake, so it has no internal timeout. Timeouts are determined by the runner's command limit.
 
-### ケース
+### Case
 
-| ケース | 内容 |
+| Case | Description |
 | --- | --- |
-| `boundaries` | 固定の55演算。回転は、4象限、折返しの境界のちょうど（`4000`・`c000`）と前後1単位、0と半周、成分の最大・最小の組合せ。ベクタリングは、軸上、4象限、大きさ0、向きが決まらない短いベクトル、成分の最大・最小。モードを交互に連続で入れ、パイプラインが詰まった状態でリセットします |
-| `sweep-rotation` | `(R, 0)`を回す角度の掃引。smokeは16おき（4,096角度、開始位置はseedで変わる）、nightlyは**16ビットの全65,536角度** |
-| `sweep-vectoring` | 半径Rの円周上の点のベクタリング。smokeは16おき、nightlyは4おき（16,384点） |
-| `random-seedN` | 両モード、全範囲の入力、15%は短いベクトル、演算の間の空きクロック、途中のリセット。smokeは200演算×1 seed、nightlyは2,000演算×3 seed |
-| `limit-observed`・`limit-one-less` | 上の「検査は1単位で効く」の2ケース |
-| `detect-mutationN` | 下の誤実装6種類を、`boundaries`の入力で実行 |
+| `boundaries` | Fixed 55 operations. Rotation covers combinations of the four quadrants, the exact boundaries of folding (`4000` and `c000`), one unit before and after, zero and half a revolution, and the maximum and minimum component values. Vectoring covers vectors on the axes, in the four quadrants, with magnitude zero, short vectors with undefined direction, and the maximum and minimum component values. Alternately switch modes continuously and reset while the pipeline is full. |
+| `sweep-rotation` | Sweep of the `(R, 0)` rotation angle. Smoke runs every 16 (4,096 angles, starting position varies by seed); nightly runs **All 65,536 angles for 16-bit values** |
+| `sweep-vectoring` | Vectorization of points on the circumference of a circle with radius R. Smoke runs every 16; nightly runs every 4 (16,384 points) |
+| `random-seedN` | Both modes: full-range inputs, 15% short vectors, idle clocks between operations, mid-operation resets. Smoke: 200 operations × 1 seed; nightly: 2,000 operations × 3 seeds |
+| `limit-observed` and `limit-one-less` | The two cases from the above 'checks work in units of 1' |
+| `detect-mutationN` | Execute the six types of erroneous implementations below with `boundaries` inputs |
 
-`in_valid`が0のクロックでは、入力に無関係な値を与えます。受け付けてはいけない値です。
+For clocks where `in_valid` is 0, provide values independent of the input. Values that must not be accepted.
 
-### 要求と目標
+### Requirements and goals
 
-[`requirements.json`](requirements.json)は5要求・27目標です。すべての目標に、`boundaries`と`limit-observed`の固定の入力で届きます（ランダムに頼りません）。
+[`requirements.json`](requirements.json) lists five requirements and 27 targets. All targets are reached with fixed inputs from `boundaries` and `limit-observed` (does not rely on randomness).
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| `CORDIC-ROTATE` | 4象限、角度0、半周、成分の最小値、両成分が最大 |
-| `CORDIC-VECTOR` | 4象限、x軸の正と負、y軸、大きさ0、短いベクトル |
-| `CORDIC-FOLD` | 回転の折返し、境界のちょうどと1単位内側、ベクタリングの折返し |
-| `CORDIC-ERROR` | 整数モデルと数学的な値が食い違う出力がある（`error/inexact`）、誤差が許容誤差にちょうど届く（`error/at-limit`） |
-| `CORDIC-CONTROL` | 連続する受付、演算の間の空き、モードの交互、演算が残っている状態でのリセット |
+| `CORDIC-ROTATE` | Four quadrants, angle 0, half rotation, minimum of components, both components at maximum |
+| `CORDIC-VECTOR` | Four quadrants, positive and negative x-axis, y-axis, magnitude 0, short vectors |
+| `CORDIC-FOLD` | Rotation wraparound, exactly at boundaries and 1 unit inside, vectoring wraparound |
+| `CORDIC-ERROR` | Outputs where the integer model and mathematical values differ (`error/inexact`), and errors that exactly reach the tolerance limit (`error/at-limit`) |
+| `CORDIC-CONTROL` | Continuous acceptance, idle between operations, alternating modes, and reset while operations remain |
 
-`error/at-limit`に届くのは`limit-observed`だけです。導出した上限には、正しい回路は届かないからです。
+Only `limit-observed` reaches `error/at-limit`. The derived upper bound is not reached by the correct circuit.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 変異 | 内容 | `boundaries`で検出する検査 |
+| Mutation | Description | Checks that detect `boundaries` |
 | --- | --- | --- |
-| 1 | 最後の反復が何もしない | `CORDIC_DATA` |
-| 2 | 折返しでxだけ符号を反転する | `CORDIC_TOLERANCE` |
-| 3 | 反復3の角度の表の値が、16ビットの角度で1単位大きい | `CORDIC_DATA` |
-| 4 | ゲイン補正が、四捨五入ではなく切捨て | `CORDIC_DATA` |
-| 5 | ベクタリングが逆向きに回す | `CORDIC_TOLERANCE` |
-| 6 | `out_valid`が1クロック早い | `CORDIC_VALID` |
+| 1 | The final iteration does nothing | `CORDIC_DATA` |
+| 2 | At the fold, invert only the sign of x. | `CORDIC_TOLERANCE` |
+| 3 | The table value for the angle in iteration 3 is one unit larger for a 16-bit angle | `CORDIC_DATA` |
+| 4 | Gain correction uses truncation rather than rounding | `CORDIC_DATA` |
+| 5 | Vectoring is reversed | `CORDIC_TOLERANCE` |
+| 6 | `out_valid` is one clock early | `CORDIC_VALID` |
 
-変異1・3・4は、数学的な値からの差が上限の中に収まります。許容誤差の検査は通り、ビット一致の検査だけが見つけます。反復を1回省く（変異1）のは精度を落とす誤りですが、16回の反復のうち最後の1回の寄与は、導出した上限の余裕より小さいためです。許容誤差だけで判定していると、この3つは合格します。
+Mutations 1, 3, and 4 have differences from the mathematical value within the upper bound. The tolerance check passes, and only the bit-exact check detects them. Skipping one iteration (mutation 1) is an error that reduces precision, but the contribution of the last of the 16 iterations is smaller than the margin of the derived upper bound. If judged solely by tolerance, these three pass.
 
-変異2と5は、整数モデルにも同じ誤りを入れれば、ビット一致の検査を通ります。数学的な値との比較は、モデルとRTLが同じ誤りを共有する場合の備えです。
+Mutations 2 and 5 pass the bit-exact check if the same error is introduced into the integer model. Comparison with the mathematical value is a safeguard for cases where the model and RTL share the same error.
 
-## 実行
+## Run the example
 
-Python 3.9以上とIcarus Verilogを使います。
+Use Python 3.9 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-cordic/run.py --out artifacts/local-cordic
@@ -175,32 +177,32 @@ python3 examples/local-cordic/run.py --configuration w12-i12-g2 --demo-bug 3 --o
 python3 -m unittest discover -s examples/local-cordic/tests
 ```
 
-`--seed`（既定17）は、ランダムの入力と、smokeの掃引の開始位置を決めます。`--iterations`はランダムの演算数です。`--timeout`は1コマンドの上限で、この例の既定は60秒です（nightlyの掃引は1ケースで65,536演算を実行するため）。`--demo-bug 1`〜`6`は、通常のケースにも変異を入れ、終了コード1になることを確かめるためのものです。
+`--seed` (default 17) determines the random input and the starting position of the smoke sweep. `--iterations` is the number of random operations. `--timeout` limits each command separately. The default for this example is 60 seconds because the nightly sweep runs 65,536 operations in one case. `--demo-bug 1` to `6` inject mutations into normal cases to verify that the exit code becomes 1.
 
-JUnitは、2構成でsmoke 26件、nightly 30件です（構成ごとに、固定1、掃引2、ランダム1／3、上限の確認2、変異6、要求と目標の判定1）。
+JUnit covers 26 smoke cases and 30 nightly cases across 2 configurations (per configuration: 1 fixed, 2 sweep, 1/3 random, 2 limit checks, 6 mutations, 1 requirement-and-target judgment).
 
-出力には、ケースごとの`vectors.txt`・`simulation.log`・`result.json`・`wave.vcd`と、全体の`manifest.json`・`coverage.json`・`summary.json`・`junit.xml`があります。波形は、長い掃引では最初の4,096行だけを記録します。共通ランナーは全ケースの入力を`manifest.json`へ写すので、nightlyの`manifest.json`は約55 MBになります。
+The output includes `vectors.txt`, `simulation.log`, `result.json`, and `wave.vcd` per case, and `manifest.json`, `coverage.json`, `summary.json`, and `junit.xml` overall. For long sweeps, the waveform records only the first 4,096 lines. The common runner copies the inputs for every case into `manifest.json`, so the nightly `manifest.json` is about 55 MB.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- **上限の導出**は、この教材で行ったもので、文献の式と照合していません。回転の上限は、各項を最悪の向きに足した安全側の値です。ベクタリングの`ψ_max`の導出は、「回す向きを誤るのは、真の`y`が切捨ての誤差より小さいときだけ」という議論に依っています。セルフテストは、ランダムな入力と円周上の掃引で破られないことを確かめていますが、全入力の証明ではありません。
-- **全数は角度だけ**です。回転は`(R, 0)`を全65,536角度で回します。`x`・`y`・角度のすべての組（2⁴⁸通り）は実行していません。ベクタリングの掃引は、1つの半径の円周上だけです。
-- **基準の精度**は、Pythonの`math`（倍精度）です。整数へ丸める境界のごく近くでは、基準が1ずれえます。上限の「丸め」の項は、基準を整数へ丸めることを含みますが、倍精度の誤差そのものは見込んでいません（`w16-i16-g4`の値の範囲では、10⁻¹⁰程度です）。
-- **フォーマルは使っていません**。整数モデルとRTLの一致は、シミュレーションで与えた入力の範囲です。
-- 双曲線・線形のモード、反復を使い回す逐次型の構成、待ち合わせ（ready）、飽和は扱いません。`GUARD`は1以上が必要です。`ITER`は20までの表を持ちますが、実行したのは12と16だけです。
-- `CORDIC_RESIDUAL`の検査は、テストベンチがRTLの内部の配列（`dut.z`・`dut.valid`・`dut.m`）を読みます。
-- Linuxとkirimasimでは実行していません。
+- **Derivation of the upper bound** was developed for this example. It has not been checked against published formulas. The rotation upper bound is a conservative value obtained by summing each term in the worst direction. The derivation of `ψ_max` for vectoring relies on the argument that the wrong direction of rotation can be selected only when the magnitude of the true `y` is smaller than the truncation error. The self-test verifies that it is not broken by random inputs and sweeps along the unit circle, but this is not a proof for all inputs.
+- **All numbers are angles only**. Rotation rotates `(R, 0)` at all 65,536 angles. We did not run all 2⁴⁸ combinations of `x`, `y`, and angle. Vectorization sweeping is limited to a single radius circumference.
+- **Reference precision** is Python's `math` (double precision). Near the rounding boundary to integer, the reference may be off by 1. The rounding term in the upper bound includes rounding the reference to an integer. It excludes double-precision arithmetic error, which is about 10⁻¹⁰ over the value range for `w16-i16-g4`.
+- **Formal methods are not used**. The match between the integer model and RTL is limited to the input range provided by simulation.
+- Hyperbolic and linear modes, reuse of iterations in a sequential architecture, handshaking (ready), and saturation are not handled. `GUARD` must be 1 or greater. `ITER` has tables up to 20, but only 12 and 16 were executed.
+- Verification of `CORDIC_RESIDUAL` involves the testbench reading the RTL's internal arrays (`dut.z`, `dut.valid`, `dut.m`).
+- This example has not been run on Linux or with kirimasim.
 
 
-## kirimasimでの実行
+## kirimasim runs
 
-2026-11-21のKirimasim latest（kirimasim `cd1bdfafc49e`）では、この例はビルドの段階で止まります。kirimasimの内部の検査（SIR verifier）が、反復の段の`always_ff`について「書込みの集合の外へ書いている」という内部エラーを出すためです。原因は、generateのループの中で、genvarで選んだ配列の要素へ書くプロセスが、定数で偽になる`if`の分岐（この例では`MUTATION == 1 && i == ITER - 1`）を持つことでした。この形は規格で許されていて、Icarus Verilog 14.0とVerilator 5.052は正しく動きます。最小例を作って最新の`main`で再現し、[kirimasimの#144](https://github.com/kurochan001/kirimasim/issues/144)として報告しました。RTLは書き換えていないので、#144が直るまでKirimasim latestではこの例だけが不合格になります。
+In Kirimasim latest (kirimasim `cd1bdfafc49e`) dated 2026-11-21, this example stops at the build stage. This is because kirimasim's internal verification (SIR verifier) issues an internal error stating that it is writing outside the set of writes for `always_ff` of the iteration stage. Inside the generate loop, a process writes to an array element selected by a genvar. The problem occurs when the process contains an `if` branch whose condition is a constant false (`MUTATION == 1 && i == ITER - 1` in this example). This form is permitted by the standard, and Icarus Verilog 14.0 and Verilator 5.052 work correctly. A minimal example was created and reproduced with the latest `main`, and reported as [kirimasim #144](https://github.com/kurochan001/kirimasim/issues/144). Since the RTL has not been modified, this example is the only one that fails in the latest Kirimasim until #144 is fixed.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13、Icarus Verilog 14.0開発版（`ca6b8d3`）で実行しました。
+Executed on 2026-11-21 with macOS arm64, Python 3.13, and Icarus Verilog 14.0 development version (`ca6b8d3`).
 
-- smoke（seed 17・3・100）とnightly（seed 17）が合格しました。JUnitは26件／30件、両構成で27／27目標、変異は6種類を2構成で12件検出、`limit-one-less`は2件とも`CORDIC_TOLERANCE`で不合格でした。nightlyで最も長いケースは、全角度の掃引で約7〜15秒です（ほかの実行と重なった状態での値）。
-- セルフテスト14件が合格しました（約40秒。回転の全角度と反復ごとの残差を、Pythonのモデルで2構成とも確かめる時間を含みます）。
-- RTLは、2構成と変異0〜6で、Verilator 5.052の`--lint-only --Wall`の警告が0件です。
-- 既存の変異とは別に、作業用の写しのRTLへ小さな誤りを11個入れてsmokeにかけました。10個は通常のケースが不合格になりました（折返しの条件・符号・角度、回す向き、算術シフトを論理シフトにする、`K`を1大きくする、表の値を1単位ずらす、リセットで`valid`を消さない、角度の丸めを外す、モードを段ごとに運ばない）。`K`を1大きくした誤りは、`boundaries`の固定の入力では出力が変わらず、掃引とランダムが見つけました。残る1個は、角度の表の値の下位の桁だけを変えたもので、丸めた後の値が変わらず、動作に差が出ません。
+- smoke (seeds 17, 3, 100) and nightly (seed 17) passed. JUnit reports 26/30 cases. Both configurations met all 27 goals and detected all six mutation types, for 12 detections total. Both `limit-one-less` cases failed with `CORDIC_TOLERANCE`. The longest case in nightly is approximately 7–15 seconds for a sweep of all angles (values under overlapping execution conditions).
+- All 14 self-tests passed in about 40 seconds. This includes checking every rotation angle and the residual at each iteration against the Python model for both configurations.
+- The RTL has zero `--lint-only --Wall` warnings from Verilator 5.052 for the two configurations and mutations 0 through 6.
+- In addition to existing mutations, 11 small errors were introduced into a working copy of the RTL and subjected to smoke testing. Ten of these faults caused ordinary test cases to fail. They changed the wraparound condition, sign, or angle, reversed the rotation direction, replaced an arithmetic shift with a logical shift, increased `K` by 1, shifted a table entry by one unit, left `valid` uncleared on reset, removed angle rounding, or failed to propagate the mode through every stage. The error of increasing `K` by 1 showed no output change for fixed `boundaries` inputs, and was found by sweep and random testing. The remaining one case changed only the lower digits of the angle table values, resulting in no change to the rounded value and no difference in behavior.

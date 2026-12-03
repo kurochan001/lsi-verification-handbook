@@ -1,189 +1,201 @@
-# ランダム検証の探索を管理する：重複・再現性・失敗ケースの回帰化
+# Managing constrained-random runs: duplicates, reproducibility and regression tests
 
-ランダム検証を長く回すと、「同じことを何度も試している」「見つけた失敗が再現しない」「修正後に同じバグをまた見逃す」という問題が起こります。探索で得た入力と結果を管理し、失敗を再発防止の回帰テストへ残す手順を説明します。
+[日本語](random-search-management.ja.md)
 
-[制約付きランダム検証](constrained-random-verification.md)の運用を具体化した資料です。[実行する演習](random-search-management-walkthrough.md)では、FIFOの入力列の重複を調べ、AXI4-Streamの失敗列を縮小し、保存した入力を新しいビルドへ再生します。ここで示す台帳・分散実行・保持方針は設計例で、リポジトリの統合ランナーに自動重複排除やコーパス登録を追加したものではありません。
+Running random verification for a long time causes problems such as "repeating the same attempts," "failures found are not reproducible," and "missing the same bugs again after fixes." This document explains the procedure for managing inputs and results obtained through exploration and retaining failures as regression tests to prevent recurrence.
 
-## 1. 探索・再現・回帰テストの役割を分ける
+This guide applies the [Constrained-random verification](constrained-random-verification.md) procedure to managing a search. In [Hands-on exercise](random-search-management-walkthrough.md), duplicate input sequences in the FIFO are checked, failure sequences for AXI4-Stream are reduced, and saved inputs are replayed in new builds. The ledger, distributed execution, and retention policies shown here are design examples and do not add automatic deduplication or corpus registration to the repository's integrated runner.
 
-| 目的 | 主に残すもの | 合否・進捗の見方 |
+## 1. Separate the roles of exploration, reproduction, and regression testing
+
+| Objective | Main records to retain | How to interpret pass/fail and progress |
 | --- | --- | --- |
-| 新しい条件を探索する | 生成条件、実入力、到達した状態・順序、比較結果、未達への変更 | 必須目標と検出力を維持し、探索の偏りや追加効果を調べる |
-| 見つけた失敗を再現する | 元の入力・版・構成・ログ・波形、最初の相違、全試行 | 同じ原因による規則違反が再び起きるかを確かめる |
-| 再発を防ぐ | 安定したケースID、固定入力・初期化・期待結果、対応要求と不具合ID | 修正前には対象違反を検出し、修正後には同じ入力で正常完了する |
+| Explore new conditions | Generation conditions, actual inputs, reached states and sequences, comparison results, and changes to unmet items | Maintain mandatory goals and detection capability, and investigate search bias and additional effects |
+| Reproduce the found failures | Original inputs, versions, configurations, logs, waveforms, initial differences, and all trials | Verify whether rule violations caused by the same cause occur again |
+| Prevent recurrence | Stable case IDs, fixed inputs, initialization, expected results, corresponding requirements, and bug IDs | Detect the target violation before the fix, and ensure normal completion with the same input after the fix |
 
-探索用seedを増やすことと、既知バグの固定テストを維持することは両方必要です。バグを起こしたseedだけを保存すると、生成器や制約の変更で必要な条件が消えることがあります。
+Increasing the search seed and maintaining fixed tests for known bugs are both necessary. Saving only the seed that caused a bug may cause necessary conditions to disappear when the generator or constraints change.
 
 ```mermaid
 flowchart TD
-  accTitle: ランダム探索から再発防止まで
-  accDescr: 生成条件と各試行を保存し、実入力・観測・比較を記録する。失敗を保全・再現・縮小し、固定した回帰テストと周辺の探索を継続する。
-  P["生成条件と計画を固定"] --> A["試行IDを発行"]
-  A --> T["実入力・観測・比較を保存"]
-  T --> J{"対象の違反が発生？"}
-  J -- "いいえ" --> N["新規性・未達を分析"] --> P
-  J -- "はい" --> F["元の証跡を保全・再現"]
-  F --> M["同じ違反を保って縮小"]
-  M --> C["固定ケースを回帰へ追加"]
-  C --> V["修正前後と関連条件を確認"]
+  accTitle: From random exploration to a regression test that prevents recurrence
+  accDescr: Save generation conditions and each trial, and record actual inputs, observations, and comparisons. Preserve, reproduce, and minimize failures, and continue with fixed regression tests and surrounding searches.
+  P["Fix generation conditions and plans"] --> A["Issue trial IDs"]
+  A --> T["Save actual inputs, observations, and comparisons"]
+  T --> J{"Did the target violation occur?"}
+  J -- "No" --> N["Analyze novelty and unmet conditions"] --> P
+  J -- "Yes" --> F["Preserve and reproduce the original evidence"]
+  F --> M["Reduce while maintaining the same violation"]
+  M --> C["Add fixed cases to regression"]
+  C --> V["Check the behavior before and after the fix and under related conditions"]
   V --> P
 ```
 
-ビルド不能、生成不能、実時間のタイムアウトは、図の対象違反へ無条件にまとめません。[失敗解析](failure-analysis.md)で分類し、判定できなかった探索として記録します。
+Build failures, generation failures, and real-time timeouts are not unconditionally grouped into the target violation shown in the figure. Use [Failure analysis](failure-analysis.md) to classify these trials and record them as inconclusive.
 
-## 2. 「何が重複したか」を先に定義する
+<a id="2-何が重複したかを先に定義する"></a>
 
-| 重複を比べる単位 | 例 | 扱い |
+## 2. Define what constitutes a duplicate
+
+| Unit for comparing duplicates | Example | Treatment |
 | --- | --- | --- |
-| seedの数値 | 別構成でどちらもseed 17 | これだけでは同じ探索と判断できない |
-| 生成条件 | 同じ生成器・制約・構成・長さ・全乱数源のseed | 誤った二重投入の検出に使う。意図した再試行は残す |
-| 実入力列 | 同じ構成・初期条件・時刻規則で、全入力が一致 | 入力の重複として分類できる。別版DUTの確認まで省略しない |
-| 観測した振る舞い | 同じ状態遷移や操作順序 | 定義した抽象化の下での類似性。捨てた情報も記録する |
-| カバレッジのbin集合 | 異なるデータ・履歴でも同じbinへ到達 | 探索の追加効果を調べる情報。入力や検出力の同一性を示さない |
-| 失敗の署名 | 同じチェッカーID・インスタンス・エラー分類 | 原因を調べるための仮のグループ。根本原因の一致は別に確認する |
+| Numerical value of the seed | Different configurations, both with seed 17 | This alone is insufficient to determine that the search is the same |
+| Generation conditions | Same generator, constraints, configuration, length, and seed of all random sources | Used to detect erroneous double submission. Keep intended retries |
+| Actual input sequence | With the same configuration, initial conditions, and timing rules, all inputs match | Can be classified as duplicate inputs Do not skip verification of alternative DUT versions |
+| Observed behavior | Same state transitions or operation order | Similarity under the defined abstraction. Record discarded information as well |
+| Coverage bin set | Reach the same bin with different data and history | Information to investigate the additional effect of the search Identical bin sets establish neither identical inputs nor identical defect-detection capability |
+| Failure signature | Same checker ID, instance, and error classification | Provisional group for investigating the cause Verify root cause matches separately. |
 
-たとえば、FIFOの「満杯」「読出し」binが同じでも、満杯になる前のデータ順序や、リセット直前の待ちが違えば、別の不具合を検出できます。[UVMランダム例](../../examples/local-uvm-random/README.md)は固定12操作で必須binを確保するため、その後のランダム履歴が異なっても全24 binという集合は同じになり得ます。
+For example, even if the FIFO 'full' and 'read' bins are the same, different data order before becoming full or different waits immediately before reset can detect different defects. [UVM randomization example](../../examples/local-uvm-random/README.md) ensures required bins with a fixed 12 operations, so even if subsequent random histories differ, the set of all 24 bins may remain the same.
 
-### 条件のIDと試行IDを別々に持つ
+### Keep condition IDs and trial IDs separate.
 
-以下の名前は、本資料の管理例です。既存ランナーの共通API名ではありません。
+The following names are management examples in this document. They are not common API names for existing runners.
 
-| 記録 | IDを作る根拠・保存内容 |
+| Record template | Basis for creating IDs and stored content. |
 | --- | --- |
-| `generation_key` | 生成器と制約・重みの版、テスト・構成・初期条件、全乱数源とseed、操作数・探索予算、適応的な選択に使った状態 |
-| `input_key` | 入力形式の版、構成、初期化・時刻の意味、実際の全入力列のハッシュ。元ファイルのバイト列のSHA-256も別に保存する |
-| `verification_key` | 入力とその再生条件、DUT・テストベンチ・チェッカー・モデル・仕様の版、ビルド・ツール・外部依存・終了条件など、判定に影響する条件 |
-| `attempt_id` | 実際の試行ごとに発行する一意なID。計画ケース、前の試行、開始・終了・状態・証跡と結び付ける |
+| `generation_key` | Generator and constraint/weight versions, test configurations and initial conditions, all random sources and seeds, operation counts and search budget, and states used for adaptive selection. |
+| `input_key` | Version, configuration, and meaning of initialization and timing of the input format, and the hash of the actual complete input sequence. Also save the SHA-256 of the byte sequence of the original file separately. |
+| `verification_key` | Conditions affecting the determination, such as the input and its replay conditions, versions of the DUT, testbench, checker, model, and specification, build tools, external dependencies, and termination conditions. |
+| `attempt_id` | A unique ID issued for each actual trial. Link to planned cases, previous trials, start/end, status, and evidence. |
 
-同じ`generation_key`の二重投入を防いでも、失敗の再現や資源障害からの再試行には新しい`attempt_id`を付けます。初回の失敗と再試行の成功を、同じファイルへ上書きしません。
+Even if duplicate submissions of the same `generation_key` are prevented, a new `attempt_id` is assigned for reproducing failures or retrying after resource failures. Do not overwrite the initial failure and the successful retry in the same file.
 
-ハッシュの前にJSONのキー順、数値・文字列の型、既定値の展開、入力形式の版を決めます。操作の順序は保持します。Pythonの組込み`hash()`を永続台帳の識別子にはせず、正規化した内容のSHA-256等を使います。乱数を生成する前に作れるIDと、実入力を得てから作るIDも区別します。
+Determine the JSON key order, numeric and string types, expansion of default values, and the version of the input format before computing the hash. The order of operations is preserved. Do not use Python built-in `hash()` as the persistent ledger identifier; use SHA-256 of the normalized content, etc. Distinguish between IDs that can be generated before generating random numbers and IDs that are generated after obtaining actual input.
 
-### 同じ入力でも実行が必要な場面
+### Scenarios where execution is required even with the same input
 
-- DUT、チェッカー、仕様、ビルド条件やツールが変わったとき。
-- 初回失敗の再現、修正前後の比較、不安定な試験の調査を行うとき。
-- 同じ入力を別構成・別実装へ与えるときや、必須の固定回帰テストを実行するとき。
+- When the DUT, checker, specification, build conditions, or tools change.
+- When reproducing initial failures, comparing before and after fixes, or investigating unstable tests.
+- When applying the same input to different configurations or implementations, or when executing mandatory fixed regression tests.
 
-過去の結果を再利用するなら、上記の判定条件と入力・完了証跡まで照合する別の仕組みが必要です。本資料の入力ハッシュだけを、過去の合格を使い回すキャッシュにはしません。[保存結果の監査](../../tools/REPORTING.md)も、現在の計画とソースに対して照合します。
+If reusing past results, another mechanism is needed to cross-check against the above decision criteria and input/completion evidence. This document does not use only the input hash for a cache that reuses past passes. [Audit of saved results](../../tools/REPORTING.md) also cross-checks against the current plan and source.
 
-## 3. 重複を減らしても、必要な探索を残す
+## 3. Reduce duplicates while retaining necessary exploration
 
-### 例：5件の入力生成を分類する
+### Example: Classify 5 input generations
 
-| 試行 | seed | FIFO深さ／幅 | ランダム区間 | 分類 |
+| Trial | seed | FIFO depth/width | Random interval | Category |
 | --- | --- | --- | --- | --- |
-| A1 | 17 | 3／8 | 16サイクル | 最初の生成 |
-| A2 | 17 | 3／8 | 16サイクル | A1と同じ条件の再生成。試行記録は別に残す |
-| B1 | 18 | 3／8 | 16サイクル | seedが異なる条件 |
-| C1 | 17 | 8／8 | 16サイクル | 同じseedでも構成が異なる |
-| D1 | 17 | 3／8 | 17サイクル | 同じseedでも探索長が異なる |
+| A1 | 17 | 3 / 8 | 16 cycles | Initial generation |
+| A2 | 17 | 3 / 8 | 16 cycles | Regeneration under the same conditions as A1. Keep trial records separately |
+| B1 | 18 | 3 / 8 | 16 cycles | Conditions with different seeds |
+| C1 | 17 | 8 / 8 | 16 cycles | Different configurations even with the same seed |
+| D1 | 17 | 3 / 8 | 17 cycles | Different search lengths even with the same seed |
 
-[演習1](random-search-management-walkthrough.md#1-fifoの入力生成で重複を分類する)では、既存生成器を呼び、5試行・seedの数値2種類・生成条件4種類・入力4種類を照合します。これは分類の例で、独立な乱数系列が4本あるという統計的な主張ではありません。
+In [Exercise 1](random-search-management-walkthrough.md#1-classify-duplicates-in-fifo-input-generation), existing generators are called, and 5 trials, 2 types of seed values, 4 types of generation conditions, and 4 types of inputs are cross-checked. This is an example of classification and does not make a statistical claim that there are 4 independent random sequences.
 
-### 並列実行と適応的な探索
+### Parallel execution and adaptive search
 
-分散実行では「未実行か確認してから登録する」間に別workerも登録できます。設計時には、生成条件の一意制約と仕事の取得をトランザクションで扱い、実行中・完了・失敗・中断を残します。workerが停止したときの再取得には新しい試行IDを付け、遅れて戻った旧workerの結果が新しい結果を上書きしないようにします。
+In distributed execution, another worker can register between the time of checking whether it is unexecuted and registering. At design time, the uniqueness constraint of generation conditions and job acquisition are handled as transactions, leaving states for in-progress, completed, failed, and interrupted. For re-acquisition when a worker stops, assign a new trial ID so that results from old workers returning late do not overwrite new results.
 
-seedはworker番号や投入時刻だけに依存させず、計画に固定した論理ジョブIDと対応付けます。マスターseedから導出する方式でも、対象ツールのseed範囲への写像と衝突を確認し、最終的に渡した値を保存します。worker数が変わるたびに入力まで変わる割当てを避けます。異なるseedを割り当てたことだけで、系列の統計的な独立性を保証しません。
+Associate each seed with a logical job ID fixed in the plan. A worker number or submission time alone cannot identify a search. Even when using a method derived from a master seed, map the target tool's seed range, check for collisions, and save the final value passed. Assign work so that changing the number of workers leaves each job's inputs reproducible. Assigning different seeds does not guarantee statistical independence of the sequences.
 
-未達に応じて刺激を変える場合は、seedに加え、選択時点のカバレッジ、生成器の状態、重み、同順位の選び方、次に選んだ操作を保存します。並列ジョブの完了順で選択が変わる方式では、その順序やチェックポイントも再現条件です。[フィードバック例](../../examples/local-coverage-feedback/README.md)の選択履歴も参考になります。
+When changing stimuli based on unmet conditions, save not only the seed but also the coverage at the selection time, the generator state, weights, tie-breaking methods, and the next selected operation. In methods where selection changes based on the completion order of parallel jobs, that order and checkpoints are also reproduction conditions. The selection history of [Feedback examples](../../examples/local-coverage-feedback/README.md) is also useful.
 
-### 残す試験を選ぶ基準
+### Criteria for selecting which tests to keep
 
-1. 必須の構成・要求、境界・時間関係、既知バグの再現ケースを固定して残す。
-2. 同じ入力やbin集合を分類し、状態・順序・負荷・エラー復帰・実行コストも比較する。
-3. 似た試験を減らす場合は、保持する目標と既知バグ・変異の検出力を再確認する。
-4. 新しいseedの探索枠と、広い定期リグレッションを残す。未達や検出漏れがあれば選択を見直す。
+1. Keep fixed the mandatory configurations and requirements, boundary and timing relationships, and known bug reproduction cases.
+2. Classify the same inputs and bin sets, and also compare states, order, load, error recovery, and execution cost.
+3. When reducing similar tests, reconfirm the target to retain and the detection capability for known bugs and mutations.
+4. Retain the search space for new seeds and broad periodic regression. If there are uncovered items or missed detections, review the selection.
 
-「新しいbinが0件」は刺激・モデルを見直すきっかけです。合法な入力を禁止したり、失敗ケースを除外したりする理由にはしません。[検証削減](verification-reduction.md)で、目標と検出力を保つ条件を確認します。
+"Zero new bins" serves as a trigger to review the stimulus and model. Do not use as a reason to prohibit legal inputs or exclude failure cases. In [Reducing the verification workload](verification-reduction.md), confirm the conditions for maintaining the target and detection capability.
 
-### 過去のPASSを恒久除外の理由にしない
+<a id="過去のpassを恒久除外の理由にしない"></a>
 
-**一度PASSしたことだけを理由に、回帰テストを削除・恒久除外しません。** PASSは、その時点のDUT・構成・入力・チェッカー・ツール・終了条件での結果です。後の変更で以前の動作が壊れないかを調べるために、合格したケースも実行可能な資産として維持します。正常系の境界・競合・復帰のテストも、既知バグの再発防止テストと同様に対象です。
+### Do not use past PASS results as a reason for permanent exclusion.
 
-| 変更するもの | 運用の条件 |
+**Regression tests are not deleted or permanently excluded solely because they have passed once.** PASS is the result at that point in time for the DUT, configuration, inputs, checkers, tools, and termination conditions. To verify that previous behavior is not broken by subsequent changes, passed cases are maintained as executable assets. Tests for normal-case boundaries, races, and recovery are also subject to the same rules as regression tests for preventing the recurrence of known bugs.
+
+| Items to be changed | Operational conditions |
 | --- | --- |
-| 今回の短い回帰での実行対象 | 変更影響や予算から選ぶ。元のケース・入力・検査は残し、選択理由と今回未実行のケースを記録する |
-| 実行頻度 | 長い試験を夜間・週次・持ち回り等へ移す。次回の予定、最終実行、最大未実行期間を管理し、実際の起動・完了を照合する |
-| 不安定な試験の一時隔離 | 理由・担当・期限・解除条件・代替検査を記録する。隔離中は未解決・未検査の範囲を残し、合格へ移さない |
-| ケースの統合・廃止 | 仕様上の要求の廃止や、同じ検査を維持する代替ケースへの統合等をレビューする。元ID、対象要求、代替IDと検出力の確認、変更理由、判断した版・担当を残す |
+| Execution targets for this short regression run | Select based on impact of changes and budget. Retain the original cases, inputs, and checks; record the selection rationale and cases not executed this time. |
+| Execution frequency. | Move long tests to nighttime, weekly, or rotating schedules. Track the next scheduled run, most recent execution, and maximum permitted gap. Check actual start and completion |
+| Temporarily isolate unstable tests. | Record the reason, owner, deadline, unblocking conditions, and alternative checks. During isolation, retain the unresolved and unchecked scope; do not move to pass. |
+| Integration and retirement of cases | Review the retirement of specification requirements and the integration into alternative cases that maintain the same checks. Retain the original ID, target requirement, alternative ID, detection capability, reason for change, and the version and person responsible for the decision. |
 
-短い回帰で選ばなかったケースが、以後どの計画からも実行されなくなれば、実質的な恒久除外です。版管理にファイルが残っているだけで安心せず、定期実行の対象一覧・期限・実績まで確認します。持ち回りの結果が異なるコミットのものなら、同じ最終版の全件PASSとして合算しません。サインオフでは対象版と必須計画を固定して照合します。
+If a case not selected in a short regression is no longer executed in any subsequent plan, it is effectively permanently excluded. Do not assume safety simply because a file remains in version control; verify the list of targets for periodic execution, deadlines, and actual results. Results from rotating subsets run on different commits cannot establish that the entire final revision passed. During sign-off, matching is performed with the target version and mandatory plans fixed.
 
-たとえば`AXIS-DATA-001`が正常RTLでPASSした後も、データパスの変更で同じ破損が再発する可能性があります。過去のPASSでケースを消さず、変更時または計画した定期回帰で、現在の版に固定入力を与えて比較・完了を再確認します。これは[保存入力の演習](random-search-management-walkthrough.md#2-axi4-streamの失敗を保存し固定入力として再生する)を使う運用例で、自動的なCI登録・頻度管理を実装した結果ではありません。
+For example, even after `AXIS-DATA-001` passes in normal RTL, the same corruption may recur due to changes in the data path. Keep the case after a pass. Following changes or at its planned regression interval, apply the fixed inputs to the current revision and check comparison and completion again. This is an operational example using [Exercise with saved inputs](random-search-management-walkthrough.md#2-save-the-axi4-stream-failure-and-replay-it-as-a-fixed-input), not the result of implementing automated CI registration and frequency management.
 
-大量の探索入力や波形には保持期限を設けられます。必須回帰の入力・初期化・再生規則・判定処理と、元の要求・不具合・版への対応は、継続して再実行できる形で残します。過去結果を監査・再利用した場合も、今回新しく実行したケースとは分けて報告します。
+Retention periods can be set for large volumes of search inputs and waveforms. Retain the inputs, initialization, replay rules, and judgment processing for mandatory regression, along with the mapping to original requirements, defects, and versions, in a form that allows continuous re-execution. Even when past results are audited and reused, report them separately from cases newly executed this time.
 
-## 4. 再現性を3段階で確認する
+<a id="4-再現性を3段階で確認する"></a>
 
-| 段階 | 確認すること | 注意点 |
+## 4. Verify reproducibility in three stages
+
+| Stage | What it checks | Precautions |
 | --- | --- | --- |
-| 同じseedで再生成 | 元の版・構成・ツールで、実入力と失敗が一致するか | seedが同じでも、生成順・制約・ライブラリーが変われば一致するとは限らない |
-| 保存した入力を再生 | 生成器を通さず、同じ条件・入力で対象の違反が起こるか | 入力のタイミング、環境応答、初期化、観測条件も必要 |
-| 縮小した入力を再生 | 小さくしても同じ原因の違反で、正常RTLでは通るか | 同じラベルだけで因果関係まで同じと断定しない |
+| Regenerate with the same seed | Check whether the actual input and failure match in the original version, configuration, and tool | Even with the same seed, results are not guaranteed to match if the generation order, constraints, or libraries change |
+| Replay the saved input | Check whether the target violation occurs with the same conditions and input without passing through the generator | Input timing, environment response, initialization, and observation conditions are also required |
+| Replay the reduced input | Does the reduced input still expose a violation with the same cause and pass on the correct RTL? | Do not assume identical causality based solely on identical labels |
 
-乱数源は、SV、Python、C++、ISS、メモリー応答・IRQ・resetなどを個別に洗い出します。実行ファイル・起動引数、ツール・ソルバー・UVM／VIP、ファイルの読み込み順、オブジェクトの型・階層名、並列度も記録します。Pythonの[再現性に関する注意](https://docs.python.org/3.13/library/random.html#notes-on-reproducibility)は、すべての生成APIについて版をまたいだ同一列を保証していません。UVMも[型名・階層名に基づくseeding](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_object.svh)を使うため、テストベンチの変更を再現条件へ含めます。
+Identify random number sources individually, including SV, Python, C++, ISS, memory responses, IRQs, resets, etc. Record executable files, launch arguments, tools, solvers, UVM/VIP, file read order, object types and hierarchy names, and parallelism. Python's [Notes on reproducibility](https://docs.python.org/3.13/library/random.html#notes-on-reproducibility) explains that identical sequences across versions are not guaranteed for every generation API. Since UVM also uses [Seeding based on type names and hierarchy names](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_object.svh), include testbench changes in the reproducibility conditions.
 
-### 入力の保存で落としやすい情報
+### Information easily lost when saving inputs
 
-受理済みトランザクションだけでは、待ち中の保持違反や時間切れを再現できない場合があります。クロック・reset・IRQ・ready、要求を提示した時点、未受理の要求、環境の応答、バイト有効・パケット末尾等を残します。待ちサイクルやresetを一律に除いたハッシュを「同じ実入力」の判定には使いません。4値が必要な試験ではX／Zを保存し、0へ丸めません。
+The record of accepted transactions alone may be insufficient to reproduce a hold violation during a wait or a timeout. Retain clock, reset, IRQ, ready, the time a request is presented, unaccepted requests, environment responses, byte valid, packet end, etc. Do not use a hash that uniformly removes wait cycles and resets to determine "identical actual inputs." In tests requiring four values, preserve X/Z and do not round to 0.
 
-サイクル単位の忠実な再生と、ハンドシェイクに従う高水準操作の再生は区別します。修正で受付時刻が変わるDUTへ、古い時刻の応答をそのまま押し込むと、別のプロトコル違反を作ることがあります。再生の粒度と依存関係を明示し、どちらでも元の要求を検査するチェッカーを有効にします。
+Distinguish between cycle-accurate replay and replay of high-level operations that follow handshaking. Pushing an old-time response directly into a DUT whose acceptance time changes with a fix may create a different protocol violation. Specify replay granularity and dependencies. In either form of replay, enable the checker for the original requirement.
 
-| 保存単位 | 最低限残す内容 |
+| Storage unit | Minimum content to retain |
 | --- | --- |
-| 計画 | 計画ID、要求・構成、生成条件、全seed、予定ケース・長さ・上限 |
-| 実行環境 | ソースのコミットと未コミット差分、ビルド・ツール・外部依存の実体とハッシュ |
-| 入力と観測 | 元の生成列、外部入力・時刻、受理・完了・取消・未完了、入力形式の版とハッシュ |
-| 失敗 | 最初の相違、要求・チェッカー・インスタンス、ログ・波形、終了状態、全試行ID |
-| 派生ケース | 元ケースID、縮小・変換の方法、親子の入力ハッシュ、再生結果、不具合ID |
+| Plan | Plan ID, requirements and configurations, generation conditions, all seeds, planned cases, lengths, and upper limits |
+| Execution environment | Source commits and uncommitted diffs, build tools, external dependencies, their identities, and hashes |
+| Inputs and observations | Original generation sequence, external inputs and timestamps, acceptance, completion, cancellation, and incompletion, input format version and hash |
+| Failures | First discrepancy, requirements, checker instances, logs and waveforms, termination state, all trial IDs |
+| Derived cases | Original case ID, reduction/transformation method, parent-child input hashes, replay results, bug IDs |
 
-ハッシュ一覧だけでは、入力やソースを復元できません。元の内容・外部依存を保持し、別の作業ディレクトリやプロセスから読み出して再生できることも確認します。乱数器の内部状態を保存する場合も、その形式と互換な環境を記録します。
+The hash list alone cannot restore inputs or sources. Also verify that the original content and external dependencies are preserved and can be read and replayed from a different working directory or process. When saving the internal state of the random number generator, also record the format and a compatible environment.
 
-## 5. 失敗ケースを固定の回帰テストへ残す
+<a id="5-失敗ケースを固定の回帰テストへ残す"></a>
 
-失敗した入力を保存する集合を、ここでは**再現ケース集（コーパス）**と呼びます。探索中の全試行の台帳と、毎回実行する固定の回帰テスト一覧は別に持ちます。
+## 5. Retain failed cases in fixed regression tests
 
-1. **保全**：元の失敗・入力・版を保存し、不具合IDと結び付ける。
-2. **分類と再現**：仕様、期待値、DUT、チェッカー、環境のどこに原因があるか調べ、同じ条件で再現する。
-3. **縮小**：操作・データ・待ち・並行動作を削るたびに再実行する。同じ対象違反を保ち、ビルド不能や別の違反を採用しない。
-4. **固定**：初期化、構成、入力、期待結果、終了条件、要求と不具合IDを固定ケースへ記録する。必要な条件を再びランダムに引く構造にしない。
-5. **修正前後**：不具合のある版で対象違反を検出し、修正した版では同じ入力で比較・完了まで成功することを確認する。
-6. **回帰へ登録**：安定したケースIDでランナーから選べるようにし、CIの予定ID・JUnit・欠落検出へ接続する。登録しただけでなく実際に起動したことを確認する。
-7. **周辺を探索**：元の長い履歴、関連構成、競合・reset・待ちの変形、新しいseedも実行する。
+The set of saved failed inputs is called **Reproduction case collection (corpus)** here. Keep the ledger of all trials during the search separate from the list of fixed regression tests executed each time.
 
-通常の回帰テストが期待するのは**修正後の正常完了**です。「失敗したら既知バグを再現できたので合格」という判定は、意図した変異の検出確認など、別枠のネガティブテストへ限定します。
+1. **Preserve the original evidence**: Save the original failure, input, and version, and associate them with the defect ID.
+2. **Classification and reproduction**: Investigate whether the cause lies in the specification, expected value, DUT, checker, or environment, and reproduce under the same conditions.
+3. **Reduction**: Re-execute each time operations, data, waits, or concurrent actions are removed. Maintain the same target violation; do not adopt build failures or different violations.
+4. **Fix the reproduction case**: Record initialization, configuration, input, expected result, termination condition, requirements, and defect IDs in the fixed case. Do not use a structure that randomly draws the required conditions again.
+5. **Before and after the fix**: Detect target violations in the flawed version, and confirm that the same input succeeds through comparison and completion in the fixed version.
+6. **Register for regression**. Give the runner a stable case ID and link it to the planned CI case ID, JUnit result, and checks for missing executions. Confirm not only that it was registered, but also that it was actually started.
+7. **Explore related conditions**. Also run the original long history, related configurations, variations in contention, reset and waits, and new seeds.
 
-[演習2](random-search-management-walkthrough.md#2-axi4-streamの失敗を保存し固定入力として再生する)では、25操作から縮小した入力を保存し、新しいビルドで正常RTLとデータ反転変異へ与えます。これは意図した変異を使う教材で、未知の実不具合を発見・修正した実績ではありません。単一操作削除での極小性も、全候補中の最短列とは区別します。
+A regular regression test expects **Corrected normal completion**. Limit the judgment of 'passed because a known bug was reproduced upon failure' to separate negative tests such as confirming detection of intended mutations.
 
-### 固定ケースの記入例
+In [Exercise 2](random-search-management-walkthrough.md#2-save-the-axi4-stream-failure-and-replay-it-as-a-fixed-input), save the input minimized from 25 operations. Apply it to fresh builds of the original RTL and the data-inversion mutant. This is instructional material using intended mutations, not a track record of discovering and fixing unknown hardware defects. Distinguish minimality via single-operation deletion from the shortest sequence among all candidates.
 
-| 項目 | AXI4-Streamの例 |
+### Example entry for fixed cases
+
+| Item | AXI4-Stream example |
 | --- | --- |
-| ケースID・対象 | `AXIS-DATA-001`、深さ2、データ幅32、TKEEP幅4 |
-| 要求・判定 | 受理済み有効バイトのデータを順序どおり出力する。`AXIS_DATA`で比較 |
-| 元の発見 | 元の版・seed 17・25操作の証跡と、元入力のハッシュを参照 |
-| 固定入力 | 保存した`beat(data=0, keep=1, last=0)`。最初のresetと最後の排出も再生規則に含める |
-| 修正前／正常RTL | データ反転変異3では対象違反、元の正常RTLでは比較・完了成功 |
-| 毎回の終了条件 | 必須の比較と件数の一致、未照合なし、予定ケースの欠落なし |
-| 周辺の回帰 | 他の有効バイト、TLAST、連続beat、backpressure、途中reset、別の深さ |
+| Case ID and target | `AXIS-DATA-001`, depth 2, data width 32, TKEEP width 4 |
+| Requirement and verdict | Output data of accepted valid bytes in order. Compare with `AXIS_DATA` |
+| Original discovery | Refer to the evidence of the original version, seed 17, and 25 operations, and the hash of the original input |
+| Fixed inputs | Saved `beat(data=0, keep=1, last=0)`. Include the initial reset and the final drain in the replay rules |
+| Pre-fix / normal RTL | Data inversion mutation 3: target violation; original normal RTL: comparison and completion success |
+| Termination condition for each run | Required comparison and count match, no unmatched items, no missing planned cases |
+| Surrounding regression | Other valid bytes, TLAST, continuous beats, backpressure, mid-transfer reset, different depths |
 
-この表は教材の記入例です。実運用では[不具合票](../templates/verification-issue.md)へ実際の要求ID・原因・修正コミット・実行ID・証跡の保存先を記入します。期待値の誤りが原因なら、その根拠を仕様から直し、RTLを都合よく変更して通しません。
+This table is an example for instructional use. In actual operation, fill in [Issue report](../templates/verification-issue.md) with the actual requirement ID, cause, fix commit, execution ID, and evidence storage location. If the cause is an incorrect expected value, correct the basis from the specification and do not modify the RTL to force it to pass.
 
-## 6. 集計とケース集を維持する
+<a id="6-集計とケース集を維持する"></a>
 
-| 指標 | 分けて記録する内容 |
+## 6. Maintain aggregation and case collections
+
+| Metric | Content to be recorded separately |
 | --- | --- |
-| 実行量 | 計画要求数、一意な生成条件数、試行数、再試行数、未実行・失敗・判定不能 |
-| 入力の重複 | 同じ形式・構成・再生条件で一致した入力数。必須回帰の意図した再実行は別に表示 |
-| 探索の追加効果 | 構成・モデル版ごとの新規目標、状態・順序・負荷の多様性。使用した抽象化も記録 |
-| 不具合 | 失敗した試行数、仮の署名グループ数、原因を確認した不具合数を区別 |
-| 回帰化 | 固定ケース候補数、修正前後の確認済み数、CIへ登録・実行済みの数 |
-| コスト | チェックした操作・サイクル、CPU時間、実時間、資源待ち、保存量、再現・解析の負担 |
+| Execution volume | Planned requirement count, unique generation condition count, number of trials, number of retries, unexecuted, failed, undeterminable |
+| Input duplication | Number of matching inputs with the same format, configuration, and playback conditions. Intended re-executions for mandatory regression are displayed separately. |
+| Additional effects of the search. | New targets per configuration and model version, and diversity of states, sequences, and loads. Used abstractions are also recorded. |
+| Defects | Distinguish between the number of failed attempts, the number of provisional signature groups, and the number of defects whose causes have been confirmed. |
+| Regression | Count candidates for fixed regression, cases verified before and after the fix, cases registered in CI, and cases actually run |
+| Cost | Checked operations and cycles, CPU time, wall-clock time, resource wait, saved amount, and burden for reproduction and analysis |
 
-失敗例だけを保存すると、成功側の分布や探索の偏りが分からなくなります。全試行のメタデータと到達・比較結果を残し、大きな波形等には保持方針を設けます。未解決の失敗と回帰ケースの入力・再生に必要な環境は、期限切れで失わないようにします。
+Saving only failure cases makes it impossible to understand the distribution of successes or the bias of the search. Retain metadata and reachability/comparison results for all trials, and establish retention policies for large waveforms, etc. Ensure that the environment required for inputs and reproduction of unresolved failures and regression cases is not lost due to expiration.
 
-ケース集が増えたら、要求・原因・構成・時間関係の対応をレビューして整理します。過去のPASS、同じエラーメッセージやbin集合だけで削除しません。[実行頻度の変更と統合・廃止の条件](#過去のpassを恒久除外の理由にしない)を区別し、ケースごとの実行予定・最終実行・未実行期間も追跡します。不安定な試験は担当と期限を持って調査し、再試行の成功で最初の失敗を隠しません。
+When the case collection grows, review and organize the mappings among requirements, causes, configurations, and timing relationships. Do not delete cases based solely on past PASS results, identical error messages, or bin sets. Distinguish [Conditions for changing execution frequency and for integration and elimination](#do-not-use-past-pass-results-as-a-reason-for-permanent-exclusion) and track the scheduled run, most recent execution, and time since each case last ran. Investigate unstable tests with an assigned owner and deadline, and do not hide the initial failure even if a retry succeeds.
 
-完了判断には、探索予算を使い切ったことに加え、必須要求・構成・比較・到達・既知バグの回帰・未解決事項をそろえます。[継続リグレッション](continuous-regression.md)と[サインオフ記録](../templates/signoff-record.md)へ、探索台帳と採用結果を結び付けてください。
+For completion determination, in addition to exhausting the exploration budget, align mandatory requirements, configurations, comparisons, reachability, regressions of known bugs, and unresolved items. Link the exploration ledger and adoption results to [Continuous regression](continuous-regression.md) and [Sign-off record](../templates/signoff-record.md).

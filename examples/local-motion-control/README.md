@@ -1,114 +1,118 @@
-# 1軸の閉ループ制御：固定小数点PI・PWM・エンコーダ
+# Single-axis closed-loop control with fixed-point PI, PWM, and an encoder
 
-目標位置からPI制御で駆動指令を求め、相補PWMで簡易モーターモデルを動かし、直交エンコーダで位置を戻す教材です。実際のDUTのPWM出力をTB内のプラントへ接続し、演算だけでなく、追従・時間関係・停止・再開を確認します。
+[日本語](README.ja.md)
 
-[分野別ガイド](../../docs/method/robotics-verification.md)と[単体のPWM／エンコーダ](../local-motion-io/README.md)から、制御周期と複数の回路を結合した検証へ進めます。
+This is a learning material that derives drive commands via PI control from the target position, drives a simple motor model with complementary PWM, and feeds back the position using a quadrature encoder. Connect the actual DUT PWM output to the plant in the testbench, and verify not only calculations but also tracking, timing relationships, stopping, and resuming.
 
-## 接続と時間関係
+Proceed from [Domain-specific guide](../../docs/method/robotics-verification.md) and [Individual PWM/encoder](../local-motion-io/README.md) to verification combining control periods and multiple circuits.
+
+## Connections and timing relationships
 
 ```mermaid
 flowchart TD
-  accTitle: 実際のPWM出力でプラントを駆動する1軸の閉ループ
-  accDescr: 目標位置とエンコーダの差を周期的にPIへ渡し、指令をPWMへ反映する。DUTのPWMがTBの簡易モーターを駆動し、モーター位置からA Bが生成されDUTへ戻る。別のPythonモデルが全状態と追従を照合する。異常時は駆動を抑止する。
-  TARGET["目標位置"] --> E["周期サンプル・偏差"] --> PI["固定小数点PI<br/>飽和<br/>アンチワインドアップ"]
-  PI --> PWM["shadow設定・周期境界反映<br/>相補PWM・空白"] --> PLANT["TBの簡易モーター<br/>実DUTのPWMで更新"]
-  PLANT --> AB["A / B生成"] --> QEI["2段サンプル・フィルター<br/>位置・不正遷移"] --> E
-  FAULT["非常停止・期限・進捗<br/>過速度・折返し"] --> PWM
-  REF["Python独立モデル<br/>追従窓の条件"] -. "全サイクル比較" .-> PI
-  REF -. "プラント状態も比較" .-> PLANT
+  accTitle: Single-axis closed loop driving the plant with actual PWM output
+  accDescr: Periodically pass the difference between the target position and the encoder to the PI controller, and reflect the command in the PWM. The DUT's PWM drives the TB's simple motor, and A and B are generated from the motor position and returned to the DUT. Another Python model cross-checks all states and tracking. In error cases, drive is inhibited.
+  TARGET["Target position"] --> E["Period sample, deviation"] --> PI["Fixed-point PI control<br/>Saturation<br/>Anti-windup"]
+  PI --> PWM["Shadow settings applied at period boundaries<br/>Complementary PWM with dead time"] --> PLANT["Simple motor model in the testbench<br/>Updated by the actual DUT’s PWM output"]
+  PLANT --> AB["A / B generation"] --> QEI["2-stage sample filter<br/>position, invalid transition"] --> E
+  FAULT["Emergency stop, deadline, progress<br/>overspeed, reversal"] --> PWM
+  REF["Python independent model<br/>following window conditions"] -. "Full-cycle comparison" .-> PI
+  REF -. "Plant state also compared" .-> PLANT
 ```
 
-| 構成 | PWM周期・空白 | フィルター | 制御周期 | PI演算レイテンシ | 速度差分の上限 |
+| Configuration | PWM period, blank | Filter | Control cycle | PI operation latency | Upper limit of speed difference |
 | --- | --- | --- | --- | --- | --- |
-| p16-sample64 | 16・2クロック | 2サンプル | 64クロック | 3クロック | 6カウント/制御周期 |
-| p24-sample96 | 24・3クロック | 3サンプル | 96クロック | 5クロック | 8カウント/制御周期 |
+| p16-sample64 | 16-clock period, 2 clocks of dead time | 2 samples | 64 clock cycles | 3 clock cycles | 6 counts/control cycle |
+| p24-sample96 | 24-clock period, 3 clocks of dead time | 3 samples | 96 clock cycles | 5 clock cycles | 8 counts/control period |
 
-全体は単一クロック・同期active-low resetです。ARMのエッジからSAMPLEクロック後に最初のサンプルを取ります。偏差は、そのエッジの更新前のエンコーダ位置から求めます。演算結果はdoneとして出た次のエッジにPWMのshadowへ渡し、activeへの反映はキャリア周期境界です。サンプル、演算完了、設定更新、端子出力を別々の時点として検査します。
+The entire system uses a single clock and synchronous active-low reset. Take the first sample SAMPLE clock cycles after the ARM edge. The deviation is calculated from the encoder position before the update at that edge. On the edge after done asserts, the controller writes the result to the PWM shadow register. The active register takes that value at the carrier period boundary. Samples, calculation completion, setting updates, and pin outputs are checked at separate time points.
 
-## PIの数値仕様
+## PI Numerical Specifications
 
-目標・位置はsigned 16ビット、偏差はsigned 17ビット、積分状態と中間計算はsigned 32ビットです。ゲインはQ4で`Kp=8/16`、`Ki=1/16`に固定します。Kiは1制御更新当たりの係数で、秒単位のゲインではありません。出力上限UはPERIOD/2です。
+Target and position are signed 16-bit, deviation is signed 17-bit, and integral state and intermediate calculations are signed 32-bit. Gain is fixed at Q4 for `Kp=8/16` and `Ki=1/16`. Ki is a coefficient per control update, not a gain expressed per second. Output upper limit U is PERIOD/2.
 
-1. 積分候補を`I候補 = clamp(I + e, −16U, +16U)`とする。
-2. 候補出力`(8e + I候補)/16`が上限を超え、偏差が同じ側へ押す場合は積分更新を取り消す。
-3. 採用する積分値で出力を再計算し、最も近い整数へ丸める。ちょうど半分は0から離れる方向へ丸める。
-4. 出力を`−U〜+U`へ飽和し、PWM設定を`PERIOD/2 + 出力`とする。
+1. Set integral candidate to `I_candidate = clamp(I + e, −16U, +16U)`.
+2. If the candidate output `(8e + I_candidate)/16` exceeds the upper limit and the deviation pushes in the same direction, cancel the integral update.
+3. Recalculate the output using the adopted integral value and round to the nearest integer. Round exactly half in the direction away from zero.
+4. Saturate the output to `−U〜+U` and set the PWM setting to `PERIOD/2 + output`.
 
-例えばPERIOD 16、偏差12、積分0なら、積分候補12、出力108/16=6.75を7へ丸め、duty設定15になります。大きな偏差で飽和している間に積分を蓄積し続けないことと、飽和から戻る応答を別々に確認します。
+For example, with PERIOD 16, deviation 12, and integral 0, the integral candidate is 12, the output 108/16=6.75 is rounded to 7, and the duty setting becomes 15. Verify separately that the integral does not continue to accumulate while saturated with a large deviation, and that the response when returning from saturation is correct.
 
-`compute_hold`は演算資源が進めない状態を模す入力です。hold中は残り時間を保持します。次の制御周期にまだbusyなら期限超過とし、そのエッジで完了できる状態でも取消します。前のエッジまでにdoneが出ていれば、次周期と同じエッジで旧結果の更新と新サンプルの受理ができます。
+`compute_hold` is an input that simulates a state where computational resources cannot advance. During hold, the remaining time is retained. If the operation is still busy at the next control period, it has missed its deadline. Cancel it even if it could have completed on that edge. If done was asserted by the preceding edge, the controller can apply the previous result and accept a new sample on the first edge of the next control period.
 
-## 停止と再開
+<a id="停止と再開"></a>
+
+## Stop and resume
 
 ```mermaid
 stateDiagram-v2
-  accTitle: ARM、停止ラッチと明示的な再開
-  accDescr: OFFから正常なARMで運転する。非常停止、不正エンコーダ、演算期限、進捗タイムアウト、過速度、位置折返しでFAULTへ移る。ackはIRQだけを解除する。異常源が解消した後の明示ARMで再開し、最初は中立指令を使用する。disarmは通常停止する。
+  accTitle: ARM, stop latch, and explicit resume
+  accDescr: Operate with a normal ARM from OFF. Transition to FAULT due to emergency stop, invalid encoder, computation timeout, progress timeout, overspeed, or position wraparound. ack clears only the IRQ. Resume with an explicit ARM after the abnormal source is cleared, initially using a Neutral command. Disarm causes a normal stop.
   [*] --> OFF
   OFF --> RUN: ARM
   OFF --> FAULT: estop
   RUN --> OFF: disarm
-  RUN --> FAULT: 異常
+  RUN --> FAULT: Abnormal
   FAULT --> FAULT: ack
-  FAULT --> RUN: 異常源が解消してARM
+  FAULT --> RUN: The error source is resolved and ARM is asserted
 ```
 
-| causeビット | 条件 |
+| Cause bit | Condition |
 | --- | --- |
-| bit 0 | estop。ARMやackとの競合でも停止・IRQセットを優先 |
-| bit 1 | 運転中の不正なエンコーダ遷移 |
-| bit 2 | 次の制御サンプルでPIがまだbusy |
-| bit 3 | 出力指令の絶対値3以上で、3×SAMPLEクロックにわたり位置stepが観測されない |
-| bit 4 | 制御周期間の位置差分がSPEED_LIMITを超える |
-| bit 5 | 運転中のsigned位置カウンター折返し |
+| bit 0 | estop. Stop and IRQ set take priority even in case of contention with ARM or ack |
+| bit 1 | Invalid encoder transitions during operation |
+| bit 2 | PI is still busy in the next control sample |
+| bit 3 | The absolute value of the output command is 3 or more, and position step is not observed for 3×SAMPLE clocks |
+| bit 4 | The position difference between control periods exceeds SPEED_LIMIT |
+| bit 5 | Signed position counter wraparound during operation |
 
-同時原因をORして保持し、IRQを通知します。異常時はPWMを抑止し、演算中または未更新の結果をcancelledで取消します。`ack`は通知を解除するだけで再開しません。`disarm`は通常停止で、未処理の制御ジョブは同様に取り消します。
+Hold the simultaneous causes using OR and notify the IRQ In error cases, suppress PWM and cancel the result during computation or before update with cancelled. `ack` clears the notification. The stopped operation does not restart. `disarm` is a normal stop, and unprocessed control jobs are similarly cancelled.
 
-ARMは停止中かつestop・不正遷移・wrap通知がない場合だけ受理し、原因・IRQを解除して再開します。PIの積分と前回指令を破棄し、新しい結果が出るまでは中立のdutyへ戻します。原点設定は停止中だけ有効で、ARMと同時なら新しい原点を速度差分の基準にも使います。運転中の原点書込みは無視します。
+ARM is accepted only when stopped and there is no estop, invalid transition, or wrap notification; it releases the cause and IRQ and resumes. Discard the PI integral and the previous command, and return to neutral duty until a new result is available. The origin can be set only while stopped. If the operation coincides with ARM, use the new origin as the baseline for the velocity difference as well. Ignore home writing during operation.
 
-OFF／FAULT中もエンコーダ計数は続きます。再開時に現在位置を速度差分の基準に取り直します。原因の判定は回路のサンプリング時点と通知のレイテンシに従い、実機の停止時間を示す数値ではありません。
+Encoder counting continues even during OFF/FAULT. Upon resumption, the current position is re-established as the reference for the velocity difference. Cause determination follows the circuit's sampling instant and notification latency; it does not indicate a numerical value for the actual machine's stop time.
 
-## 簡易プラントと結合検証
+## Combined verification with the simplified plant
 
-モデルの位置と速度は、エンコーダ単位を4096倍した正規化された整数です。物理単位のモーター定数ではありません。
+The model's position and speed are normalized integers obtained by multiplying the encoder units by 4096. It is not the motor constant in physical units.
 
 ```text
 v[n+1] = trunc_zero((15*v[n] + 256*(hi[n]-lo[n]) - load[n]) / 16)
 x[n+1] = x[n] + v[n+1]
 ```
 
-TBは**実際のDUTのhi／lo**を使い、更新前の位置を4096で切り下げたカウントからA／BのGray状態を生成します。期待値のPWMをTBのモーターへ与える構成ではありません。機械拘束では位置を保持し速度を0へ、センサー停止ではプラントを動かしたまま観測A／Bを保持するため、2つを区別できます。
+The testbench uses the **Actual DUT hi/lo** and computes the A/B Gray-code states from the count obtained by dividing the pre-update position by 4096 and rounding down. It is not a configuration that applies the expected PWM to the TB's motor. In mechanical constraint, position is held and speed is set to 0; in sensor stop, the Plant continues moving while observations A and B are held, allowing the two to be distinguished.
 
-Python参照では有理数でPIの値と丸めを計算し、PWMは時刻、エンコーダはGray環で表します。プラントは仕様の離散式から更新します。DUT内部状態だけでなく、実PWMで変化したTBのプラント位置・速度・A／Bも全サイクル照合します。
+In the Python reference, the value and rounding of PI are calculated using rational numbers, PWM is represented by time, and the encoder is represented by a Gray ring. The Plant is updated from the discrete equations of the specification. Not only the DUT internal state, but also the Plant position, speed, and A/B of the TB changed by the actual PWM are cross-checked for all cycles.
 
-追従ケースの末尾4制御周期では、モデル一致に加えて、異常なし・運転継続、位置偏差±2カウント以内、プラント偏差±3カウント以内を自動判定します。この観測窓の実測を、任意の実モーターや全入力に対する安定性証明とは扱いません。
+In the last four control cycles of the tracking case, in addition to model match, absence of anomalies, continued operation, position deviation within ±2 counts, and Plant deviation within ±3 counts are automatically determined. The actual measurement of this observation window is not treated as a stability proof for any actual motor or all inputs.
 
-## シナリオと検出力
+## Scenario and detection capability
 
-| シナリオ | 主な確認内容 |
+| Scenario | Main confirmation items |
 | --- | --- |
-| tracking／reversal／load-step | 位置追従、正逆転、負荷変動後の追従窓 |
-| saturation | 飽和中の積分更新取消と、目標を戻した後の回復 |
-| estop-rearm | estopとARM／ackの競合、ack後の停止保持、明示再開と中立指令 |
-| encoder-invalid／encoder-stuck／mechanical-stall | 不正遷移、センサー停止、機械拘束。後2者は進捗なしとして検出し、原因を断定しない |
-| deadline／deadline-boundary | 演算停止での取消、期限に間に合った結果の更新 |
-| overspeed／overspeed-reverse／position-wrap | 正負両方向の外力による速度超過、原点近くからの折返し検出 |
-| arm-on-notice | 不正遷移・折返しの通知が見えるエッジのARMを拒否し、後のエッジで受理 |
-| saturation-boundary | 丸め結果がちょうどU+1／−U−1になる偏差で飽和を確認 |
-| reset-pending／origin-arm | 演算中resetの取消、原点とARMの同時更新、運転中の原点書込み抑止 |
-| random | 再現可能な目標値・負荷の列と、各区間の追従窓 |
+| tracking / reversal / load-step | Position following, forward/reverse rotation, and following window after load variation |
+| saturation | Cancellation of integral update during saturation, and recovery after returning the target |
+| estop-rearm | Concurrent estop and ARM/ack, staying stopped after ack, explicit restart, and a neutral command |
+| encoder-invalid / encoder-stuck / mechanical-stall | Invalid transition, sensor stop, mechanical constraint. The latter two are detected as having no progress, without determining the cause |
+| deadline / deadline-boundary | Cancellation due to arithmetic stop, and update of results that met the deadline |
+| overspeed / overspeed-reverse / position-wrap | Speed exceedance due to external forces in both positive and negative directions, and detection of reversal from near the origin |
+| arm-on-notice | Reject ARM on the edge that reports an invalid transition or counter wraparound, then accept it on a later edge. |
+| saturation-boundary | Verify saturation with a deviation that causes the rounding result to be exactly U+1 or −U−1 |
+| reset-pending / origin-arm | Cancellation by reset during a computation, simultaneous home-position and ARM updates, and suppression of home-position writes while running |
+| random | A reproducible sequence of target values and loads, and the tracking window for each section |
 
-[要求カタログ](requirements.json)は5要求・27観測目標です。全制御ジョブの**サンプル数＝更新数＋取消数＋reset取消数**と、終了時に演算やPWM出力が残らないことも照合します。4変異は、アンチワインドアップ省略を`AXIS_PI`、PWM同時出力を`AXIS_PWM`、期限超過無視とestopよりARMを優先する誤りを`AXIS_STATE`で検出します。
+[Requirements catalog](requirements.json) lists 5 requirements and 27 observation targets. Cross-check all control jobs against **Sample count = update count + cancellation count + reset cancellation count**, and verify that no arithmetic or PWM output remains at completion. `AXIS_PI` detects missing anti-windup logic. `AXIS_PWM` detects both PWM outputs being asserted together. `AXIS_STATE` detects the two remaining mutations, ignoring a missed deadline and giving ARM priority over estop.
 
 ```sh
 python3 examples/local-motion-control/run.py --profile smoke --out artifacts/motion-axis-smoke
 python3 examples/local-motion-control/run.py --profile nightly --out artifacts/motion-axis-nightly
 ```
 
-Python 3・Icarus Verilog・vvpを使います。2構成でJUnitはsmoke 48件／nightly 52件です。nightlyはランダムseedを1→3、各seedの目標・負荷区間を2→6へ増やします。入力と期待値は幅を検査し、符号付き値を32ビットへ符号拡張して比較します。
+Use Python 3, Icarus Verilog, and vvp. With 2 configurations, JUnit has 48 smoke tests and 52 nightly tests. Nightly increases the number of random seeds from 1 to 3 and the number of target and load intervals per seed from 2 to 6. Check the widths of the inputs and expected values, then sign-extend the signed values to 32 bits for comparison.
 
-ソース・構成・seed、`vectors.txt`、全状態の`expected.hex`、VCD、ログ、比較行数・更新・取消・reset件数、構成別の観測目標を保存します。[全体実行](../../tools/REGRESSION.md)と[追加記録](../../PROVENANCE.md#robotics-20261101)から計画と証跡を確認できます。
+Saves source, configuration, seed, `vectors.txt`, `expected.hex` of all states, VCD, logs, comparison line counts, updates, cancellations, reset counts, and observation targets by configuration. See [Full execution](../../tools/REGRESSION.md) and [Additional records](../../PROVENANCE.md#robotics-20261101) for the plan and its evidence.
 
-## 適用範囲
+## Scope
 
-対象はRTLと正規化した簡易プラントの学習用結合です。PWMの出力抑止と機械の静止は別で、外力や慣性による移動もモデルへ残ります。実モーター・電源・ゲートドライバー・ブレーキ、センサーの電気特性、CDCの物理評価、安全規格への適合は確認していません。機能カバレッジは観測ログ方式で、ネイティブcovergroup DB・コードカバレッジ・新回路のフォーマル証明とも区別します。
+The target is the learning combination of the RTL and the normalized simple Plant. PWM output inhibit and machine stationary are separate, and movement due to external force or inertia remains in the model. This example does not evaluate real motors, power supplies, gate drivers, brakes, sensor electrical characteristics, physical CDC behavior, or conformance to safety standards. Functional coverage uses the observation log method and is distinguished from the native covergroup DB, code coverage, and formal proofs for new circuits.

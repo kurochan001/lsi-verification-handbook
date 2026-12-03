@@ -1,59 +1,61 @@
-# コードカバレッジの未達を、到達例と到達不能の証明で分類する
+# Classifying code coverage gaps using witnesses and unreachability proofs
 
-コードカバレッジの未達には、試験が足りないだけの項目と、どんな入力でも通らない項目が混ざっています。前者は試験を足し、後者は根拠を付けて必須から外します。この教材では、[コードカバレッジの例](../local-code-coverage/README.md)の基礎試験で残る未達を、フォーマルの`cover`（到達例が得られる）と`prove`（到達しないことの証明）で分類します。除外は[台帳](exclusions.json)に記録し、証明・仮定・ソースのハッシュ・ツールの版が今回の実行と合っているかを検査します。
+[日本語](README.ja.md)
 
-考え方は[コードカバレッジの手法](../../docs/method/code-coverage.md#3-未達を分析し必要な試験へ戻す)にあります。この教材は、そこで「到達不能の根拠を示せる」とした部分の実行例です。商用の到達不能解析ツールの代わりではありません。
+Code coverage gaps include both points that need more tests and points that no input can reach. Add tests for the former and remove the latter from the mandatory set with supporting evidence. Classify the gaps left by the [Code coverage examples](../local-code-coverage/README.md) baseline tests with formal `cover`, which can produce a witness, and `prove`, which can prove a point unreachable. Record exclusions in [Ledger](exclusions.json) and verify that the proofs, assumptions, source hashes, and tool versions match this execution.
 
-## 分類の規則
+See [Code coverage techniques](../../docs/method/code-coverage.md#3-analyze-gaps-and-identify-the-tests-needed) for the reasoning behind this analysis. This tutorial provides execution examples for the parts where "proofs of unreachability can be shown." It is not a substitute for commercial unreachability analysis tools.
+
+## Classification rules
 
 ```mermaid
 flowchart TD
-  accTitle: 未達の項目を到達例と証明で分類する
-  accDescr: 未達の項目ごとに、その項目を通る条件をcoverにかける。到達例が得られれば到達可能で、入力列を追加試験にする。得られなければ、通らないことをproveにかける。帰納法の証明が成立し、仮定がリセットだけなら到達不能として除外できる。ほかの仮定を使った証明は、その仮定の下で必要な動作がすべて到達できるときだけ条件付きの除外にし、できないときは無効にする。証明が終わらなければ未分類のまま残す。
-  U["未達の項目<br/>通る条件を式にする"] --> C{"cover<br/>到達例があるか"}
-  C -->|ある| R["到達可能<br/>入力列を追加試験にする"]
-  C -->|決めた深さでは無い| P{"prove<br/>帰納法が成立するか"}
-  P -->|成立しない・有界の確認だけ| N["未分類<br/>除外しない"]
-  P -->|成立| A{"リセット以外の<br/>仮定を使ったか"}
-  A -->|使っていない| X["到達不能<br/>除外できる"]
-  A -->|使った| G{"その仮定の下で<br/>必要な動作に到達できるか"}
-  G -->|すべてできる| K["条件付きの除外<br/>仮定と適用範囲を記録"]
-  G -->|できないものがある| I["無効<br/>仮定が強すぎる"]
+  accTitle: Classify unmet items by reachability examples and proofs
+  accDescr: For each unmet item, apply cover to the conditions that pass through that item If a reachability example is obtained, the item is reachable, and the input sequence is added as a test If not obtained, apply prove to show that the path is not taken If the inductive proof holds and the only assumption is reset, it can be excluded as unreachable Use a proof with different assumptions as a conditional exclusion only if every required behavior is reachable under those assumptions. Otherwise invalidate the exclusion. If the proof does not complete, leave the item unclassified
+  U["Uncovered item<br/>Express its hit condition as a formula"] --> C{"cover<br/>Is there a trace that reaches the target?"}
+  C -->|Yes| R["Reachable<br/>Use the input sequence as an additional test"]
+  C -->|Not at the determined depth| P{"prove<br/>Does the induction proof succeed?"}
+  P -->|Does not hold, only bounded verification| N["Unclassified<br/>Do not exclude"]
+  P -->|Proven| A{"Were assumptions<br/>other than reset used?"}
+  A -->|Unused| X["Unreachable<br/>Can be excluded"]
+  A -->|Used| G{"Under those assumptions,<br/>can the required behavior be reached?"}
+  G -->|All can be done| K["Conditional exclusion<br/>Record the assumptions and scope"]
+  G -->|Some cannot be done| I["Invalid<br/>The assumptions are too strong"]
 ```
 
-| フォーマルの結果 | 分類 | 扱い |
+| Formal results | Category | Treatment |
 | --- | --- | --- |
-| `cover`が到達例を出した | 到達可能 | 入力列を保存し、追加試験の材料にする。除外しない |
-| `cover`は決めた深さで未達、`prove`が帰納法で成立、仮定はリセットだけ | 到達不能 | 台帳に記録して必須から外せる |
-| 同上で、契約上の仮定（機能モードなど）を使った。その仮定の下で、必要な動作はすべて到達できる | 条件付きの除外 | 仮定と適用範囲を台帳に記録する。仮定が成り立たないモードには使えない |
-| `cover`は未達だが、`prove`が成立しない（帰納法が終わらない、有界の`bmc`が通っただけ、証明を実行していない） | 未分類 | 除外しない。深さを増やす、補助の不変条件を証明する、試験を足す、のどれかへ進む |
-| `prove`は成立したが、使った仮定の下で必要な動作の一部に到達できない | 無効 | 仮定が強すぎる。その証明を除外の根拠にしない |
-| ツールのエラー、時間切れ、ログや証人ファイルの欠落、コンパイルされた仮定の過不足 | エラー | どの分類にも数えない。実行は不合格 |
+| `cover` produced a reaching example | Reachable | Save the input sequence and use it as material for additional tests. Do not exclude |
+| `cover` is unreached at the chosen depth. `prove` succeeds by induction with reset as the only assumption. | Unreachable | Record in the ledger and remove from mandatory items |
+| As above, using contractual assumptions (such as functional modes). Under those assumptions, all required behaviors are reachable. | Conditional exclusion | Record assumptions and scope in the ledger. Cannot be used in modes where the assumption does not hold. |
+| `cover` was not reached and `prove` did not establish a proof (induction did not finish, only bounded `bmc` passed, or the proof was never run). | Unclassified | Do not exclude. Proceed to one of the following: increase depth, prove auxiliary invariants, or add tests |
+| `prove` holds, but under the used assumptions, some required behaviors are unreachable | Invalid | The assumptions are too strong. Do not use this proof as a basis for exclusion |
+| Tool errors, timeouts, missing logs or witness files, or incorrect number of compiled assumptions | Error | Do not count toward any classification. Execution failed |
 
-「決めた深さで到達しなかった」ことと「到達しない」ことは別です。到達不能と言えるのは、帰納法の証明が成立したときだけです。
+Not reaching at a determined depth is different from being unreachable. Unreachability can be asserted only when an inductive proof holds.
 
-## 対象
+## Target
 
-2つの回路を使います。
+Two circuits are used.
 
-| 回路 | 役割 | カバレッジの実測 |
+| Circuit | Role | Measured coverage |
 | --- | --- | --- |
-| [`command_unit.sv`](../local-code-coverage/rtl/command_unit.sv)（コードカバレッジの例のRTL。変更しません） | 実測した未達を1件ずつ分類し、到達例をシミュレーションへ戻す | Verilator 5.052で実測 |
-| [`guarded_unit.sv`](rtl/guarded_unit.sv)（この例のRTL） | 証明に補助が要る項目、深い位置にある項目、仮定つきの項目と、2種類の負例 | 実測しません。ソースのコメントのラベル（`GU_*`）で項目を指します |
+| [`command_unit.sv`](../local-code-coverage/rtl/command_unit.sv) (RTL for the code coverage example. No changes) | Classify each observed coverage gap and replay reachability witnesses in simulation | Measured with Verilator 5.052 |
+| [`guarded_unit.sv`](rtl/guarded_unit.sv) (RTL in this example) | Items requiring proof assistance, items at deep levels, items with assumptions, and two types of negative examples | Not measured. Items are pointed to by source comment labels (`GU_*`) |
 
-`guarded_unit`は、`command_unit`と同じ「要求を受け、許可があれば演算し、なければ拒否する」回路に、次の3つを足したものです。
+Like `command_unit`, `guarded_unit` accepts a request, performs the operation if permitted, and rejects it otherwise. It adds the following three features.
 
-- **`GU_STALL`**：応答を`resp_ready`なしで12サイクル待つと`stalled`を立てます。リセットから15ステップかかります。
-- **`GU_GUARD`**：待ちのカウンター`held`が上限以上なら`fault`を立てる、防御用の検査です。カウンターは上限の手前で止まるので、この分岐は通りません。
-- **`GU_TEST`**：`test_mode`が1のときだけ、固定のパターンを返します。機能モードでは`test_mode`を0に固定する契約です。
+- **`GU_STALL`**: If waiting for a response without `resp_ready` takes 12 cycles, `stalled` is asserted. It takes 15 steps from reset.
+- **`GU_GUARD`**: A defensive check that asserts `fault` if the wait counter `held` is at or above the upper limit. The counter stops before reaching the upper limit, so this branch is not taken.
+- **`GU_TEST`** returns a fixed pattern only when `test_mode` is 1. In functional mode, the contract fixes `test_mode` to 0.
 
-### 項目と式
+### Items and expressions
 
-[`items.json`](items.json)が項目の表です。各項目は、対象の回路、その項目を通る条件の式、探索の深さ、使う仮定と補助、期待する分類を持ちます。実測する回路の項目は、Verilatorのポイント（種類・行・名前）も持ちます。
+[`items.json`](items.json) is the table of items. Each item has the target circuit, an expression for the conditions to traverse the item, the search depth, assumptions and lemmas to use, and the expected classification. Items for the measured circuit also include Verilator points (type, line, name).
 
-式は「そのクロックの立ち上がりで、その文が実行される条件」を、エッジの前の値で書いたものです。たとえば25行目の`else`（応答の保持）は`rst_n && state==RESP && !resp_ready`です。
+The expression is written using values before the edge, representing the condition under which the statement is executed at the rising edge of that clock. For example, line 25's `else` (response hold) is `rst_n && state==RESP && !resp_ready`.
 
-ランナーは、RTLのコピーの最後の`endmodule`の前に、仮定と検査の文を足します。リポジトリのRTLは書き換えません。
+The runner adds assumption and check statements before the final `endmodule` of the RTL copy. Do not modify the repository's RTL.
 
 ```systemverilog
  reg f_past=1'b0;
@@ -61,91 +63,91 @@ flowchart TD
   f_past<=1'b1;
   if(!f_past)as_initial_reset:assume(!rst_n);
   if(f_past)begin
-   target:cover(rst_n && state==RESP && !resp_ready);   // proveでは assert(!(...))
+   target:cover(rst_n && state==RESP && !resp_ready);   // In prove, assert(!(...))
   end
  end
 ```
 
-最初のステップでリセットをかける仮定`as_initial_reset`は、すべてのタスクに入ります。これも仮定なので、台帳に記録します。
+The assumption `as_initial_reset` that asserts reset in the first step applies to all tasks. Since this is also an assumption, record it in the ledger.
 
-## 検証すること
+## What to verify
 
-### 1. 実測した未達と項目の対応
+### 1. Correspondence between measured unmet items and requirements
 
-コードカバレッジの例と同じ方法（同じRTL、同じ[C++ハーネス](../local-code-coverage/sim_main.cpp)、同じ計測オプション、同じ基礎試験）で、8ビットの構成を実測します。機能比較に合格したDBだけを使います。基礎試験の未達は、行2、分岐4、FSM状態1、FSM遷移3の計10件です。この10件と、実測する回路の10項目が1対1に対応することを要求します。対応する項目のない未達や、未達でなくなった項目があれば不合格です。
+Measure the 8-bit configuration with the same RTL, [C++ harness](../local-code-coverage/sim_main.cpp), measurement options, and baseline tests as the code coverage example. Use only DBs that passed the functional comparison. The baseline suite misses ten coverage items in all, comprising two lines, four branches, one FSM state, and three FSM transitions. Require a one-to-one correspondence between these 10 items and the 10 items of the measured circuit. Uncovered items without corresponding items, or items that are no longer uncovered, result in failure.
 
-式（3件）とtoggle（41件）の未達は、この教材では分類しません。件数だけを記録します。
+Uncovered items for expressions (3 items) and toggles (41 items) are not classified in this material. Record only the counts.
 
-### 2. 分類
+### 2. Category
 
-| 項目 | 回路の箇所 | 分類 | 根拠 |
+| Item | Circuit locations | Category | Evidence |
 | --- | --- | --- | --- |
-| `cu-branch-l20-else` | 許可のない要求が`DENY`へ進む分岐 | 到達可能 | 3ステップの到達例 |
-| `cu-branch-l25-else`・`cu-fsm-arc-resp-resp` | 応答の保持 | 到達可能 | 5ステップ |
-| `cu-branch-l38-if` | XORの演算 | 到達可能 | 4ステップ |
-| `cu-branch-l43-if`・`cu-line-l24`・`cu-fsm-state-deny`・`cu-fsm-arc-deny-resp` | 拒否の経路と`DENY`状態 | 到達可能 | 各4ステップ |
-| `cu-line-l26-default`・`cu-fsm-arc-default-idle` | `case`の`default`と、ツールが作るその遷移 | 到達不能 | 帰納法の証明。2ビットの状態の4つの値を、`default`の前にすべて列挙している |
-| `gu-deny` | `GU_DENY` | 到達可能 | 4ステップ |
-| `gu-stall` | `GU_STALL` | 到達可能 | 深さ24で探索し、15ステップの到達例 |
-| `gu-guard` | `GU_GUARD` | 到達不能 | 帰納法の証明。補助`ah_held_in_range`（`held<LIMIT`）を同じタスクで証明する |
-| `gu-test` | `GU_TEST` | 条件付きの除外 | 仮定`as_functional_mode`（`!test_mode`）の下での証明。機能モードに限る |
+| `cu-branch-l20-else` | Branch where an unauthorized request proceeds to `DENY` | Reachable | 3-step reachability example |
+| `cu-branch-l25-else` and `cu-fsm-arc-resp-resp` | Response hold | Reachable | 5 steps |
+| `cu-branch-l38-if` | XOR operation | Reachable | 4 steps |
+| `cu-branch-l43-if`, `cu-line-l24`, `cu-fsm-state-deny`, `cu-fsm-arc-deny-resp` | Denial path and `DENY` state | Reachable | Four steps each |
+| `cu-line-l26-default` and `cu-fsm-arc-default-idle` | The `default` of `case` and the transition generated by the tool | Unreachable | Proof by induction. All four values of the 2-bit state are enumerated before `default` |
+| `gu-deny` | `GU_DENY` | Reachable | 4 steps |
+| `gu-stall` | `GU_STALL` | Reachable | Explored to depth 24, with a reachability example of 15 steps |
+| `gu-guard` | `GU_GUARD` | Unreachable | Proof by induction. Prove the auxiliary `ah_held_in_range` (`held<LIMIT`) in the same task |
+| `gu-test` | `GU_TEST` | Conditional exclusion | Proof under the assumption `as_functional_mode` (`!test_mode`). Limited to functional mode |
 
-`default`の2件は、コードカバレッジの例が[計画](../local-code-coverage/coverage-plan.json)の`not_required`に文章の理由を付けて分けている2件と同じものです。この教材は、その理由に証明を付けます。
+The two `default` cases are the same two that the code coverage example lists under `not_required` in its [Plan](../local-code-coverage/coverage-plan.json), with a written rationale. This material provides proof for that reason.
 
-### 3. 到達例をシミュレーションへ戻す
+### 3. Return reachability examples to simulation
 
-実測する回路の到達可能な8項目は、到達例の入力列を証人ファイルから取り出し、シミュレーションのベクトルにして実行します。期待値は、コードカバレッジの例のPythonモデルが入力から独立に求めます。機能比較に合格することと、その項目のVerilatorのポイントが実際にヒットすることを要求します。式の書き間違いで別の箇所へ到達していた場合は、ここで不合格になります。
+The 8 reachable items of the measured circuit are executed by taking the input sequences of the reachability examples from the witness file and using them as simulation vectors. The expected values are determined independently of the input by the Python model of the code coverage example. It requires passing the functional comparison and that the Verilator points for that item actually hit. If a typo in the expression caused reachability to a different location, it fails here.
 
-基礎試験と8件の再実行のカウンターを足した後、行・分岐・FSMの未達に残るのは2件です。この2件が、台帳の除外、コードカバレッジの例の`not_required`の両方と一致することを確かめます（`measured-closure`）。
+After adding the counters from the baseline to those from eight replays, two uncovered points remain across line, branch, and FSM coverage. Verify that these two cases agree with both the exclusions in the ledger and the entries marked `not_required` in the code coverage example (`measured-closure`).
 
-到達例は、条件を満たす最短に近い入力列です。値の比較は行いますが、境界値や組合せを狙った試験ではありません。追加試験を作るときの出発点として使います。
+Each reachability witness is a near-shortest input sequence satisfying the condition. Values are compared, but boundary values and targeted combinations are not tested. Used as a starting point when creating additional tests.
 
-### 4. 負例：有界の未達を到達不能と読み替えない
+### 4. Negative case: a finite-depth miss cannot establish unreachability
 
-`gu-stall-shallow`は、`GU_STALL`を深さ8で調べる診断用の項目です。
+`gu-stall-shallow` is a diagnostic item that examines `GU_STALL` at depth 8.
 
-| タスク | 結果 | 読み方 |
+| Task | Result | Reading |
 | --- | --- | --- |
-| `cover`（深さ8） | 未達 | 8ステップでは届かないだけ |
-| `bmc`（深さ8） | 合格 | 8ステップまでは通らない、という有界の確認 |
-| `prove`（深さ8） | 基本ケースは合格、帰納法は不成立（SBYの状態は`UNKNOWN`） | 証明になっていない |
-| `cover`（深さ24、項目`gu-stall`） | 15ステップで到達 | 実際には到達可能 |
+| `cover` (depth 8) | Uncovered | Only not reached in 8 steps |
+| `bmc` (depth 8) | Pass | A bounded check establishes that the target is not reached within eight steps. |
+| `prove` (depth 8) | Basic case passes, induction fails (SBY state is `UNKNOWN`) | Not proven |
+| `cover` (depth 24, item `gu-stall`) | Reached in 15 steps | Actually reachable |
 
-最初の3つがそろっても、分類は「未分類」です。`bmc`の合格を根拠にした台帳の行は、`LEDGER_BOUNDED_ONLY`で拒否します。
+Even if the first three are present, the classification is "Unclassified". The ledger checker reports `LEDGER_BOUNDED_ONLY` for any row that cites a passing `bmc` run as its evidence.
 
-`gu-guard-no-helper`は、`GU_GUARD`を補助なしで証明しようとする項目です。この分岐は実際に到達不能ですが、帰納法は終わりません。リセットから到達できない状態（待機中に`held`が上限以上）から始まる反例が、何ステップでも作れるためです。分類は「未分類」のままで、補助の不変条件`held<LIMIT`を**証明する**（仮定しない）と、初めて到達不能になります。
+`gu-guard-no-helper` is the item that attempts to prove `GU_GUARD` without assistance. This branch is actually unreachable, but the induction does not terminate. Because counterexamples can be generated in any number of steps starting from a state unreachable from reset (where `held` is at or above the upper limit). The branch stays unclassified until we **Prove** the auxiliary invariant `held<LIMIT`. Assuming the invariant would not establish unreachability.
 
-### 5. 負例：強すぎる仮定で到達不能に見える
+### 5. Negative example: Unreachable due to overly strong assumptions
 
-`gu-deny-overconstrained`は、「要求は常に許可されている」という仮定`as_always_permitted`を置いて`GU_DENY`を調べます。`prove`は成立します。しかし、同じ仮定の下で必要な動作（演算、拒否、応答の保持、待ちすぎの検出）の到達を調べると、拒否（`g_deny`）に到達できません。仮定が必要な動作を消しているので、分類は「無効」です。仮定を外した`gu-deny`は、4ステップで到達します。
+`gu-deny-overconstrained` places the assumption "requests are always permitted" `as_always_permitted` and examines `GU_DENY`. `prove` holds. Under the same assumptions, check reachability for computation, rejection, holding a response and detecting excessive wait. The rejection target (`g_deny`) cannot be reached. Since the assumption eliminates required behaviors, the classification is "invalid". `gu-deny` without the assumption is reached in 4 steps.
 
-契約上の仮定`as_functional_mode`では、同じ4つの動作にすべて到達できます。この違いで、契約の仮定と強すぎる仮定を分けます。
+With the contractual assumption `as_functional_mode`, all four behaviors can be reached. This difference distinguishes contractual assumptions from overly strong assumptions.
 
-必要な動作の一覧は、仕様から人が決めて[`items.json`](items.json)の`goals`に書きます。一覧に漏れがあれば、強すぎる仮定を見逃します。
+The list of required behaviors is determined by a person from the specification and written in the `goals` of [`items.json`](items.json). If the list has omissions, overly strong assumptions will be missed.
 
-### 6. 除外の台帳の検査
+### 6. Inspection of the exclusion ledger
 
-[`exclusions.json`](exclusions.json)は4件の除外を持ちます。1件ごとに、項目、対象ソースのSHA-256、式のSHA-256、証明タスクの名前・方式・エンジン・深さ、仮定、補助、理由、レビュー日、失効条件を記録します。実測した項目はVerilatorのポイントも記録します。ツールの版（Yosys 0.70、Z3 4.15.3）は台帳の先頭にあります。
+[`exclusions.json`](exclusions.json) has four exclusions. For each item, record its description, target-source SHA-256, expression SHA-256, proof task name, method, engine, depth, assumptions, auxiliary information, rationale, review date, and expiration conditions. Record Verilator points for measured items. The tool versions (Yosys 0.70, Z3 4.15.3) are at the top of the ledger.
 
-今回の実行の結果と照合し、次のどれかがあれば不合格にします。
+Cross-check with the results of this execution; if any of the following are present, mark as failed.
 
-| 検査ラベル | 不合格にするもの |
+| Check label | Items to mark as failed |
 | --- | --- |
-| `LEDGER_NO_PROOF` | 証明の記録がない。今回の実行で証明が成立していない。別のタスクやエンジンを指している |
-| `LEDGER_STALE_SOURCE`・`LEDGER_STALE_EXPRESSION` | 対象のRTL、または項目の式が、記録の後で変わった |
-| `LEDGER_ASSUMPTIONS`・`LEDGER_HELPERS` | 仮定や補助の記録がない。コンパイルされたモデルの仮定・補助と一致しない |
-| `LEDGER_REACHABLE` | 到達例のある項目を除外している |
-| `LEDGER_BOUNDED_ONLY` | 有界の確認だけ、または未分類の項目を除外している |
-| `LEDGER_OVERCONSTRAINED` | 無効な仮定に頼る証明で除外している |
-| `LEDGER_TOOL_VERSION`・`LEDGER_POINT`・`LEDGER_NO_REVIEW`・`LEDGER_UNKNOWN_ITEM` | ツールの版の違い、ポイントの違い、理由・レビュー・失効条件の欠落、項目表にない項目や重複 |
+| `LEDGER_NO_PROOF` | No proof record exists. This run did not establish the proof. Refers to a different task or engine. |
+| `LEDGER_STALE_SOURCE` and `LEDGER_STALE_EXPRESSION` | The target RTL or item expression changed after the record was made. |
+| `LEDGER_ASSUMPTIONS` and `LEDGER_HELPERS` | No assumption or auxiliary record exists. Does not match the assumptions and auxiliaries of the compiled model. |
+| `LEDGER_REACHABLE` | Excludes items that have reachability examples. |
+| `LEDGER_BOUNDED_ONLY` | An item was excluded on the strength of a bounded check alone, or before it was classified |
+| `LEDGER_OVERCONSTRAINED` | Excluded by proofs that rely on invalid assumptions |
+| `LEDGER_TOOL_VERSION`, `LEDGER_POINT`, `LEDGER_NO_REVIEW`, `LEDGER_UNKNOWN_ITEM` | Differences in tool versions and points, missing reasons/reviews/expiry conditions, items not in the item list or duplicates |
 
-ランナーは、台帳のコピーを6通りに書き換え、それぞれが予定のラベルで拒否されることも確かめます（証明の削除、古いハッシュ、仮定の削除、到達可能な項目の追加、有界の確認だけの項目の追加、強すぎる仮定の項目の追加）。除外できる分類になった項目と、台帳の項目が一致することも要求します。
+The runner rewrites the ledger copy in six ways and verifies that each is rejected with the expected label (proof removal, old hash, assumption removal, addition of reachable items, addition of items with only bounded checks, addition of items with overly strong assumptions). Also requires that items classified as excludable match the ledger items.
 
-仮定の一覧は、タスクの定義からではなく、Yosysが実際にコンパイルしたモデルの`assume`の一覧から取ります。仮定が1つ増えても減っても、そのタスクはエラーになります。
+The list of assumptions is taken not from the task definition but from the list of `assume` in the model actually compiled by Yosys. The task becomes an error if the number of assumptions increases or decreases by one.
 
-## 実行
+## Run the example
 
-Verilator 5.052、C++20コンパイラーとmake、[共通フォーマル手順](../local-formal-common/README.md)の固定版のYosys・SBY・Z3が要ります。リポジトリのルートで実行します。
+You need Verilator 5.052, a C++20 compiler, make, and the versions of Yosys, SBY, and Z3 pinned in [Shared formal verification procedure](../local-formal-common/README.md). Run from the repository root.
 
 ```sh
 . artifacts/toolchains/formal-venv/bin/activate
@@ -154,42 +156,42 @@ python3 examples/local-coverage-unreachable/run.py --profile nightly --out artif
 python3 -m unittest discover -s examples/local-coverage-unreachable/tests -v
 ```
 
-nightlyは、到達可能な10項目について逆向きのタスク（通らないことの`prove`）も実行し、リセットからの反例で否定されることを確かめます。乱数は使わないので、`--seed`は結果を変えません。
+For the 10 reachable items, nightly also runs the reverse task (`prove` that the item cannot be reached) and checks that a counterexample starting from reset refutes the claim. Since randomness is not used, `--seed` does not change the results.
 
-`--timeout`（シミュレーションと版の取得）、`--build-timeout`（Verilatorのビルド）、`--formal-timeout`（SBYの1タスク）、`--jobs`（並列数）、`--verilator`、`--sby`、`--yosys`、`--smtbmc`、`--witness`、`--out`を指定できます。既存の出力先は上書きしません。
+The available options are `--timeout` (simulation and version queries), `--build-timeout` (Verilator build), `--formal-timeout` (one SBY task), `--jobs` (parallel jobs), `--verilator`, `--sby`, `--yosys`, `--smtbmc`, `--witness`, and `--out`. The tool preserves existing output.
 
-`--ledger`で別の台帳を検査できます。到達可能な`gu-deny`を除外に足した台帳を渡すと、`ledger-accepted`が`LEDGER_REACHABLE`で失敗し、終了コードは1になります。
+You can inspect a different ledger with `--ledger`. If the ledger lists the reachable goal `gu-deny` as an exclusion, `ledger-accepted` fails with `LEDGER_REACHABLE` and exits with status 1.
 
-## 合格条件と証跡
+## Pass criteria and evidence
 
-予定した検査は、smoke 42件、nightly 52件です。すべてが完了し、合格したときだけ終了コードが0になります。[要求カタログ](requirements.json)は8要求で、各検査はどれか1つの要求に属します（`UR-CROSS`はnightlyだけ）。どの要求にも属さない検査や、対応する検査のない目標があれば、実行の前にエラーにします。
+The scheduled checks are 42 smoke tests and 52 nightly tests. The exit code is 0 only when everything is complete and passes. [Requirements catalog](requirements.json) contains eight requirements. Each check belongs to exactly one requirement. `UR-CROSS` runs only in nightly. Before execution, reject any check that belongs to no requirement and any coverage goal that has no corresponding check.
 
-出力先には次を保存します。
+Save the following to the output destination.
 
-- `manifest.json`：項目表、全タスクの定義、検査の一覧、入力のSHA-256（この例の4ファイルとRTL、コードカバレッジの例のRTL・ハーネス・計画・ランナー）。
-- `tools.json`と版のログ。
-- `measured-baseline/`、`replay-*/`：ベクトル、ログ、波形、`coverage.dat`。
-- `tasks/<タスク>/`：検査を足したRTLのコピー、`task.sby`、SBYの作業ディレクトリ（ログ、反例・到達例のVCDと証人ファイル）、`result.json`。到達例には、入力列を取り出した`reach-inputs.json`があります。
-- `classification.json`：項目ごとの分類と、`cover`・`prove`の結果、仮定、補助、ポイント。
-- `ledger-audit.json`、`coverage.json`、`summary.json`、`junit.xml`。
+- `manifest.json`: the item list, definitions of every task, the checks, and SHA-256 hashes of all inputs (four files and the RTL from this example, plus the RTL, harness, plan, and runner from the code-coverage example).
+- `tools.json` and version log.
+- `measured-baseline/`, `replay-*/`: vectors, logs, waveforms, `coverage.dat`.
+- `tasks/<task>/`: copies of RTL with added tests, `task.sby`, SBY working directory (logs, VCDs and witness files for counterexamples and reachability examples), `result.json`. Reachability examples include `reach-inputs.json` with extracted input sequences.
+- `classification.json`: per-item classification, and results, assumptions, auxiliary proofs, and points for `cover` and `prove`.
+- `ledger-audit.json`, `coverage.json`, `summary.json`, `junit.xml`.
 
-## 確認範囲
+## Verification scope
 
-2026-11-20に、macOS arm64のPython 3.14、Verilator 5.052、YoWASP版Yosys 0.70（SBYを含む）、Z3 4.15.3で、smoke 42件とnightly 52件、セルフテスト21件が成功しました。分類は、到達可能10、到達不能3、条件付きの除外1、未分類2、無効1です（未分類と無効の3件は、負例として用意した診断用の項目です）。`--ledger`に書き換えた台帳を渡した実行が、終了コード1になることも確かめました。`guarded_unit.sv`は、Verilatorのlint（`-Wall`）で警告0件、Icarus Verilog 14とYosysでも読めます。Linuxでは実行していません。
+On 2026-11-20, with Python 3.14 on macOS arm64, Verilator 5.052, YoWASP version Yosys 0.70 (including SBY), and Z3 4.15.3, 42 smoke tests, 52 nightly tests, and 21 self-tests succeeded. The classification is: reachable 10, unreachable 3, conditionally excluded 1, unclassified 2, invalid 1 (the 3 items in unclassified and invalid are diagnostic items prepared as negative examples). We also confirmed that execution with the ledger rewritten to `--ledger` exits with code 1. `guarded_unit.sv` has 0 warnings with Verilator lint (`-Wall`) and can also be read by Icarus Verilog 14 and Yosys. This example has not been run on Linux.
 
-この教材で確かめていないことは次のとおりです。
+The following items are outside the scope of this exercise.
 
-- 式とtoggleの未達は分類していません。コードカバレッジの例のうち、行・分岐・FSMの10件だけが対象です。16ビットの構成も対象外です。
-- 項目の式は、人がソースを読んで書いています。Verilatorのポイントから式を自動で作る仕組みではありません。実測する回路では、到達例の再実行が式の誤りを検出しますが、到達不能の項目の式は再実行で確かめられません。式が狭すぎれば、通る箇所を到達不能と証明してしまいます。レビューの対象です。
-- `guarded_unit`のカバレッジは実測していません。4つのラベルとVerilatorのポイントの対応は確かめていません。
-- 単一クロック・2値のモデルです。XやZ、非同期リセット、複数クロックは扱いません。2値では到達しない`default`も、Xの伝搬や故障注入では通ることがあります。保護用の経路は、除外する前に、故障注入で確かめる必要がないかを判断します。
-- 証明は、リセットを最初にかけるという仮定の下のものです。リセットなしで使う回路には当てはまりません。
-- エンジンはZ3を使うSMTの有界検査と帰納法の1種類です。大きな回路では、どちらも終わらないことがあります。その場合は「未分類」になり、除外はできません。
-- 商用の到達不能解析ツールや、カバレッジのデータベースへ除外を自動で反映する機能の代わりではありません。
+- Unreached expressions and toggles are not classified. Among the code coverage examples, only 10 items for lines, branches, and FSMs are in scope. The 16-bit configuration is also out of scope.
+- The item expressions are written by humans reading the source. There is no mechanism to automatically generate expressions from Verilator points. In the measured circuit, re-execution of reachable cases detects expression errors, but expressions for unreachable items cannot be verified by re-execution. If the expression is too narrow, it proves reachable locations as unreachable. This is a review target.
+- Coverage of `guarded_unit` has not been measured. The mapping between the four labels and Verilator points has not been verified.
+- This is a single-clock, two-value model. X and Z, asynchronous resets, and multiple clocks are not handled. `default`, which is not reachable with two values, may be exercised through X propagation or fault injection. Before excluding a protection path, decide whether it needs verification by fault injection.
+- The proof is under the assumption that reset is applied first. It does not apply to circuits used without reset.
+- A single Z3-based SMT engine handles bounded model checking and induction. For large circuits, neither may terminate. In that case, it becomes "Unclassified" and cannot be excluded.
+- It is not a substitute for commercial unreachability analysis tools or features that automatically reflect exclusions in coverage databases.
 
-## 参考にした一次資料
+## Primary sources
 
-- [SBYの文書](https://yosyshq.readthedocs.io/projects/sby/en/latest/)：`cover`・`prove`・`bmc`の各モードと、結果の状態。
-- [Yosysの文書](https://yosyshq.readthedocs.io/projects/yosys/en/latest/)：モデルの読込みと、証人ファイルの形式。
-- [Verilatorのカバレッジの説明](https://verilator.org/guide/latest/simulating.html#coverage-analysis)：行・分岐・FSMのポイントの定義。
-- [コードカバレッジの手法](../../docs/method/code-coverage.md)、[フォーマル検証の手法](../../docs/method/formal-verification.md)：除外の記録と、仮定・有界検査の読み方。
+- [SBY documentation](https://yosyshq.readthedocs.io/projects/sby/en/latest/): `cover`, `prove`, and `bmc` modes, and the result status.
+- [Yosys documentation](https://yosyshq.readthedocs.io/projects/yosys/en/latest/): Model loading and witness file format.
+- [Verilator coverage description](https://verilator.org/guide/latest/simulating.html#coverage-analysis): Definition of line, branch, and FSM points.
+- [Code coverage techniques](../../docs/method/code-coverage.md), [Formal verification methods](../../docs/method/formal-verification.md): Recording exclusions and reading assumptions and bounded checks.

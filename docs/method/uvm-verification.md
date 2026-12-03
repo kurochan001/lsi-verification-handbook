@@ -1,104 +1,108 @@
-# UVMで要求と検証資産を結び付ける
+# Connecting requirements to verification assets in UVM
 
-[一般化した検証手順](spec-to-verification-method.md)の9.7節を具体化した資料です。UVM（Universal Verification Methodology）は、SystemVerilogのクラスライブラリと共通の構成を使って、検証部品を再利用するための方法論です。APIの標準はIEEE 1800.2で、Accelleraが参照実装を提供しています。規格の版とライブラリのリリースは分けて固定します。[Accelleraの配布情報](https://www.accellera.org/downloads/standards/uvm)、[公式参照実装](https://github.com/accellera-official/uvm-core/blob/main/README.md)
+[日本語](uvm-verification.ja.md)
 
-ここでは、UVMの構成を利用して要求・刺激・観測・判定・証跡をつなぐ運用を提案します。UVM自体が要求の抽出や要求カバレッジの承認を行うわけではありません。元のケーススタディはSystemVerilog言語規格の検証であり、UVM環境への適用実績ではありません。[APBを使うUVM・RALの実行例](../../examples/local-uvm/README.md)では、エージェント・モニター・独立したスコアボード・レジスタモデルを接続しています。Verilator 5.052とAccellera UVM 2020-3.2を使い、frontdoorの読書き、W1Cとイベント、リセット、変異の検出を確認できます。本文のUART記録例は引き続き説明用です。
+This guide expands Section 9.7 of the [General verification procedure](spec-to-verification-method.md). UVM (Universal Verification Methodology) is a methodology for reusing verification components using SystemVerilog class libraries and common configurations. The API standard is IEEE 1800.2, and Accellera provides the reference implementation. The standard version and library release are fixed separately. [Accellera distribution information](https://www.accellera.org/downloads/standards/uvm), [Official reference implementation](https://github.com/accellera-official/uvm-core/blob/main/README.md)
 
-UARTの刺激・期待値・観測・競合を実行して確認する教材として、[UART単体例](../../examples/local-uart/README.md)と[APB・UART・割り込みの結合例](../../examples/local-apb-uart/README.md)を追加しています。これらはPythonと手続き的なSystemVerilogテストベンチであり、本文のUVMエージェントやRALを実装したものではありません。
+Here, we propose an operation that connects requirements, stimulus, observation, judgment, and evidence using UVM configurations. UVM itself does not perform requirement extraction or requirement coverage approval. The original case study is for verifying the SystemVerilog language specification, not for its application to a UVM environment. In [Runnable APB UVM and RAL example](../../examples/local-uvm/README.md), the agent, monitor, independent scoreboard, and register model are connected. Using Verilator 5.052 and Accellera UVM 2020-3.2, frontdoor read/write, W1C and events, reset, and mutation detection can be verified. The UART recording example in the main text remains for explanatory purposes.
 
-すでに検証環境がある場合は、[UVMへの段階的な移行ガイド](uvm-migration-guide.md)を参照してください。刺激・期待値・観測・カバレッジ・終了条件を棚卸しし、旧環境を残して観測・判定・刺激の順に置き換え、必須目標と検出力を比較する計画を示しています。[移行記録の雛形](../templates/uvm-migration-plan.md)も使えます。
+[UART standalone example](../../examples/local-uart/README.md) and [Integrated APB, UART, and interrupt example](../../examples/local-apb-uart/README.md) are added as instructional materials to execute and verify UART stimulus, expected values, observations, and races. These are Python and procedural SystemVerilog testbenches and do not implement the UVM agents or RAL from the main text.
 
-| 読みたい内容 | 資料・例 |
+If you already have a verification environment, see [Step-by-step migration guide to UVM](uvm-migration-guide.md). The plan inventories stimulus, expected values, observations, coverage, and exit criteria. It keeps the old environment available while migrating observation first, then checking, then stimulus. It compares coverage of mandatory goals and the ability to detect defects. You can also use [Migration record template](../templates/uvm-migration-plan.md).
+
+| Content to read | Guide or example |
 | --- | --- |
-| 部品とitem・phase・factory・設定・TLMの基本 | [基礎と学習案内](uvm-basics.md) |
-| 設定と協調、同時更新の期待値、上位再利用、SVAと収束 | [実践設計](uvm-practical-design.md) |
-| 同じ保存入力で旧環境とpassive UVMを照合する | [移行の実行例](../../examples/local-uvm-migration/README.md) |
+| Fundamentals of components, item, phase, factory, configuration, and TLM | [UVM fundamentals and reading guide](uvm-basics.md) |
+| Configuration and coordination, expected results for simultaneous updates, reuse at a higher level, SVA, and coverage convergence | [Practical testbench design](uvm-practical-design.md) |
+| Cross-check the old environment with passive UVM using the same saved input | [Example of migration execution](../../examples/local-uvm-migration/README.md) |
 
-## 1. 導入する範囲
+## 1. Scope of introduction
 
-複数のテストからバス操作を再利用する、制約付きランダムで組み合わせを探索する、複数インターフェースを協調させる、IPの検証部品をSoCへ移す、といった用途で採用を検討します。小さなIPで数本のディレクテッドテストから始める場合も、要求と観測点の定義は共通です。UVMの導入自体を検証完了の条件にはしません。
+Consider adoption for purposes such as reusing bus operations across multiple tests, exploring combinations with constrained randomization, coordinating multiple interfaces, and migrating IP verification components to the SoC. Even when starting with a few directed tests for a small IP, the definitions of requirements and observation points are common. Do not make the adoption of UVM itself a condition for verification completion.
 
-最初に、採用するIEEE 1800.2または既存UVM環境の版、ライブラリのリリース・パッチ、シミュレータとコンパイル条件、VIPの版・設定を記録します。UVM 1.2のUser's Guideは構成を学ぶ資料として使い、採用するAPIは実際に固定した実装で確認します。標準外のAPIや実装差にも注意します。[参照実装の互換性・実装固有APIの説明](https://github.com/accellera-official/uvm-core/blob/main/README.md)
+First, record the version of IEEE 1800.2 or the existing UVM environment to be adopted, library release and patch levels, simulator and compilation conditions, and VIP version and settings. Use the UVM 1.2 User's Guide as a resource for learning configurations, and verify the adopted APIs with the actually fixed implementation. Pay attention to non-standard APIs and implementation differences. [Compatibility of the reference implementation and description of implementation-specific APIs](https://github.com/accellera-official/uvm-core/blob/main/README.md)
 
-## 2. 検証環境の構成
+## 2. Verification Environment Configuration
 
-主な部品の役割は次のとおりです。[Accellera UVM User's Guideの1.1節](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf)
+The roles of the main components are as follows. [Section 1.1 of the Accellera UVM User's Guide](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf)
 
-| 部品 | 役割 |
+| Component | Role |
 | --- | --- |
-| テスト（test）／検証環境（env） | テスト条件と、検証環境の構成を決める |
-| シーケンス／シーケンスアイテム | 操作の手順と、送るトランザクションを表す |
-| シーケンサー／ドライバー | 操作を調停し、信号レベルの刺激へ変換する |
-| モニター | DUTとの実際の転送・状態を観測する |
-| エージェント | インターフェースの検証部品をまとめる。activeでは駆動し、passiveでは観測に使う |
-| 参照モデル／スコアボード | 期待結果を求め、観測結果と照合する |
-| カバレッジコレクター | 必要な条件・組み合わせを観測したかを数える |
+| Test (test) / Verification Environment (env) | Determines test conditions and the verification environment configuration |
+| Sequence / Sequence Item | Represents the operation procedure and the transaction to be sent |
+| Sequencer / Driver | Arbitrates operations and converts them to signal-level stimuli |
+| Monitor | Observes actual transfers and states with the DUT |
+| Agent | Groups verification components for the interface. Drives in active mode and is used for observation in passive mode |
+| Reference model / Scoreboard | Obtain expected results and cross-check with observed results |
+| Coverage collector | Count whether required conditions and combinations have been observed |
 
-virtual interfaceや設定オブジェクトを`uvm_config_db`などで渡す際は、取得の成功と、設定した対象が正しいことを確認します。factory overrideによる差し替えも含め、実際に構築されたエージェント・チェッカー・設定を記録し、意図した構成と一致するかを確認します。[公式のconfiguration DB](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_config_db.svh)、[factory](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_factory.svh)
+When passing virtual interfaces or configuration objects via `uvm_config_db`, etc., verify that the retrieval succeeded and that the target object is correct. Record the agents, checkers, and configurations that were actually constructed, including those replaced by factory overrides, and verify that they match the intended configuration. [Official configuration DB](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_config_db.svh), [factory](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_factory.svh)
 
-この手法では、刺激と判定を次のように接続します。アサーションはインターフェースやDUTへの`bind`などで併用できます。
+In this approach, connect stimuli and judgments as follows: Assertions can also be attached to interfaces or the DUT using mechanisms such as `bind`.
 
 ```mermaid
 flowchart TD
-  accTitle: UVMで刺激、観測、判定、到達を結ぶ構成
-  accDescr: シーケンスからDUTへ刺激を送り、モニターの受理観測を参照モデルへ、応答観測をスコアボードへ渡し、カバレッジにも関連付ける。
-  T["テスト / 検証環境：構成と設定"] --> S["シーケンス / シーケンスアイテム"]
-  S --> Q["シーケンサー"] --> D["ドライバー"] --> U["DUT"]
-  U --> M["モニター：受理・完了・状態を観測"]
-  M -- "受理された要求" --> R["参照モデル"]
-  R -- "期待結果" --> B["スコアボード"]
-  M -- "実際の応答" --> B
-  M -- "同じケースの属性" --> C["カバレッジコレクター"]
-  U -. "信号・時間関係" .-> V["SVAチェッカー"]
-  B --> E["要求ID・ケースID・実行IDで証跡を対応付け"]
+  accTitle: UVM configuration linking stimulus, observation, judgment, and reachability
+  accDescr: Send stimulus from sequences to the DUT, pass monitor acceptance observations to the reference model, pass response observations to the scoreboard, and associate them with coverage.
+  T["Test / Verification environment: configuration and settings"] --> S["Sequence / Sequence item"]
+  S --> Q["Sequencer"] --> D["Driver"] --> U["DUT"]
+  U --> M["Monitor: observe acceptance, completion, and state"]
+  M -- "Accepted request" --> R["Reference model"]
+  R -- "Expected result" --> B["Scoreboard"]
+  M -- "Actual response" --> B
+  M -- "Attributes of the same case" --> C["Coverage collector"]
+  U -. "Signal and timing relationships" .-> V["SVA checker"]
+  B --> E["Link evidence by requirement ID, case ID, and run ID"]
   C --> E
   V --> E
 ```
 
-実線は刺激・観測・結果の受け渡し、点線はSVAの観測関係です。図は接続の概念図で、クラス継承やフェーズの順序を示すものではありません。複数エージェント間の相関は8節、到達と合格の集計は11節で扱います。
+Solid lines indicate the transfer of stimulus, observation, and results; dashed lines indicate SVA observation relationships. The diagram shows how the components connect. Class inheritance and phase ordering are outside its scope. Correlations among multiple agents are handled in Section 8, and aggregation of reachability and pass counts is handled in Section 11.
 
-参照モデルへ入れるのは、仕様上受理されたと観測できる要求です。ドライバーが送信を予定しただけの操作を、DUTが受理した操作として扱いません。要求・応答の順序が入れ替わる場合は、IDなどで対応を照合し、リセットで破棄される処理も仕様に合わせて扱います。
+Feed the reference model requests that the monitor observes as accepted under the specification. Operations that the driver has only scheduled for transmission are not treated as operations accepted by the DUT. When the order of requests and responses is swapped, matching is performed using IDs or similar identifiers, and processes discarded by reset are handled in accordance with the specification.
 
-## 3. 要求IDとの対応付け
+## 3. Mapping to requirement IDs
 
-要求ごとに、次の対応を検証計画へ登録します。これは、この手法のために追加する対応表であり、UVMの標準APIではありません。
+For each requirement, record the following mappings in the verification plan. This is a mapping table added for this method and is not part of the standard UVM API.
 
-| 対応するもの | 記録する内容 |
+| Corresponding items | Information to record |
 | --- | --- |
-| 刺激 | テスト、シーケンス、制約、必要な構成・前提条件 |
-| 観測 | モニターのイベント・トランザクションと、受理・完了の判定条件 |
-| 合否 | スコアボードの比較箇所、アサーションのプロパティ、メッセージID |
-| 到達 | covergroup・coverpoint・bin・crossと、サンプリング条件 |
-| 証跡 | 要求の改訂、環境の版、構成、seed、実行ID、結果の原本 |
+| Stimulus | Tests, sequences, constraints, required configuration and preconditions |
+| Observability | Monitor events and transactions, with criteria for acceptance and completion |
+| Pass/fail | Scoreboard comparison points, assertion properties, and message IDs |
+| Reachability | covergroup, coverpoint, bin, cross, and sampling conditions |
+| Evidence | Requirement revisions, environment version, configuration, seed, execution ID, and result originals |
 
-シーケンスを実行しただけでは対応済みにしません。必要な条件が観測され、誤実装なら合否が変わることを別担当で確認します。1つのシーケンスが複数の要求を刺激しても、要求ごとの判定を登録します。
+Executing a sequence alone does not mark it as covered. A separate party verifies that the required conditions are observed and that the pass/fail result changes if there is a misimplementation. Even if one sequence exercises several requirements, record a verdict for each requirement.
 
-カバレッジ項目への到達とチェッカーの成功を、同じ実行ID・構成に結び付けます。binが埋まっても比較が行われていなければ、要求は合格にしません。制約付きランダムでは`randomize()`の失敗を検出し、値の偏りや到達しないbinを調べます。到達困難な重要条件には直接シーケンスを用意します。
+Link reachability to coverage items and checker success to the same execution ID and configuration. If comparisons have not been performed even though bins are filled, do not mark the requirement as passed. For constrained random tests, detect `randomize()` failures and investigate biased values or bins left unhit. Prepare direct sequences for important conditions that are difficult to reach.
 
-## 4. レジスタモデル（RAL）の扱い
+<a id="4-レジスタモデルralの扱い"></a>
 
-UVMのレジスタモデルは、フィールド、アクセス属性、アドレスマップを表し、バスへの変換にアダプターを使います。実バスの観測をモデルへ反映するには、モニターからの転送を`uvm_reg_predictor`へ渡す構成が使えます。[公式のregister predictor](https://github.com/accellera-official/uvm-core/blob/main/src/reg/uvm_reg_predictor.svh)
+## 4. Handling of the Register Model (RAL)
 
-この手法では、モデルとRTLが同じ誤りを共有しないよう、次を確認します。
+The UVM register model represents fields, access attributes, and address maps, and uses adapters for bus conversion. To reflect real-bus observations in the model, a configuration that passes transfers from the monitor to `uvm_reg_predictor` can be used. [Official register predictor](https://github.com/accellera-official/uvm-core/blob/main/src/reg/uvm_reg_predictor.svh)
 
-1. レジスタ定義の原本を仕様と照合し、オフセット、フィールド、アクセス属性、リセット値を独立に確認する。同じ原本からRTLとRALを生成して一致しても、この確認の代わりにはしない。
-2. バス経由の要求はfrontdoorで検証する。backdoorの読み書きだけで、アドレスデコードやバス応答を確認したことにはしない。
-3. RALの`reset()`はモデルをリセットする操作であり、DUTへのリセット駆動は別に行う。`predict()`やミラー値の更新を、DUTとの比較と取り違えない。`mirror()`は`UVM_CHECK`の指定とフィールドの比較設定を確認し、比較が省略されていないことを確かめる。アクセスの戻りstatusも検査する。[公式のregister API](https://github.com/accellera-official/uvm-core/blob/main/src/reg/uvm_reg.svh)
-4. auto predictionと、モニターからの明示的なpredictionのどちらを使うかを決め、同じアクセスの二重更新を避ける。RAL以外から起きるアクセスやハードウェア更新の扱いも設計する。[公式のaddress map API](https://github.com/accellera-official/uvm-core/blob/main/src/reg/uvm_reg_map.svh)
-5. W1C、RC、volatileなフィールド、バイトイネーブル、同時アクセス、リセットとの競合は個別の要求で判定する。読み出した値をそのまま期待値にして、その同じ値との比較を合格の根拠にはしない。
+With this approach, verify that the model and RTL do not share the same errors.
 
-## 5. 小さなIPへの適用例
+1. Cross-check the original register definition against the specification, independently verifying offsets, fields, access attributes, and reset values. Even if RTL and RAL generated from the same original definition match, this does not substitute for this verification.
+2. Verify bus-based requests via the frontdoor. Reading and writing via the backdoor alone does not constitute verification of address decoding and bus responses.
+3. The `reset()` method of the RAL is an operation that resets the model; reset driving to the DUT must be performed separately. Do not confuse `predict()` or mirror value updates with comparison to the DUT. For `mirror()`, check the `UVM_CHECK` argument and each field's comparison policy to ensure comparison actually takes place. Also check the access return status. [Official register API](https://github.com/accellera-official/uvm-core/blob/main/src/reg/uvm_reg.svh)
+4. Decide whether to use auto prediction or explicit prediction from the monitor, and avoid double updates for the same access. Also design handling for accesses and hardware updates originating from outside the RAL. [Official address map API](https://github.com/accellera-official/uvm-core/blob/main/src/reg/uvm_reg_map.svh)
+5. Assess W1C, RC, volatile fields, byte enables, concurrent accesses, and conflicts with reset under their individual requirements. Do not use the read value directly as the expected value, and do not use comparison with that same value as the basis for passing.
 
-一般化した手順書の付録Aにある、`UART-REG-LCR-WLS-RESET`を例にします。要求は「リセット解除後、LCRへの書き込み前の最初のAPB読み出し完了時に、WLSが`2'b11`である」です。次の名前は説明用の例で、実在するテストの合格証跡ではありません。
+## 5. Application example for small IP
 
-1. `uart_reg_reset_test`で対象構成を設定し、リセット解除を待つ。
-2. `lcr_reset_read_seq`で、書き込みより先にLCRの読み出しを要求する。
-3. APBモニターが最初の読み出し完了を観測し、応答データをスコアボードへ送る。
-4. `check_lcr_wls_reset`でWLSを仕様値と比較する。比較時点、マスク、Xの扱いも固定する。
-5. `first_lcr_read_after_reset`の到達と、比較の実行件数・不一致件数を保存する。リセットなしの読み出しなどを誤って到達として数えない。
-6. 必須構成の`uart-apb-base`と`uart-apb-lowpower`をそれぞれ実行し、両方の証跡を要求へ結び付ける。
+Using `UART-REG-LCR-WLS-RESET` as an example from Appendix A of the generalized procedure manual. The requirement is: 'After deassertion of reset, at the first APB read completion before writing to LCR, WLS is `2'b11`.' The following names are illustrative examples and not passing evidence of actual tests.
 
-対応表の記録例です。現行の照合キットへそのまま投入できる形式ではありません。
+1. Set the target configuration with `uart_reg_reset_test` and wait for reset deassertion.
+2. With `lcr_reset_read_seq`, request a read of LCR before the write.
+3. The APB monitor observes the first read completion and sends the response data to the scoreboard.
+4. Compare WLS with the specification value using `check_lcr_wls_reset`. Fix the comparison time, mask, and handling of X.
+5. Save the reachability of `first_lcr_read_after_reset` and the number of comparisons executed and mismatches. Do not incorrectly count reads without reset as reached.
+6. Execute `uart-apb-base` and `uart-apb-lowpower` for mandatory configurations respectively, and link both pieces of evidence to the requirements.
+
+This is an example of a correspondence table record. It is not in a format that can be directly applied to the current matching kit.
 
 ```json
 {
@@ -115,122 +119,124 @@ UVMのレジスタモデルは、フィールド、アクセス属性、アド�
 }
 ```
 
-テスト名やメッセージIDの登録だけでなく、実装後には刺激と比較のファイル・識別子を証跡として登録し、独立した検証を受けます。WLSのリセット値を誤らせる変異で比較が失敗するかも確認します。
+In addition to registering test names and message IDs, after implementation, register the stimulus and comparison file identifiers as evidence, and undergo independent verification. Also verify that comparisons fail due to mutations that corrupt the WLS reset value.
 
-## 6. テストの終了と合格条件
+## 6. Test completion and pass criteria
 
-`build_phase`・`connect_phase`で構築と接続を行い、`run_phase`などで刺激と観測を進め、`check_phase`で残件を検査し、`report_phase`で集計する構成が使えます。objectionは終了の調整に使う仕組みです。[公式の共通フェーズ](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_common_phases.svh)、[objection](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_objection.svh)
+A configuration can be used that performs construction and connection in `build_phase` and `connect_phase`, proceeds with stimulus and observation in `run_phase`, etc., checks remaining items in `check_phase`, and aggregates results in `report_phase`. objection is a mechanism used to coordinate completion. [Official common phases](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_common_phases.svh), [objection](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_objection.svh)
 
-この手法では、シーケンスの終了後も、必要な応答と比較が終わるまで待つよう設計します。objectionを下げただけ、あるいは規定時間が経過しただけで正常終了にはしません。待ち続ける場合に備えてランナーには実時間の上限を設け、上限到達は判定不能として記録します。一方、仕様で定めた応答期限の超過をチェッカーが検出した場合は、要求に対する失敗として記録します。
+In this method, the design waits until necessary responses have been compared, even after the sequence has ended. Completion is not considered normal simply because an objection was dropped or the specified time has elapsed. An upper limit on real time is set for the runner in preparation for waiting indefinitely, and reaching the limit is recorded as undeterminable. If a checker detects a response beyond the deadline specified by the requirement, record a requirement failure.
 
-リグレッションのランナーでは、少なくとも次を別々に確認します。
+In the regression runner, verify at least the following separately.
 
-- コンパイル・エラボレーション・シミュレーションが必要なフェーズまで完了し、クラッシュやタイムアウトがない。
-- 未承認の`UVM_ERROR`・`UVM_FATAL`、アサーション失敗、スコアボードの不一致がない。メッセージの抑制・重大度変更・report catcherなどで問題を隠していない。
-- 必要な観測と比較の件数があり、未応答や未照合の残件がない。チェッカーやカバレッジの有効化設定も記録されている。
-- 要求の合格基準に必要なbin・crossへ到達し、適用する必須構成を満たしている。
+- All required phases of compilation, elaboration, and simulation have completed without a crash or timeout.
+- No unauthorized `UVM_ERROR`, `UVM_FATAL`, assertion failures, or scoreboard mismatches. Do not hide issues by suppressing messages, changing severity, or using report catchers.
+- Sufficient number of observations and comparisons are present, with no unanswered or unmatched items remaining. Enabling settings for checkers and coverage are also recorded.
+- Reached the required bins and crosses for the requirement pass criteria, and satisfied the mandatory configurations to apply.
 
-違法入力のテストなどで意図した診断を許す場合は、対象のメッセージID・条件・件数を先に決め、それ以外のエラーは失敗として扱います。プロセスの終了コード0や、`UVM_ERROR`が0件という情報だけから合格にしません。
+When allowing intended diagnostics in tests with illegal inputs, pre-determine the target message IDs, conditions, and counts, and treat other errors as failures. A process exit code of 0 or a count of zero `UVM_ERROR` messages alone cannot establish a pass.
 
-## 7. リグレッション・再利用・独立検証
+## 7. Regression, Reuse, and Independent Verification
 
-実行ごとにテスト、seed、RTL・テストベンチ・UVMライブラリ・VIPの版、コンパイル条件、パラメータ、configuration、factory override、チェッカーとカバレッジの設定を保存します。seedだけが同じでも、構成や実装が変われば同じ実験とは扱いません。
+Save the test, seed, RTL, testbench, UVM library, and VIP versions, compilation conditions, parameters, configuration, factory overrides, checker and coverage settings for each execution. Even if only the seed is the same, do not treat it as the same experiment if the configuration or implementation changes.
 
-IPのエージェントをSoCでpassiveにして再利用する場合も、観測点、クロック・リセット、アドレスマップ、接続先、前提条件を再確認します。IP単体での要求の合格を、SoC統合後の合格へ自動で引き継ぎません。
+When reusing an IP agent as passive in an SoC, reconfirm the observation points, clock and reset, address map, connections, and prerequisites. Reassess requirements at SoC integration even if they passed at IP level.
 
-独立した検証者は、刺激の到達条件、モニターの観測漏れ、スコアボードのマスク・型・幅・順序、制約による未到達、終了判定、RALの予測と比較の関係を確認します。SVAやフォーマル検証、CDC/RDC、STAなどとの役割分担は、[一般化した手順書](spec-to-verification-method.md)に従います。
+Independent reviewers check the conditions reached by the stimulus, monitor blind spots, scoreboard masks, types, widths and ordering, conditions left unexercised by constraints, termination criteria, and how RAL predictions relate to comparisons. The division of roles with SVA, formal verification, CDC/RDC, STA, etc., follows [From specification to sign-off](spec-to-verification-method.md).
 
-証跡と未達事項は[サインオフ記録の雛形](../templates/signoff-record.md)へつなぎます。カバレッジDBを統合する場合も、異なる要求改訂・構成の結果を混ぜず、元の実行IDを残します。
+Link evidence and unmet items to [Sign-off record template](../templates/signoff-record.md). When integrating coverage databases, do not mix results from different requirement revisions or configurations, and retain the original execution ID.
 
-## 8. 機能間のクロスをUVMで実装する
+<a id="8-機能間のクロスをuvmで実装する"></a>
 
-[機能間の相互作用とクロス検証](feature-interaction-verification.md)で選んだ目標を、刺激・観測・判定へ対応付けます。複数エージェントの協調には仮想シーケンスなどを使えます（[UVM User's Guideの4.7節](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf)）。
+## 8. Implement cross-coverage between functions in UVM
 
-1. 仮想シーケンスから、バス操作、データ入力、リセットなどのシーケンスを、要求した順序・時間関係で起動する。並列起動だけで同時受理を達成したと扱わず、ドライバーやモニターのハンドシェイクに基づいて調整する。
-2. 各モニターが、ケースID、トランザクションID、クロック・サイクル、受理・完了、事前状態を記録する。観測のタイミングを定め、テストベンチの実行順による取り違えを避ける。
-3. 同じケースの観測を対応付けるコレクターが、同じケースの観測から時間差・競合・中断の条件を確定する。関係する情報がそろうまで保留し、別ケースの値や古い状態を組み合わせてサンプルしない。
-4. スコアボード・SVAが、共有状態の優先順位、データの欠落・重複、許容遅延、復帰を判定する。機能ごとの個別スコアボードだけで足りるかもレビューする。
-5. 確定した相互作用をcovergroupのcrossや時間関係の目標へ記録する。到達と比較の結果に同じケースID・実行IDを残し、必要な目標をすべて満たしたかを集計する。
+Map the goals selected in [Verifying feature interactions with cross coverage](feature-interaction-verification.md) to stimulus, observation, and judgment. For coordination among multiple agents, use virtual sequences, etc. ([Section 4.7 of the UVM User's Guide](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf)).
 
-たとえばイベントとW1Cの例では、初期PEND・実際の受理エッジ差・IRQ_ENを1つのケースの属性にします。IRQがマスクされていてもPENDの更新を検査し、12目標それぞれで到達と判定を確認します。`ignore_bins`やランダム制約の変更で未達を隠さず、除外・到達不能の判断はレビューに回します。
+1. From a virtual sequence, start sequences such as bus operations, data input, and reset in the requested order and timing relationship. Do not treat simultaneous acceptance as achieved solely by parallel startup; adjust based on driver and monitor handshakes.
+2. Each monitor records the case ID, transaction ID, clock cycle, acceptance/completion, and pre-state. Define the observation timing to avoid misidentification due to the testbench execution order.
+3. Correlate observations from the same case in a collector to determine timing offsets, contention, and interruption. Defer until the relevant information is available, and do not sample by combining values from other cases or old states.
+4. The scoreboard and SVA determine the priority of shared states, data loss/duplication, allowable delay, and recovery. Review whether individual scoreboards for each function are sufficient.
+5. Record each confirmed interaction as a covergroup cross or a temporal target. Leave the same case ID and execution ID in the results of reachability and comparison, and aggregate whether all required targets are met.
 
-## 9. 制約付きランダムの実装とリグレッション
+For example, in the event and W1C cases, make initial PEND, the difference from the actual acceptance edge, and IRQ_EN attributes of a single case. Even when IRQ is masked, check PEND updates and verify reachability and determination for each of the 12 targets. Do not hide unmet conditions with `ignore_bins` or changes to random constraints; defer judgments on exclusion and unreachability to review.
 
-[ランダム検証の手順](constrained-random-verification.md)に従い、シーケンスアイテムのデータ制約と、シーケンスが選ぶ操作・順序・間隔を設計します。仕様上の条件、状態依存の条件、探索の重み、異常入力用の変更を分け、採用したconstraint block・inline制約・有効化設定を記録します。
+## 9. Constraint-based random implementation and regression
 
-ランダム化の戻り値を確認してから送信し、失敗時に古い値を送信しないようにします。制約の矛盾、未初期化の設定、factory overrideや`constraint_mode`・`rand_mode`の意図しない変更も調べます。ログの警告を消すだけでは生成失敗を解消したことになりません。
+In accordance with [Random verification procedure](constrained-random-verification.md), design data constraints for sequence items and the operations, order, and intervals selected by the sequence. Separate specification conditions, state-dependent conditions, search weights, and modifications for abnormal inputs, and record the adopted constraint blocks, inline constraints, and enable settings.
 
-モニターからの観測に基づいて参照モデル・スコアボードを更新し、生成数、受理数、比較数、未照合の残件を分けて報告します。ランダム化した値をそのまま到達として記録せず、DUTが受理した状態・時間関係からカバレッジを収集します。
+Check the return value of randomization before sending, and ensure that old values are not sent upon failure. Check for constraint conflicts, uninitialized settings, factory overrides, and unintended changes to `constraint_mode` and `rand_mode`. Suppressing log warnings does not mean that generation failures have been resolved.
 
-テスト・シナリオ・構成・seedに加え、UVM・VIP・ソルバ・制約・重みの版を実行へ結び付けます。オブジェクトの型名・インスタンス名の変更も再現性へ影響し得ます。失敗の環境と入力を保存して再現し、縮小したディレクテッドテストと、関連するランダムリグレッションを修正後の確認に使います。
+Update the reference model and scoreboard based on observations from the monitor, and report separately the number of generated items, accepted items, compared items, and remaining unmatched items. Do not record randomized values directly as coverage hits; instead, collect coverage from the states and timing relationships accepted by the DUT.
 
-## 10. SVAのassert・coverとの接続
+Link the UVM, VIP, solver, constraints, and weights versions to the execution, in addition to the test, scenario, configuration, and seed. Changes to object type names and instance names can also affect reproducibility. Save the failure environment and inputs to reproduce the issue, and use the reduced directed test and related random regression tests for post-fix verification.
 
-[SVAの手順](sva-verification.md)に従い、interfaceやDUTへ適用するチェッカーと、UVMのケースID・要求IDを結び付けます。シーケンスで狙った前件が実際に受理されたかをcoverで確認し、スコアボードとSVAのどちらがデータ・時間関係を判定するかを明確にします。
+## 10. Connection between SVA assert and cover
 
-bindしたチェッカーの適用先、enable、クロック・リセット、assertion制御とカバレッジ設定を記録します。UVMの正常終了や`UVM_ERROR`が0件であることだけでは、SVAが有効に評価され、必要なcoverへ到達したとは扱いません。SVA失敗をランナーの失敗へ伝える経路も確認します。
+Follow [SVA procedure](sva-verification.md) to associate checkers applied to the interface or DUT with UVM case IDs and requirement IDs. Use cover blocks to confirm whether the intended antecedents in sequences were actually accepted, and clarify whether the scoreboard or SVA determines data and timing relationships.
 
-シーケンス終了後も、進行中のSVA評価と必要な応答が完了するまで観測します。リセットによる中断や試験終端での未完了を区別し、assertとcoverの結果を同じ実行ID・構成・適用先で保存します。
+Record the application targets, enable signals, clock and reset signals, assertion control, and coverage settings for bound checkers. Normal UVM termination or zero `UVM_ERROR` reports alone cannot establish that SVA checking was active or that required cover targets were hit. Also verify the path for reporting SVA failures as runner failures.
 
-## 11. covergroupで機能の到達を計測する
+Continue observing in-progress SVA evaluations and required responses until completion, even after sequence termination. Distinguish between interruptions due to reset and incompletions at test end, and save assert and cover results under the same execution ID, configuration, and application target.
 
-[機能カバレッジの手順](functional-coverage.md)に従い、機能・状態・境界・遷移・クロスをcoverpointとbinへ展開します。モニターからanalysis portを介してsubscriberなどへ観測を送り、複数の観測が必要なら同じケースIDの情報をコレクターでそろえてから`sample()`します。
+## 11. Measure functional coverage with a covergroup
 
-ドライバーが生成した予定値や、別トランザクションの古い状態を収集しません。スコアボードの比較やSVAの評価が未完了のうちは、そのケースを合格ケースのカバレッジに加算しません。到達情報とチェッカー結果のどちらも実行ID・構成へ結び付け、チェッカーの欠落や無効化で全件合格にならないことを確認します。
+Expand functionality, state, boundary, transition, and cross coverpoints into bins according to [Functional coverage procedure](functional-coverage.md). Send observations from the monitor to subscribers via the analysis port, and if multiple observations are needed, gather information with the same case ID using the collector before `sample()`.
 
-カバレッジモデルの版、収集の有効化、bin・crossの定義、除外と必要ヒット数を保存します。チャネル・エージェント・IPインスタンスごとの不足を、型全体やDBの和集合で隠さないようにします。
+Do not collect expected values generated by the driver or old states from other transactions. Credit the case to passing-run coverage only after its scoreboard comparisons and SVA evaluations have finished. Link both reachability information and checker results to execution IDs and configurations, and confirm that missing or disabled checkers do not result in all-pass.
 
-## 12. フォーマル検証との分担
+Save the version of the coverage model, collection enablement, bin and cross definitions, exclusions, and required hit counts. Do not hide deficiencies per channel, agent, or IP instance using the union of the entire type or database.
 
-[フォーマル検証の手順](formal-verification.md)に従い、フォーマル検証のハーネスと仮定を、UVMの刺激・チェッカー・要求IDへ対応付けます。IP単体で仮定したバスや相手側のプロトコルは、接続先のassertやシミュレーションなどで統合時の成立を確認します。共有するSVAも、フロントエンド、初期状態、リセット、クロックのモデルの違いをレビューします。
+## 12. Division of labor with formal verification
 
-フォーマル検証の反例やcoverの到達トレースを、再現可能なディレクテッドテストや制約の調整へ戻します。到達トレースを得ただけではUVMリグレッションの合格やcovergroup DBのヒットに数えず、変換したテストを実行して必要なチェッカーと収集条件を確認します。証明済みの性質とシミュレーションで確認する統合シナリオを、それぞれの証跡へ結び付けます。
+Map the formal verification harness and assumptions to UVM stimuli, checkers, and requirement IDs per [Formal verification procedure](formal-verification.md). Verify that bus and peer protocol assumptions made for the IP alone hold during integration by checking assertions and simulations at the connection points. Review shared SVA for differences in frontend, initial state, reset, and clock models.
 
-## 13. APBで動かす最小のUVM・RAL例
+Feed formal counterexamples and cover reachability traces back into directed tests or constraint adjustments for reproducibility. Do not count reachability traces alone as UVM regression passes or covergroup DB hits; execute the converted tests to verify required checkers and collection conditions. Link proven properties and integration scenarios confirmed by simulation to their respective evidence.
 
-[実行手順](../../examples/local-uvm/README.md)から、既存APB RTLをUVMで検証できます。待ち0／2の各構成で9目標を要求し、通常のフロントドアアクセスはauto prediction、ハードウェアイベントの更新は操作終了後の明示的なpredictionで扱います。独立したスコアボードと`mirror(UVM_CHECK)`による実読出しの照合を併用します。
+## 13. Minimal UVM and RAL example running on APB
 
-この教材はUVMの構成とRALの具体例です。SystemVerilogの制約付き`randomize()`、ネイティブcovergroup DB、本文のUARTエージェントや全項目を実装したものではありません。3種類のRTL変異と誤った期待値の診断、native UVM summary、終了状態・件数・VCDを照合します。ライブラリは外部へ準備し、使用版とソースハッシュを証跡へ保存します。
+From [Execution procedure](../../examples/local-uvm/README.md), existing APB RTL can be verified with UVM. Each wait=0/2 configuration requires nine targets. Normal frontdoor accesses use automatic prediction, while hardware-event updates use explicit prediction after the operation completes. Combine independent scoreboard with `mirror(UVM_CHECK)`-based actual read matching.
 
-### イベント後のpredictと実読出しを分ける
+This material is an example of UVM configuration and RAL specifics. This example omits SystemVerilog constrained `randomize()`, a native covergroup database, and the UART agent, and covers only a subset of the items in the guide. Diagnose 3 types of RTL mutations and incorrect expected values; cross-check native UVM summary, exit status, counts, and VCD. Prepare the library externally; save the used version and source hash to the evidence.
 
-APBの実行例では、独立モデルからミラーを更新した後、frontdoorの読出しとスコアボードの照合も要求します。
+### Separate prediction and actual read after events
+
+In the APB execution example, after updating the mirror from the independent model, the frontdoor read and scoreboard matching are also required.
 
 ```mermaid
 sequenceDiagram
-  accTitle: イベント後のpredictと実読出しを分ける
-  accDescr: APBの実行例では、独立モデルからミラーを更新した後、frontdoorの読出しとスコアボードの照合も要求します。
+  accTitle: Separate prediction and actual read after events
+  accDescr: In the APB execution example, after updating the mirror from the independent model, the frontdoor read and scoreboard matching are also required.
   participant T as UVM test
-  participant M as 独立仕様モデル
+  participant M as Independent specification model
   participant R as RAL
   participant D as APB DUT
-  T->>D: W1C操作・イベント競合を実行
-  T->>M: 受理した操作から期待値を計算
-  M-->>T: 期待するPENDING
-  T->>R: predictでミラーへ反映
+  T->>D: Execute W1C operation and event contention
+  T->>M: Calculate expected values from accepted operations
+  M-->>T: Expected PENDING
+  T->>R: Reflect in the mirror via predict
   T->>R: mirror UVM_CHECK
-  R->>D: frontdoor読出し
-  D-->>R: 実PRDATA
-  R->>R: ミラーと比較
+  R->>D: Frontdoor read
+  D-->>R: Actual PRDATA
+  R->>R: Compare with mirror
 ```
 
-図はlocal-uvmの明示的predictionの流れです。DUTの値をそのままpredictへコピーせず、独立したスコアボードの比較も別に行います。
+The figure shows the explicit prediction flow of local-uvm. Keep the prediction independent of the DUT value, and compare the observations against an independent scoreboard as a separate check.
 
 
-## 14. 制約付きランダム化・covergroupと仕様生成
+## 14. Constrained randomization, covergroup, and specification generation
 
-[UVMランダム例](../../examples/local-uvm-random/README.md)では、上記APBのエージェント・モニター・独立したスコアボードを再利用し、SVの`rand`・`constraint`・`randomize()`とネイティブcovergroupを実行します。各待ち構成・各通常実行で24 binを要求し、DBのbin一覧とヒット、同一seedの再現を確認します。固定の境界操作も含むため、ランダム刺激だけの収束性能を測る例ではありません。
+In [UVM randomization example](../../examples/local-uvm-random/README.md), reuse the APB agent, monitor, and independent scoreboard above, and execute SV's `rand`, `constraint`, `randomize()`, and native covergroup. Require 24 bins for each wait configuration and each normal execution, and verify the DB bin list, hits, and reproducibility with the same seed. Because it also includes fixed boundary operations, this is not an example of measuring convergence performance with random stimulus alone.
 
-[SystemRDL例](../../examples/local-register-spec/README.md)は、同じ仕様からRTL・Cヘッダー・RALを生成します。別に手書きした契約で共通の仕様誤りを検出し、RTL実行・Cコンパイル・UVM参照実装のRALの構造と属性を照合します。生成RALは生成RTLへフロントドアアクセスで接続していません。
+[SystemRDL example](../../examples/local-register-spec/README.md) generates RTL, C header, and RAL from the same specification. Separately hand-written contracts detect common specification errors, cross-checking the structure and attributes of the RTL execution, C compilation, and UVM reference implementation RAL. The generated RAL is not connected to the generated RTL via front-door access.
 
-[生成RTL＋RALのフロントドアアクセスによる結合例](../../examples/local-generated-ral/README.md)では、生成したモデルを既存のアダプター・エージェント経由で実RTLへ接続します。メタデータの独立契約、毎クロックの独立したスコアボード、バス経由のミラー照合を併用し、誤ったミラー値を与えてUVM_CHECKが失敗することも確認します。
+In [Example of coupling generated RTL and RAL via front-door access](../../examples/local-generated-ral/README.md), the generated model is connected to the actual RTL via existing adapters and agents. Combine independent metadata contracts, per-clock independent scoreboards, and bus-based mirror cross-checking, and also verify that UVM_CHECK fails when incorrect mirror values are provided.
 
-## 15. 移行と複数agentの協調を実行する
+## 15. Execute migration and coordination among multiple agents
 
-[移行例のactiveモード](../../examples/local-uvm-migration/README.md#active-replay-and-ral)は、保存入力をsequence・driverで再生し、旧新の観測・旧目標と変異検出を比較した後に、追加RAL frontdoor検査を行います。旧環境の全要求をRALへ置換した結果とは分けています。
+[Active mode of the migration example](../../examples/local-uvm-migration/README.md#active-replay-and-ral) replays saved inputs through the sequence and driver. It compares the observations, original coverage goals, and mutation detections in the old and new environments, then runs the added RAL frontdoor checks. These results leave migration of every legacy requirement to RAL outside the demonstrated scope.
 
-[APB設定・GAIN・readyの協調例](../../examples/local-uvm-coordination/README.md)は、virtual sequence、3つのagent、2つのmonitorのエッジ単位の対応、設定の採用時点、待ち・取消、native covergroupとSVAを実行します。
+[Example of APB configuration, GAIN, and ready coordination](../../examples/local-uvm-coordination/README.md) runs a virtual sequence and three agents, correlates two monitors' observations edge by edge, and checks when settings take effect, stalls and cancellation, native covergroups, and SVA.
 
-[子環境と上位RALの例](../../examples/local-uvm-hierarchy/README.md)では、共通driverと二つのpassiveな子環境を使い、submapとbase addressの変更を確認します。[複数クロック・個別resetの例](../../examples/local-uvm-multiclock/README.md)では、観測時刻、通知順序、リセット世代、取消と古い応答の拒否、解除順序と復帰を確認します。常時動作する2クロック・最大1未完了要求などの制限は各READMEへ明記しています。
+In [Example of child environment and upper RAL](../../examples/local-uvm-hierarchy/README.md), a common driver and two passive child environments are used to verify changes to the submap and base address. The [Example of multi-clock and individual reset](../../examples/local-uvm-multiclock/README.md) checks observation times, notification order, reset generations, cancellation and rejection of stale responses, release order, and recovery. Each README describes its limits, including two free-running clocks and at most one outstanding request.
 
-用語は[UVMの用語集](../glossary.md#4-uvmと検証環境)、移行・RAL・観測順序・resetの疑問は[FAQ](../faq.md#16-uvm移行上位再利用複数クロック)から確認できます。
+See [UVM glossary](../glossary.md#4-uvm-and-the-verification-environment) for terminology and [FAQ](../faq.md#16-uvm-migration-subsystem-reuse-and-multiple-clocks) for questions about migration, RAL, observation order, and reset.

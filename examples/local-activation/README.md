@@ -1,67 +1,69 @@
-# 区分線形の活性化関数を誤差の上限で検証する
+# Checking a piecewise-linear activation function against an error bound
 
-ニューラルネットワークの活性化関数（sigmoid・tanh）を、表と線形補間で近似する回路の教材です。近似回路の出力は数学的な値と一致しないので、ビット列の一致では判定できません。この例では、仕様で誤差の上限を決め、12ビット入力の全4096通りで上限内に収まるかを確かめます。上限を緩めると小さな誤りを見逃すことも、診断の実行で示します。
+[日本語](README.ja.md)
 
-## 表と補間で近似する
+This is a teaching example of a circuit that approximates neural network activation functions (sigmoid, tanh) using a lookup table and linear interpolation. The output of the approximation circuit does not match the mathematical value, so it cannot be judged by bit sequence matching. In this example, the specification defines an error upper limit, and it is verified that all 4096 combinations of 12-bit inputs fall within the upper limit. It demonstrates that relaxing the upper limit can cause small errors to be overlooked.
+
+## Approximation using a lookup table and interpolation
 
 ```mermaid
 flowchart LR
-  accTitle: 区分線形近似の計算
-  accDescr: 入力の絶対値を64区間に分け、区間の両端の表値を補間して正の側の値を作る。負の入力は関数の対称性で正の側の値から求める。
-  X["x：12ビット符号付き"] --> A["|x|を2047で頭打ち"]
-  A --> S["上位6ビット：区間<br/>下位5ビット：区間内の位置"]
-  S --> L["区間の両端の表値<br/>65点"]
-  L --> I["線形補間・四捨五入"]
+  accTitle: Computation of piecewise linear approximation
+  accDescr: Divide the absolute value of the input into 64 intervals, and interpolate the lookup table values at both ends of each interval to generate the positive-side value. Negative inputs are determined from the positive-side value using the symmetry of the function.
+  X["x: 12-bit signed"] --> A["Cap |x| at 2047"]
+  A --> S["Upper 6 bits: interval <br/> Lower 5 bits: position within the interval"]
+  S --> L["Table values at both ends of the interval <br/> 65 points"]
+  L --> I["Linear interpolation and rounding"]
   I --> M{"x < 0"}
-  M -->|いいえ| Y["y = f(|x|)"]
-  M -->|はい| N["sigmoid：1024 − f(|x|)<br/>tanh：−f(|x|)"]
+  M -->|No| Y["y = f(|x|)"]
+  M -->|Yes| N["sigmoid: 1024 − f(|x|)<br/>tanh: −f(|x|)"]
   N --> Y
 ```
 
-表の値は`round(1024 × f(区間の端))`です。設計時に倍精度で計算した定数をRTLへ埋め込み、回路は指数関数を計算しません。
+The table values are `round(1024 × f(interval endpoint))`. Embed constants calculated in double precision during design into the RTL; the circuit does not compute the exponential function.
 
-| 構成 | 関数 | 入力の形式と範囲 | 出力 |
+| Configuration | Function | Input format and range | Output |
 | --- | --- | --- | --- |
-| `sigmoid` | 1 / (1 + e^-v) | Q3.8、-8〜8未満 | 1024倍、0〜1024 |
-| `tanh` | tanh(v) | Q2.9、-4〜4未満 | 1024倍、-1024〜1024 |
+| `sigmoid` | 1 / (1 + e^-v) | Q3.8, -8 to less than 8 | 1024 times, 0 to 1024 |
+| `tanh` | tanh(v) | Q2.9, -4 to less than 4 | 1024 times, -1024 to 1024 |
 
-## 合否は誤差の上限で決める
+## Pass/fail is determined by the error upper limit
 
-要求は「すべての入力で、出力と`1024 × f(x)`の差が1.25 LSB以下」です。Pythonは各入力の正確な値を倍精度の`math.exp`・`math.tanh`で計算し、1/256 LSB単位の整数にしてベクトルへ書きます。許容幅もその行に入れ、テストベンチは`|256 × y − 期待値| ≤ 許容幅`を確かめます。RTLの表や補間の手順はPythonに写しません。
+The requirement is "for all inputs, the difference between the output and `1024 × f(x)` is 1.25 LSB or less". Python calculates the exact value for each input as a double-precision `math.exp` and `math.tanh`, converts it to an integer in units of 1/256 LSB, and writes it to the vector. Include the tolerance in that row, and the testbench verifies `|256 × y − expected| ≤ tolerance`. The RTL table and interpolation procedure are not ported to Python.
 
-上限は実装を見てから決める値ではなく、仕様の要求です。この設計の最大誤差は、事前の解析と実測でsigmoidが0.926 LSB（237/256）、tanhが1.063 LSB（272/256）でした。テストベンチは、通常実行の最大誤差を`OBS max_error`としてログに残します。
+The upper limit is not a value determined by examining the implementation, but a specification requirement. The maximum error of this design was 0.926 LSB (237/256) for sigmoid and 1.063 LSB (272/256) for tanh, based on prior analysis and measurement. The testbench logs the maximum error of normal execution as `OBS max_error`.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 全4096入力 | すべて1.25 LSB以内 | 各出力の誤差 |
-| 負の側 | 正の側と対称な式で正しく反転 | 1 LSBのずれも上限で検出 |
-| 最小値-2048 | 絶対値が12ビットで収まらない唯一の入力 | 頭打ちの処理 |
-| 出力待ち | 値を保持し、次の入力を待たせる | `in_ready`・保持 |
+| All 4096 inputs | All within 1.25 LSB | Error of each output |
+| Negative side | Correctly inverted with an expression symmetric to the positive side | Detected at the upper limit even with a 1 LSB shift |
+| Minimum value -2048 | The only input that cannot fit within 12 bits of absolute value | Clamping processing |
+| Waiting for output | Holding the value and waiting for the next input | `in_ready` hold |
 
-出力レジスタは1段です。`out_ready`が0の間は値を保持し、次の入力を受理しません。
+The output register is one stage. While `out_ready` is 0, the circuit holds the current output and accepts no new input.
 
-## 固定シナリオとランダム刺激
+## Directed scenarios and randomized stimulus
 
-固定シナリオは、-2048から2047までの全入力を順に連続投入します。その後、出力待ち、出力待ち中のリセット、リセット後の計算を行います。ランダム刺激は、入力を一様に選び、出力待ちとまれなリセットを混ぜます。
+The fixed scenario sequentially and continuously applies all inputs from -2048 to 2047. Thereafter, it performs waiting for output, reset during waiting for output, and computation after reset. The random stimulus uniformly selects inputs and mixes waiting for output with rare resets.
 
-[要求カタログ](requirements.json)は4要求・14目標です。全区間の通過、表の点ちょうどの入力、0.75 LSBを超える誤差の観測、正負両方向の誤差を含みます。両構成とも、固定シナリオだけで14目標に達します。
+[Requirements catalog](requirements.json) has four requirements and 14 goals. It includes passing through all intervals, inputs exactly at table points, observation of errors exceeding 0.75 LSB, and errors in both positive and negative directions. Both configurations reach 14 targets with the fixed scenario alone.
 
-## 意図的な誤実装と、緩い上限の診断
+## Intentional misimplementation and loose upper-bound diagnosis
 
-| 番号 | 誤実装 | 誤差の最大（sigmoid／tanh） | 期待する検出ラベル |
+| ID | Faulty implementation | Maximum error (sigmoid/tanh) | Expected detection label |
 | --- | --- | --- | --- |
-| 1 | 負の側の反転を1 LSB誤る（`1023−f`、`~f`） | 1.914／1.914 LSB | ACT_TOLERANCE |
-| 2 | 補間で四捨五入せず切り捨てる | 1.473／1.559 LSB | ACT_TOLERANCE |
-| 3 | 区間内の位置を1ビットずらす | 16.0／31.9 LSB | ACT_TOLERANCE |
-| 4 | 絶対値を11ビットで扱い、-2048を0にしてしまう | 511.7／1023.3 LSB | ACT_TOLERANCE |
+| 1 | Inverts the negative side with a 1 LSB error (`1023−f`, `~f`) | 1.914 / 1.914 LSB | ACT_TOLERANCE |
+| 2 | Truncates instead of rounding during interpolation | 1.473 / 1.559 LSB | ACT_TOLERANCE |
+| 3 | Shifts the position within the interval by 1 bit | 16.0 / 31.9 LSB | ACT_TOLERANCE |
+| 4 | Treats the absolute value with 11 bits, turning -2048 into 0 | 511.7 / 1023.3 LSB | ACT_TOLERANCE |
 
-誤差の最大は、変異1・2が診断の実行での実測値です。変異3・4は最初の違反で停止するため、全入力に対する事前の解析値を示しています。
+The maximum errors for mutations 1 and 2 are measured values from the diagnosis execution. Mutations 3 and 4 stop at the first violation, so they show pre-analysis values for all inputs.
 
-診断として、変異1・2を上限2.5 LSBで実行し、合格してしまうことを確かめます。上限を緩めると、変異1・2の誤差（最大1.9 LSB）は見逃されます。変異3・4のような大きな誤りは緩い上限でも検出できます。診断の合格は通常の目標へ加算しません。
+As diagnostics, we verify that mutations 1 and 2 pass when executed with an upper limit of 2.5 LSB. Relaxing the upper limit causes the errors of mutations 1 and 2 (maximum 1.9 LSB) to be overlooked. Large errors such as those in mutations 3 and 4 can be detected even with a relaxed upper limit. Diagnostic passes do not add to the normal target.
 
-変異4で誤差が出る入力は、全4096通りのうち-2048の1つだけです。300入力のランダム刺激では、seed 17はこの入力を選んで検出し、seed 18・19は選ばずに見逃します。全数を検査する固定シナリオなら確実に検出できます。
+For mutation 4, the input that produces an error is only one out of all 4096 possibilities: -2048. With 300 random stimuli, seed 17 selects this input and detects it, while seeds 18 and 19 do not select it and overlook it. A fixed scenario that inspects all inputs can reliably detect it.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-activation/run.py --out artifacts/activation
@@ -69,12 +71,12 @@ python3 examples/local-activation/run.py --profile nightly --out artifacts/activ
 python3 -m unittest discover -s examples/local-activation/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。smokeは300入力×1 seed、nightlyは3000入力×3 seedを固定シナリオとは別に実行します。各構成で、固定シナリオ1件、ランダム1件（nightlyは3件）、変異4件、診断2件と、カバレッジの合否判定1件を実行します。JUnitは各構成9／11件、全体18／22件で、セルフテストは7件です。
+Use [Shared procedure](../local-common/README.md). Smoke runs 300 inputs × 1 seed, and nightly runs 3000 inputs × 3 seeds, in addition to the fixed scenario. For each configuration, execute one fixed scenario, one random test (three for nightly), four mutations, two diagnostics, and one coverage pass/fail check. JUnit reports 9/11 tests per configuration and 18/22 overall, with seven self-tests.
 
-## 確認範囲
+## Verification scope
 
-2026-10-30にPython 3.14.7、Icarus Verilog 14.0開発版で、両構成のsmoke／nightly、14目標、4種類の変異、診断4件、セルフテスト7件が成功しました。Verilator 5.052の`--lint-only -Wall`で出る警告は、幅の拡張（`WIDTHEXPAND`）と未使用ビット（`UNUSEDSIGNAL`）だけです。
+On 2026-10-30, using Python 3.14.7 and a development build of Icarus Verilog 14.0, smoke and nightly runs passed for both configurations. The checks covered 14 targets, 4 types of mutation, 4 diagnostics and 7 self-tests. The warnings produced by Verilator 5.052 `--lint-only -Wall` are limited to width expansion (`WIDTHEXPAND`) and unused bits (`UNUSEDSIGNAL`).
 
-2026-11-21のリポジトリ全体のレビューで見つかった試験の抜けを補いました。許容誤差の判定は大小比較だけで、出力がXだと比較が成り立たず、合格になっていました。`out_valid`が1のときに出力がXなら`ACT_TOLERANCE`で不合格にする検査を足しています。写しのRTLで出力を常にXにすると、足す前は通常の試験がすべて合格し、足した後は両構成の固定シナリオとランダムが不合格になります。JUnit・目標・セルフテストの件数は変わりません。
+Gaps in tests identified during a review of the entire repository on 2026-11-21 were filled. The tolerance check used only magnitude comparisons. When the output was X, the comparison produced an unknown value and the test incorrectly passed. A check has been added to fail with `ACT_TOLERANCE` when the output is X while `out_valid` is 1. Setting the output to X constantly in the copied RTL causes all normal tests to pass before the addition and causes both configurations' fixed scenarios and random tests to fail after the addition. The number of JUnit, target, and self-test cases does not change.
 
-期待値の計算にはPythonの倍精度浮動小数点を使います。誤差は1/256 LSB単位に丸めて比べるため、上限ちょうどの判定にはその丸めの幅（1/512 LSB）が含まれます。softmax、GELU、FP16入力、近似の区間配置の最適化、モデル全体の精度への影響は扱いません。
+Python double-precision floating-point is used for expected value calculations. Errors are rounded to steps of 1/256 LSB before comparison. At the exact limit, the verdict therefore has a rounding tolerance of 1/512 LSB. It does not handle softmax, GELU, FP16 input, optimization of approximate interval placement, or the impact on the accuracy of the entire model.

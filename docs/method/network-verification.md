@@ -1,84 +1,86 @@
-# ネットワーク・パケット処理の検証
+# Verifying networks and packet processing
 
-ネットワーク回路では、フレームの中身に加え、境界、破棄、バッファの所有権、流れ制御、完了の時点を仕様にします。この分野には、外部ネットワークにつながるEthernet／ARP／IP／UDPと、チップ内のパケットスイッチ・NoCの両方があります。共通の検証技法は使えますが、プロトコルや「停止できる場所」は個別に定めます。
+[日本語](network-verification.ja.md)
 
-## 1. 学ぶ順序と検証の境界
+In network circuits, specify the frame content, boundaries, discard, buffer ownership, flow control, and completion timing in the specification. This domain includes Ethernet/ARP/IP/UDP connecting to external networks and packet switches/NoCs within the chip. Common verification techniques can be used, but protocols and 'stoppable points' are defined individually.
+
+## 1. Learning order and verification boundaries
 
 ```mermaid
 flowchart TD
-  accTitle: パケット基礎からネットワークIPとCPU付きSoCへ進む
-  accDescr: FIFOとready validで保持と順序を学び、CRCとパケット終端を確認する。スイッチやクレジットはチップ内通信へ、EthernetとARP UDPは外部ネットワークの教材へ進む。最後にDMA所有権とCPUを接続して完了条件を確認する。
-  BASE["FIFO・ready/valid<br/>順序・保持・欠落"] --> PACKET["パケット境界・CRC"]
-  PACKET --> NOC["スイッチ・クレジット<br/>チップ内パケット通信"]
-  PACKET --> ETH["Ethernet FCS・ARP・IPv4/UDP<br/>停止できないRX・破棄"]
-  ETH --> SOC["CPU・RAM・NIC・DMA<br/>所有権・IRQ・ソフトウェア応答"]
+  accTitle: Progress from packet basics to network IPs and CPUs with SoCs.
+  accDescr: Learn holding and ordering with FIFOs and ready-valid, and verify CRCs and packet termination. Proceed to switches and credits for on-chip communication, and to Ethernet and ARP UDP for external network materials. Finally, integrate the DMA ownership protocol with the CPU and check the completion criteria.
+  BASE["FIFO and ready/valid<br/>Ordering, stability, and loss"] --> PACKET["Packet boundaries and CRC"]
+  PACKET --> NOC["Switches and credits<br/>On-chip packet communication"]
+  PACKET --> ETH["Ethernet FCS, ARP, and IPv4/UDP<br/>Non-stallable RX and packet drops"]
+  ETH --> SOC["CPU, RAM, NIC, and DMA<br/>Ownership, IRQs, and software responses"]
 ```
 
-| 段階 | 既存・新規の実行例 | 中心に確認すること |
+| Stage | Existing and new execution examples | Key points to verify |
 | --- | --- | --- |
-| 転送の基礎 | [FIFO](../../examples/local-fifo/README.md)／[ready/valid](../../examples/local-stream/README.md) | 順序、空／満杯、待ち中の保持 |
-| パケット境界 | [AXI4-Stream](../../examples/local-axis/README.md)／[CRC](../../examples/local-packet-crc/README.md) | TLAST／TKEEP、終端、計算対象、既知ベクトル |
-| 経路と流れ制御 | [パケットスイッチ](../../examples/local-packet-switch/README.md)／[クレジットリンク](../../examples/local-credit-link/README.md)／[2×2メッシュNoC](../../examples/local-noc-mesh/README.md) | パケット単位の占有、仮想チャネル、クレジット返却、XYルーティングと出口の停止、受理したパケットの排出期限 |
-| 再送 | [CRC・ACK・再送リンク](../../examples/local-retry-link/README.md) | 消失、重複、タイムアウト、配送結果が確定しない場合 |
-| 外部ネットワーク | [Ethernet／ARP／UDP単体IP](../../examples/local-network-echo/README.md) | FCS、階層ごとの長さとチェックサム、対象外の破棄 |
-| ソフトウェア結合 | [ネットワークSoC](../../examples/local-network-soc/README.md)／[Stream DMA](../../examples/local-stream-dma/README.md)／[DMA所有権](../../examples/local-dma-ownership/README.md) | RAMへの可視化、RX／TX完了、IRQと返却、CPUでの応答生成 |
+| Transfer fundamentals | [FIFO](../../examples/local-fifo/README.md) / [ready/valid](../../examples/local-stream/README.md) | Order, empty/full, and pending holds |
+| Packet boundaries | [AXI4-Stream](../../examples/local-axis/README.md) / [CRC](../../examples/local-packet-crc/README.md) | TLAST/TKEEP, termination, calculation targets, and known vectors |
+| Routing and flow control | [Packet switch](../../examples/local-packet-switch/README.md) / [Credit link](../../examples/local-credit-link/README.md) / [2×2 mesh NoC](../../examples/local-noc-mesh/README.md) | Packet-level ownership, virtual channels, credit returns, XY routing and output stalls, and the deadline for draining accepted packets |
+| Retransmission | [Link with CRC, acknowledgments, and retransmission](../../examples/local-retry-link/README.md) | Cases where packets are lost, duplicated, time out, or delivery results are undetermined |
+| External network | [Ethernet/ARP/UDP standalone IP](../../examples/local-network-echo/README.md) | Check the FCS, each protocol layer’s length and checksum, and whether out-of-scope traffic is dropped |
+| Software integration | [Network SoC](../../examples/local-network-soc/README.md) / [Stream DMA](../../examples/local-stream-dma/README.md) / [DMA ownership](../../examples/local-dma-ownership/README.md) | When data becomes visible in RAM, RX/TX completion, IRQ and return, and CPU response generation |
 
-既存のパケットCRC例はCRC-8、再送リンクは教材固有のCRC-8・連番・ACKです。Ethernet FCSのCRC-32や、TCP・特定の標準再送プロトコルへ読み替えません。スイッチとクレジットの例もNoCの要素技術で、NoC全体のデッドロック自由性や到達性を証明する例ではありません。2×2メッシュの例は東・北だけの一方向のリンクで、受理したパケットが期限内に1回届くことをシミュレーションで確かめます。任意の網のデッドロック自由性は証明していません。
+Existing packet CRC examples use CRC-8; retransmission links use course-specific CRC-8, sequence numbers, and ACKs. Do not interpret the example as implementing the CRC-32 used for Ethernet FCS, TCP, or any particular standardized retransmission protocol. Switch and credit examples are also NoC element technologies and do not serve as examples proving deadlock freedom or reachability of the entire NoC. The 2x2 mesh example uses unidirectional links only to the east and north, and simulation verifies that accepted packets arrive once within the deadline. Deadlock freedom of arbitrary networks is not proven.
 
-## 2. フレームを要求へ分解する
+## 2. Decompose frames into requests
 
-先に、端子で何を受け渡すかを固定します。今回のEthernet例は、DAからFCSまでのバイト列で、最小64バイト・最大96／128バイトです。プリアンブル・SFD・IFG・PHYや通常MTUを含む規格全体の適合は対象外です。
+First, fix what is transferred at the ports. The Ethernet example in this case consists of the byte sequence from DA to FCS, with a minimum of 64 bytes and a maximum of 96 or 128 bytes. Compliance with the entire standard, including preamble, SFD, IFG, PHY, and typical MTU, is out of scope.
 
-ARPのフィールドとバイト順は[RFC 826](https://www.rfc-editor.org/rfc/rfc826.html)、IPv4のヘッダーは[RFC 791](https://www.rfc-editor.org/rfc/rfc791.html)、UDPの長さ・疑似ヘッダー・チェックサムは[RFC 768](https://www.rfc-editor.org/rfc/rfc768.html)を参照します。Ethernetの最小長を満たすパディングはIP全長に含めません。[RFC 894](https://www.rfc-editor.org/rfc/rfc894.html)
+Refer to [RFC 826](https://www.rfc-editor.org/rfc/rfc826.html) for ARP fields and byte order, [RFC 791](https://www.rfc-editor.org/rfc/rfc791.html) for IPv4 headers, and [RFC 768](https://www.rfc-editor.org/rfc/rfc768.html) for UDP length, pseudo-header, and checksum. Padding that satisfies the Ethernet minimum length is not included in the IP total length. [RFC 894](https://www.rfc-editor.org/rfc/rfc894.html)
 
-| 層・契約 | 別々に持つ検証項目 | 期待する観測 |
+| Layer / Contract | Verification items to be maintained separately | Expected observations |
 | --- | --- | --- |
-| バイト入出力 | 有効、空白、末尾、リンクエラー、停止可能か | 到着バイト数とフレーム境界、停止中の保持 |
-| Ethernet | 宛先、EtherType、最小／最大長、FCS | 正常な完全フレームだけを次段へ公開 |
-| ARP | ハードウェア／プロトコル種別、長さ、opcode、対象IP、送信元MAC | 自IP宛て要求へ正しい返信、その他は破棄 |
-| IPv4 | IHL、全長、TTL、断片、プロトコル、宛先、ヘッダーチェックサム | 対応範囲と形式の区別、不正なパケットの非送信 |
-| UDP | UDP長とIP全長、ポート、奇数末尾、疑似ヘッダー、0／0xffff | ペイロードを正確に維持し、正しいチェックサムを生成 |
-| バッファ | 満杯、途中で空く、サイズ超過、所有権、リセット | 全フレームの破棄、部分公開なし、明示返却まで保護 |
-| SoC | APB設定、AXIの応答、IRQ、CPU処理 | RX最終B後の通知、TX最終バイト後の通知、RAMとリタイア命令列の一致 |
+| Byte input/output | Valid, idle, end, link error, and stoppable | Arrived byte count and frame boundaries, hold during stop |
+| Ethernet | Destination, EtherType, minimum/maximum length, FCS | Publish only valid complete frames to the next stage |
+| ARP | Hardware/protocol type, length, opcode, target IP, source MAC | Correct replies to requests destined for the local IP; discard others |
+| IPv4 | IHL, total length, TTL, fragmentation, protocol, destination, header checksum | Distinguish between scope and format; do not transmit invalid packets |
+| UDP | UDP length and IP total length, port, odd trailing byte, pseudo-header, 0/0xffff | Preserve payload exactly and generate correct checksum |
+| Buffer | Full, empty midway, size overflow, ownership, reset | Discard all frames, no partial publication, protected until explicit return |
+| SoC | APB settings, AXI responses, IRQ, CPU processing | Notification after the last RX B, notification after the last TX byte, match between RAM and retired instruction sequence |
 
-FCSとIP／UDPチェックサムは対象範囲もアルゴリズムも異なります。FCSが正常でもヘッダーチェックサムが不正な入力を作り、各チェッカーが働くか調べます。UDP計算結果0の送信表現`0xffff`と、IPv4 UDPのチェックサム省略を表す受信0も別項目です。
+FCS and IP/UDP checksums differ in both scope and algorithm. Create inputs with valid FCS but invalid header checksums to check if each checker operates. Test two separate cases: a computed UDP checksum of zero is transmitted as `0xffff`, while a received zero means the checksum was omitted in IPv4 UDP.
 
-## 3. 止められる転送と、止められない受信を分ける
+## 3. Distinguish between storable transfers and unstorable receptions
 
-TX・バスはreadyで待たせられます。一方、この例のRXにはreadyがありません。送信を停止しても受信側の刺激を止めず、空き容量と全体破棄を確認します。実Ethernetの受信側FIFOでも、満杯時に到着中フレームを破棄する構成があります。[AMD AXI Ethernetの受信FIFO説明](https://docs.amd.com/r/en-US/pg138-axi-ethernet/rx_client_fifo)
+Both the TX and bus interfaces support backpressure through ready. In contrast, the RX in this example has no ready. Even when transmission is stopped, do not stop the receive-side stimulus; verify empty capacity and overall discard. Some real Ethernet receive-side FIFOs are configured to discard arriving frames when full. [AMD AXI Ethernet receive FIFO description](https://docs.amd.com/r/en-US/pg138-axi-ethernet/rx_client_fifo)
 
-| 時点 | 入力条件 | 必要な確認 |
+| Point in time | Input conditions | Required checks |
 | --- | --- | --- |
-| フレーム先頭 | スロットなし | そのフレーム全体を破棄する |
-| 破棄の途中 | 空きスロット発生 | 途中から採用しない |
-| 次の先頭 | スロットあり | 次フレームは正常に取り込める |
-| 取り込みの途中 | 最大長超過 | 不完全なフレームを公開しない |
-| TX待ち | readyが0 | valid・data・last、未送信バイト数を保持する |
-| リセット | RX／DMA／TXが途中 | 古い処理を取消し、新しい実行の件数へ混ぜない |
+| Frame header | No slot | Discard the entire frame |
+| During discard | Free slot generated | Do not start accepting a frame partway through |
+| Next header | Slot present | Next frame can be captured normally |
+| During capture | Exceeds maximum length | Do not expose incomplete frames |
+| TX wait | ready is 0 | Hold valid, data, last, and the number of unsent bytes |
+| Reset | RX/DMA/TX in progress | Cancel old processing and do not mix it into the count of new executions |
 
-全体破棄と、途中で送ったパケットを取り消す方式は異なります。単体IPもSoCも完全フレームを検査・保持してから送信し、不正な入力やTX DMAエラーで途中までの返信が出ない構成です。キューやフレーム全体の組合せ処理は教材向けで、ラインレート・物理実装の確認は別途必要です。
+The method for discarding everything and canceling packets sent midway differs. Both the standalone IP and the SoC validate and buffer an entire frame before transmitting it. An invalid input or TX DMA error produces no partial reply. The queue-wide and frame-wide combinational logic is intended for instruction. Line-rate throughput and physical implementation require separate checks.
 
-## 4. クロス条件の選択
+## 4. Selection of cross conditions
 
-全フィールドの直積ではなく、要求ごとに、故障が現れる組合せを選びます。[クロス検証項目の選び方](cross-test-selection-walkthrough.md)と同じく、無効な組合せの理由も残します。
+For each requirement, select combinations that can expose the fault. A Cartesian product of all fields is unnecessary. As with [How to select cross-verification items](cross-test-selection-walkthrough.md), also retain the reasons for invalid combinations.
 
-| 重点クロス | 先に確保するケース | 判定 |
+| Key cross | Cases to secure in advance | Verdict |
 | --- | --- | --- |
-| 長さ×UDPチェックサム | 空・奇数・最大、チェックサム0、計算結果0 | 正しい長さ、末尾、チェックサム、パディング |
-| FCS×上位ヘッダー | FCS不正、FCSのみ修復してIP／UDP不正 | 検査の抜けと、破棄理由の優先順位 |
-| RX到着×TX停止×キュー満杯 | 5件連続、4件目の途中で空く | 生き残るフレームのID・全バイトと破棄数 |
-| W1C×未返却RX×次の受信 | IRQだけ解除し次を待たせる | CPUが読んでいるRAMを上書きしない |
-| DMA応答×IRQ | 最終WとBを分離、Rエラーを注入 | RXの早期通知なし、TXの部分送信なし |
-| リセット×処理段階 | RX蓄積、RX DMA、TX DMA、TX停止 | 取消・再起動・新しい期待列との一致 |
+| Length × UDP checksum | Empty, odd, maximum, checksum 0, calculation result 0 | Correct length, end, checksum, padding |
+| FCS × upper header | Invalid FCS, repair only FCS, IP/UDP invalid | Inspection gaps and priority of discard reasons |
+| RX arrival × TX stop × queue full | 5 consecutive, empty in the middle of the 4th | IDs, all bytes, and discard counts of surviving frames |
+| W1C × unreturned RX × next reception | Clear only the IRQ and wait for the next one | Do not overwrite RAM being read by the CPU |
+| DMA response × IRQ | Separate the final W and B, and inject an R error | No early notification for RX, no partial transmission for TX |
+| Reset × processing stage | RX accumulation, RX DMA, TX DMA, TX stop | Cancellation, restart, and matching with a new expected queue |
 
-ランダムなペイロードだけで満杯や所有権の競合が発生するとは限りません。必須境界と順序を固定ケースで確保し、ランダムは長さ・データ・ID・ポート・待ちへ加えます。未対応のIPv4オプション等は、正常処理の成功率を上げるために刺激から除くだけでなく、対象外として破棄されることも確認します。
+It is not guaranteed that random payloads alone cause full buffers or ownership conflicts. Ensure mandatory boundaries and order with fixed cases; add randomness to length, data, ID, port, and wait. In addition to excluding unsupported IPv4 options and the like from stimuli to increase the success rate of normal processing, also verify that they are discarded as out-of-scope.
 
-## 5. 独立モデル・アサーション・実行証跡
+## 5. Independent model, assertions, and execution evidence
 
-モデルは完成したフレームを構文解析し、返信を組み直します。RTLと同じキュー、フレーム位置カウンター、CRCの状態遷移を写しません。既知FCSとチェックサムベクトルを使い、モデル自体も確認します。
+The model parses completed frames and reassembles responses. It does not mirror the same queue, frame position counter, and CRC state transitions as the RTL. Use known FCS and checksum vectors to also verify the model itself.
 
-自動チェッカーでは、待ち中のTXとバスの保持、末尾、全バイト、破棄理由、破棄の種類別の件数、正常完了数、未完了0件を検査します。SoCではIRQの解除と所有権返却、RX最終Bと通知、TX最終バイトと通知も別々に観測します。SVAへ進める場合も同じ観測契約から作れます。[目視確認をアサーションへ置き換える手順](assertion-based-regression.md)を参照してください。
+The automated checker verifies pending TX, bus hold, end-of-frame, all bytes, discard reasons, counts by discard type, normal completion count, and zero incomplete count. In the SoC, observe each event separately: IRQ deassertion and ownership return, the last RX B-channel response and its notification, and the final TX byte and its notification. Even when proceeding to SVA, it can be created from the same observation contract. See [Procedure for replacing manual visual checks with assertions](assertion-based-regression.md).
 
-今回の観測目標は、合格した通常実行の`COVER`ログを[要求カタログ](../../examples/local-network-echo/requirements.json)と照合する機能カバレッジです。変異のヒットは未達を埋めません。ネイティブcovergroup DBやコードカバレッジの結果とは区別します。[機能カバレッジ](functional-coverage.md)と[コードカバレッジ](code-coverage.md)から、製品環境に必要な計測を追加してください。
+The observation goal this time is functional coverage that cross-checks the `COVER` log of passed normal execution against [Requirements catalog](../../examples/local-network-echo/requirements.json). Mutation hits do not cover unmet items. Distinguish from native covergroup DB and code coverage results. From [Functional coverage](functional-coverage.md) and [Code coverage](code-coverage.md), add the measurements required for the product environment.
 
-保存するものは、ソース・生成入力・期待値・ROMのハッシュ、構成・seed、全フレームと長さ、RX駆動列、全送信比較、要求別観測、波形、ログ、CPUのリタイア命令列、RAM読戻しです。終了署名だけに頼らず、完了件数と未処理の取引がないことを照合します。[統合リグレッション](../../tools/REGRESSION.md)と[追加記録](../../PROVENANCE.md#network-20261101)から実行範囲を確認できます。
+The run saves hashes of the source, generated inputs, expected values, and ROM, along with the configuration and seed, all frames and their lengths, RX stimulus, TX comparisons, observations by requirement, waveforms, logs, the retired CPU instructions, and RAM readback. Do not rely solely on the end signature; cross-check the number of completed items and the absence of unprocessed transactions. Execution scope can be confirmed from [Integrated regression](../../tools/REGRESSION.md) and [Additional records](../../PROVENANCE.md#network-20261101).

@@ -1,46 +1,48 @@
-# 失敗したランダム操作列を自動で縮小する
+# Automatically reducing a failing randomized operation sequence
 
-既存の[AXI4-Stream FIFO](../local-axis/README.md)へ、seedで再現するbeat・idle・resetの操作列を与えます。データ反転のRTL変異で`AXIS_DATA`違反を発生させ、操作を削っても同じ違反になるか、毎回Icarusで実行して判断します。
+[日本語](README.ja.md)
 
-## 同じ違反を保って操作を削る
+Provide the existing [AXI4-Stream FIFO](../local-axis/README.md) with a sequence of beats, idle, and reset operations reproducible via the seed. A data-inversion mutant triggers a `AXIS_DATA` violation. Each time operations are removed, rerun the reduced sequence in Icarus to check whether the same violation occurs.
 
-候補ごとに合法な通信と期待値を作り直し、同じAXIS_DATA違反を再現する候補だけを採用します。
+## Remove operations while maintaining the same violation.
+
+Reconstruct valid communication and expected values for each candidate, and adopt only those candidates that reproduce the same AXIS_DATA violation.
 
 ```mermaid
 flowchart TD
-  accTitle: 同じ違反を保って操作を削る
-  accDescr: 候補ごとに合法な通信と期待値を作り直し、同じAXIS_DATA違反を再現する候補だけを採用します。
-  I["元の失敗操作列"] --> D["操作の削除・値の単純化"] --> R["実RTLで候補を再実行"]
-  R --> C{"同じ予定違反？"}
-  C -- "はい" --> K["候補を採用"] --> D
-  C -- "正常終了" --> U["その削除を不採用"]
-  C -- "別違反・実行エラー" --> X["探索を中断"]
-  K --> F["最終再現・正常RTL・単一削除の極小性を確認"]
+  accTitle: Remove operations while maintaining the same violation.
+  accDescr: Reconstruct valid communication and expected values for each candidate, and adopt only those candidates that reproduce the same AXIS_DATA violation.
+  I["Original failed operation sequence"] --> D["Operation removal and value simplification"] --> R["Re-execute candidates in the actual RTL"]
+  R --> C{"Same planned violation?"}
+  C -- "Yes" --> K["Adopt the candidate"] --> D
+  C -- "Normal termination" --> U["Do not adopt the deletion"]
+  C -- "Different violation / execution error" --> X["Abort the search"]
+  K --> F["Verify the minimality of the final reproduction, normal RTL, and single deletion"]
 ```
 
-最終確認へ進むのは縮小探索の完了後です。図の矢印は候補の採否を示し、エラー時に探索を継続する意味ではありません。
+Proceed to the final confirmation only after the reduction search is complete The arrows in the figure indicate whether candidates are adopted or rejected, not that the search continues on error
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 採用する失敗 | 唯一の予定ラベルと非ゼロ終了 | 正常完了記録なし |
-| 最終列の確認 | キャッシュなしで再現し、正常RTLでは合格 | 同じ版・構成・チェッカー |
-| 極小性 | 各操作を1個削ると同じ違反は出ない | 全候補中の最短性ではない |
+| Adopted failure | Single expected label and non-zero exit | No normal completion record |
+| Confirmation of the final column | Reproduce without cache, pass with normal RTL | Same version, configuration, and checker |
+| Minimality | Removing one operation at a time does not produce the same violation | Not the shortest among all candidates |
 
-## 縮小の条件
+## Reduction conditions
 
-`ddmin`で操作のまとまりを削除し、データ値も単純化した後、再び操作を削除します。候補ごとに高水準の操作からハンドシェイクと独立した参照キューの期待値を作り直します。元のサイクル列を途中で切り貼りして、無効な通信を作る方式ではありません。
+Remove operation clusters in `ddmin`, simplify data values, and then remove operations again. For each candidate, regenerate the handshakes and the independent reference queue's expected results from the high-level operations. This method does not create invalid communication by cutting and pasting the original cycle sequence midway.
 
-- 縮小候補は、非ゼロ終了、唯一の`CHECK_FAIL AXIS_DATA`、正常完了記録なし、を満たす場合だけ再現成功とします。
-- 正常終了した候補には、予定の検査数、受付・排出・バイト数等の件数、VCDも要求します。
-- タイムアウト、コンパイル失敗、違うチェッカーの失敗は縮小を中断するエラーです。
-- 最後にキャッシュを使わず再実行し、元の正常RTLなら合格することも確認します。
-- 各操作を1個ずつ削った全候補が同じ違反を起こさないことを確認します。これは単一操作の削除についての極小性であり、全候補中の最短列を保証しません。初期リセットと最終排出は操作列の外にある固定条件です。
+- A reduction candidate is considered a reproduction success only if it meets the conditions of non-zero termination, unique `CHECK_FAIL AXIS_DATA`, and no normal completion record.
+- For candidates that completed normally, also request the planned number of checks, counts such as received, drained, and byte counts, and the VCD.
+- Timeout, compilation failure, and failures from other checkers are errors that interrupt the reduction.
+- Finally, rerun the reduced case without the cache and verify that it also passes against the original, unmodified RTL.
+- For every candidate formed by removing one operation, verify that the same violation no longer occurs. This is minimality regarding the removal of a single operation and does not guarantee the shortest sequence among all candidates. Initial reset and final drain are fixed conditions outside the operation sequence.
 
-[Hypothesisのstateful testing](https://hypothesis.readthedocs.io/en/latest/stateful.html)にも、操作列を生成し短い再現列へ縮小する考え方があります。本例は追加パッケージなしの独自実装で、Hypothesisを呼び出した結果ではありません。
+[Hypothesis stateful testing](https://hypothesis.readthedocs.io/en/latest/stateful.html) also has the concept of generating an operation sequence and reducing it to a short reproduction sequence. This example is a custom implementation without additional packages and is not a result of calling Hypothesis.
 
-## 実行と証跡
+## Run instructions and evidence
 
-Python 3.10以上、Icarusの`iverilog`・`vvp`を使います。ルートから実行します。
+Uses Python 3.10 or later, and `iverilog` and `vvp` of Icarus. Run from the root.
 
 ```sh
 python3 examples/local-failure-reduction/run.py --out artifacts/failure-reduction
@@ -48,13 +50,13 @@ python3 examples/local-failure-reduction/run.py --profile nightly --seed 42
 python3 -m unittest discover -s examples/local-failure-reduction/tests -v
 ```
 
-smokeは25操作、nightlyは101操作を縮小します。縮小対象には不具合を確実に再現する1操作を含め、seedで周辺の履歴を変えます。ただし、この変異はどのbeat 1個でも再現するので、縮小結果は常に1操作になり、挿入した操作そのものが残るとは限りません。削除を採用しない分岐は、セルフテストのPythonの述語で確かめます。自然発生した未知の不具合を発見する能力の評価ではありません。
+smoke reduces 25 operations, nightly reduces 101 operations. The reduction target includes 1 operation that reliably reproduces the defect, and the seed varies the surrounding history. However, since this mutation reproduces with any single beat, the reduction result is always 1 operation, and the inserted operation itself is not necessarily retained. Branches that do not adopt deletion are verified by the self-test Python predicate. This is not an evaluation of the ability to discover spontaneously occurring unknown defects.
 
-`original.json`・`reproducer.json`・`search.json`に元の操作列、再現列、試行と採否を保存します。全試行のベクトル、実行ログ、VCD、ビルド結果、ソースSHA-256も残ります。6個の合格条件をJUnitへ出力し、探索中の実行数は`executions.json`で別に数えます。
+`original.json`, `reproducer.json`, and `search.json` store the original operation sequence, the reproducing sequence, and the trial results with pass/fail status. Vectors, execution logs, VCDs, build results, and source SHA-256 for all trials are also retained. Output the six pass criteria to JUnit. Use `executions.json` to count search executions separately.
 
-`reproducer.json`は固定リグレッションへ移すための高水準操作列です。`run.py`の`rows()`で再びベクトルへ変換できます。元の版・構成・チェッカーと合わせて保管してください。別の不具合への汎用適用では、対象操作、生成制約、失敗の識別条件を追加する必要があります。
+`reproducer.json` is a high-level operation sequence for transferring to a fixed regression. Use `rows()` in `run.py` to convert the saved data back into vectors. Store them together with the original version, configuration, and checker. For general application to other bugs, it is necessary to add target operations, generation constraints, and failure identification conditions.
 
-保存済みの最小列を元の正常RTLで再実行する例です。上の`--out artifacts/failure-reduction`を実行した同じ環境で使います。
+This is an example of re-executing the saved minimal sequence with the original normal RTL. Use it in the same environment where the above `--out artifacts/failure-reduction` was executed.
 
 ```sh
 vvp artifacts/failure-reduction/axis-m0.vvp \
@@ -62,6 +64,6 @@ vvp artifacts/failure-reduction/axis-m0.vvp \
   +WAVE=/tmp/failure-reduction-replay.vcd
 ```
 
-バイナリを再利用する場合も、元のソース・ツール版のマニフェストを合わせて保管します。新しい版への恒久リグレッションは`reproducer.json`からベクトルを生成し直し、その版でビルドして確認します。
+When reusing binaries, also store the manifest of the original source and tool version. Permanent regression to the new version regenerates vectors from `reproducer.json`, builds them with that version, and verifies them.
 
-保存した縮小列をケース集へ移し、現在のソースからビルドして再生する手順は、[固定入力の再生演習](../../docs/method/random-search-management-walkthrough.md#2-axi4-streamの失敗を保存し固定入力として再生する)を参照してください。[探索管理の解説](../../docs/method/random-search-management.md)では、重複の定義、元の失敗と全試行の保全、恒久回帰へ登録する条件を説明しています。
+For the procedure to move the saved reduced sequence to the case collection, build it from the current source, and replay it, see [Fixed-input replay exercise](../../docs/method/random-search-management-walkthrough.md#2-save-the-axi4-stream-failure-and-replay-it-as-a-fixed-input). [Explanation of exploration management](../../docs/method/random-search-management.md) explains the definition of duplicates, preservation of the original failure and all attempts, and the conditions for registration in permanent regression.

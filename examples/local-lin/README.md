@@ -1,69 +1,71 @@
-# LINの応答ノードを、ブレーク・保護ID・チェックサム・ビット誤りで検証する
+# Verifying a LIN responder with breaks, protected IDs, checksums, and bit errors
 
-LIN（Local Interconnect Network）は、車体系の低速な通信に使う1線のシリアルバスです。コマンダー（マスター）がヘッダーを送り、IDに対応する1台のレスポンダー（スレーブ）が応答を返すか、コマンダー自身や別のノードが送った応答を受け取ります。この例は、応答ノードのデータリンク層をRTLで書き、ビット時間ごとのバスのレベルと、ヘッダー・受信・送信完了・誤りの通知を、Pythonのプロトコルモデルと照合します。[RTL](rtl/lin_responder.sv) ／ [期待値モデル](run.py) ／ [テストベンチ](tb/lin_tb.sv)
+[日本語](README.ja.md)
 
-## フレームと回路の契約
+LIN (Local Interconnect Network) is a single-wire serial bus used for low-speed communication in automotive systems. The commander (master) sends the header. Depending on the ID, one responder (slave) either returns the response or receives the response sent by the commander or another node. This example writes the data link layer of the response node in RTL and cross-checks the bus level per bit time and notifications for header, reception, transmission completion, and errors against a Python protocol model. [RTL](rtl/lin_responder.sv)  /  [Expected-value model](run.py)  /  [Testbench](tb/lin_tb.sv)
+
+## Contract between frame and circuit
 
 ```mermaid
 flowchart LR
-  accTitle: LINフレームの構成
-  accDescr: コマンダーがブレーク、デリミター、同期バイト0x55、保護IDを送る。保護IDに対応するノードが1から8バイトのデータとチェックサムを返す。
-  B["ブレーク<br/>ドミナント13ビット以上"] --> D["デリミター<br/>リセッシブ1ビット以上"]
-  D --> S["同期 0x55"]
-  S --> P["保護ID<br/>ID 6ビット＋P0・P1"]
-  P --> R["応答<br/>データ1〜8バイト＋チェックサム"]
+  accTitle: LIN frame structure
+  accDescr: The commander sends a break, delimiter, synchronization byte 0x55, and protected ID. The node corresponding to the protected ID returns data of 1 to 8 bytes and a checksum.
+  B["Break <br/> dominant for 13 bits or more"] --> D["Delimiter <br/> recessive 1 bit or more"]
+  D --> S["Synchronization 0x55"]
+  S --> P["Protection ID <br/> ID 6 bits + P0, P1"]
+  P --> R["Response <br/> 1 to 8 bytes of data + checksum"]
 ```
 
-| 項目 | この例の動作 |
+| Item | Operation of this example |
 | --- | --- |
-| バイト | スタート（0）、データ8ビット（LSBから）、ストップ（1）。バスは0がドミナントのワイヤードAND |
-| ブレーク | 受信側は11ビット時間以上のドミナントをブレークとみなし、どの状態からでもヘッダーを受け直す。10ビットのドミナントは無視する（0x00のバイトは最長9ビット） |
-| 同期 | 0x55でなければ同期の誤り（1）。自動ボーレートの測定はしない |
-| 保護ID | P0＝ID0⊕ID1⊕ID2⊕ID4、P1＝¬(ID1⊕ID3⊕ID4⊕ID5)。合わなければパリティの誤り（2） |
-| 自分が送るID（`pub_id`） | 応答スペース1ビットの後、データとチェックサムをすき間なく送る。送った各ビットをバスから読み返し、違えばビット誤り（5）でバスを放す |
-| 自分が受けるID（`sub_id`） | バイト間のすき間を許して受け取る。チェックサムが合わなければ誤り（3）、ストップビットが0なら枠の誤り（4） |
-| チェックサム | 8ビットの和で、桁上がりを下位へ足し戻し、最後に反転する。enhanced（LIN 2.x）は保護IDも足す。ID 0x3C・0x3Dの診断フレームと、`lin13=1`（LIN 1.3互換）はclassic（データだけ） |
-| それ以外のID | ヘッダーの受理だけを通知し、応答は無視する |
+| Byte | Start (0), 8-bit data (LSB first), stop (1). The bus is a wired-AND with dominant 0. |
+| Break | The receiver considers a dominant level of 11 bit times or longer as a break and re-receives the header from any state. Ignore a 10-bit dominant interval. A 0x00 byte can produce at most nine consecutive dominant bits. |
+| Synchronization | If not 0x55, it is a synchronization error (1). Do not perform automatic baud rate measurement. |
+| Protected ID | P0＝ID0⊕ID1⊕ID2⊕ID4, P1＝¬(ID1⊕ID3⊕ID4⊕ID5). If it does not match, it is a parity error (2). |
+| The ID (`pub_id`) that I transmit | After the 1-bit response space, transmit data and checksum without gaps. Read back each transmitted bit from the bus, and if it differs, release the bus with a bit error (5). |
+| The ID (`sub_id`) that I receive | Receive allowing gaps between bytes. If the checksum does not match, report an error (3); if the stop bit is 0, report a frame error (4). |
+| Checksum | Sum in 8 bits, carry the overflow back to the lower bits, and finally invert. enhanced (LIN 2.x) also includes the protected ID. Diagnostic frames with IDs 0x3C and 0x3D, and `lin13=1` (LIN 1.3 compatible) are classic (data only). |
+| Other IDs | Notify only header acceptance and ignore responses. |
 
-ヘッダーの形式、パリティの式、ID 0x3C・0x3Dの用途、チェックサムの計算は、公開されているLINの解説で確認しました。[MicrochipのLINデータリンク層の解説](https://developerhelp.microchip.com/xwiki/bin/view/applications/lin/data-link-layer/) ／ [NIのLINの概要](https://www.ni.com/white-paper/9733/en) ／ [KvaserのLINの概要](https://kvaser.com/about-can/can-standards/linbus/)。受信側のブレークのしきい値11ビットは、ブレークを「受信で最低11ビット、送信で13ビット」とする[MicrochipのUARTのLIN対応の説明](https://onlinedocs.microchip.com/oxy/GUID-D6315DA4-4399-4D39-80F4-F1F66A173640-en-US-2/GUID-3C5E0112-DE30-4F38-A65C-84B378E658CE.html)に合わせた、この教材の設定です。LINの規格（ISO 17987）の本文とは照合していません（未照合）。
+The header format, parity equation, usage of IDs 0x3C and 0x3D, and checksum calculation were confirmed using publicly available LIN explanations. [Microchip's explanation of the LIN data link layer](https://developerhelp.microchip.com/xwiki/bin/view/applications/lin/data-link-layer/)  /  [NI's overview of LIN](https://www.ni.com/white-paper/9733/en)  /  [Kvaser's overview of LIN](https://kvaser.com/about-can/can-standards/linbus/). The receive-side break threshold of 11 bits is a setting in this material aligned with [Microchip's explanation of UART LIN support](https://onlinedocs.microchip.com/oxy/GUID-D6315DA4-4399-4D39-80F4-F1F66A173640-en-US-2/GUID-3C5E0112-DE30-4F38-A65C-84B378E658CE.html), which defines a break as "at least 11 bits on receive and 13 bits on transmit." The behavior has not been checked against the text of the LIN standard (ISO 17987).
 
-## 1ビット時間を1行で比べる
+## Compare one bit time in a single line.
 
-構成は1ビットを8クロックにする`os8`と、16クロックにする`os16`です。RTLは受信線を2段のフリップフロップで同期し、スタートビットの立下りから位相を合わせて、各ビットの中央で値を取ります。テストベンチはコマンダーとして1行ごとに1ビット時間だけバスを駆動し、その間に出た1クロックのパルスを数えます。行の終わりに、ノードの送信レベル（`LIN_TX`）、ヘッダーの通知とID（`LIN_HDR`）、誤りの有無と番号（`LIN_ERR`、チェックサムは`LIN_CSUM`、ビット誤りは`LIN_BIT`）、受信データと送信完了（`LIN_DATA`）を、この順に比べます。
+The configurations are `os8`, which sets one bit to 8 clocks, and `os16`, which sets one bit to 16 clocks. The RTL synchronizes the receive line through two flip-flops, aligns its sampling phase to the falling edge of the start bit, and samples at the middle of each bit. The testbench acts as a commander, driving the bus for one bit time per line, and counts the one-clock pulses that occur during that period. At the end of each row, compare the node's transmit level (`LIN_TX`), the header notification and ID (`LIN_HDR`), the error flag and error code (`LIN_ERR`, with `LIN_CSUM` for checksum and `LIN_BIT` for bit errors), and the received data and transmission-complete indication (`LIN_DATA`), in that order.
 
-Pythonのモデルはクロックを持たず、ビット時間ごとの状態の進み方だけを書いています。期待値は「どの行で何が起きるか」で、クロックの何番目かには依存しません。到達目標は、テストベンチがその行の比較に合格したときだけ、Pythonが行に付けた目標名を記録します。[要求カタログ](requirements.json)は5要求・19目標です。
+The Python model has no clock; it only describes the state progression per bit time. The expected values specify what happens on which line and do not depend on the clock count. For coverage, Python annotates each stimulus row with a target name. That target receives credit only if the testbench comparisons for the row pass. [Requirements catalog](requirements.json) lists 5 requirements and 19 targets.
 
-## 固定シナリオ
+## Fixed scenario
 
-| 場面 | 確かめること |
+| Scenario | What to check |
 | --- | --- |
-| ちょうど11ビットのブレーク | ヘッダーとして受ける |
-| 10ビットのドミナントの後に同期とID | ブレークではないので、何も通知しない |
-| enhancedの受信、桁上がりを含む和 | 正しい応答を受け、チェックサムを1つ変えると誤り3 |
-| 3バイトと8バイトの送信 | 応答スペース、各ビットのレベル、チェックサム |
-| バイト間に0〜3ビットのすき間 | 受信を続ける |
-| ID 0x3C（受信）と0x3D（送信） | 診断フレームはclassic |
-| `lin13=1` | 通常のIDでもclassic |
-| 同期0x54、パリティ違い、他ノードのID | 誤り1、誤り2、受理の通知だけ |
-| 応答の途中のストップビット0 | 枠の誤り4 |
-| 応答の途中に13ビットのブレーク | 枠の誤りの後、次のヘッダーを受け直す |
-| 送信中のリセッシブのビットをコマンダーがドミナントにする | そのビットで誤り5、すぐバスを放す |
-| 応答の途中のリセット | 次のフレームを正しく受ける |
+| Exactly 11-bit break | Received as a header |
+| Synchronization and ID after 10-bit dominant | Not a break, so no notification is issued |
+| Reception of enhanced, including sum with carry | Receive a valid response, then change one checksum to produce error 3 |
+| Transmission of 3 bytes and 8 bytes | Response space, level of each bit, and checksum |
+| Gaps of 0 to 3 bits between bytes | Continuing reception |
+| ID 0x3C (reception) and 0x3D (transmission) | Diagnostic frames use the classic checksum. |
+| `lin13=1` | Normal ID, also classic |
+| Synchronization 0x54, parity mismatch, ID of another node | Error 1, Error 2, only acceptance notification |
+| Stop bit 0 in the middle of the response | Frame error 4 |
+| 13-bit break in the middle of the response | After a frame error, re-receive the next header |
+| The commander drives dominant bits during transmission | Report error code 5 on that bit and immediately release the bus |
+| Reset during the response | Correctly receive the next frame |
 
-ランダムな試験では、ID・長さ・データ・`lin13`・ブレークの長さ（11・13・16ビット）・すき間を変え、ときどきチェックサムやパリティを壊し、送信中の1ビットをドミナントにします。
+Random tests vary ID, length, data, `lin13`, break length (11, 13, or 16 bits), and gaps. They occasionally corrupt a checksum or parity bit, or force one transmitted bit dominant.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 検出ラベル |
+| ID | Faulty implementation | Detection label |
 | --- | --- | --- |
-| 1 | P1を反転しない | `LIN_HDR`（正しいヘッダーを受けない） |
-| 2 | enhancedの和に保護IDを含めない | `LIN_CSUM` |
-| 3 | 桁上がりを足し戻さない | `LIN_CSUM`（最初の受信で桁上がりが起きる） |
-| 4 | 送信ビットの読み返しをしない | `LIN_BIT` |
+| 1 | Do not invert P1 | `LIN_HDR` (failure to receive the correct header) |
+| 2 | Do not include the protection ID in the enhanced sum | `LIN_CSUM` |
+| 3 | Do not add back the carry | `LIN_CSUM` (carry occurs on the first reception) |
+| 4 | Do not re-read transmitted bits | `LIN_BIT` |
 
-セルフテストでは、ブレークのしきい値を10ビットにする誤りが、10ビットのドミナントの後のヘッダーで`LIN_HDR`になること、応答スペースをなくす誤りが`LIN_TX`になることも確かめます。保護IDは、ID 0x00〜0x03と0x3C・0x3Dについて、公開されている値（0x80、0xC1、0x42、0x03、0x3C、0x7D）と一致することを確かめます。
+In self-tests, verify that the error of setting the break threshold to 10 bits results in `LIN_HDR` in the header after 10 bits of dominant, and that the error of omitting the response space results in `LIN_TX`. Verify that the protected IDs match the published values (0x80, 0xC1, 0x42, 0x03, 0x3C, 0x7D) for IDs 0x00 to 0x03 and 0x3C and 0x3D.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-lin/run.py --out artifacts/lin-smoke
@@ -71,10 +73,10 @@ python3 examples/local-lin/run.py --profile nightly --out artifacts/lin-nightly
 python3 -m unittest discover -s examples/local-lin/tests -v
 ```
 
-smokeはランダムなフレーム12個×1 seed、nightlyは40個×3 seedを固定シナリオに加えます。判定と証跡は[共通手順](../local-common/README.md)のとおりです。
+smoke adds 12 random frames × 1 seed to the fixed scenario; nightly adds 40 frames × 3 seeds. The judgment and evidence are as per [Shared procedure](../local-common/README.md).
 
-## 確認範囲
+## Verification scope
 
-2026-11-29にPython 3.13.18とIcarus Verilog 14系（固定コミット`ca6b8d3`からの構築）で、両構成のsmoke（12実行、JUnit 14件）とnightly（16実行）が合格し、各構成で19/19目標に到達し、変異を両構成で計8/8検出しました。セルフテストは9件です。Verilator 5.052の共通lintでは、2構成とも警告0件です。
+On 2026-11-29, smoke (12 runs, 14 JUnit cases) and nightly (16 runs) passed for both configurations with Python 3.13.18 and Icarus Verilog 14 series (built from `ca6b8d3`), each configuration reached the target of 19/19, and mutations were detected in a total of 8/8 across both configurations. There are nine self-tests. With common linting in Verilator 5.052, both configurations have 0 warnings.
 
-対象はデータリンク層の論理です。物理層（電圧レベル、スルーレート、トランシーバー）、クロックのずれと同期バイトによるボーレートの補正、応答時間の上限（TResponse_Maximum）、スケジュール表、イベントトリガー・スポラディックのフレーム、診断のトランスポート層、スリープとウェイクアップ、ISO 17987への適合は扱いません。[CAN 2.0A](../local-can/README.md)、[CAN FD](../local-canfd/README.md)、[E2E通信保護](../local-e2e-guard/README.md)とあわせて、[オートモーティブの検証手順](../../docs/method/automotive-verification.md)から読めます。
+The target is the data link layer logic. Does not handle the physical layer (voltage levels, slew rate, transceiver), baud rate correction due to clock skew and synchronization bytes, upper limit of response time (TResponse_Maximum), schedule tables, event-triggered and sporadic frames, diagnostic transport layer, sleep and wake-up, or compliance with ISO 17987. [Automotive verification guide](../../docs/method/automotive-verification.md) links to this example alongside [CAN 2.0A](../local-can/README.md), [CAN FD](../local-canfd/README.md), and [End-to-end communication protection](../local-e2e-guard/README.md).

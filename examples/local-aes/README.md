@@ -1,178 +1,180 @@
-# AES-128の暗号化コアを、公開の例・独立したモデル・固定の時間・消去で確かめる
+# Verifying an AES-128 core with published vectors, an independent model, constant latency, and zeroization
 
-AES-128の暗号化コアを、次の4つの観点で確かめる教材です。
+[日本語](README.ja.md)
 
-- **値**：公開の例（FIPS 197の付録）と、標準ライブラリだけで書いた独立のモデルの暗号文に一致する。
-- **時間**：受け付けてから結果までのクロック数と、公開の信号（ready・busy・out_valid・progress）の列が、鍵とデータに依らない。
-- **消去**：中断（cancel）・リセット・結果の受け取りの後に、状態・ラウンド鍵・ラウンド定数が0になる。
-- **出力のゲート**：結果を出していない間、出力の端子に途中の状態が見えない。
+This is a learning material to verify the AES-128 encryption core from the following four perspectives.
 
-時間と消去は、シミュレーションに加えて、2つの複製を比べるフォーマルの証明（自己合成）でも確かめます。
+- **Value**: The ciphertext matches the published example in the appendix to FIPS 197 and the output of an independent model written using only the standard library.
+- **Time**: The number of clocks from acceptance to result and the sequence of visible signals (ready, busy, out_valid, and progress) are independent of the key and data.
+- **Erasure**: The state, round key, and round constant are 0 after cancellation (cancel), reset, or acceptance of the result.
+- **Output gating**: While there is no result, the output pins never expose an intermediate state.
 
-**対象外**：電力・電磁波などのサイドチャネルへの耐性、故障注入攻撃への対策、マスキングは扱いません。ここで確かめる「時間が一定」は、デジタルの端子のクロック単位の性質です。認証・適合の主張もしません。復号、AES-192とAES-256も扱いません。
+Time and erasure are verified not only by simulation but also by formal proofs comparing two replicas (self-composition).
 
-## 仕様
+**Out of scope**: Does not address resistance to side channels such as power and electromagnetic waves, countermeasures against fault injection attacks, or masking. The 'constant time' verified here refers to the clock-unit property of digital pins. This example makes no claim of certification or conformance. Decryption, AES-192, and AES-256 are not addressed.
 
-| 端子 | 向き | 意味 |
+## Specification
+
+| Pins | Direction | Meaning |
 | --- | --- | --- |
-| `clk`、`rst_n` | 入力 | クロックと、同期のリセット（Lowで有効） |
-| `start`、`key[127:0]`、`block[127:0]` | 入力 | `ready`のクロックに`start`が1なら、`key`と`block`を受け付ける |
-| `cancel` | 入力 | 処理中・結果の保持中・待機中のどこでも処理を取り消して消去する。`start`と同じクロックなら`cancel`が優先 |
-| `out_ready` | 入力 | 結果を受け取るクロック |
-| `ready` | 出力 | 受け付けられる（処理中でも結果の保持中でもない） |
-| `busy`、`progress[3:0]` | 出力 | 処理中と、何ラウンド目か（1〜10。待機中と保持中は0）。どちらも公開の情報 |
-| `out_valid`、`out_block[127:0]` | 出力 | 結果と暗号文。`out_valid`が0の間、`out_block`は0 |
+| `clk`, `rst_n` | Input | Clock and synchronous reset (active low) |
+| `start`, `key[127:0]`, `block[127:0]` | Input | If `start` is 1 on the `ready` clock, `key` and `block` are accepted |
+| `cancel` | Input | Cancel and clear at any time during processing, result holding, or waiting. If the same clock as `start`, `cancel` takes priority |
+| `out_ready` | Input | The clock for receiving the result |
+| `ready` | Output | Accepted (not during processing or result holding) |
+| `busy`, `progress[3:0]` | Output | During processing and the round number (1 to 10. Waiting and holding are 0). Both are public information |
+| `out_valid`, `out_block[127:0]` | Output | The result and the ciphertext. While `out_valid` is 0, `out_block` is 0 |
 
-バイトの並びはFIPS 197と同じで、128ビットの値のバイト`i`はビット`[127-8i -: 8]`、バイト`4c+r`が列`c`の行`r`です。
+The byte order follows FIPS 197. In the 128-bit value, byte `i` occupies bits `[127-8i -: 8]`, and byte `4c+r` is in column `c`, row `r`.
 
-- **時間**：受け付けたクロックに`block ^ key`と鍵を取り込み、続く10クロックで1ラウンドずつ処理します。ラウンド鍵は、そのクロックで1つ先へ進めます。受け付けたクロックから11クロック目に`out_valid`が1になり、`out_ready`まで保持します。受け取った次のクロックから、次を受け付けます。
-- **消去**：最後のラウンドで、ラウンド鍵とラウンド定数を0にします。結果を受け取ったクロックで、状態も0にします。`cancel`とリセットは、3つとも0にします。待機中のコアは、データを1ビットも持ちません。
-- 処理中に`key`と`block`が変わっても、受け付けた値で計算します。処理中と保持中の`start`は無視します。
+- **Time**: Takes in `block ^ key` and the key on the accepted clock, and processes one round per clock for the subsequent 10 clocks. Advance the round key by one on that clock. Counting the acceptance clock as the first, `out_valid` goes high on the 11th clock and remains high until `out_ready`. Accept the next input starting from the clock after the one on which the input was received.
+- **Erasure**: In the final round, set the round key and round constant to 0. On the clock on which the result is received, also set the state to 0. Both `cancel` and reset clear all three to 0. An idle core retains no data, not even a single bit.
+- Even if `key` and `block` change during processing, calculations use the accepted values. Ignore `start` during processing and holding.
 
-## 構成
+## Configuration
 
-| ファイル | 内容 |
+| File | Description |
 | --- | --- |
-| [`rtl/aes128_core.sv`](rtl/aes128_core.sv) | コア（1モジュール）。変異は`MUTATION`パラメーター。`` `ifdef FORMAL ``の中に、証明の補助の不変条件と、データパスの抽象化 |
-| [`model.py`](model.py) | 標準ライブラリだけで書いた独立のモデルと、FIPS 197の例の値 |
-| [`run.py`](run.py) | 共通シミュレーションランナーのプラグイン。公開の信号の時刻表（`Plan`）、固定シナリオ、ランダム |
-| [`tb/aes_tb.sv`](tb/aes_tb.sv) | 行ごとの入力と期待値で、毎クロックの比較と消去の確認を行うテストベンチ |
-| [`formal.py`](formal.py)、[`aes_ct_formal.sv`](aes_ct_formal.sv) | 自己合成の証明。共通フォーマルランナーのプラグイン |
-| [`requirements.json`](requirements.json) | 6要求・22目標 |
-| [`tests/test_example.py`](tests/test_example.py) | セルフテスト13件 |
+| [`rtl/aes128_core.sv`](rtl/aes128_core.sv) | Core (1 module). Mutation is the `MUTATION` parameter. In `` `ifdef FORMAL ``, proof auxiliary invariants and datapath abstraction |
+| [`model.py`](model.py) | An independent model written solely with the standard library, and example values from FIPS 197 |
+| [`run.py`](run.py) | Plugin for the common simulation runner. Timing diagram of public signals (`Plan`), fixed scenario, random |
+| [`tb/aes_tb.sv`](tb/aes_tb.sv) | Testbench that performs per-clock comparison and verification of clearing with per-row input and expected values. |
+| [`formal.py`](formal.py), [`aes_ct_formal.sv`](aes_ct_formal.sv) | Self-synthesis proof. Plugin for the common formal runner. |
+| [`requirements.json`](requirements.json) | 6 requirements and 22 targets |
+| [`tests/test_example.py`](tests/test_example.py) | 13 self-tests. |
 
-## 実行方法
+## How to run
 
 ```sh
 python3 examples/local-aes/run.py --out artifacts/aes-smoke
 python3 examples/local-aes/run.py --profile nightly --out artifacts/aes-nightly
-python3 examples/local-aes/run.py --demo-bug 1 --out artifacts/aes-demo   # 終了コード1になる
+python3 examples/local-aes/run.py --demo-bug 1 --out artifacts/aes-demo   # Exit code 1.
 artifacts/toolchains/formal-venv/bin/python examples/local-aes/formal.py --out artifacts/aes-formal
 python3 -m unittest discover -s examples/local-aes/tests
 ```
 
-フォーマルの環境は[共通フォーマルランナー](../local-formal-common/README.md)と同じです。
+The formal environment is the same as [Common formal runner](../local-formal-common/README.md).
 
-## 期待値の作り方
+## How to derive expected results
 
-期待値は3つの層に分けています。
+The expected values are divided into three layers.
 
-1. **公開の例**：FIPS 197（2001年版）の付録の例を、数個だけ使います。付録Bの暗号化の例、付録C.1のAES-128の例、付録A.1の鍵の展開の例（1ラウンド目と10ラウンド目の鍵）、5.1.1節のS-boxの例（{53}→{ed}）です。付録と節の番号は記憶によるもので、本文とは照合していません。値は、次の独立のモデルが同じ値を出すことで確かめています。
-2. **独立のモデル**（[`model.py`](model.py)）：回路とは書き方を変えています。
+1. **Public examples**: Only a few examples from the appendix of FIPS 197 (2001 edition) are used. The encryption example in Appendix B, the AES-128 example in Appendix C.1, the key expansion example in Appendix A.1 (keys for the 1st and 10th rounds), and the S-box example in Section 5.1.1 ({53}→{ed}). The appendix and section numbers are from memory and have not been cross-checked against the main text. The values are verified by having the following independent models produce the same values.
+2. **Independent model** ([`model.py`](model.py)) uses a different implementation from the circuit.
 
-   | 部分 | モデル | 回路 |
+   | Part | Model | Circuit |
    | --- | --- | --- |
-   | S-box | GF(2^8)の逆元を全探索で求め、アフィン変換をビットごとの式で計算した表 | 254乗をべき乗の積で求め、回転したコピーの排他的論理和 |
-   | ShiftRows・MixColumns | `[行][列]`の4×4の表と、一般の体の掛け算 | ビットの切り出しと`xtime` |
-   | 鍵の展開 | 44語を先にすべて求める | 1クロックに1ラウンド鍵を求める |
+   | S-box | A table obtained by exhaustive search for the inverse in GF(2^8) and calculating the affine transformation as a bitwise expression | Computing the 254th power as a product of powers, and the exclusive OR of rotated copies |
+   | ShiftRows and MixColumns | The 4x4 table of `[row][column]` and multiplication in a general field | Bit extraction and `xtime` |
+   | Key expansion | Compute all 44 words in advance | Compute one round key per clock cycle |
 
-   セルフテストは、回路と同じ254乗の方法でS-boxをPythonで計算し直し、モデルの表と一致することも確かめます。
-3. **公開の信号の時刻表**（`run.py`の`Plan`）：鍵もデータも見ずに、`ready`・`busy`・`out_valid`・`progress`の期待値を作ります。テストベンチは毎クロック、コアをこの時刻表と比べるので、どの入力でも制御の列が同じであることを確かめていることになります。セルフテストは、同じ公開の入力に違う鍵とデータを与えた2つの時刻表が、制御の列で一致し、暗号文の列で違うことを確かめます。
+   The self-test also verifies that the S-box is recomputed in Python using the same 254th-power method as the circuit, and that it matches the model table.
+3. **Timing table of public signals** (`run.py`'s `Plan`): Without looking at the key or data, generate the expected values for `ready`, `busy`, `out_valid`, and `progress`. Since the testbench compares the core to this timing table every clock cycle, it verifies that the control sequence is identical for any input. The self-test verifies that two timing tables with different keys and data for the same public input match in the control sequence but differ in the ciphertext sequence.
 
-## 要求と目標
+## Requirements and goals
 
-| 要求 | 内容 | 目標 |
+| Requirement | Description | Goals |
 | --- | --- | --- |
-| AES-VECTORS | FIPS 197の付録の例の暗号文 | 付録Bと付録C.1の結果 |
-| AES-DATA | どの鍵とブロックでもモデルと同じ暗号文 | 全0・全1の鍵とブロック |
-| AES-TIME | 時間と制御の列が鍵とデータに依らない | 11クロックの結果、処理中の入力の変化 |
-| AES-FLOW | 受け付け、無視、保持、連続 | 待機の空き、処理中と保持中の`start`、保持、受け取った次のクロックの受付け |
-| AES-CANCEL | 処理中・保持中・待機中の`cancel`とリセット | `cancel`の4場面、リセットの2場面 |
-| AES-ZERO | 待機中と保持中の消去 | `cancel`・リセット・結果の受け取りの後の消去 |
+| AES-VECTORS | Ciphertext from the appendix example of FIPS 197 | Results from Appendix B and Appendix C.1 |
+| AES-DATA | Ciphertext identical to the model for any key and block | All-zero and all-one keys and blocks |
+| AES-TIME | Time and control sequences independent of key and data | Result after 11 clocks, changes in input during processing |
+| AES-FLOW | Accept, ignore, hold, continuous | Idle standby, processing and `start`, hold, accept on the next clock after receipt |
+| AES-CANCEL | Processing, holding, standby `cancel`, and reset | 4 scenarios of `cancel`, 2 scenarios of reset |
+| AES-ZERO | Erasure during waiting and holding | Erasure after `cancel`, reset, and result reception |
 
-22目標すべてに、固定シナリオ（184行）だけで届きます。ランダムは、一様な128ビットの鍵とブロックで、処理中の`start`、入力の変化、保持、途中の`cancel`とリセットを混ぜます。smokeは12操作×1 seed、nightlyは60操作×3 seedです。
+Reaches all 22 targets using only the fixed scenario (184 lines). Randomly mixes `start`, input changes, holding, `cancel`, and reset during processing, using uniform 128-bit keys and blocks. smoke is 12 operations × 1 seed, nightly is 60 operations × 3 seeds.
 
-## 判定のラベル
+## Judgment labels
 
-| ラベル | 判定 |
+| Label | Verdict |
 | --- | --- |
-| `AES_TIMING` | 受け付けた処理の途中か、最初の結果のクロックで、制御の信号が時刻表と違う。または、結果までが11クロックでない |
-| `AES_FLOW` | それ以外のクロックで、制御の信号が時刻表と違う |
-| `AES_ZERO` | 待機中に状態・ラウンド鍵・ラウンド定数のどれかが0でない。または、保持中にラウンド鍵かラウンド定数が0でない（テストベンチがコアの内部のレジスタを読む） |
-| `AES_LEAK` | `out_valid`が0なのに`out_block`が0でない |
-| `AES_DATA` | 結果のクロックの暗号文がモデルと違う |
+| `AES_TIMING` | Control signals differ from the timing chart during processing of accepted operations or at the clock of the first result. or the result is not 11 clocks |
+| `AES_FLOW` | at other clocks, the control signals differ from the timing table |
+| `AES_ZERO` | during wait, any of the state, round key, or round constant is non-zero or during hold, the round key or round constant is non-zero (the testbench reads the core's internal registers) |
+| `AES_LEAK` | `out_valid` is 0 but `out_block` is not 0 |
+| `AES_DATA` | the ciphertext at the result clock differs from the model |
 
-比較はすべて`!==`で行い、Xは不合格です。
+all comparisons are performed using `!==`, and X is a failure
 
-## 変異
+## Mutation
 
-| 番号 | 誤り | 予定のラベル | フォーマル |
+| ID | Fault | scheduled label | Formal verification |
 | --- | --- | --- | --- |
-| 1 | 全0のブロックは5ラウンドで終える（データに依る時間） | `AES_TIMING` | `ap_timing`の反例 |
-| 2 | `cancel`がラウンド鍵を消さない | `AES_ZERO` | `ai_idle_clear`の反例 |
-| 3 | リセットが状態を消さない | `AES_ZERO` | `ai_idle_clear`の反例 |
-| 4 | 処理中も`out_block`に状態を出す | `AES_LEAK` | `ai_gate`の反例 |
-| 5 | S-boxの1要素（{53}）が違う | `AES_DATA` | 対象外 |
-| 6 | ShiftRowsの向きが逆 | `AES_DATA` | 対象外 |
-| 7 | MixColumnsの係数の1つが3ではなく1 | `AES_DATA` | 対象外 |
-| 8 | ラウンド定数を還元なしで2倍する（9ラウンド目から誤る） | `AES_DATA` | 対象外 |
-| 9 | 最後のラウンドでもMixColumnsを行う | `AES_DATA` | 対象外 |
+| 1 | Finish an all-zero block in 5 rounds (data-dependent timing) | `AES_TIMING` | Counterexample for `ap_timing` |
+| 2 | `cancel` does not clear the round key | `AES_ZERO` | Counterexample for `ai_idle_clear` |
+| 3 | Reset does not clear the state | `AES_ZERO` | Counterexample for `ai_idle_clear` |
+| 4 | Outputs state to `out_block` during processing | `AES_LEAK` | Counterexample for `ai_gate` |
+| 5 | One element of the S-box ({53}) is different | `AES_DATA` | Out of scope |
+| 6 | The direction of ShiftRows is reversed | `AES_DATA` | Out of scope |
+| 7 | One of the MixColumns coefficients is 1 instead of 3 | `AES_DATA` | Out of scope |
+| 8 | Double the round constant without reduction (incorrect starting at round 9) | `AES_DATA` | Out of scope |
+| 9 | Perform MixColumns in the final round | `AES_DATA` | Out of scope |
 
-9種類とも、固定シナリオで予定のラベルで検出します。
+All nine types are detected with the expected labels in the fixed scenario.
 
-- **変異1はランダムでは見つかりません**：一様な128ビットのブロックが全0になることはないからです。計画には、変異1をランダムの入力だけで実行し、合格のまま終わることを確かめる診断（`random-misses-mutation1`）を入れています。固定シナリオは全0のブロックを含むので検出します。フォーマルの証明は、特定の値を用意しなくても、すべての入力について反例を見つけます。
-- **変異8**は、ラウンド定数が0x80の次で誤るので、9ラウンド目と10ラウンド目の鍵だけが違います。
+- **Mutation 1 is not found with random inputs**: The uniformly sampled 128-bit blocks in the random run never include an all-zero block. The plan includes a diagnostic (`random-misses-mutation1`) that runs mutation 1 with random inputs only and verifies it passes. The fixed scenario detects the fault because it includes an all-zero block. The formal check searches across all inputs for a counterexample without requiring a handpicked input value.
+- **Mutation 8** computes the round constant following 0x80 incorrectly, so only the round 9 and 10 keys differ.
 
-## フォーマル：2つの複製の比較
+## Formal: Comparison of two replicas
 
-[`aes_ct_formal.sv`](aes_ct_formal.sv)は、2つのコアに同じ公開の入力（`rst_n`・`start`・`cancel`・`out_ready`）を与え、鍵とブロックは別々に任意にします。
+[`aes_ct_formal.sv`](aes_ct_formal.sv) provides the same public inputs (`rst_n`, `start`, `cancel`, `out_ready`) to both cores, and sets the key and block arbitrarily and independently.
 
-- **`ap_timing`**：`ready`・`busy`・`out_valid`・`progress`が、すべてのクロックで一致する。
-- **コアの中の補助の不変条件**：
-  - `ai_round`：ラウンドは10以下。
-  - `ai_idle_clear`：待機中は状態・ラウンド鍵・ラウンド定数が0。
-  - `ai_valid_clear`：保持中はラウンド鍵とラウンド定数が0で、ラウンドも0。
-  - `ai_gate`：`out_valid`が0なら`out_block`は0。
+- **`ap_timing`**: `ready`, `busy`, `out_valid`, and `progress` match at all clocks.
+- **Auxiliary invariants within the core**:
+  - `ai_round`: The number of rounds is 10 or less.
+  - `ai_idle_clear`: During the wait state, the state, round key, and round constant are zero.
+  - `ai_valid_clear`: During hold, the round key and round constant are 0, and the round is 0.
+  - `ai_gate`: If `out_valid` is 0, then `out_block` is 0.
 
-  仮定ではなく、アサーションとして証明します。
-- **データパスの抽象化**：証明では、ラウンドの計算と鍵の展開の結果を、毎クロック任意の値に置き換えます（`` `ifdef FORMAL ``の中の`anyseq`）。この置換えで、性質は「どんなデータパスでも成り立つ」という、実際の回路より強い主張になります。データパスを残した版では、帰納段階が1分を超えても終わりませんでした。暗号文の値はこの証明の対象外で、シミュレーションがモデルと比べます。
+  Prove it as an assertion, not as an assumption.
+- **Abstraction of the data path**: For the proof, replace the results of the round calculation and key expansion with arbitrary values on every clock (`anyseq` inside `` `ifdef FORMAL ``). With this replacement, the property becomes a stronger claim than the actual circuit: it holds for any data path. In the version retaining the data path, the inductive step did not finish even after exceeding 1 minute. The ciphertext value is excluded from this proof; simulation compares it with the model.
 
-| タスク | 方式 | 結果 |
+| Task | Method | Result |
 | --- | --- | --- |
-| `constant-time-proof` | k帰納法（深さ3） | 成立 |
-| `scenario-cover` | 到達（深さ16） | 4目標（結果、処理中の`cancel`、保持、受け取った次のクロックの受付け）に到達 |
-| `detect-mutation1`〜`4` | 有界検査（深さ16） | 予定の性質の反例 |
-| `timing-proof-misses-mutation7` | k帰納法 | 成立（値の誤りは時間の証明には現れない、という診断） |
+| `constant-time-proof` | k-induction (depth 3) | Proven |
+| `scenario-cover` | Reachability (depth 16) | Reached four targets: producing a result, `cancel` during processing, holding the result, and accepting new input on the clock after the result is taken. |
+| `detect-mutation1`〜`4` | Bounded verification (depth 16) | Counterexample to the expected property |
+| `timing-proof-misses-mutation7` | k-induction | Proven (the timing proof does not expose the incorrect value) |
 
-証明の深さは3です。コアの中の不変条件は2クロック目から確かめるので、1ステップ余分に要ります。共通フォーマルランナーの`--demo-bug`は1〜4を受け付け、この例ではどれも証明を不合格にする変異です。
+The proof depth is 3. Since invariants in the core are checked from the second clock, one extra step is required. The common formal runner accepts values 1 through 4 for `--demo-bug`. Each selects a mutation that must make the proof fail in this example.
 
-## 追加で入れた誤り
+## Additional injected faults
 
-既存の変異とは別に、作業用の写しのRTLへ小さな誤りを12個入れ、smokeを実行しました。
+In addition to existing mutations, 12 small errors were introduced into the working copy of the RTL, and smoke was executed.
 
-| 誤り | smokeの結果 |
+| Fault | Smoke results |
 | --- | --- |
-| `xtime`の還元の定数が違う | `AES_DATA` |
-| `ready`が保持中を見ない | `AES_TIMING`（最初の結果のクロックで食い違うため） |
-| 結果を受け取っても状態を消さない | `AES_ZERO` |
-| 最後のラウンドの判定が9 | `AES_TIMING` |
-| 終わりでラウンド定数を消さない | `AES_ZERO` |
-| 受け付けた鍵の1ビットが違う | `AES_DATA` |
-| RotWordを省く | `AES_DATA` |
-| 最初のAddRoundKeyを省く | `AES_DATA` |
-| 保持中の`cancel`を無視する | `AES_FLOW`（固定シナリオ） |
-| MixColumnsの4行目の係数が違う | `AES_DATA` |
-| `progress`が1つずれる | `AES_TIMING` |
-| `out_block`のゲートを`out_valid`ではなく`busy`で作る | 合格のまま |
+| `xtime` has a different reduction constant | `AES_DATA` |
+| `ready` does not observe hold | `AES_TIMING` (due to clock mismatch with the first result) |
+| Do not clear the state even after receiving the result | `AES_ZERO` |
+| The final round decision is 9 | `AES_TIMING` |
+| Do not clear the round constant at the end | `AES_ZERO` |
+| One bit of the accepted key is different | `AES_DATA` |
+| Omit RotWord | `AES_DATA` |
+| Omit the initial AddRoundKey | `AES_DATA` |
+| Ignore the `cancel` being held | `AES_FLOW` (fixed scenario) |
+| One coefficient in the fourth row of MixColumns is incorrect | `AES_DATA` |
+| `progress` is shifted by one | `AES_TIMING` |
+| Build the gate for `out_block` using `busy` instead of `out_valid` | Still passes |
 
-11個は、固定シナリオで不合格になりました。最後の1個は動作に差が出ない誤りです。待機中は状態が0なので、`busy`が0のときに状態を出しても`out_block`は0のままです。消去が正しい限り同じ動作で、消去が誤ればその誤りを`AES_ZERO`が見つけます。
+11 items failed with the fixed scenario The last item is an error that does not cause a difference in operation During the wait state, the state is 0, so even if `busy` outputs the state, `out_block` remains 0 As long as the erasure is correct, the operation is the same; if the erasure is incorrect, `AES_ZERO` will detect the error
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 暗号化だけです。復号、AES-192とAES-256、ほかの動作モード（CBC、CTR、GCMなど）は扱いません。1クロックに1ラウンドの構成だけです。
-- サイドチャネル（電力・電磁波）への耐性、故障注入攻撃への対策は対象外です。時間が一定なのは端子のクロック単位で、組合せ回路の遅延や消費電流がデータに依存しないことは示しません。
-- 消去は、このコアのレジスタについてです。外の配線や、`key`・`block`の入力を駆動する側の記憶は扱いません。
-- フォーマルの証明は、データパスを抽象化した形です。暗号文の正しさは、公開の例と独立のモデルとの比較（与えた入力の範囲）で確かめたもので、全入力の証明ではありません。
-- モデルと回路は同じ人が同じ規格の読み方で書いています。外部の基準は、FIPS 197の付録の例の値だけです。FIPS 197の本文と付録の番号とは照合していません。2023年の改訂版との対応も確かめていません。
-- Linux、kirimasim、統合ランナー経由では実行していません。
+- Encryption only Does not handle decryption, AES-192, AES-256, or other operating modes (CBC, CTR, GCM, etc.). Supports only a configuration of one round per clock.
+- Does not cover resistance to side channels (power, electromagnetic waves) or countermeasures against fault injection attacks. Constant time here is measured in clock cycles at the interface. It establishes no data-independence property for combinational delay or current draw.
+- Erasure applies to the registers of this core. Does not handle external wiring or the memory on the side driving the inputs of `key` and `block`.
+- Formal proofs are in an abstracted form of the data path. We checked the ciphertext for the supplied inputs against published examples and an independent model. This is not a proof for all inputs.
+- The model and circuit are written by the same person using the same interpretation of the standard. The external reference is limited to the example values in the appendix of FIPS 197. The main text and appendix numbers of FIPS 197 have not been cross-checked. Compatibility with the 2023 revised edition has not been verified.
+- It has not been executed via Linux, kirimasim, or the integrated runner.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS、Python 3.13、Icarus Verilog 14.0開発版、Verilator 5.052（lint）、YoWASP版Yosys 0.70とSBY、Z3 4.15.3で次を確かめました。
+On 2026-11-21, the following were verified on macOS with Python 3.13, Icarus Verilog 14.0 development version, Verilator 5.052 (lint), YoWASP version Yosys 0.70 and SBY, and Z3 4.15.3.
 
-- smoke（seed 17・3・100）：JUnit 13件、22／22目標、変異9種類を予定のラベルで検出、診断1件が合格。約3秒。
-- nightly（`--timeout 60`）：JUnit 15件。約11秒。
-- フォーマルの7タスク：上の表のとおり。1タスク20〜30秒、全体で約3〜4分（ほかの実行と重なった状態）。
-- セルフテスト13件。
-- lint：Verilator `--lint-only --Wall`で、変異0〜9の10通りとも警告0件。信号名を`abort`にしていた最初の版では、C++の一般語と同じ名前だという警告（`SYMRSVDWORD`）が出たので、`cancel`に改めました。
-- 追加で入れた誤り12個：上の表のとおり。
+- smoke (seed 17, 3, 100): 13 JUnit tests, 22/22 targets, 9 mutation types detected with expected labels, 1 diagnosis passed. Approximately 3 seconds.
+- nightly (`--timeout 60`): 15 JUnit tests. Approximately 11 seconds.
+- Seven formal tasks: as shown in the table above. Each task took 20–30 seconds, about 3–4 minutes in total, while other runs were active.
+- 13 self-tests.
+- Verilator `--lint-only --Wall` reported zero lint warnings in all ten configurations of the mutation parameter, 0 through 9. In the initial version where signal names were `abort`, a warning (`SYMRSVDWORD`) was issued because the names were the same as general C++ keywords, so they were changed to `cancel`.
+- 12 additional injected errors: as shown in the table above.

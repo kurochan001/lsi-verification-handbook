@@ -1,60 +1,62 @@
-# APB＋AXI4＋割り込みでDMAを結合検証する
+# DMA integration with APB, AXI4, and interrupts
 
-APBで設定したメモリ間コピーを、AXI4マスターが実行し、終了を割り込みで通知するローカル教材です。新規DMA RTLと[既存AXI4 RAM](../local-axi4/README.md)を実際に接続します。
+[日本語](README.ja.md)
 
-## 設定・コピー・通知の流れ
+This is a local exercise in which an AXI4 master performs a memory copy configured via APB and notifies completion via an interrupt. Connect the new DMA RTL and [Existing AXI4 RAM](../local-axi4/README.md) in practice.
 
-APB設定後に読出しバーストと書込みバーストを順に完了し、最後に状態と割り込みを照合します。
+## Flow of configuration, copy, and notification
+
+After APB configuration, complete a read burst and then a write burst in order, and finally cross-check the status and interrupt.
 
 ```mermaid
 flowchart LR
-  accTitle: 設定・コピー・通知の流れ
-  accDescr: APB設定後に読出しバーストと書込みバーストを順に完了し、最後に状態と割り込みを照合します。
-  A["APBでsrc・dst・長さを設定"] --> S["start"] --> R["AXI読出し：ID 1"]
-  R --> W["AXI書込み：ID 2"] --> B["B応答を受理"]
-  B --> N{"残りあり？"}
-  N -- "はい" --> R
-  N -- "いいえ" --> E["done・IRQ pending"]
+  accTitle: Flow of configuration, copy, and notification
+  accDescr: After APB configuration, complete a read burst and then a write burst in order, and finally cross-check the status and interrupt.
+  A["Configure src, dst, and length via APB"] --> S["start"] --> R["AXI read: ID 1"]
+  R --> W["AXI write: ID 2"] --> B["Accept B response"]
+  B --> N{"Remaining?"}
+  N -- "Yes" --> R
+  N -- "No" --> E["done, IRQ pending"]
 ```
 
-通常コピーの概略です。ゼロ長、要求不正、R/Bエラーは本文の独自方針で終了し、既に反映した書込みは戻しません。
+Overview of normal copy. Handle zero length, invalid requests and R/B errors according to the termination policy specified here. Writes already committed are retained.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 境界に近いコピー | src／dst両方の4KiB境界で分割 | AR・AW・ビート数 |
-| 読出し中のabort | 読出しを排出し、そのデータは書かない | 残存範囲と終了状態 |
-| 書込み中のabort | 現在の書込み・B応答まで完了 | 全RAMとIRQ |
+| Copy near boundary | Split at 4KiB boundaries for both src and dst | AR, AW, beat count |
+| Abort during read | Discard the read and do not write the data | Remaining range and end state |
+| Abort during write | Complete the current write up to the B response | All RAM and IRQ |
 
-## 仕様
+## Specification
 
-32ビット・ワード整列、0〜32ワード、8KiB内の**重ならない**領域を扱います。INCRバーストは最大4ビートで、転送元・転送先それぞれの4KiB境界に合わせて分割します。読出しID=1、書込みID=2です。1バーストを読み終えてから書き、B応答を受けて次へ進みます。複数バーストを並行発行する実装ではありません。
+Handles **Non-overlapping** regions within 32-bit word alignment, 0 to 32 words, and 8 KiB. An INCR burst consists of up to 4 beats and is split to align with 4 KiB boundaries for both the source and destination. The read ID is 1 and the write ID is 2. Read an entire burst, issue its write, and wait for the B response before proceeding to the next burst. The implementation does not issue multiple bursts concurrently.
 
-APBは待ちなしで、次の相対アドレスを使います。
+APB uses no wait states and has the following relative addresses.
 
-- 0x00／0x04／0x08：転送元バイトアドレス、転送先バイトアドレス、ワード数。実行中の変更はエラーです。
-- 0x0C COMMAND：bit0=start、bit1=abort、bit2=IRQクリア。実行中のstart、startとabortの同時指定はエラーです。
-- 0x10 STATUS（R/O）：bit0=busy、bit1=done、bit2=error、bit3=aborted、bit4=IRQ pending。
-- 0x14 IRQ_ENABLE：bit0で出力をマスクします。pendingはマスク中も保持します。
+- 0x00/0x04/0x08: source byte address, destination byte address, and word count. Changes during execution are errors.
+- 0x0C COMMAND: bit0=start, bit1=abort, bit2=IRQ clear. Asserting start during an operation is an error, as is asserting start and abort together.
+- 0x10 STATUS (R/O): bit0=busy, bit1=done, bit2=error, bit3=aborted, bit4=IRQ pending.
+- 0x14 IRQ_ENABLE: bit0 masks the output. pending is retained even while masked.
 
-ゼロ長はバス転送なしで正常終了し、非整列・重複・領域外・過大長はバスへ出さず異常終了します。どちらもdoneとIRQ pendingを立てます。完了・エラー・中断の状態は次のstartまで保持し、IRQクリアだけでは消しません。
+Zero-length transactions complete normally without bus transfers; misaligned, overlapping, out-of-bounds, and oversized transactions do not issue to the bus and complete with an error. Both set done and IRQ pending. The complete, error, and aborted states are retained until the next start and are not cleared by IRQ clear alone.
 
-abortは受付済みAXIトランザクションを取り消しません。AR待ち／読出し中なら読出しバーストを受け切って終了し、そのデータは書きません。AW待ち／書込み中なら現在の書込みとB応答まで完了して終了します。既に書いた内容は戻しません。読出しエラーは残るRビートを受け切って終了し、書込みエラーでも既に反映した書込みは残ります。
+abort does not cancel accepted AXI transactions. If waiting for AR or reading, the read burst is completed and the transaction ends; the data is not written. If waiting for AW or writing, complete and exit after finishing the current write and B response. Do not revert already written content. On a read error, receive all remaining R beats and exit; on a write error, already reflected writes remain.
 
-## 検査
+## Checks
 
-テストベンチはAPBで実際に設定・start・状態読出し・abort・IRQ操作を行います。独立した要求モデルで転送件数・分割数・書込みが残る範囲を生成し、受付したAR／AWアドレス、ID、長さ、Wデータ・WSTRB・WLAST、待ち中の保持、終了状態を照合します。IRQクリア後も状態が残ること、拒否した書込みが設定値を変えないことも読み戻して確認します。RAM初期値はアドレスごとに異なるパターンをバックドアで設定し、終了後は全8192バイトを照合します。コピー先以外の変化も失敗です。
+The testbench performs actual setting, start, status read, abort, and IRQ operations via APB. The independent request model predicts the number of transfers and splits, and the range of writes that should remain. The checker compares accepted AR/AW addresses, IDs and lengths, W data, WSTRB and WLAST, signal stability during stalls, and final status. Read back and confirm that status remains after IRQ clear and that rejected writes do not change set values. Set different patterns for each address in the RAM initial values via backdoor, and cross-check all 8192 bytes after completion. Changes other than the copy destination are also failures.
 
-固定ケースは通常コピー、ゼロ長、転送元／転送先の境界分割、R／Bエラー注入、読出し前／書込み前のabort、実行中の設定拒否、startとabortの同時指定の拒否、AR待ちでのリセットと再実行、IRQマスク・解除・クリアです。エラーはRAM応答へSLVERRを加える方法で注入します。ランダム検証は長さ・番地・初期データ・エラー・abort・リセット・IRQマスクを変更します。
+Fixed cases cover normal copies, zero length, bursts split at source or destination boundaries, R/B errors, abort before a read or write, rejected configuration changes while busy, rejection of simultaneous start and abort, reset and rerun while waiting for AR, and IRQ masking, unmasking, and clearing. Errors are injected by adding SLVERR to the RAM response. Random verification modifies length, address, initial data, error, abort, reset, and IRQ mask.
 
-`no-stall`と`request-stalls`の2構成で、後者はAR／AW／Wの受付を周期的に止めます。RAMはRビート間に空きがあります。DMAはR／Bを受理できる状態では止めません。R／B受信側の任意のバックプレッシャーを探索する試験ではありません。
+Two configurations, `no-stall` and `request-stalls`, where the latter periodically stops accepting AR/AW/W. The RAM has gaps between R beats. The DMA applies no backpressure when it is ready to accept an R or B response. The test does not explore arbitrary backpressure from the receivers on the R and B channels.
 
-受付の停止は、テストベンチのカウンターから作っています。このカウンターをブロッキング代入で更新すると、DUTとRAMが同じエッジで見る値が実行順で変わります。2026-11-07に[ノンブロッキング代入へ修正](../../PROVENANCE.md#testbench-race-fix-20261107)しました。修正の前後で、smokeの生成ファイルと検査の出力は同じです。
+The stop of acceptance is generated from the testbench counter. Updating this counter with a blocking assignment causes the value observed by the DUT and RAM at the same edge to change depending on execution order. The change on 2026-11-07 is documented in [Fix to non-blocking assignment](../../PROVENANCE.md#testbench-race-fix-20261107). Before and after the fix, the smoke generation files and inspection outputs are the same.
 
-[要求カタログ](requirements.json)は4要求・12目標。start、AR／AWバースト、R／Wビート、完了件数を照合します。4種類の変異は、境界分割の欠落、Wデータ反転、IRQ pendingの欠落、転送先の進め方の誤りです。予定ラベル・非ゼロ終了が必要です。
+[Requirements catalog](requirements.json) has 4 requirements and 12 goals. Cross-check start, AR/AW bursts, R/W beats, and completion counts. The four types of mutations are missing boundary splitting, W data inversion, missing IRQ pending, and incorrect advancement of the transfer destination. Scheduled labels and non-zero exit are required.
 
-## 実行
+## Run the example
 
-[共通手順](../local-common/README.md)に従い、ルートから実行します。
+Execute from the root according to [Shared procedure](../local-common/README.md).
 
 ```sh
 python3 examples/local-dma/run.py
@@ -62,12 +64,12 @@ python3 examples/local-dma/run.py --profile nightly
 python3 -m unittest discover -s examples/local-dma/tests -v
 ```
 
-smokeは24コマンド×1 seed、nightlyは200×3 seed。固定18ケースは別枠です。最大長の32ワード、それを超える33ワード、転送先が領域外になる設定、転送先だけが4バイト境界に合わない設定を含みます。開始を拒否する6つの規則（転送元・転送先の境界、長さ、転送元・転送先の範囲、重なり）のそれぞれに、その規則だけに反する固定ケースがあります。1ベクトルが1コマンドで、リセット試験では破棄するstartをもう1回発行します。JUnitは全2構成で14／18件です。
+smoke uses 24 commands × 1 seed; nightly uses 200 × 3 seeds. The fixed 18 cases are in a separate category. Includes a maximum length of 32 words, 33 words exceeding the maximum, a setting where the transfer destination is out of bounds, and a setting where only the transfer destination is not aligned to a 4-byte boundary. Each of the six rules for rejecting a start has a directed case that violates that rule alone. The rules cover source and destination boundaries, length, source and destination ranges, and overlap. One vector issues one command, and the reset test issues another start that is discarded. Across both configurations, JUnit reports 14 smoke cases and 18 nightly cases.
 
-CPU・実ドライバ、キャッシュ整合性、仮想アドレス、重複領域、非整列コピー、クロックドメイン間の転送、合成後タイミング、DMA全体のフォーマル証明は対象外です。APBのレジスタ仕様・中断・エラー時の残存範囲は教材独自の仕様です。AXIの規則は[Arm IHI 0022E](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c)を参照しています。
+CPU and real driver, cache coherency, virtual addresses, overlapping regions, unaligned copies, transfers across clock domains, post-synthesis timing, and formal verification of the entire DMA are out of scope. The APB register behavior, handling of aborted transfers and extent of the effects that remain after an error are specific to this example. The AXI rules refer to [Arm IHI 0022E](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c).
 
-## 次に試す結合例
+## Next combination examples to try
 
-[リング式ディスクリプタDMA](../local-descriptor-dma/README.md)は、本DMAコアを変更せずに使い、メモリ上の記述子の取得、リング巡回、エラー・中断・IRQを検査します。[キャッシュとDMA](../local-cache-dma/README.md)は別の小規模モデルで、clean／invalidateによる可視性を扱います。後者は本AXI DMAや実CPUキャッシュを接続した例ではありません。
+[Ring descriptor DMA](../local-descriptor-dma/README.md) reuses this DMA core unchanged to verify descriptor fetches from memory, ring traversal, errors, aborted transfers and IRQs. [Cache and DMA](../local-cache-dma/README.md) is another small-scale model that handles visibility via clean/invalidate. The latter is not an example connecting the main AXI DMA or a real CPU cache.
 
-2026-11-21に、レビューで見つかった試験の抜けを補いました。転送先だけが4バイト境界に合わない固定ケースがなく（それまでの`dst=4`の行は、転送元との重なりで拒否されていました）、転送先の境界の検査を外した回路でもsmoke・nightlyが合格していました。重ならない番地（`dst=258`）の行を足し、作業用の写しのRTLでこの検査を外すと、固定ケースが`DMA_COUNT`で不合格になることを確かめています。JUnitの件数と目標数は変わりません。
+On 2026-11-21, it filled in test gaps found during review. There is no fixed case where only the transfer destination is misaligned to a 4-byte boundary (previously, `dst=4` rows were rejected due to overlap with the transfer source), and smoke and nightly tests passed even on circuits where the destination boundary check was removed. By adding rows for non-overlapping addresses (`dst=258`) and removing this check in a working copy of the RTL, it is confirmed that the fixed case fails with `DMA_COUNT`. The JUnit count and target number remain unchanged.

@@ -1,45 +1,47 @@
-# AXI4-Streamのパケット境界と有効バイトを検証する
+# AXI4-Stream packet boundaries and valid bytes
 
-32ビットのパケットFIFOを、独立したキュー参照モデルで検証するローカル教材です。`s_*`が入力、`m_*`が出力で、valid／ready、data、keep、lastがそれぞれTVALID／TREADY、TDATA、TKEEP、TLASTに対応します。
+[日本語](README.ja.md)
 
-## ビートと参照キューの対応
+This is a local tutorial that verifies a 32-bit packet FIFO using an independent queue reference model. `s_*` is the input, `m_*` is the output, and valid/ready, data, keep, and last correspond to TVALID/TREADY, TDATA, TKEEP, and TLAST, respectively.
 
-受理したデータ・TKEEP・TLASTを一組として保持し、出力の有効バイトと順序を照合します。
+## Beat and reference queue mapping
+
+Retains accepted data, TKEEP, and TLAST as a set, and cross-checks the output valid bytes and order.
 
 ```mermaid
 flowchart LR
-  accTitle: ビートと参照キューの対応
-  accDescr: 受理したデータ・TKEEP・TLASTを一組として保持し、出力の有効バイトと順序を照合します。
-  S["送信元"] -->|"入力 VALID・READY"| F["パケットFIFO"]
-  F -->|"出力 VALID・READY"| D["受信先"]
-  S -. "受理したビート" .-> Q["独立参照キュー"]
-  Q --> C["順序・有効バイト・TLASTを比較"]
+  accTitle: Beat and reference queue mapping
+  accDescr: Retains accepted data, TKEEP, and TLAST as a set, and cross-checks the output valid bytes and order.
+  S["Source"] -->|&quot,Input VALID·READY&quot,| F["Packet FIFO"]
+  F -->|&quot,Output VALID·READY&quot,| D["Destination"]
+  S -. "Accepted beats" .-> Q["Independent reference queue"]
+  Q --> C["Compare order, valid bytes, and TLAST"]
   D --> C
 ```
 
-図の点線は期待値側への受理情報です。出力データを参照キューの期待値へ戻す接続ではありません。
+The dotted lines in the figure indicate acceptance information on the expected value side. The observed output is never fed back into the reference queue to form the expected value.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 出力待ち | VALIDと有効ペイロードを保持 | data・keep・last |
-| 満杯で同時入出力 | 出力受理と同じエッジで入力も受理 | 占有数と順序 |
-| 途中リセット | 保留ビートを破棄 | 破棄後の再開 |
+| Waiting for output | Retain VALID and valid payload | data, keep, last |
+| Full and simultaneous input/output | Input also accepted on the same edge as output acceptance | Occupancy count and order |
+| Reset in progress | Discard pending beats | Resume after discard |
 
-## 契約と確認範囲
+## Contract and verification scope
 
-深さ2／4の2構成です。TKEEPは4バイトの有効レーン、TLASTはパケットの最後のビートを示します。FIFOはデータ・TKEEP・TLASTを一緒に保持し、レーンの詰め替えはしません。満杯でも同じエッジで出力を受理するなら入力も受け付け、空からの組合せバイパスは行いません。
+Two configurations with depths of 2 and 4 TKEEP identifies the valid lanes among the four bytes, and TLAST marks the last beat of a packet. The FIFO holds data, TKEEP, and TLAST together, and does not perform lane packing. If it accepts output on the same edge when full, it also accepts input, and does not perform combinational bypass from empty.
 
-受理したビートの順序、各有効バイト、TLAST、待ち中の保持を毎クロック照合します。無効レーンのデータ値は出力結果の比較対象から外します。パケット単位のビート数も数え、出力したビート数・パケット数・有効バイト数を予定と比較します。
+At each clock, check the order of accepted beats, every enabled byte, TLAST, and signal stability while stalled. Data values of invalid lanes are excluded from the output comparison target. It also counts the number of beats per packet, and compares the number of output beats, number of packets, and number of valid bytes with the plan.
 
-固定ケースには1ビート／複数ビート、全／部分／疎なTKEEP、途中のTKEEP=0ビート、入力と出力の停止、満杯での同時入出力を含めます。ランダム検証ではデータ、長さ1〜10、有効レーン、待ちを変更します。最後のビートのTKEEPは非ゼロにし、空パケットの計画は含めません。
+Fixed cases include 1-beat/multi-beat, full/partial/sparse TKEEP, TKEEP=0 beats in the middle, input and output stalls, and simultaneous input/output at full capacity. Random tests vary data, length from 1 to 10, valid lanes, and stalls. The last beat's TKEEP must be non-zero, and plans for empty packets are excluded.
 
-共通リセットでFIFOを破棄し、刺激側と受信側のパケット組立途中状態も初期化します。キューが空でも既に一部を出力したパケットは破棄対象です。リセット後は新しいパケットを先頭から送る契約で、残りのビートから自動的に再同期する回路ではありません。破棄前に出力済みのバイトはCOUNTへ残し、未完了パケットを完了数へ加えません。
+Discard the FIFO with a common reset, and also initialize the packet assembly intermediate states on both the stimulus and receive sides. Even if the queue is empty, packets that have already had some data output are subject to discard. The contract is to send new packets from the beginning after reset; it is not a circuit that automatically resynchronizes from the remaining beats. Bytes already output before discard remain in COUNT, and incomplete packets are not added to the completed count.
 
-[要求カタログ](requirements.json)は3要求・11目標です。4種類の変異はTLAST欠落、TKEEPを常に全バイト有効にする誤り、データ反転、出力を受理できない満杯状態でも入力READYをアサートする誤りです。予定ラベルと非ゼロ終了を要求し、変異の観測は通常実行のカバレッジへ足しません。
+[Requirements catalog](requirements.json) lists 3 requirements and 11 targets. The four mutations omit TLAST, force all TKEEP bits active, invert the data, or assert input READY when the buffer is full and the output cannot transfer. It requires planned labels and non-zero termination, and mutation observations are not added to the normal run coverage.
 
-## 実行
+## Run the example
 
-[共通手順](../local-common/README.md)に従います。
+Follow [Shared procedure](../local-common/README.md).
 
 ```sh
 python3 examples/local-axis/run.py
@@ -47,10 +49,10 @@ python3 examples/local-axis/run.py --profile nightly
 python3 -m unittest discover -s examples/local-axis/tests -v
 ```
 
-構成は`depth2`／`depth4`。smokeは32パケット×1 seed、nightlyは300×3 seedで、固定試験・途中パケットの破棄は別枠です。checksはクロックごとのベクトル数、JUnitは全構成14／18件です。
+Configuration is `depth2`/`depth4`. Smoke tests use 32 packets × 1 seed; nightly tests use 300 × 3 seeds. Fixed tests and mid-stream packet drops are handled separately. The checks count is the number of per-cycle vectors. JUnit reports 14/18 cases across all configurations.
 
-TID／TDEST／TUSER／TSTRB、幅変換、CDC、Stream DMA、全AXI4-Streamの適合性を確認した例ではありません。信号の基本事項は[AMDのStreaming Interfaces](https://docs.amd.com/r/2023.1-English/ug1393-vitis-application-acceleration/Streaming-Interfaces)を参照し、容量・リセットの扱いは教材の仕様です。
+The example does not cover TID, TDEST, TUSER, TSTRB, width conversion, CDC, or Stream DMA. It does not establish full AXI4-Stream conformance. Refer to [AMD Streaming Interfaces](https://docs.amd.com/r/2023.1-English/ug1393-vitis-application-acceleration/Streaming-Interfaces) for basic signal details; handling of capacity and reset is specified in the course materials.
 
-## メモリとの転送も検査する
+## Also verify transfers with memory.
 
-[メモリ⇄Stream DMA](../local-stream-dma/README.md)は、本FIFOと既存AXI4 RAMを接続し、有効バイト・TLAST・エラー時の残存範囲を照合します。[CRC例](../local-packet-crc/README.md)では、有効レーンだけのCRC計算、受信CRC比較、パケット境界と初期化を検査できます。
+[Memory-to-stream and stream-to-memory DMA](../local-stream-dma/README.md) connects this FIFO to the existing AXI4 RAM and cross-checks valid bytes, TLAST, and the residual range on error. [CRC example](../local-packet-crc/README.md) can verify CRC calculation for valid lanes only, received CRC comparison, and packet boundaries and initialization.

@@ -1,121 +1,123 @@
-# UVMの基礎と学習の進め方
+# UVM fundamentals and learning path
 
-UVMを読むときは、クラス名を覚えるだけでなく、**誰が入力を駆動し、何を受理として観測し、どこで期待値と比較するか**を追うと全体が見えてきます。この文書は、下記のQiita連載を入口に、既存の手順書とローカルの実行例へ進むための案内です。
+[日本語](uvm-basics.ja.md)
 
-## 1. 参考記事とこのリポジトリで学ぶ範囲
+To understand a UVM environment, trace **who drives inputs, what the monitor recognizes as acceptance, and where actual and expected results are compared**. This guide uses the Qiita series below as an introduction to the methodology and local runnable examples.
 
-| 参考記事 | 主に読む観点 | リポジトリ側の入口 |
+## 1. Reference articles and scope of this repository
+
+| Reference article | Topics to look for | Where to start in the repository |
 | --- | --- | --- |
-| [基礎編](https://qiita.com/sukimaengineer/items/ac92b4ba4830eeb6e18b) | 部品、itemの受渡し、phase、factory、設定、TLM | 本書と[UVM・RALの実行例](../../examples/local-uvm/README.md) |
-| [実践編・前半](https://qiita.com/sukimaengineer/items/1fb074acc63fb61aea91) | 設定、複数agentの協調、RAL、設定変更と期待値 | [UVM環境の設計と再利用](uvm-practical-design.md) |
-| [実践編・後半](https://qiita.com/sukimaengineer/items/5bc4af399d766d2a53c3) | SVA、上位再利用、機能カバレッジと未達への追加 | [設計・再利用の後半](uvm-practical-design.md#5-アサーションをuvmの判定へ接続する)と[passive移行例](../../examples/local-uvm-migration/README.md) |
+| [Fundamentals](https://qiita.com/sukimaengineer/items/ac92b4ba4830eeb6e18b) | Components, item handoff, phases, factory, configuration, and TLM | This guide and [Runnable UVM and RAL example](../../examples/local-uvm/README.md) |
+| [Practical guide, part one](https://qiita.com/sukimaengineer/items/1fb074acc63fb61aea91) | Configuration, coordination across agents, RAL, and how configuration changes affect predictions | [UVM environment design and reuse](uvm-practical-design.md) |
+| [Practical guide, part two](https://qiita.com/sukimaengineer/items/5bc4af399d766d2a53c3) | SVA, subsystem reuse, functional coverage, and adding tests for gaps | [Second half of the design and reuse guide](uvm-practical-design.md#5-connect-assertions-to-uvm-scoreboarding) and [Passive migration example](../../examples/local-uvm-migration/README.md) |
 
-公開記事を参照し、独自の解説・数値例と、既存資産を使った実行例へ整理しています。記事の確認環境と、このリポジトリで実際に確認する構成・範囲は分けます。参照した記事の更新日時と本文ハッシュは[出典メタデータ](../references/qiita-uvm-sources.json)に記録しています。
+The public articles inform this repository's own explanations, numerical illustrations, and runnable examples built from existing verification assets. Distinguish the environment used by the articles from the configurations and scope actually checked in this repository. [Source metadata](../references/qiita-uvm-sources.json) records the update time and hash of the article text reviewed.
 
-## 2. 最初に追う二つの流れ
+## 2. Trace stimulus and observations
 
-刺激はtestからsequence・sequencer・driverを通ってDUTへ届きます。判定とカバレッジは、monitorが観測した受理・応答・状態を起点にします。生成した値だけを見て、受理・合格へ数えないようにします。
+Stimulus starts at the test and reaches the DUT through the sequence, sequencer, and driver. Verdicts and coverage start from the acceptance, responses, and state observed by the monitor. A generated value alone does not count as accepted or passed.
 
-| 役割 | 追うもの | 最初に確認する箇所 |
+| Role | What to trace | Where to look first |
 | --- | --- | --- |
-| test・env | 構成、部品の生成、接続、実行条件 | `build_phase`・`connect_phase`と設定の受渡し |
-| sequence・sequencer | 操作の手順、送信順の調停 | itemの生成、`start_item`・`finish_item`、開始先 |
-| driver | 操作から信号への変換 | 駆動エッジ、受理・応答、待ち中の保持、`item_done` |
-| monitor | 実際の動作 | 受理条件、更新前後の観測、独立したスナップショット |
-| scoreboard | 仕様からの期待値と照合 | 状態・順序・時間・取消、比較件数と未照合 |
-| coverage・SVA | 必要条件への到達、値や時間関係 | 観測時点、必須目標、チェッカーの有効化と失敗経路 |
+| Test and environment | Configuration, component construction, connections, and run conditions | `build_phase`, `connect_phase`, and configuration handoff |
+| Sequence and sequencer | Operation sequence and arbitration of issue order | Item construction, `start_item`, `finish_item`, and the target sequencer |
+| driver | Conversion of operations into signals | Drive edge, acceptance and response, holding during stalls, and `item_done` |
+| monitor | Actual behavior | Acceptance conditions, observation before and after update, and independent snapshots |
+| scoreboard | Comparison against expectations derived from the specification | State, order, timing, cancellation, comparison count, and unmatched items |
+| Coverage and SVA | Reaching required conditions and checking values and timing relationships | Observation time, mandatory targets, checker enablement, and failure reporting |
 
-[基本のUVM例](../../examples/local-uvm/tb/uvm_apb_pkg.sv)なら、`apb_test`から`apb_env`、`apb_agent`、`apb_driver`を追い、戻り側は`apb_monitor`から`apb_scoreboard`へ進みます。静的なmodule・interfaceと、動的なクラスの間をvirtual interfaceで結ぶ点も確認します。
+In [Basic UVM example](../../examples/local-uvm/tb/uvm_apb_pkg.sv), follow `apb_test` to `apb_env`, `apb_agent`, and `apb_driver`. On the observation side, trace `apb_monitor` to `apb_scoreboard`. Also check how a virtual interface connects static modules and interfaces to dynamic class objects.
 
-## 3. itemの受渡しと完了の意味
+## 3. Item handoff and what completion means
 
 ```mermaid
 sequenceDiagram
-  accTitle: sequenceからdriverへのitemの受渡し
-  accDescr: sequenceがitemを用意し、driverがDUTを駆動してitem_doneを通知する。monitorの受理・応答・比較は別の完了条件として確認する。
+  accTitle: Passing an item from a sequence to a driver
+  accDescr: The sequence prepares an item, the driver drives the DUT, and the driver signals item_done. Check observed acceptance, responses, and comparisons as distinct completion conditions.
   participant S as sequence
   participant Q as sequencer
   participant D as driver
   participant U as DUT
-  participant M as monitor・判定
-  S->>Q: start_item：許可待ち
-  S->>S: 値の設定・randomize
-  S->>Q: finish_item：itemを送る
+  participant M as Monitor and checks
+  S->>Q: start_item waits for a grant
+  S->>S: Set values or randomize
+  S->>Q: finish_item sends the item
   Q->>D: get_next_item
-  D->>U: 駆動
-  U->>M: 受理・応答・状態
+  D->>U: Drive
+  U->>M: Acceptance, response, and state
   D->>Q: item_done
-  Q->>S: finish_itemが戻る
-  Note over S,M: itemの処理完了と、全応答・比較の完了を分ける
+  Q->>S: finish_item returns
+  Note over S,M: Distinguish item processing from completion of all responses and comparisons
 ```
 
-基本の`get_next_item`／`item_done`方式では、受け取ったitemの終了を一度だけ通知します。`item_done`の時点は、driverが受理まで扱うのか、応答まで扱うのかに合わせて定義します。後段に応答・比較が残る構成では、sequenceが戻った後も残件を確認します。[公式のsequence実装](https://github.com/accellera-official/uvm-core/blob/main/src/seq/uvm_sequence_base.svh)
+With the basic `get_next_item`/`item_done` protocol, report completion exactly once for each received item. Define when `item_done` occurs according to whether the driver handles only acceptance or also the response. If responses or comparisons remain downstream, check outstanding work after the sequence returns. [Official sequence implementation](https://github.com/accellera-official/uvm-core/blob/main/src/seq/uvm_sequence_base.svh)
 
-次のitemを待つ間に前のvalidを残すと、同じデータが再受理されることがあります。`get_next_item`で待つ前にアイドルへ戻す方法や、`try_next_item`を使う方法を、プロトコルと連続転送の要求に合わせて選びます。待ち中は要求を保持し、monitorはvalidとreadyなどの受理条件が成立したエッジを数えます。
+Leaving the previous valid asserted while waiting for the next item can cause the same data to be accepted twice. Depending on the protocol and back-to-back transfer requirements, return to idle before waiting in `get_next_item` or use `try_next_item`. Hold the request stable during stalls. The monitor counts edges where the acceptance condition, such as valid and ready, holds.
 
-driverの通知、DUTの受理、結果の出力、scoreboardの比較は別の件数です。1 itemが複数beatになる場合も、照合単位とIDを決めておきます。
+Driver handoffs, DUT acceptances, output results, and scoreboard comparisons have distinct counts. When one item represents multiple beats, define the matching unit and its ID.
 
-## 4. phaseとobjectionで何を守るか
+## 4. What phases and objections control
 
-`build_phase`で構成・生成、`connect_phase`で接続し、時間を進める処理は`run_phase`などで実行します。終了後の残件は`check_phase`、集計は`report_phase`などへ置きます。構築は親から子、接続は子から親へ進む基本の構造を意識すると、設定を渡す場所を追いやすくなります。[公式の共通phase](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_common_phases.svh)
+Configure and construct components in `build_phase`, connect them in `connect_phase`, and perform time-consuming operations in phases such as `run_phase`. Use `check_phase` to check outstanding work after execution and `report_phase` for reporting. Build proceeds from parent to child, while connection proceeds from child to parent. Use these directions to locate configuration handoffs. [Official common phases](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_common_phases.svh)
 
-objectionは必要な実行期間を保つために使います。上げ忘れによる早期終了、下げ忘れによる停止待ちに加え、最後の応答やSVAの後件の前に終了しないことを確認します。objectionを下げたことを、検証の合格にはしません。
+Use objections to keep the simulation running for the necessary interval. Check for early exit if an objection was never raised, a hang if it was never dropped, and termination before the final response or SVA consequent. Dropping an objection alone does not establish a pass.
 
-[passive移行例](../../examples/local-uvm-migration/tb/migration_pkg.sv)は、旧入力の再生が終わるまでobjectionを保持し、観測数・比較数と予定数が一致することを別に要求します。完了通知には`uvm_event.wait_on()`を使います。これは通知がすでに発生していても戻れますが、イベントを再利用するときは状態のリセットと実行区間を設計します。[公式のevent実装](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_event.svh)
+[Passive migration example](../../examples/local-uvm-migration/tb/migration_pkg.sv) holds its objection until replay of the original input completes. It separately requires the observed and compared counts to match the plan. The completion notification uses `uvm_event.wait_on()`. It can return even if the notification has already occurred. When reusing the event, define its reset and the execution interval it represents. [Official event implementation](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_event.svh)
 
-## 5. factoryと設定の役割を分ける
+## 5. Distinguish the roles of factory and configuration
 
-| 仕組み | 変えるもの | 確認すること |
+| Mechanism | What it changes | What it checks |
 | --- | --- | --- |
-| factoryのtype override | 生成するクラスの型 | 対象の`type_id::create`より前に登録し、影響する生成箇所を確認する。 |
-| factoryのinstance override | 指定した生成先で使う型 | 階層・インスタンス名が対象と一致し、他のインスタンスを変えない。 |
-| `uvm_config_db` | 値、設定オブジェクト、virtual interfaceなどのハンドル | set/getの型・名前・対象範囲、取得時点と失敗時の停止を確認する。 |
+| Factory type override | Class type to instantiate | Register the override before the applicable `type_id::create` and identify which creation sites it affects.  |
+| Factory instance override | Type used at a particular instance creation site | Check that the hierarchy and instance name match the target and other instances keep their original types.  |
+| `uvm_config_db` | Values, configuration objects, and handles such as virtual interfaces | Check the types, names, and scopes for set/get, when retrieval occurs, and that failure stops the run.  |
 
-差し替えたい部品はfactoryを経由して生成します。port・impなど、差し替え対象でないオブジェクトを`new`で生成する箇所とは区別します。overrideが効いたかは、設定したことだけでなく、実際の型と動作で確認します。
+Create components intended for substitution through the factory. Use direct construction with `new` for objects outside the override mechanism, such as ports and implementation ports. Check the effective type and behavior to establish that an override took effect.
 
-設定が増えたらagentごとの設定オブジェクトへまとめます。virtual interface、active／passive、チェックの有効化、待ちの条件などを、どの部品が所有するか決めます。広い`*`で同じ設定を複数agentへ配ると、別のインターフェースやハンドルを共有する誤りを起こしやすくなります。[設定と協調の設計](uvm-practical-design.md#1-設定オブジェクトとagentの所有範囲)
+As the number of settings grows, group them in per-agent configuration objects. Assign ownership of the virtual interface, active/passive mode, checker enablement, stall conditions, and other settings. Distributing one configuration to several agents through a broad `*` can cause them to share the wrong interface or handle. [Configuration and coordination design](uvm-practical-design.md#1-ownership-scope-of-configuration-objects-and-agents)
 
-実行例では`corrupt_monitor`をfactoryで差し替え、観測値の誤りをscoreboardが検出することを確認します。DUTの変異と、検証環境へ加えた診断用の誤りは、別に記録します。
+The runnable example substitutes `corrupt_monitor` through the factory and verifies that the scoreboard detects its corrupted observations. Record DUT mutants separately from diagnostic errors introduced into the verification environment.
 
-## 6. analysis portと観測オブジェクト
+## 6. Analysis ports and observation objects
 
-analysis portの`write()`は、同じ観測を複数の接続先へ渡すfunctionです。時間を消費する処理は直接入れず、必要ならFIFOなどを介したtask側の処理へ分けます。接続先が0でも配信できる構造なので、scoreboard未接続を合格にしない件数検査が必要です。[公式のanalysis port実装](https://github.com/accellera-official/uvm-core/blob/main/src/tlm1/uvm_analysis_port.svh)
+An analysis port's `write()` function sends the same observation to multiple subscribers. Keep operations that consume simulation time out of this function. If needed, pass them through a FIFO to a task. The port permits zero subscribers, so check counts to prevent a disconnected scoreboard from producing a pass. [Official analysis port implementation](https://github.com/accellera-official/uvm-core/blob/main/src/tlm1/uvm_analysis_port.svh)
 
-クラスのハンドルを渡しただけでは、観測値の複製になりません。次の観測で同じオブジェクトを書き換えると、照合キューや別subscriberの履歴も変わります。観測ごとに新規オブジェクトを作るか、保存対象の複製を実装します。`clone()`を使う場合も、独自フィールドを含むcopyの実装を確認します。
+Passing a class handle does not copy an observed value. If the same object is modified for the next observation, its value can also change in the matching queue or another subscriber's history. Create a new object for each observation or implement a copy of what subscribers must retain. Even with `clone()`, check that copy handles all custom fields.
 
-複数のmonitorが同じエッジに観測を送る場合、callbackの到着順をDUTの動作順序にしません。設定値とデータを同じ受理エッジへ対応付ける方法は、[期待値の作り方](uvm-practical-design.md#3-設定変更とデータ受理が同じエッジに重なる場合)を参照してください。
+When several monitors report observations from the same edge, callback arrival order cannot define DUT operation order. See [How to derive expected results](uvm-practical-design.md#3-when-configuration-change-and-data-acceptance-overlap-on-the-same-edge) for matching a configuration and data to the same acceptance edge.
 
-## 7. 学ぶ順番と実行できる範囲
+## 7. Suggested reading order and runnable scope
 
-| 順番 | 資料・例 | 自分で確認すること |
+| Order | Guide or example | What to check |
 | --- | --- | --- |
-| 1 | [UVM・RAL](../../examples/local-uvm/README.md) | 部品、frontdoor、monitorからの比較、予定件数、誤実装検出。 |
-| 2 | [passive・active移行・同一入力再生](../../examples/local-uvm-migration/README.md) | 設定、駆動担当、factory差替え、旧新14項目・20／21目標の一致、sequence・driver置換と追加RAL検査。 |
-| 3 | [UVMランダム](../../examples/local-uvm-random/README.md) | SVの制約、randomizeの成否、実受理によるnative bin、seed再現。 |
-| 4 | [UVMの設計と再利用](uvm-practical-design.md) | 複数agentの協調、設定の採用時点、上位の所有範囲、SVAと収束判断。 |
-| 5 | [APB設定・GAIN・readyの協調](../../examples/local-uvm-coordination/README.md) | virtual sequence、同時受理と期待値、二つのmonitorの順序、待ち・取消、native bin。 |
-| 6 | [子環境と上位RAL](../../examples/local-uvm-hierarchy/README.md) | 共通driverとpassiveな子環境、submap、base address変更、独立した読戻しとmirror。 |
-| 7 | [複数クロックと個別reset](../../examples/local-uvm-multiclock/README.md) | 観測時刻と通知順序、リセット世代、取消・古い応答・復帰、解除順序。 |
-| 8 | [複数未完了・順不同応答](../../examples/local-uvm-outstanding/README.md) | ID・tokenによる対応付け、再利用、reset取消し、独立台帳、SVAの実DBとの照合。 |
-| 9 | [移行ガイド](uvm-migration-guide.md)と[適用手順](uvm-verification.md) | 手元の要求・旧資産へ対応付け、必須構成・検出力・未確認を記録。 |
-| 10 | [公開CPU・IP・VIPの参照例13件](open-source-dv-environments.md) | CPUに加え、PULP AXI・LiteDRAM・Corundum・NVDLA・Caliptra等の計画・環境・比較を読む。UVM・SVクラス・cocotb・Migen等の経路、固定版・ツール条件と確認範囲を記録する。 |
+| 1 | [UVM and RAL](../../examples/local-uvm/README.md) | Components, frontdoor access, monitor-driven comparison, planned counts, and detection of incorrect implementations.  |
+| 2 | [Passive/active migration and identical-input replay](../../examples/local-uvm-migration/README.md) | Configuration, driver ownership, factory overrides, agreement on 14 items and 20/21 targets across old and new environments, sequence/driver replacement, and added RAL checks.  |
+| 3 | [Randomized UVM](../../examples/local-uvm-random/README.md) | SystemVerilog constraints, randomize success and failure, native bins based on actual acceptance, and seed reproducibility.  |
+| 4 | [UVM design and reuse](uvm-practical-design.md) | Coordination across agents, when a configuration takes effect, subsystem ownership, SVA, and closure decisions.  |
+| 5 | [Coordinating APB configuration, GAIN, and ready](../../examples/local-uvm-coordination/README.md) | Virtual sequences, simultaneous acceptance and expected results, ordering of two monitor reports, stalls and cancellation, and native bins.  |
+| 6 | [Child environments and top-level RAL](../../examples/local-uvm-hierarchy/README.md) | Shared driver and passive child environments, submaps, base address changes, independent readback, and RAL mirrors.  |
+| 7 | [Multiple clocks and independent resets](../../examples/local-uvm-multiclock/README.md) | Observation timestamps and notification order, reset generations, cancellation, stale responses, recovery, and reset release order.  |
+| 8 | [Multiple outstanding requests and out-of-order responses](../../examples/local-uvm-outstanding/README.md) | Matching with IDs and tokens, ID reuse, cancellation on reset, an independent ledger, and checks against the actual SVA database.  |
+| 9 | [Migration guide](uvm-migration-guide.md) and [Application procedure](uvm-verification.md) | Map the method to local requirements and existing assets. Record mandatory configurations, detection capability, and outstanding checks.  |
+| 10 | [13 public CPU, IP, and VIP reference examples](open-source-dv-environments.md) | Review plans, environments, and comparisons in CPU projects and in PULP AXI, LiteDRAM, Corundum, NVDLA, Caliptra, and related projects. Record the UVM, SystemVerilog class, cocotb, Migen, or other flow, pinned revision, tool requirements, and verified scope.  |
 
-設定・データ・readyの協調、複数IPのRALサブマップ、複数クロック・個別resetは、それぞれの実行例で確認できます。複数クロック例は固定した3種類のクロック条件と通知順序の範囲です。任意のクロック停止や物理CDC/RDCの安全性まで確認した結果には広げません。[実行済みの範囲と設計案](uvm-practical-design.md#7-実行済みの範囲と設計案を区別する)も参照してください。
+Separate runnable examples cover coordination of configuration, data, and ready, RAL submaps for multiple IP blocks, and multiple clocks with separate resets. The multiclock example covers three fixed clock configurations and the notification orders exercised. It does not establish behavior under arbitrary clock stoppage or physical CDC/RDC safety. See also [Executed scope and proposed designs](uvm-practical-design.md#7-distinguish-executed-checks-from-design-proposals).
 
-## 8. 症状から戻る確認点
+## 8. Diagnose symptoms
 
-| 症状 | 最初に確認すること |
+| Symptom | What to inspect first |
 | --- | --- |
-| 時刻0付近で終了する | 実行するtest、objection、観測・比較件数、唯一の完了記録。 |
-| item送信から戻らない | driverの起動、itemの受渡し、`item_done`、受理・応答条件、実時間の上限。 |
-| 設定を取得できない | set/getの型、対象パス、設定名、実際の階層、取得前の登録。 |
-| overrideしても動作が同じ | `create`を使った生成か、登録時点と適用先、実際の生成型、診断用の入力。 |
-| reportにエラー0だが検査したか不明 | analysis接続、比較件数、未照合、必須目標、チェッカー無効化時の失敗。 |
-| SVAが失敗してもUVM件数が0 | SVAのactionとUVM reportの接続、外側の終了コード・失敗ラベルの判定。 |
-| カバレッジの割合が合わない | 対象bin、インスタンス、集計方法、ツール版と[校正結果](uvm-practical-design.md#6-未達を埋めることと割合を表示することを分ける)。 |
-| 上位RALで別のIPへアクセスしてしまう | 子のoffsetと上位base address、submap、adapter、独立した読戻し。 |
-| 片側reset後だけ応答が合わない | reset時の保持・取消契約、IDの再利用、世代と観測時刻、相手側に残った応答。 |
+| Simulation ends near time zero | Selected test, objections, observed and compared counts, and the single completion record.  |
+| Sending an item never returns | Driver startup, item handoff, `item_done`, acceptance and response conditions, and the wall-clock limit.  |
+| Configuration lookup fails | Set/get types, target path, setting name, actual hierarchy, and registration before lookup.  |
+| An override leaves behavior unchanged | Whether the object was constructed through `create`, registration time and target, actual instantiated type, and diagnostic input.  |
+| The report shows zero errors but it is unclear whether checks ran | Analysis connections, comparison counts, unmatched items, mandatory targets, and failure when the checker is disabled.  |
+| An SVA violation leaves the UVM error count at zero | Connection between the SVA action and UVM reporting, plus the outer runner's exit-code and failure-label checks.  |
+| Coverage percentages disagree | Target bins, instances, aggregation rule, tool version, and [Calibration results](uvm-practical-design.md#6-distinguish-closing-coverage-gaps-from-reporting-a-percentage).  |
+| Top-level RAL accesses the wrong IP | Child offsets and top-level base addresses, submaps, adapter, and independent readback.  |
+| Responses mismatch only after a one-sided reset | Retention and cancellation contract at reset, ID reuse, generation and observation time, and responses remaining at the remote endpoint.  |
 
-用語を調べる場合は[UVMの用語集](../glossary.md#4-uvmと検証環境)、具体的な疑問から調べる場合は[UVM移行・上位協調のFAQ](../faq.md#16-uvm移行上位再利用複数クロック)を参照してください。
+See [UVM glossary](../glossary.md#4-uvm-and-the-verification-environment) for definitions and [FAQ on UVM migration and subsystem coordination](../faq.md#16-uvm-migration-subsystem-reuse-and-multiple-clocks) for answers to specific questions.
 
-UVMを採用するかどうかは、再利用の範囲と運用上の効果から判断します。自動比較、SVA、機能カバレッジ、制約付きランダムは、UVM以外の環境でも使えます。導入そのものと、要求に対する検証の完了は分けて扱います。
+Choose UVM based on the intended reuse and the operational benefits. Automated comparisons, SVA, functional coverage, and constrained random stimulus are also available in other environments. Track adoption of UVM separately from completion of verification against requirements.

@@ -1,71 +1,75 @@
-# 非同期FIFOのクロック比・位相・ジッターを検証する
+# Verifying an asynchronous FIFO across clock ratios, phases, and jitter
 
-書込みと読出しのクロックが異なる8ビットFIFOを、参照キューで検証します。深さ4／8×同期段数2／3の4構成で、データ順序、満杯・空、同期遅延を含むフラグ、共通リセットと復帰を確認するローカル教材です。
+[日本語](README.ja.md)
 
-この例から実案件の検証項目へ展開するときは、[非同期検証の非同期FIFO項目](../../docs/method/asynchronous-verification.md#async-fifo)を参照してください。リコンバージェンス・RDC・静的解析・物理制約との関係と、この例の対象外を整理しています。
+Verify an 8-bit FIFO with different write and read clocks using a reference queue. A local exercise that confirms data order, full/empty states, flags including synchronization delay, common reset, and recovery across four configurations: depth 4/8 × synchronization stages 2/3.
 
-## データ経路とGrayポインター同期
+When expanding from this example to real-project verification items, refer to [Asynchronous verification: asynchronous FIFO items](../../docs/method/asynchronous-verification.md#async-fifo). The guide explains the relationships among reconvergence, RDC, static analysis and physical constraints, and identifies what this example leaves out.
 
-データはFIFOメモリを通り、空・満杯判定に必要な反対側のポインターだけを同期して渡します。
+## Data path and Gray pointer synchronization
+
+Data passes through the FIFO memory, and only the opposite-side pointers required for empty/full determination are synchronized and passed.
 
 ```mermaid
 flowchart LR
-  accTitle: データ経路とGrayポインター同期
-  accDescr: データはFIFOメモリを通り、空・満杯判定に必要な反対側のポインターだけを同期して渡します。
-  W["書込み側：wclk"] --> M["FIFOメモリ"] --> R["読出し側：rclk"]
-  W --> WG["書込みGrayポインター"] --> RS["読出し側へ2／3段同期"] --> E["empty判定"]
-  R --> RG["読出しGrayポインター"] --> WS["書込み側へ2／3段同期"] --> F["full判定"]
+  accTitle: Data path and Gray pointer synchronization
+  accDescr: Data passes through the FIFO memory, and only the opposite-side pointers required for empty/full determination are synchronized and passed.
+  W["Write side: wclk"] --> M["FIFO memory"] --> R["Read side: rclk"]
+  W --> WG["Write Gray pointer"] --> RS["2/3-stage synchronization to the read side"] --> E["Empty determination"]
+  R --> RG["Read Gray pointer"] --> WS["2/3-stage synchronization to the write side"] --> F["Full determination"]
 ```
 
-図は論理的なCDC経路です。同期遅延のあるフラグを参照モデルで比較しますが、メタスタビリティの物理特性を証明する図ではありません。
+The figure shows a logical CDC path. Flags with synchronization delay are compared in the reference model, but the figure does not prove the physical characteristics of metastability.
 
-## 1. この回路の仕様
+## 1. Circuit specification
 
-- `wr_en=1`かつエッジ直前の`full=0`なら、wclkの立上りで受理します。
-- `rd_en=1`かつエッジ直前の`empty=0`なら、rclkの立上りで先頭データを取り出し、`rd_valid=1`にします。読出しを受理しないrclkエッジではvalid=0、データは直前値を保持します。validはrclk間で保持されます。
-- 両ドメインは、自分のバイナリポインターと、そのGrayコード表現を保持します。相手のGrayポインターを固定段数のFFへ通し、ローカルの次ポインターと比較してフラグを登録します。
-- 書込み後も、読出し側のempty解除には同期とフラグ登録の遅延があります。読出し後のfull解除も同様で、実際の占有数から即座に計算するフラグではありません。
-- 共通のアクティブLow非同期リセットで、両ドメインの状態を同時に初期化し、未読データを破棄します。full=0、empty=1、valid=0、出力データ=0です。メモリ配列自体はクリアせず、新しい受付条件で古いデータの読出しを防ぎます。
+- If `wr_en=1` and `full=0` immediately before the edge, accept on the rising edge of wclk.
+- If `rd_en=1` and `empty=0` immediately before the edge, read out the head data on the rising edge of rclk and set `rd_valid=1`. On rclk edges where readout is not accepted, valid=0 and the data holds its previous value. valid is held between rclk edges.
+- Both domains hold their own binary pointer and its Gray code representation. Pass the peer's Gray pointer through a fixed number of FF stages, compare it with the local next pointer, and register the flag.
+- Even after writing, there is a delay in clearing the read-side empty flag due to synchronization and flag registration. The same applies to clearing the full flag after reading; it is not a flag calculated immediately from the actual occupancy count.
+- With a common active-low asynchronous reset, the states of both domains are initialized simultaneously, discarding unread data. full=0, empty=1, valid=0, output data=0. The memory array itself is not cleared; it prevents reading old data under new acceptance conditions.
 
-リセット解除のアナログなrecovery／removal違反はモデル化しません。片側だけをリセットする仕様も含めません。深さは2のべき乗を前提とし、確認するパラメーターは4／8、同期段数は2／3です。
+Analog recovery/removal violations during reset deassertion are not modeled. Specifications involving resetting only one side are also not included. The FIFO requires a power-of-two depth. The checks cover depths of 4 and 8 entries and synchronizers with 2 and 3 stages.
 
-## 2. 独立した期待値とクロック刺激
+<a id="2-独立した期待値とクロック刺激"></a>
 
-Pythonは、RTLの循環バッファ・Gray符号化を写さず、**参照キューと折り返さない書込み／読出し累計**を保持します。相手の累計を受信クロックの履歴で遅延させ、次の累計との差・一致からfull／emptyの期待値を求めます。同時立上りでは、両側とも更新前の相手の累計をサンプルします。
+## 2. Independent expected values and clock stimuli
 
-テストベンチは1 tickを2nsとして、入力をクロック遷移の1ns前に設定し、遷移の1ns後に比較します。これはデジタルシミュレーションの刺激順序です。全tickでフラグ・valid・データを比較し、送信元のGrayポインターは、受付時に1ビットだけ変化し、それ以外では保持されることも点検します。**受信側の連続サンプル間で1ビットだけ変わることは要求しません。** 低速側が複数の更新を飛び越す場合があるためです。
+Python does not replicate the RTL's circular buffer and Gray encoding, but retains **Reference queue and non-wrapping write/read cumulative counts**. Delay the peer's cumulative count by the history of the receive clock, and derive the full/empty expected values from the difference and match with the next cumulative count. On simultaneous rising edges, both sides sample the peer's cumulative count before the update.
 
-![送信元のGray値は1bitずつ変化し、受信側は000から011へ更新を飛び越して観測できる](../../docs/figures/gray-pointer-sampling.svg)
+The testbench treats 1 tick as 2 ns, sets inputs 1 ns before the clock transition, and compares 1 ns after the transition. This is the stimulus order for digital simulation. Compare flags, valid, and data at every tick, and verify that the sender's Gray pointer changes by only one bit upon acceptance and is held otherwise. **It does not require that only one bit changes between consecutive samples on the receive side.** The slower side can skip multiple updates between samples.
 
-図は3ビットのポインター値の論理例です。送信元の000→001→011は各1ビット変化ですが、受信側が000と011を続けて観測すれば2ビット異なります。同期FFの段数・伝搬時間を省略した図で、実際のフラグ遅延は前述の履歴モデルと全tickで照合します。
+![The sender's Gray value changes by 1 bit at a time, and the receiver may observe updates skipping from 000 to 011](../../docs/figures/gray-pointer-sampling.svg)
 
-固定シナリオは次の4種類を、各構成で実行します。半周期の単位はtickです。
+The figure is a logical example of a 3-bit pointer value. The sender's 000→001→011 involves a 1-bit change at each step, but if the receiver observes 000 and 011 consecutively, they differ by 2 bits. The figure omits the number of stages and propagation delay of the synchronizing FFs; the actual flag delay is cross-checked against the aforementioned history model at every tick.
 
-| profile | 書込み半周期 | 読出し半周期 | 確認すること |
+Execute the following four fixed scenarios for each configuration. The unit of half-cycle is tick.
+
+| profile | Write half-cycle | Read half-cycle | What it checks |
 | --- | --- | --- | --- |
-| 0 | 3 | 5 | 書込みが速い・位相差あり |
-| 1 | 5 | 3 | 読出しが速い・位相差あり |
-| 2 | 4 | 4 | 同時立上りを含む同周期 |
-| 3 | 3±1 | 5±1 | 各半周期に−1／0／＋1 tickのジッター |
+| 0 | 3 | 5 | Write is faster, with phase difference |
+| 1 | 5 | 3 | Read is faster, with phase difference |
+| 2 | 4 | 4 | Equal clock periods, including coincident rising edges |
+| 3 | 3±1 | 5±1 | Jitter of -1/0/+1 tick per half-cycle |
 
-各profileで、空への読出し、満杯までの書込み、排出、連続両方向動作、ポインターの複数周回、未読データを持った共通リセット、再充填と排出を行います。ジッターは常に正の半周期になる範囲で生成し、FF段数は**実行中に切り替えず構成ごとに固定**します。追加ランダム区間はprofile 3を使い、要求とデータを変えます。最後に排出区間を設けます。
+Each profile attempts a read while empty, writes until full, drains the FIFO, runs continuous reads and writes, wraps the pointers several times, applies a common reset with unread data present, and refills and drains the FIFO. Generate jitter within a range that keeps every half-period positive. The number of flip-flop stages is **Fixed per configuration without switching during execution**. Use profile 3 for the additional random interval, varying requests and data. Provide an ejection interval at the end.
 
-[要求カタログ](requirements.json)は4要求・17目標です。受付数・拒否数と全tickの比較完了も確認します。リセットで捨てたデータがあるため、実行全体の書込み数と読出し数が一致するとは限りません。
+[Requirements catalog](requirements.json) lists four requirements and 17 targets. Also check the accepted and rejected request counts and confirm that the comparison ran on every tick. Since data discarded during reset exists, the total write count and read count over the entire execution do not necessarily match.
 
-## 3. 意図的な誤実装
+## 3. Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | 読出しデータのLSB反転 | ASYNC_DATA |
-| 2 | fullを通知しない | ASYNC_FLAGS |
-| 3 | 空でも読出しを受理 | ASYNC_VALID |
-| 4 | 書込みポインターをバイナリのまま公開 | ASYNC_GRAY |
+| 1 | Invert the LSB of read data | ASYNC_DATA |
+| 2 | Do not notify full. | ASYNC_FLAGS |
+| 3 | Accept reads even when empty. | ASYNC_VALID |
+| 4 | Expose the write pointer in binary | ASYNC_GRAY |
 
-変異4は送信元Grayの構造的な違反で検出します。実機のメタスタビリティによるデータ破壊をシミュレーションしたものではありません。各変異は予定したラベルと非ゼロ終了まで確認し、通常検証の17目標を埋める観測には使いません。
+Mutation 4 is detected as a structural violation of the sender Gray code This simulation does not model corruption caused by physical metastability. Each mutation is verified against the planned label and until a non-zero exit, and is not used for observations that fill the 17 targets of normal verification
 
-## 4. 実行
+## 4. Run the example
 
-[共通の準備・証跡](../local-common/README.md)に従い、リポジトリのルートから実行します。
+Follow [Shared preparation and evidence](../local-common/README.md) and run the commands from the repository root.
 
 ```sh
 python3 examples/local-async-fifo/run.py --out artifacts/async-smoke
@@ -74,18 +78,18 @@ python3 examples/local-async-fifo/run.py --profile nightly --out artifacts/async
 python3 -m unittest discover -s examples/local-async-fifo/tests -v
 ```
 
-構成名は`depth4-sync2`、`depth4-sync3`、`depth8-sync2`、`depth8-sync3`です。smokeは600ランダムtick×1 seed、nightlyは5000×3 seedを追加します。`--iterations`はランダム区間の長さで、固定シナリオや末尾の排出区間は削減しません。`checks`はtick数です。
+The configuration names are `depth4-sync2`, `depth4-sync3`, `depth8-sync2`, and `depth8-sync3`. smoke adds 600 random ticks × 1 seed; nightly adds 5000 × 3 seeds `--iterations` is the length of the random interval and does not reduce fixed scenarios or the tail drain interval `checks` is the number of ticks
 
-構成当たりのJUnitはsmoke **7件**、nightly **9件**（固定1＋ランダム1／3＋変異4＋合否判定1）。全4構成の合計は**28／36件**です。
+JUnit per configuration: smoke **7 items**, nightly **9 items** (fixed 1 + random 1/3 + mutation 4 + pass/fail 1). The total for all 4 configurations is **28/36 items**
 
 ```sh
 python3 examples/local-async-fifo/run.py --configuration depth4-sync2 --demo-bug 4 --out artifacts/async-intentional-failure
 ```
 
-このコマンドは通常回路側にも変異を入れるため、終了コード1と`ASYNC_GRAY`による失敗が期待結果です。
+This command also mutates the normal DUT, so the expected outcome is exit code 1 and a failure reported by `ASYNC_GRAY`.
 
-## 5. 確認範囲と一次資料
+## 5. Scope of Verification and Primary Sources
 
-2026-10-27にPython 3.14.7、Icarus Verilog 14.0開発版で全4構成のsmoke／nightly、各17目標・4種類の変異、セルフテスト6件が成功しました。
+On 2026-10-27, smoke and nightly passed for all 4 configurations with Python 3.14.7 and the Icarus Verilog 14.0 development build. Each configuration met 17 goals and detected 4 types of mutation. All 6 self-tests passed.
 
-ジッターを加えたRTL検証だけで、CDCの物理的安全性、MTBF、Grayバスのスキューやリセット解除の安全性は確認できません。構造的なCDC/RDC解析、実装後のタイミング制約・解析は別に必要です。構造的な解析は、[CDC／RDCの構造解析の例](../local-cdc-structural/README.md)がこの例のRTLを対象の1つにしています。[AlteraのDCFIFOタイミング制約の資料](https://docs.altera.com/r/docs/683241/25.1.1/agilextm-7-embedded-memory-user-guide/user-configurable-timing-constraint)にも、実装遅延と制約の点検が説明されています。本例は製品FIFOや実メモリマクロの再現ではありません。
+RTL verification with added jitter alone cannot confirm the physical safety of CDC, MTBF, Gray bus skew, or reset deassertion safety. Structural CDC/RDC analysis and post-implementation timing constraints and analysis are separately required. Structural analysis uses [Example of structural analysis for CDC/RDC](../local-cdc-structural/README.md), which includes the RTL of this example as one of its targets. [Documentation on Altera DCFIFO timing constraints](https://docs.altera.com/r/docs/683241/25.1.1/agilextm-7-embedded-memory-user-guide/user-configurable-timing-constraint) also explains implementation delays and constraint checks. This example does not reproduce product FIFOs or actual memory macros.

@@ -139,12 +139,15 @@ class ModelTests(unittest.TestCase):
 
 class ReadmeTests(unittest.TestCase):
     def test_table_of_mutants_matches_the_plan(self):
-        text = (HERE / 'README.md').read_text()
-        rows = re.findall(r'^\| (FIFO|AXI4-Stream|幅変換) \| (\d) \|[^|]*\| `(\w+)` \|', text, re.M)
-        shape = {'FIFO': 'fifo3', 'AXI4-Stream': 'axis4', '幅変換': 'width'}
-        self.assertEqual({(shape[t], int(m)): label for t, m, label in rows},
-                         {(s, m): label for s, table in P.DETECTED.items() for m, label in table.items()})
-        self.assertIn(f'{len(PLAN)}タスク', text)
+        expected = {(s, m): label for s, table in P.DETECTED.items() for m, label in table.items()}
+        for filename, converter, tasks in (('README.md', 'Width converter', f'{len(PLAN)} tasks'),
+                                          ('README.ja.md', '幅変換', f'{len(PLAN)}タスク')):
+            with self.subTest(document=filename):
+                text = (HERE / filename).read_text()
+                shapes = {'FIFO': 'fifo3', 'AXI4-Stream': 'axis4', converter: 'width'}
+                rows = re.findall(r'^\| ([^|]+?) \| (\d) \|[^|]*\| `(\w+)` \|', text, re.M)
+                self.assertEqual({(shapes[t], int(m)): label for t, m, label in rows if t in shapes}, expected)
+                self.assertIn(tasks, text)
 
 
 if __name__ == '__main__':

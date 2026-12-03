@@ -1,106 +1,108 @@
-# 既存の検証環境をUVMへ段階的に移行する
+# Migrating an existing verification environment to UVM in stages
 
-既存環境には、仕様から作った期待値、境界・異常・競合のテスト、過去の不具合を検出するチェッカーが蓄積しています。UVMへ移行するときは、これらを対応付けて引き継ぎ、**受理・観測・判定・カバレッジ・終了条件の意味を保てているか**を確認します。
+[日本語](uvm-migration-guide.ja.md)
 
-このガイドは、手続き的なSystemVerilogテストベンチやPythonなどの既存環境から移すときの計画です。UVMの部品とAPIの説明は[UVMの適用手順](uvm-verification.md)、記録は[移行計画の雛形](../templates/uvm-migration-plan.md)を参照してください。後半では、同じAPB RTLを使う既存環境とUVM環境から、移行時の対応と不足を具体化します。
+The existing environment has accumulated expected values derived from specifications, tests for boundaries, errors, and races, and checkers that detect past defects. When migrating to UVM, map these to inherit them and verify **Whether the meanings of acceptance, observation, judgment, coverage, and termination conditions are preserved**.
 
-## 1. 移行する目的と範囲を決める
+This guide is a plan for migrating from existing environments such as procedural SystemVerilog testbenches or Python. Refer to [UVM application procedure](uvm-verification.md) for explanations of UVM components and APIs, and [Migration plan template](../templates/uvm-migration-plan.md) for records. In the latter half, we concretize the mappings and gaps during migration between an existing environment and a UVM environment that both use the same APB RTL.
 
-複数IPでバス操作を再利用する、複数インターフェースを協調させる、シーケンスを共有する、RALを導入する、といった改善対象を決めます。小さな固定テストが十分に役立っているなら、そのまま保持し、共通化したい部分から着手できます。
+## 1. Determine the purpose and scope of the migration
 
-開始時に、仕様・RTL・旧環境の版、必須要求・構成、既知不具合、UVMライブラリ・シミュレータ・VIPの版を固定します。SystemVerilogクラス、SVA、covergroup、DPI、4値の扱いなど、必要な機能を採用ツールで確認します。[Accelleraの配布情報](https://www.accellera.org/downloads/standards/uvm)では、ライブラリのリリースと規格の版を区別できます。
+Decide on improvement targets such as reusing bus operations across multiple IPs, coordinating multiple interfaces, sharing sequences, and introducing RAL. Keep small fixed tests that already serve their purpose. Start the migration with the parts that would benefit from reuse.
 
-移行と同時に、仕様変更、DUTの大幅変更、期待値の変更、カバレッジの削減をまとめると差分の原因が増えます。最初は同じ仕様・RTL・構成を使い、移行による変更をレビューできる単位に分けます。
+At the start, fix the versions of the specification, RTL, and legacy environment, mandatory requirements and configurations, known defects, and the versions of the UVM library, simulator, and VIP. Check the selected tool's support for required features such as SystemVerilog classes, SVA, covergroups, DPI, and four-state values. In [Accellera distribution information](https://www.accellera.org/downloads/standards/uvm), library releases and standard versions can be distinguished.
 
-## 2. 既存資産をUVMの役割へ対応付ける
+Combining specification changes, significant DUT changes, expected-value changes, and coverage reduction during migration increases the number of causes for differences. Initially, use the same specification, RTL, and configuration, and divide the changes due to migration into units that can be reviewed.
 
-クラス名の置換だけでは、既存の検出力は引き継げません。要求IDを起点に、刺激・観測・期待値・判定・到達・終了の対応表を作ります。
+## 2. Map existing verification assets to UVM roles
 
-| 既存の資産 | UVM側での配置候補 | 引き継ぐ契約・注意点 |
+Renaming the classes alone does not preserve the existing checks’ ability to detect defects. Starting with each requirement ID, map its stimulus, observations, expected values, checks, coverage targets, and exit conditions.
+
+| Existing assets | Placement candidates on the UVM side | Contracts and precautions to carry over |
 | --- | --- | --- |
-| テストケース・入力ファイル・操作タスク | test、sequence、sequence item、再生アダプター | 操作の値、順序、受理前後の間隔、同時イベント、違法入力を保持する。 |
-| 信号を駆動するBFM・タスク | driverとvirtual interface | SETUP・待ち・応答・バックプレッシャの扱いと、各信号の駆動担当を固定する。 |
-| 受理・応答・状態を読む処理 | monitor、analysis port | 予定値から実観測へ切り替える。更新前／更新後と、検査すべき非受理サイクルも保持する。 |
-| 仕様に基づく参照モデル | 独立モデルとscoreboardの接続 | 状態更新の順序、リセット、取消、幅・符号・エンディアンを維持する。 |
-| 期待値比較・照合キュー | scoreboard、check phaseの残件検査 | ID・順序・比較マスク・許容遅延を対応付け、比較省略を検出する。 |
-| SVA・プロトコルチェッカー | interface・module・bindなどで継続利用 | 接続階層、クロック、サンプリング、リセット条件、最後の後件までの観測を確認する。 |
-| カバレッジ目標・収集処理 | coverage subscriber、covergroup、既存コレクター | 旧目標IDと新bin・crossの意味を対応付け、構成・インスタンス別の分母を保持する。 |
-| 起動スクリプト・結果判定 | 外側のランナーとUVMの完了・報告処理 | 終了コード、件数、未照合、タイムアウト、異常検出、証跡保存を引き継ぐ。 |
+| Test cases, input files, and operation tasks | test, sequence, sequence item, and replay adapter | Retain operation values, order, intervals before and after acceptance, simultaneous events, and illegal inputs.  |
+| BFM and tasks that drive signals | driver and virtual interface | Fix the handling of SETUP, wait, response, and backpressure, and the driving responsibility for each signal.  |
+| Processing to read acceptance, response, and state | monitor, analysis port | Replace planned values with observations of actual DUT behavior. Retain pre-update/post-update states and non-accepted cycles to be checked.  |
+| Reference model based on the specification | Connection between the independent model and the scoreboard | Maintain the order of state updates, reset, cancellation, width, signedness, and endianness.  |
+| Expected value comparison and matching queue | Scoreboard and remaining checks in the check phase | Map ID, order, comparison mask, and allowable delay; detect skipped comparisons.  |
+| SVA and protocol checker | Continue using interface, module, and bind | Verify the connection hierarchy, clock, sampling, reset conditions, and observations up to the final consequent.  |
+| Coverage targets and collection processing | Coverage subscriber, covergroup, and existing collectors | Map the old coverage-goal IDs to the behaviors represented by the new bins and crosses. Retain separate denominators for each configuration and instance.  |
+| Startup scripts and result determination | Outer runner and UVM completion and reporting processing | Inherit exit codes, counts, unmatched items, timeouts, anomaly detection, and evidence storage.  |
 
-PythonやC/C++のモデルは、言語境界・状態の同期・ツール対応を確認し、既存モデルの呼出し、入出力ファイルによる照合、SystemVerilogへの移植などを選びます。UVMを採用しただけで既存言語のコードを直接呼べるわけではありません。接続方法と遅延、リセット時の状態初期化も検証対象にします。
+For Python or C/C++ models, verify language boundaries, state synchronization, and tool support, and choose among invoking existing models, cross-checking via input/output files, and porting to SystemVerilog. Existing code in other languages still needs an appropriate interface to be callable from UVM. Connection methods, delays, and state initialization at reset are also verification targets.
 
-参照モデルを再利用すると移行差分を減らせますが、旧環境と同じモデルの誤りも共有します。元の仕様との照合、既知不具合・変異の検出、独立したアサーションなどで点検します。
+Reusing the reference model can reduce migration differences, but it also shares errors in the model from the old environment. Inspection is performed by cross-checking against the original specification, detecting known defects and mutations, and using independent assertions.
 
-## 3. 旧環境を残して段階的に置き換える
+## 3. Gradually replace while retaining the old environment
 
-| 段階 | 実施すること | 次へ進む前に確認すること |
+| Stage | Actions to take | Items to confirm before proceeding |
 | --- | --- | --- |
-| M0：基準を保存 | 旧環境の必須ケース・構成・入力・期待結果・目標・不具合再現を固定する。 | 全件合格だけでなく、受理・比較の件数、未達、意図した違反の検出を保存した。 |
-| M1：観測を接続 | 旧ドライバーを使い、UVM側はpassiveな観測から始める。 | 旧・新モニターが同じ受理・応答・更新前後を観測する。UVM側が入力を駆動しない。 |
-| M2：判定を併走 | 同じ観測を新scoreboardへ渡し、旧チェッカーも残す。 | ケース・操作IDごとの結果と比較対象が対応し、0比較・観測欠落を合格にしない。 |
-| M3：刺激を置換 | 旧刺激を再生するsequenceとdriverへ切り替える。 | 駆動担当を一つに切り替え、同時性・順序・待ち・リセットを再現した。 |
-| M4：機能を拡張 | 必要に応じてRAL、ネイティブcovergroup、ランダムシーケンスを追加する。 | 元の異常入力・境界・クロスが失われず、新しい期待値と目標は別にレビューした。 |
-| M5：回帰と切替え | 必須範囲を新環境で実行し、検出力・費用・残る差分を評価する。 | 移行完了条件を満たした範囲を特定し、残す旧ケース・別解析を決めた。 |
+| M0: Save the baseline | Fix the old environment's mandatory cases, configurations, inputs, expected results, goals, and defect reproductions.  | Saved not only full pass results, but also counts of accepted and compared items, unmet conditions, and detection of intended violations.  |
+| M1: Connect observations | Use the old driver, and start the UVM side with passive observation.  | The old and new monitors observe the same pre- and post-acceptance, response, and update states. The UVM side does not drive inputs.  |
+| M2: Run judgments in parallel | Pass the same observations to the new scoreboard, and keep the old checker.  | Results and comparison targets correspond per case and operation ID, and do not treat zero comparisons or missing observations as passes.  |
+| M3: Replace stimulus | Switch to a sequence and driver that replays the old stimulus.  | Consolidate drivers into one, reproducing concurrency, ordering, waiting, and reset.  |
+| M4: Extend functionality | Add RAL, native covergroups, and random sequences as needed.  | Original error inputs, boundaries, and cross-coverage were not lost; new expectations and targets were reviewed separately.  |
+| M5: Regression and transition | Execute mandatory coverage in the new environment, evaluating detection capability, cost, and remaining differences.  | Identified the scope that satisfies the migration completion criteria and decided which legacy cases and alternative analyses to retain.  |
 
 ```mermaid
 flowchart TD
-  accTitle: 旧刺激を保持して観測・判定を併走させる構成案
-  accDescr: M1からM2では旧刺激がDUTを駆動する。旧観測とUVMのpassive monitorが動作を読み、旧新の判定を同じ受理と時点へ対応付ける。
-  S["旧刺激<br/>クロック・リセット"] --> D["同じDUT"]
-  D --> L["旧モニター・チェッカー"]
-  D --> M["UVM monitor<br/>passiveな観測"]
+  accTitle: Proposed configuration to retain legacy stimuli and run observations and judgments in parallel.
+  accDescr: From M1 to M2, the legacy stimuli drive the DUT. The legacy observer and passive UVM monitor both observe the DUT. Match the old and new verdicts to the same accepted transfer at the same observation time.
+  S["Legacy stimuli<br/>clock, reset"] --> D["Same DUT"]
+  D --> L["Legacy monitor, checker"]
+  D --> M["UVM monitor<br/>passive observation"]
   M --> N["UVM scoreboard"]
-  L --> C["受理・時点・操作IDを<br/>そろえて結果を照合"]
+  L --> C["Match acceptance, timing, and operation IDs<br/>then compare results"]
   N --> C
 ```
 
-図は同一シミュレーションでM1〜M2を併走させる構成案です。UVM側からの駆動へ切り替える前に、観測と判定を確認します。[追加したpassive移行例](../../examples/local-uvm-migration/README.md)では、旧環境とUVM環境を別々のシミュレーションで動かし、同じ保存入力に対する観測と判定を照合します。同一シミュレーション内での旧新チェッカーの併走とは区別します。
+The figure shows a configuration proposal for running M1 and M2 concurrently in the same simulation. Before switching to driving from the UVM side, verify observations and judgments. In [Added passive migration example](../../examples/local-uvm-migration/README.md), run the legacy environment and the UVM environment in separate simulations, and cross-check observations and judgments for the same saved inputs. Distinguish this from concurrent execution of legacy and new checkers within the same simulation.
 
-### M1：passive設定と駆動停止を確認する
+### M1: Verify passive settings and drive stop
 
-passive agentでは観測を行い、driver・sequencerによる駆動を行わない構成にします。派生agent側で、active／passiveに応じた部品の生成と接続を実装する必要があります。`UVM_PASSIVE`を設定するだけで、独自に作ったdriverや旧タスクが自動停止するとは限りません。[Accelleraのagent参照実装](https://github.com/accellera-official/uvm-core/blob/main/src/comps/uvm_agent.svh)
+Configure the passive agent to perform observations only, without driving via the driver or sequencer. The derived agent must implement the generation and connection of components according to active or passive mode. Setting `UVM_PASSIVE` does not necessarily cause custom drivers or legacy tasks to stop automatically. [Accellera agent reference implementation](https://github.com/accellera-official/uvm-core/blob/main/src/comps/uvm_agent.svh)
 
-バス入力、クロック、リセット、外部イベント、受信側readyなどについて、各段階の駆動担当を記録します。旧タスクとUVM driverの二重駆動、リセットだけ旧タスクが駆動し続ける状態、開始順による競合を確認します。
+Record the driving responsibility for each stage regarding bus inputs, clocks, resets, external events, receiver ready signals, etc. Verify double driving by legacy tasks and UVM drivers, states where only legacy tasks continue driving during reset, and race conditions caused by start order.
 
-### M2：受理と状態更新の時点をそろえる
+### M2: Align the timing of acceptance and state updates.
 
-完了したトランザクションだけをUVM monitorへ送ると、旧環境が検査していたSETUP・待ち中の状態変化を見落とすことがあります。転送の観測に加え、必要なサイクル単位の観測やSVAを保持します。
+Sending only completed transactions to the UVM monitor may cause missed observations of SETUP and waiting state changes that the legacy environment was checking. In addition to transfer observations, retain cycle-level observations and SVA as needed.
 
-入力と受理条件は更新前に、更新結果は仕様に合った時点に観測します。APBで読出し値と更新後のレジスタを同じ時点の値として扱わないようにします。clocking blockやスケジューリングを決め、特定の`#delay`を全環境へ機械的に移しません。
+Observe inputs and acceptance conditions before the update. Observe the resulting state at the point specified for it. Do not treat read values and post-update register values as the same value at the same time in APB. Define clocking blocks and scheduling, and do not mechanically migrate specific `#delay` to all environments.
 
-monitorが公開したオブジェクトを後から書き換えると、subscriberが保持した履歴まで変わる場合があります。観測ごとに独立したスナップショットを渡すか、保存側で複製し、ハンドルの再利用も点検します。
+If objects published by the monitor are rewritten later, the history held by subscribers may also change. Provide an independent snapshot for each observation, or duplicate on the storage side, and also check handle reuse.
 
-### M3：刺激の置換とランダム化を分ける
+### M3: Separate stimulus replacement and randomization.
 
-最初は保存した入力列・操作列を再生し、driverの変換と判定の差分を確認します。その後にUVMのランダム化へ広げます。同じseedでも、乱数生成器、制約、呼出し順が違えば同じ入力にはなりません。seedだけでなく、実際の入力・操作列と観測を保存します。
+First, replay the saved input sequence and operation sequence, and check the differences in driver conversion and judgment. Then, expand to UVM randomization. Even with the same seed, if the random number generator, constraints, and call order differ, the inputs will not be the same. Save not only the seed but also the actual input/operation sequences and observations.
 
-リセットで要求が中断されたときは、仕様に基づく取消、再送、参照モデルの初期化、照合キューの処理をそろえます。単にキューを消して残件0にすると、取消対象でない要求の消失を隠すため、操作IDごとの扱いを記録します。
+When a request is interrupted by reset, align the cancellation, retransmission, reference model initialization, and matching queue processing based on the specification. Simply clearing the queue and setting the remaining count to 0 hides the loss of requests that are not subject to cancellation; therefore, record handling per operation ID.
 
-### M4：RALとカバレッジを追加しても元の検査を保持する
+### M4: Keep the original test even after adding RAL and coverage.
 
-RALでは、DUTのリセット駆動とモデルの`reset()`、ミラーの予測と実データの比較を分けます。auto predictionとmonitor経由のpredictionを設計し、同じアクセスの二重更新を避けます。W1Cとハードウェアイベントの競合、volatileな値、エラー応答は、独立した期待値でも判定します。詳細は[RALの扱い](uvm-verification.md#4-レジスタモデルralの扱い)を参照してください。
+Distinguish driving reset on the DUT from `reset()` on the RAL model, and mirror prediction from comparison with actual data. Design auto prediction and monitor-based prediction to avoid double updates for the same access. W1C and hardware event conflicts, volatile values, and error responses are also evaluated with independent expected values. See the [Handling of RAL](uvm-verification.md#4-handling-of-the-register-model-ral) for details.
 
-RAL経由の正規アクセスへ置き換えた結果、未割当・非整列・禁止書込みや、処理途中のリセットを試せなくなる場合があります。必要なraw sequenceや別のドライバー操作を残します。
+Replacing with standard access via RAL may make it impossible to attempt unassigned, unaligned, prohibited writes, or resets during processing. Retain necessary raw sequences or other driver operations.
 
-カバレッジは旧目標から新bin・crossへ、成立条件・観測時点・必要ヒット数を対応付けます。同じ名前や同じ100%でも、対象集合が異なれば移行の確認にはなりません。旧環境にあった時間関係や高次クロスを、単純な値のcrossだけへ縮めないようにします。
+Map coverage from old targets to new bins and crosses, associating conditions, observation points, and required hit counts. Even with the same name or 100%, if the target set differs, it does not confirm migration. Do not reduce time relationships or higher-order crosses present in the old environment to simple value crosses only.
 
-## 4. 移行前後をどの粒度で比較するか
+## 4. At what granularity to compare before and after migration
 
-### 4.1 比較契約を先に決める
+### 4.1 Decide the comparison contract first
 
-| 比較の粒度 | そろえるもの | 比較するもの |
+| Granularity of comparison | Items to align | Items to compare |
 | --- | --- | --- |
-| 信号・サイクル単位 | クロック、リセット、各入力の駆動エッジ、外部応答、同時イベント | 同じエッジの受理・応答、更新前後の状態、チェッカー結果。競合・待ち・中断の移行に使う。 |
-| トランザクション単位 | 操作ID、要求と応答、仕様が定める順序・許容遅延、構成 | 受理した操作と結果。アイドル長など許容する差を明示し、時間依存の要求は別に検査する。 |
-| 要求・シナリオ単位 | 要求ID、事前状態、必須境界・クロス、期待値、完了条件 | 必要な条件への到達と有効な判定。入力が異なるランダム実行の評価にも使う。 |
+| Signal/cycle level | Clock, reset, driving edges of each input, external responses, simultaneous events | Acceptance/response on the same edge, state before and after update, checker results. Used for transitions involving contention, waiting, and interruption.  |
+| Transaction level | Operation ID, request and response, order and allowed delay specified by the standard, configuration | Accepted operations and results. Explicitly state allowable differences such as idle length, and check time-dependent requirements separately.  |
+| Per requirement and scenario | Requirement ID, initial state, mandatory boundaries and coverage crosses, expected values, and completion criteria | Reachability to required conditions and valid judgments. Also used to evaluate random executions with different inputs.  |
 
-同じドライバー出力ファイルでも、時刻やリセットの起点が変われば同時イベントを再現できない場合があります。厳密な再生には、バス操作の値に加えて、イベント・応答・リセットの時間関係も保存します。
+Even with the same driver output file, if the time or reset origin differs, simultaneous events may not be reproducible. Strict replay also preserves the timing relationships of events, responses, and resets in addition to bus operation values.
 
-構成・clock domain・リセット区間・ケース・操作IDなどで記録を対応付けます。複数クロックでは各ドメインの時点と因果関係を定義し、単一のサイクル番号だけで並べ替えません。並べ替えやマスクで差を消す前に、仕様上許される差かを確認します。
+Correlate records by configuration, clock domain, reset intervals, cases, and operation IDs. For multi-clock designs, define timestamps and causal relationships for each domain; do not sort solely by a single cycle number. Before eliminating differences via sorting or masking, verify whether the differences are permitted by the specification.
 
-### 4.2 差分を見るための記録例
+### 4.2 Example records for viewing differences
 
-APBのW1Cを受理したエッジの例です。PENDINGは更新前3、書込み値3、イベント1なので、イベント優先の仕様では更新後1が期待値になります。次は移行計画で使える**提案形式**で、既存ランナーの入出力形式ではありません。
+Example of an edge that accepted APB W1C. With PENDING=3 before the update, a write value of 3, and event value 1, the event-priority specification gives an expected post-update value of 1. Next is **Proposed format**, which can be used in the migration plan but is not the input/output format of existing runners.
 
 ```json
 {
@@ -120,46 +122,46 @@ APBのW1Cを受理したエッジの例です。PENDINGは更新前3、書込み
 }
 ```
 
-旧・新環境の実観測をこのような共通形式へ変換し、観測の欠落・重複・順序・値を比較します。4値を扱う場合はX/Zを保存できる値表現も定義します。期待値1は別途仕様から計算して判定します。二つの環境の出力が一致するだけでは、両方が同じ誤りを持つ場合を識別できません。
+Convert the actual observations of the old and new environments into this common format, and compare the observations for missing entries, duplicates, order, and values. When handling 4-value logic, also define a value representation that can preserve X/Z. Expected value 1 is calculated separately from the specification for judgment. Matching outputs cannot reveal an error shared by both environments.
 
-### 4.3 4値・終了・異常検出を引き継ぐ
+### 4.3 Inheriting 4-value, termination, and error detection
 
-X/Zの検査が必要なら、シミュレータだけでなく、transactionの型・変換・比較も4値を保存するか確認します。`logic`を`bit`へ代入して未知値を失うような変更は、旧環境の検査を減らす可能性があります。2値での合格と4値での確認範囲を分けて記録します。
+When checking X/Z, verify that the simulator, transaction types, conversions, and comparisons all preserve four-state values. Changes that assign `logic` to `bit`, thereby losing unknown values, may reduce the checking of the old environment. Record a passing two-state run separately from the scope checked in a four-state environment.
 
-sequenceの終了やobjectionの解放は、応答・比較・カバー後件の完了を自動で保証しません。受理済み操作IDの完了または仕様に基づく取消、未応答・未照合0、必要な比較件数と目標到達を確認して終了します。実時間の上限と仕様の応答期限も区別します。
+Ending the sequence or dropping an objection does not establish that all responses, comparisons, and cover consequents have completed. Confirm completion of accepted operation IDs or cancellation based on specification, zero unresponded and unmatched items, required comparison count, and target reach, then exit. Distinguish between real-time limits and specification response deadlines.
 
-既知のRTL変異、誤った期待値、観測の欠落、チェッカーの無効化などで、予定した検査が失敗することを確認します。失敗ラベルは旧・新で異なっても、同じ故障・要求を検出したかを対応付けます。コンパイル失敗やタイムアウトを不具合検出成功にはしません。外側のランナーでは終了コードとUVM reportの両方を確認します。
+Confirm that planned checks fail due to known RTL mutations, incorrect expected values, missing observations, or checker invalidation. Map whether the same fault or requirement was detected, even if failure labels differ between old and new versions. Compilation failures or timeouts do not constitute successful bug detection. In the outer runner, verify both the exit code and the UVM report.
 
-## 5. APBの二つの環境から移行計画を作る
+## 5. Create a migration plan from the two APB environments
 
-[非UVMのAPB例](../../examples/local-apb/README.md)と[UVM・RAL例](../../examples/local-uvm/README.md)は、同じ[APB RTL](../../examples/local-apb/rtl/apb_regs.sv)を使います。ただし、現行の二つの環境は、ケース・待ち構成・カバー目標が一致していません。独立した正常実行の成功を、そのまま移行完了とは扱いません。
+[Non-UVM APB example](../../examples/local-apb/README.md) and [UVM RAL example](../../examples/local-uvm/README.md) use the same [APB RTL](../../examples/local-apb/rtl/apb_regs.sv). However, the current two environments do not match in cases, wait configurations, and coverage goals. Independent passing runs of the two environments do not by themselves establish that migration is complete.
 
-### 5.1 要求の対応と不足を確認する
+### 5.1 Verify requirement mapping and gaps
 
-| 旧環境の要求・目標 | 現行UVM例の対応候補 | 移行時に確認・追加すること |
+| Requirements and goals of the old environment | Current UVM example candidates | Items to verify and add during migration |
 | --- | --- | --- |
-| APB-ACCESS：5アドレス分類×読書きの10目標 | UVM-ACCESSのID・エラー・CONFIG書込み／読戻し4目標 | 未割当・非整列・ROなどの分類と操作ごとの到達・判定を対応付ける。合算した`access/error`だけで全分類を充足としない。 |
-| APB-DATA：0・全1・交互の3目標 | CONFIGの書込み・読戻し | 代表データごとの成立条件と観測を追加する。任意データの書込み成功だけでは3目標を確認済みにしない。 |
-| APB-W1C：ゼロ書込み・全クリア・イベント優先の3目標 | UVM-PENDINGのイベント・優先・クリア3目標 | 目標数が同じでも集合は異なる。ゼロ書込みや全クリアの事前状態・書込み値・結果を対応付ける。 |
-| APB-RESET：IDLE・SETUP・ACCESS中の3目標 | UVM-RALの`reset/mirror` | 現行のリセット後のmirror確認に加え、SETUP・ACCESS途中のリセットと復帰を移す。 |
-| APB-CONTINUOUS：PSEL保持の連続転送 | 通常のUVM driverは転送後PSELを下げる | PSELを保持し、SETUPを挟む専用刺激と観測を追加する。 |
-| APB-WAIT：待ち中の保持・副作用抑止 | UVM monitor・scoreboardの状態観測 | 所定の待ち数と要求保持の判定・目標を対応付ける。旧wait=1／3を新wait=2の結果で補完しない。 |
+| APB-ACCESS: 10 targets (5 address classifications × read/write) | UVM-ACCESS: 4 targets for ID, error, CONFIG write, and readback | Map unmapped, misaligned, and RO classifications to reachability and judgment per operation. Do not rely solely on the aggregated `access/error` to satisfy all classifications.  |
+| APB-DATA: 3 targets (0, all 1s, alternating) | CONFIG write and readback | Add pass conditions and observations for each representative data. A successful write with arbitrary data does not, by itself, exercise the three coverage goals.  |
+| APB-W1C: three targets for zero write, all-clear, and event priority | UVM-PENDING: three targets for event, priority, and clear | Even if the number of targets is the same, the sets differ. Map the preconditions, write values, and results for zero writes and all-clears.  |
+| APB-RESET: three targets for IDLE, SETUP, and ACCESS | UVM-RAL's `reset/mirror` | Alongside the existing post-reset mirror check, migrate the cases for reset during SETUP and ACCESS and the subsequent recovery.  |
+| APB-CONTINUOUS: Continuous transfer with PSEL held | The normal UVM driver lowers PSEL after transfer | Add dedicated stimulus and observation that holds PSEL and inserts SETUP.  |
+| APB-WAIT: Hold during wait and suppress side effects | State observation of the UVM monitor and scoreboard | Map the determination and target of a specified number of waits and request holds. Keep the old wait=1 and wait=3 results separate. A run with the new wait=2 configuration cannot supply either result.  |
 
-旧環境はwait=0で20目標、wait=1／3で21目標です。現行UVM例はwait=0／2で各9目標を要求します。共通するwait=0から比較を始められますが、旧環境の必須構成と目標は別に残します。これらの数値は、旧・新の[要求カタログ](../../examples/local-apb/requirements.json)と[UVMカタログ](../../examples/local-uvm/requirements.json)の内容です。
+The legacy environment requires 20 targets at wait=0 and 21 at wait=1/3. The current UVM examples require 9 targets each for wait=0/2. Comparison can begin from the common wait=0, but the legacy environment's mandatory configuration and targets remain separate. The figures come from the original [Requirements catalog](../../examples/local-apb/requirements.json) and the new [UVM catalog](../../examples/local-uvm/requirements.json).
 
-### 5.2 部品と実装上の制約を確認する
+### 5.2 Verify components and implementation constraints
 
-旧側の[入力生成・ランナー](../../examples/local-apb/run.py)と[テストベンチ](../../examples/local-apb/tb/apb_tb.sv)に対し、新側の[UVMパッケージ](../../examples/local-uvm/tb/uvm_apb_pkg.sv)では`apb_driver`・`apb_monitor`・`apb_scoreboard`・`apb_block`・`apb_test`を使います。
+For the old [Input generation/runner](../../examples/local-apb/run.py) and [Testbench](../../examples/local-apb/tb/apb_tb.sv), the new [UVM package](../../examples/local-uvm/tb/uvm_apb_pkg.sv) uses `apb_driver`, `apb_monitor`, `apb_scoreboard`, `apb_block`, and `apb_test`.
 
-UVM monitorは、立上りで完了・読出し値・イベントを保存し、後で更新後CONFIG・PENDINGを観測します。scoreboardは、読出しの期待値を更新前状態から求め、正常書込みとイベントを反映してから更新後状態を比較します。移植時にもこの順序をそろえます。
+The UVM monitor saves completion, read values, and events on the rising edge, and later observes CONFIG and PENDING after updates. The scoreboard calculates expected read values from the pre-update state, reflects normal writes and events, and then compares the post-update state. Maintain this order also during migration.
 
-基本UVM例の`apb_agent`はdriver・sequencerを常に生成するactive専用の最小例です。単独でM1へ使うには生成・接続・起動の切替えが必要です。[移行実行例](../../examples/local-uvm-migration/README.md)は、設定オブジェクトと別のagentを実装し、既存scoreboardを再利用して、旧保存入力の再生・14項目のトレース比較・20／21目標の照合を行います。`--mode active`はUVM sequence・driverへ置き換えるM3と、再生後のRAL frontdoor検査も実装しています。RALで全旧要求を置換した移行完了とは区別します。
+The basic UVM example `apb_agent` is a minimal active-only example that always generates the driver and sequencer. To use it alone for M1, switching of generation, connection, and startup is required. [Migration execution example](../../examples/local-uvm-migration/README.md) implements a configuration object and a separate agent, reuses the existing scoreboard, and performs playback of old saved inputs, trace comparison of 14 items, and cross-checking of the 20/21 targets. `--mode active` replaces M3 with UVM sequences and drivers, and also implements RAL frontdoor checks after replay. This leaves full migration of every legacy requirement to RAL as a separate question.
 
-現行UVM例はVerilatorでの2値確認です。9目標は`COVER`ログから収集し、ネイティブcovergroupを使う[UVMランダム例](../../examples/local-uvm-random/README.md)の24 binとは別です。4値の確認が必要な範囲は、対応する環境で別に維持します。異なる目標集合を自動で引き継ぐものでもありません。
+Current UVM examples perform two-value verification with Verilator. The 9 targets are collected from `COVER` logs and are separate from the 24 bins of [UVM randomization example](../../examples/local-uvm-random/README.md) using native covergroups. Ranges requiring four-value verification are maintained separately in the corresponding environment. It does not automatically inherit different target sets.
 
-### 5.3 起点となる環境を実行する
+### 5.3 Run the starting environment
 
-旧側はPython 3.10以上とIcarus Verilog、新側は加えてVerilator 5.052、C++20対応のビルド環境、Accellera UVM 2020-3.2を用意します。リポジトリのルートから実行します。
+The legacy side requires Python 3.10 or later and Icarus Verilog; the new side additionally requires a build environment with Verilator 5.052, C++20 support, and Accellera UVM 2020-3.2. Run from the repository root.
 
 ```sh
 python3 examples/local-apb/run.py --wait 0 --seed 73
@@ -168,25 +170,25 @@ python3 examples/local-uvm/run.py \
   --uvm-home /tmp/lsi-uvm-migration-library/1800.2-2020.3.2 --seed 73
 ```
 
-セットアップ先は新しいディレクトリを指定します。すでに準備済みなら、そのライブラリを`--uvm-home`へ渡せます。配布物のハッシュとライセンスを含む準備手順は[UVM例のREADME](../../examples/local-uvm/README.md#ライブラリの準備)を参照してください。
+Specify a new directory as the setup destination. If already prepared, pass that library to `--uvm-home`. Refer to [UVM example README](../../examples/local-uvm/README.md#library-preparation) for the preparation procedure, including the distribution hash and license.
 
-この実行で確認するのは基本の二つの環境がそれぞれの予定ケース・判定・目標を満たすことです。同じ保存入力による比較は移行実行例のpassive・activeモードで行います。同一シミュレーション内での旧新チェッカーの併走は、別の構成として扱います。
+This execution confirms that the two basic environments meet their respective planned cases, judgments, and goals. Comparisons using the same saved inputs are performed in the passive and active modes of the migration execution example. Co-running the old and new checkers within the same simulation is treated as a separate configuration.
 
-共通の保存入力を使った比較へ進む場合は、[passive移行例の実行手順](../../examples/local-uvm-migration/README.md#5-実行)を使えます。上の基本例二つを実行しただけで、その差分検査まで行ったことにはなりません。
+If proceeding to comparison using common saved inputs, [Execution procedure for the passive migration example](../../examples/local-uvm-migration/README.md#5-run-the-example) can be used. Executing only the two basic examples above does not constitute having performed the difference check.
 
-次に[active移行と追加RAL検査](../../examples/local-uvm-migration/README.md#active-replay-and-ral)でM3以降へ進めます。複数インターフェースの協調は[APB設定・GAIN・readyの例](../../examples/local-uvm-coordination/README.md)へ分担します。
+Next, proceed to M3 and later using [Active migration and additional RAL checks](../../examples/local-uvm-migration/README.md#active-replay-and-ral). Coordination of multiple interfaces is delegated to [APB settings, GAIN, and ready example](../../examples/local-uvm-coordination/README.md).
 
-本書追加時のカタログ照合と各環境の実行結果は、[2026-10-31の確認記録](../../PROVENANCE.md#uvmへの段階的移行ガイド2026-10-31)にまとめています。
+Catalog matching and execution results for each environment at the time of this book's addition are summarized in [Verification record from 2026-10-31](../../PROVENANCE.md#step-by-step-migration-guide-to-uvm-2026-10-31).
 
-## 6. 旧環境を外す前の完了条件
+## 6. Closure criteria before retiring the legacy environment
 
-- 必須要求・構成・境界・異常・クロス・既知不具合に、移行後の刺激・観測・判定・到達目標・証跡が対応している。
-- 再生または比較契約に基づく旧新の差分に、未解決の観測漏れ・期待値差・許容外の順序差がない。
-- 必要な比較と応答が完了し、取消の根拠、未応答・未照合、リセット後の状態を確認している。
-- 旧環境が検出していた不具合を、新環境でも予定した検査で検出する。無効なチェッカーや0比較を合格にしない。
-- カバーの対象集合、構成・インスタンス、4値・時間関係などの確認範囲と、残す旧テスト・別解析を明示している。
-- 回帰の実行時間・ビルド・資源・解析の負担と、未実行・失敗・判定不能・例外を記録している。
+- For every required behavior, configuration, boundary, error case, coverage cross, and known bug, the migrated environment specifies stimulus, observations, checks, coverage goals, and evidence.
+- Differences between old and new environments based on replay or comparison contracts have no unresolved observation omissions, expected-value mismatches, or out-of-tolerance order differences.
+- Required comparisons and responses are completed, and the basis for cancellation, unresponded items, unmatched items, and post-reset states are confirmed.
+- The planned checks in the new environment must detect defects that the legacy environment used to catch. Invalid checkers or zero-comparisons are not passed.
+- The scope of coverage targets, configurations, instances, four-value and timing relationships, and other confirmation ranges are specified, along with retained old tests and separate analyses.
+- Regression execution time, build, resource, and analysis burdens are recorded, along with unexecuted items, failures, undeterminable judgments, and exceptions.
 
-切替え後も旧版と再現入力を保存し、仕様・構成・ツール・モニター・期待値の変更に対する再評価条件を決めます。記録は[移行計画](../templates/uvm-migration-plan.md)と[サインオフ記録](../templates/signoff-record.md)へ対応付けます。
+After switching, preserve the old version and reproduction inputs, and determine re-evaluation conditions for changes in specifications, configurations, tools, monitors, and expected values. Map the records to [Migration plan](../templates/uvm-migration-plan.md) and [Sign-off record](../templates/signoff-record.md).
 
-AIには資産の棚卸し、旧新の対応候補、未移植条件、差分原因の候補を整理させられます。旧環境の合格条件を勝手に弱めないこと、出典がない期待値やAPIを補わないことを指示し、担当者のレビューと実行証跡で確認します。
+Have the AI organize asset inventories, candidate mappings between old and new versions, unported conditions, and candidate causes for differences. Instruct not to arbitrarily weaken pass conditions of the old environment and not to supplement expected values or APIs without sources, and verify through responsible person reviews and execution evidence.

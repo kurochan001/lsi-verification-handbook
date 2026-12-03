@@ -1,172 +1,174 @@
-# ハードウェアとソフトウェアの結合の検証
+# Verifying hardware/software integration
 
-レジスタの仕様から、Cのヘッダー、UVMのレジスタモデル（RAL）、ドライバー、ROMから起動するSoCまでをつなぎ、ハードウェアとソフトウェアが同じ取り決めで動くことを確かめる手順を整理します。入口は[SystemRDLからの生成と照合](../../examples/local-register-spec/README.md)、[CドライバとDMAの結合](../../examples/local-c-driver/README.md)、[cocotbによるAPBの検証](../../examples/local-cocotb/README.md)です。
+[日本語](hw-sw-integration-verification.ja.md)
 
-ブロック単体の検証は、テストベンチが理想的な手順でレジスタを操作します。実際のソフトウェアは、仕様書を読んだ別の人が書き、別の順序で操作します。結合の検証は、その食い違いを早く見つけるためのものです。
+Organize the procedure to connect register specifications, C headers, the UVM register abstraction layer (RAL), drivers, and the SoC booted from ROM, to verify that hardware and software operate under the same agreement. The entry points are [Generation and cross-checking from SystemRDL](../../examples/local-register-spec/README.md), [Integration of C drivers and DMA](../../examples/local-c-driver/README.md), and [APB verification using cocotb](../../examples/local-cocotb/README.md).
 
-## 1. 食い違いが起きる場所
+Block-level verification involves the testbench operating registers in an ideal sequence. Actual software is written by a different person who read the specification and operates in a different sequence. Integration verification is intended to detect such discrepancies early.
 
-| 場所 | 食い違いの例 |
+## 1. Where discrepancies occur
+
+| Location | Examples of discrepancies |
 | --- | --- |
-| レジスタの番地とビット位置 | 仕様書・RTL・ヘッダーが別々に手で書かれ、1か所だけ古い |
-| フィールドの属性 | ソフトウェアはRWと思っているが、RTLは書込み1でクリア（W1C） |
-| 操作の順序 | 有効化の前に設定が必要、割り込みのクリアは要因の除去の後、など |
-| 時間 | ソフトウェアが待たない完了、ポーリングの間隔より短いパルス |
-| 割り込み | 許可・保留・クリアの順序、ハンドラーの実行中に来た次の要因 |
-| メモリの見え方 | DMAが書いた領域をキャッシュ越しに読む、エンディアン、整列 |
-| エラー | ハードウェアが返すエラーを、ソフトウェアが見ていない |
-| リセットと起動 | ソフトウェアが仮定する初期値と、実際のリセット値 |
+| Register addresses and bit positions | The specification, RTL, and header are written manually and separately, with only one location being outdated |
+| Field attributes | Software considers it RW, but the RTL is write-one-to-clear (W1C) |
+| Operation order | Configuration is required before enabling; interrupts are cleared after the cause is removed, etc. |
+| Time | Completion without software waiting; pulses shorter than the polling interval |
+| Interrupts | Order of interrupt enable, pending, and clear operations, and a new interrupt source arriving while the handler is running |
+| Memory visibility | Reading the area written by DMA through cache; endianness; alignment |
+| Error | Errors returned by hardware that software has not observed |
+| Reset and startup | Initial values assumed by software versus actual reset values |
 
-## 2. 対象境界を決める
+## 2. Define the verification boundary
 
-| 対象 | 主な確認事項 | このリポジトリの入口 |
+| Target | What to check | Where to start in this repository |
 | --- | --- | --- |
-| レジスタの仕様と生成物 | 1つの仕様からRTL・ヘッダー・RALを作り、互いに一致する | [SystemRDLからの生成](../../examples/local-register-spec/README.md) |
-| 生成したRALとRTL | フロントドアのアクセスで読み書きが一致する | [生成RALの接続](../../examples/local-generated-ral/README.md)、[UVMとRAL](../../examples/local-uvm/README.md) |
-| Cのドライバーとブロック | 実際のCのコードがRTLを操作し、処理が完了する | [CドライバとDMA](../../examples/local-c-driver/README.md) |
-| Pythonのテストベンチ | cocotbからバスを操作する | [cocotb](../../examples/local-cocotb/README.md) |
-| C++の参照モデル | 同じ入力でRTLとモデルを比べる | [C++参照モデルとFIR](../../examples/local-cpp-reference/README.md) |
-| ROMから起動するSoC | CPU・バス・周辺回路・割り込みハンドラー | [画像処理SoC](../../examples/local-image-soc/README.md)、[ネットワークSoC](../../examples/local-network-soc/README.md) |
-| アドレスマップと配線 | デコード、別名、未割当、割り込みの集約、接続 | [アドレスマップ](../../examples/local-address-map/README.md)、[接続性の証明](../../examples/local-connectivity/README.md) |
-| DMAとメモリの見え方 | 所有権、完了の返却、キャッシュとの関係 | [DMA所有権](../../examples/local-dma-ownership/README.md)、[キャッシュとDMA](../../examples/local-cache-dma/README.md) |
-| 幅のあるカウンターの読出し | 64ビットの値を32ビットのバスから一貫して読む | [64ビットカウンター](../../examples/local-counter-snapshot/README.md) |
+| Register specifications and artifacts | Generate RTL, header, and RAL from a single specification, ensuring mutual consistency | [Generation from SystemRDL](../../examples/local-register-spec/README.md) |
+| Generated RAL and RTL | Read/write consistency via front-door access | [Connection of the generated RAL](../../examples/local-generated-ral/README.md), [UVM and RAL](../../examples/local-uvm/README.md) |
+| C driver and block | Actual C code operates on the RTL, and processing completes | [C driver and DMA](../../examples/local-c-driver/README.md) |
+| Python testbench | Controlling the bus from cocotb | [cocotb](../../examples/local-cocotb/README.md) |
+| C++ reference model | Comparing RTL and the model with the same inputs | [C++ reference model and FIR](../../examples/local-cpp-reference/README.md) |
+| SoC booting from ROM | CPU, bus, peripheral circuits, and interrupt handlers | [Image-processing SoC](../../examples/local-image-soc/README.md), [Network SoC](../../examples/local-network-soc/README.md) |
+| Address map and wiring | Decoding, aliases, unmapped addresses, interrupt aggregation, and connections | [Address map](../../examples/local-address-map/README.md), [Proof of connectivity](../../examples/local-connectivity/README.md) |
+| DMA and memory visibility | Ownership, completion return, and relationship with cache | [DMA ownership](../../examples/local-dma-ownership/README.md), [Cache and DMA](../../examples/local-cache-dma/README.md) |
+| Reading a wide counter | Consistently reading a 64-bit value from a 32-bit bus | [64-bit counter](../../examples/local-counter-snapshot/README.md) |
 
-## 3. レジスタの仕様を1つにする
+## 3. Use a single register specification
 
-レジスタの定義を1つの機械可読な仕様（SystemRDLなど）に置き、次のものを同じ仕様から生成します。
+Place the register definitions in a single machine-readable specification (such as SystemRDL), and generate the following from the same specification.
 
 ```mermaid
 flowchart LR
-  accTitle: レジスタの仕様から生成するものと照合
-  accDescr: 1つのレジスタ仕様から、RTLのレジスタブロック、Cのヘッダー、UVMのレジスタモデル、文書を生成する。生成器の誤りは、独立に書いた小さな期待表と、生成物どうしの照合で検出する。ドライバーはヘッダーを使い、テストベンチはレジスタモデルを使って、同じRTLを操作する。
-  S["レジスタの仕様<br/>番地・フィールド・属性・リセット値"] --> R["RTLのレジスタブロック"]
-  S --> H["Cのヘッダー"]
-  S --> M["レジスタモデル（RAL）"]
-  S --> D["文書"]
-  X["独立に書いた期待表"] --> K["生成物どうしの照合"]
+  accTitle: Cross-checking with what is generated from the register specification
+  accDescr: Generate the RTL register block, C header, UVM register model, and documentation from a single register specification. Detect generator errors by comparing the generated views with each other and checking them against a small, independently written table of expected values. The driver uses the header, and the testbench uses the register model to operate the same RTL.
+  S["Register specification <br/> address, fields, attributes, reset values"] --> R["RTL register block"]
+  S --> H["C header"]
+  S --> M["Register model (RAL)"]
+  S --> D["Documentation"]
+  X["Independently written expected results table"] --> K["Cross-checking between artifacts"]
   R --> K
   H --> K
   M --> K
-  H --> DR["Cのドライバー"]
-  DR --> SIM["RTLでの実行"]
-  M --> TB["テストベンチ"]
+  H --> DR["C driver"]
+  DR --> SIM["Execution in RTL"]
+  M --> TB["Testbench"]
   TB --> SIM
 ```
 
-生成を使っても、次は別に確かめます。
+Even when using generated content, we verify it separately next.
 
-- **生成器そのもの**：生成器が属性を読み違えると、すべての生成物が同じ向きに誤ります。生成物どうしを比べても見つかりません。仕様と別に手で書いた小さな期待表（番地、マスク、リセット値、属性ごとの読み書きの結果）と照合します。
-- **未対応の属性**：生成器が扱えない属性を黙って読み飛ばさず、エラーにします。
-- **ハードウェア側の接続**：レジスタブロックと本体の回路の間（ハードウェアからの書込み、割り込みの要因）は、仕様の外にあることが多く、別の試験が要ります。
+- **The generator itself**: If the generator misinterprets an attribute, every generated artifact will contain the same error. Comparing the generated artifacts with each other does not reveal these faults. Cross-check with a small manually written expected table (results of reads/writes by address, mask, reset value, and attribute).
+- **Unsupported attributes**: Have the generator report an error when it encounters an attribute it cannot handle.
+- **Hardware-side connections**: The interface between the register block and the rest of the circuit, including hardware writes and interrupt sources, often lies outside the register specification and needs separate tests.
 
-## 4. 要求へ分解する
+## 4. Break down the requirements
 
-| 要求の領域 | 要求の例 | 確認方法 |
+| Requirement area | Example requirement | How to verify |
 | --- | --- | --- |
-| レジスタの一致 | 番地・マスク・リセット値・属性が、仕様・RTL・ヘッダー・RALで同じ | 生成物の照合、リセット値の読出し、ビットごとの書込み |
-| 属性ごとの動作 | RO、RW、W1C、読出しでクリア、予約ビット | 属性ごとの読み書きの試験。副作用のあるものは個別に |
-| アドレスマップ | 各ブロックへ届く。未割当はエラー。別名がない | 全域の走査、接続性の証明 |
-| ドライバーの手順 | 初期化、開始、完了の待ち、エラーの処理 | 実際のCのコードをRTLに対して実行する |
-| 割り込み | 要因の発生からハンドラーの実行、クリア、再発生まで | ハンドラーの実行中に次の要因を入れる。取りこぼしと二重処理を数える |
-| DMA | バッファの所有権、完了の通知、長さとアドレスの境界 | メモリの最終状態の照合、所有権の違反の検出 |
-| 起動 | リセットからROMの実行、初期化、最初の処理まで | ROMのプログラムと退出の記録の照合 |
-| エラーの経路 | バスのエラー、タイムアウト、不正な設定 | ハードウェアが通知し、ソフトウェアが回復する |
-| 並行する操作 | メインの処理とハンドラーが同じレジスタを操作する | 読んで書く操作の間に割り込みを入れる |
+| Register match | Addresses, masks, reset values, and attributes are identical in the specification, RTL, header, and RAL. | Cross-checking of deliverables, reading reset values, and bit-by-bit writes. |
+| Behavior for each attribute. | RO, RW, W1C, clear-on-read, and reserved bits. | Read/write tests for each attribute. Those with side effects are handled individually. |
+| Address map | Reaches each block. Unassigned items are errors. No alias | Global scan, connectivity proof |
+| Driver procedure | Initialization, start, completion wait, error handling | Execute actual C code against RTL |
+| Interrupts | From an interrupt event through handler execution, clearing, and recurrence | Trigger the next interrupt source while the handler is running. Count misses and double processing |
+| DMA | Buffer ownership, completion notification, length, and address boundaries | Matching of the final memory state, detection of ownership violations |
+| Startup | From reset to ROM execution, initialization, and first processing | Compare the ROM program with the instruction retirement trace |
+| Error paths | Bus errors, timeouts, and invalid settings | Hardware notifies and software recovers |
+| Concurrent operations | Main processing and the handler operate on the same register | Insert an interrupt between read and write operations |
 
-## 5. 重点にするクロス
+## 5. Priority coverage crosses
 
-| クロス | 見つかる誤り |
+| Cross | Errors the test detects |
 | --- | --- |
-| ドライバーの各手順 × 割り込みの到着 | 設定の途中で来た割り込みの処理 |
-| 割り込みのクリア × 同時の新しい要因 | 要因の取りこぼし（W1Cとハードウェアのセットの競合） |
-| DMAの完了 × 次の開始 × 停止 | 古い完了の通知、再利用したバッファへの書込み |
-| バスの待ち × ドライバーのタイムアウト | 短すぎる待ち、無限の待ち |
-| リセット × 処理の途中 | ソフトウェアが知らない間のハードウェアの初期化 |
-| 読出しの幅 × カウンターの桁上げ | 上位と下位を別の時刻に読んだ値 |
-| エンディアン・整列 × バッファの境界 | バイトの並びの取り違え |
+| Each driver step × interrupt arrival | Handling an interrupt that arrives during configuration |
+| Clearing an interrupt × simultaneous new cause | Missing a cause (conflict between W1C and hardware set) |
+| DMA completion × next start × stop | Notification of old completion, writing to a reused buffer |
+| Bus wait × driver timeout | Wait too short, infinite wait |
+| Reset × mid-processing | Hardware initialization unknown to software |
+| Read width × counter carry | Values read from upper and lower parts at different times |
+| Endianness/alignment × buffer boundary | Byte order swap |
 
-## 6. 実行する環境の段階
+## 6. Execution environment stages
 
-同じソフトウェアを、速さと見え方の違う環境で順に動かします。
+Run the same software sequentially in environments with different speeds and visibility.
 
-| 環境 | 速さの目安 | 見えるもの | 向くこと | 向かないこと |
+| Environment | Speed reference | Visibility | Suitable for | Not suitable for |
 | --- | --- | --- | --- | --- |
-| ホスト上のCと、バスを操作する関数 | 速い | レジスタアクセスの列 | ドライバーの手順の早期の確認 | CPUの命令、割り込みの正確な時刻 |
-| RTLシミュレーション（CPUを含むSoC） | 遅い | すべての信号 | 起動、割り込み、バスの詳細、不具合の原因の調査 | 長いソフトウェア |
-| 仮想プラットフォーム（トランザクションレベルのモデル） | 速い | レジスタと機能 | ハードウェアより先にソフトウェアを書く | サイクル単位の競合、RTLの不具合 |
-| エミュレーション | 中 | 内部の信号（採取の設定による） | OSの起動、長い試験 | 準備とコンパイルの時間 |
-| FPGAの試作 | 実機に近い | 限られた観測点 | 実際の外部機器との接続、長時間の実行 | 内部の観測、ASIC固有の回路 |
-| シリコンの評価 | 実機 | 端子と、組み込んだ観測回路 | 実際の速度、電気的な特性 | 原因の調査 |
+| C on the host and functions that manipulate the bus | Fast | Register access sequence | Early verification of driver procedures | Accurate timing of CPU instructions and interrupts |
+| RTL simulation (SoC including CPU) | Slow | All signals | Startup, interrupts, bus details, and debugging | Long software |
+| Virtual platform (transaction-level model) | Fast | Registers and functionality | Write software before hardware | Cycle-level contention, RTL bugs |
+| Emulation | Middle | Internal signals (depending on sampling settings) | OS boot, long tests | Preparation and compilation time |
+| FPGA prototyping | Close to the actual hardware | Limited observation points | Connection to actual external devices, long-duration execution | Internal observation, ASIC-specific circuits |
+| Silicon evaluation | Actual hardware | Pins and embedded observation circuits | Actual speed and electrical characteristics | Cause investigation |
 
-段階を移るときは、次の2つを決めておきます。
+When moving to the next stage, decide the following two items.
 
-- **持ち回るもの**：同じドライバーのソース、同じ試験のシナリオ、同じ合否の判定。環境ごとに書き直すと、食い違いが環境の差なのか書き直しの差なのか分かりません。
-- **戻す手順**：速い環境で見つけた失敗を、見える環境で再現する方法。入力の記録（バスのアクセス列、割り込みの時刻、外部の入力）を採り、シミュレーションの固定の試験にします。
+- **Items to carry over**: Same driver source, same test scenario, same pass/fail criteria. Rewriting for each environment makes it unclear whether discrepancies are due to environmental differences or rewriting differences.
+- **Procedure for reverting**: Explain how to reproduce a failure from the fast environment in an environment with better visibility. Record inputs (bus access sequences, interrupt timings, external inputs) to create a fixed simulation test.
 
-このリポジトリが実行するのは、上の2段（ホスト上のCとRTLシミュレーション）です。SystemCのサイクル精度のモデルは[VCI・SoCLibの例](../../examples/local-vci-soclib/README.md)で扱います。トランザクションレベルの仮想プラットフォーム、エミュレーション、FPGA、シリコンは実行していません。
+This repository executes the top two stages (C on the host and RTL simulation). For a cycle-accurate SystemC model, see [VCI/SoCLib examples](../../examples/local-vci-soclib/README.md). The tests were not run on a transaction-level virtual platform, an emulator, a physical FPGA or silicon.
 
-## 7. 独立した期待値と検出力
+## 7. Independent expected values and detection results
 
-- ドライバーの試験の期待値は、ドライバーの戻り値ではなく、**ハードウェアの最終状態**（メモリの内容、出力、レジスタ）から独立に求めます。ドライバーが「成功」を返しても、メモリの内容が違えば不合格です。
-- レジスタアクセスの**列**も記録して照合します。結果が同じでも、禁止された順序で操作していれば不具合です。
-- 割り込みは、発生した要因の数と、ハンドラーが処理した数を別々に数えて照合します。
+- Driver tests derive expected values independently from **Final hardware state** (memory contents, outputs, and registers). The driver's own return value is not the reference. Even if the driver returns "success", it is a failure if the memory contents differ.
+- Record and cross-check the **Column** of register accesses. Even if the results are the same, performing operations in a prohibited order is a defect.
+- For interrupts, count the number of occurrences and the number processed by the handler separately and cross-check them.
 
-| 変異 | 検出する検査 |
+| Mutation | Check that detects the fault |
 | --- | --- |
-| ヘッダーの番地を1つずらす | ドライバーの実行結果、生成物の照合 |
-| W1Cを通常の書込みにする | 割り込みのクリアの試験 |
-| ドライバーが完了を待たない | メモリの最終状態、アクセスの列 |
-| ハンドラーがクリアを要因の除去の前に行う | 割り込みの件数の照合 |
-| RTLのリセット値を変える | リセット値の読出し、起動の試験 |
-| DMAが長さを1つ多く書く | バッファの外側の番人の値 |
+| Shift the header address by one | Cross-check driver execution results and generated artifacts |
+| Make W1C a normal write | Interrupt clear test |
+| The driver does not wait for completion | Final memory state, access sequence |
+| The handler performs the clear before removing the cause | Cross-checking of interrupt counts |
+| Change the RTL reset value | Readout of reset value, startup test |
+| DMA writes one extra length | Guard values outside the buffer |
 
-## 8. 既存の実行例との対応
+## 8. Related runnable examples
 
-| 項目 | 実行例 | 範囲 |
+| Item | Runnable example | Scope |
 | --- | --- | --- |
-| 仕様からの生成と照合 | [SystemRDLからの生成](../../examples/local-register-spec/README.md) | 3レジスタ、限定した属性。汎用の生成器ではない |
-| 生成RALとRTL | [生成RALの接続](../../examples/local-generated-ral/README.md) | フロントドアのアクセス |
-| RALによる検証 | [UVMとRAL](../../examples/local-uvm/README.md)、[階層RAL](../../examples/local-uvm-hierarchy/README.md) | 手で書いたRAL、上位での再利用 |
-| Cのドライバー | [CドライバとDMA](../../examples/local-c-driver/README.md) | ホスト上のCからRTLを操作 |
-| cocotb | [cocotb](../../examples/local-cocotb/README.md) | APBのレジスタ |
-| C++の参照モデル | [C++参照モデル](../../examples/local-cpp-reference/README.md) | ストリーミングFIR |
-| シミュレーターの差 | [IcarusとVerilatorの比較](../../examples/local-differential/README.md) | 同じ入力の2つの実行 |
-| ROMから起動するSoC | [画像処理SoC](../../examples/local-image-soc/README.md)、[ネットワークSoC](../../examples/local-network-soc/README.md) | CPU・3種類のバス・DMA・割り込みハンドラー |
-| 割り込みの結合 | [APBと割り込み](../../examples/local-apb-irq/README.md)、[優先度付き割り込み](../../examples/local-priority-irq/README.md)、[PLIC風](../../examples/local-plic/README.md)、[mtime・mtimecmp](../../examples/local-clint/README.md) | 要因・許可・クリア、claimとcomplete。32ビットのドライバーの更新手順で不要な割り込みが立つか。観点は[割り込みの検証手順](interrupt-verification.md) |
-| 共有資源の排他 | [ハードウェアセマフォ](../../examples/local-hw-semaphore/README.md) | 獲得と解放の競合、カウントフェンス、割り込みの受付窓 |
-| デバッグポートからのバス操作 | [JTAG→APB](../../examples/local-jtag-apb/README.md) | スキャンで設定した転送と、次のスキャンでの応答・誤りの読戻し |
-| DMA | [DMA](../../examples/local-dma/README.md)、[リング式DMA](../../examples/local-descriptor-dma/README.md)、[DMA所有権](../../examples/local-dma-ownership/README.md)、[Stream DMA](../../examples/local-stream-dma/README.md) | 単体の結合から所有権まで |
-| SystemCのモデル | [VCI・SoCLib](../../examples/local-vci-soclib/README.md) | サイクル精度のモデル |
+| Generation and cross-checking from the specification | [Generation from SystemRDL](../../examples/local-register-spec/README.md) | 3 registers, limited attributes. Not a general-purpose generator |
+| Generated RAL and RTL | [Connection of the generated RAL](../../examples/local-generated-ral/README.md) | Front-door access |
+| Verification using RAL | [UVM and RAL](../../examples/local-uvm/README.md), [Hierarchical RAL](../../examples/local-uvm-hierarchy/README.md) | Hand-written RAL, reusable at higher levels |
+| C driver | [C driver and DMA](../../examples/local-c-driver/README.md) | Operating RTL from C on the host |
+| cocotb | [cocotb](../../examples/local-cocotb/README.md) | APB registers |
+| C++ reference model | [C++ reference model](../../examples/local-cpp-reference/README.md) | Streaming FIR filter |
+| Simulator differences | [Comparison between Icarus and Verilator](../../examples/local-differential/README.md) | Two executions with the same input |
+| SoC booting from ROM | [Image-processing SoC](../../examples/local-image-soc/README.md), [Network SoC](../../examples/local-network-soc/README.md) | CPU, three types of buses, DMA, and interrupt handler |
+| Interrupt binding | [APB and interrupts](../../examples/local-apb-irq/README.md), [Interrupt priorities](../../examples/local-priority-irq/README.md), [PLIC-style controller](../../examples/local-plic/README.md), [mtime and mtimecmp](../../examples/local-clint/README.md) | Cause, enable, clear, claim, and complete. Do unnecessary interrupts assert during the 32-bit driver update procedure? For what to check, see [Interrupt verification workflow](interrupt-verification.md). |
+| Exclusive access to shared resources | [Hardware semaphore](../../examples/local-hw-semaphore/README.md) | Acquisition and release contention, count fence, interrupt reception window |
+| Bus operations from the debug port | [JTAG → APB](../../examples/local-jtag-apb/README.md) | Set up the transfer in one scan, then read the response and error status in the next. |
+| DMA | [DMA](../../examples/local-dma/README.md), [Ring DMA](../../examples/local-descriptor-dma/README.md), [DMA ownership](../../examples/local-dma-ownership/README.md), [Stream DMA](../../examples/local-stream-dma/README.md) | From individual binding to ownership |
+| SystemC model | [VCI and SoCLib](../../examples/local-vci-soclib/README.md) | Cycle-accurate model |
 
-### まだ例がない項目
+### Items without examples
 
-| 項目 | 内容 | 状態 |
+| Item | Description | State |
 | --- | --- | --- |
-| DPI-Cによる参照モデルの接続 | Cのモデルを SystemVerilogのテストベンチへ直接つなぐ | [実行例あり](../../examples/local-dpi-model/README.md)。4値のシミュレーターでのXの受渡しは未実行 |
-| レジスタのフォーマル検査 | 仕様からフィールド属性ごとの性質を生成して証明 | 未着手 |
-| RALの組込みシーケンス | リセット値、ビットごとの書込み、アクセスの試験と、その除外 | 未着手 |
-| トランザクションレベルの仮想プラットフォーム | 同じドライバーをTLMのモデルとRTLで実行して比べる | [実行例あり](../../examples/local-tlm-platform/README.md)。TLMの時間は意図して粗い |
-| シナリオの再利用 | 1つのシナリオのモデルから、ブロック単体の刺激とSoC上のCの試験を生成 | [実行例あり](../../examples/local-portable-scenario/README.md)。SoC側はCではなく命令列。PSSの言語は実行しない |
-| セキュアブート | ROMによるイメージの検証 | [実行例あり](../../examples/local-secure-boot/README.md)。誤ったROMでもハードウェアの門が止めることを確かめる |
-| 試作・シリコンからの持ち帰り | オンチップのトレースと、入力を固定の試験にする流れ | [実行例あり](../../examples/local-trace-buffer/README.md)。手順は[試作と実機での評価](prototyping-and-post-silicon.md)。実機では実行していない |
+| Connecting the reference model via DPI-C | Connecting the C model directly to the SystemVerilog testbench | [Runnable example available](../../examples/local-dpi-model/README.md). Passing X through a four-state simulator has not been exercised. |
+| Formal verification of registers | Generate properties per field attribute from the specification and prove them | Not started |
+| Embedded RAL sequences | Tests for reset values, bit-level writes, and accesses, and their exclusions | Not started |
+| Transaction-level virtual platform | Run the same driver on the TLM model and RTL and compare | [Runnable example available](../../examples/local-tlm-platform/README.md). TLM time is intentionally coarse |
+| Scenario reuse | Generate block-level stimuli and SoC-level C tests from a single scenario model | [Runnable example available](../../examples/local-portable-scenario/README.md). The SoC side is an instruction stream, not C. Does not execute the PSS language |
+| Secure boot | Verify the image via ROM. | [Runnable example available](../../examples/local-secure-boot/README.md). Confirm that hardware gates stop even an incorrect ROM. |
+| Bring-back from prototype and silicon. | Flow to on-chip trace and fixed-input testing. | [Runnable example available](../../examples/local-trace-buffer/README.md). Procedure is [Prototyping and post-silicon validation](prototyping-and-post-silicon.md). Not executed on the actual hardware. |
 
-## 9. 製品で追加する確認
+## 9. Additional checks for a production implementation
 
-| 追加する確認 | 内容 |
+| Additional checks | Description |
 | --- | --- |
-| 実際のソフトウェア | 製品のドライバー、ブートローダー、OS。試験用のコードとは別に実行する |
-| 長時間の実行 | エミュレーションやFPGAでの起動、負荷、連続運転 |
-| 割り込みと時間 | 最悪の応答時間、入れ子、負荷が高いときの取りこぼし |
-| 電源の管理 | ソフトウェアによる保存・復元と、低電力への出入り（[低電力の検証](low-power-verification.md)） |
-| エラーからの回復 | ハードウェアのエラーを注入し、ソフトウェアが回復することを確かめる |
-| 版の整合 | ハードウェアの版、レジスタの仕様の版、ソフトウェアの版の対応表 |
-| デバッグの手段 | トレース、デバッガーの接続、失敗したときに採れる情報 |
+| Actual software | Product drivers, bootloaders, and OS. Execute separately from test code |
+| Long-duration execution | Startup, load, and continuous operation on emulation and FPGA |
+| Interrupts and timing | Worst-case response time, nesting, and misses under high load |
+| Power management | Software save/restore and entry/exit from low power ([Low-power verification](low-power-verification.md)) |
+| Recovery from errors | Inject hardware errors and verify that software recovers |
+| Version alignment | Mapping table of hardware version, register specification version, and software version |
+| Debugging means | Tracing, debugger connection, and information available upon failure |
 
-## 10. 参考にした一次資料
+## 10. Primary sources
 
-- [SystemRDL 2.0](https://www.accellera.org/downloads/standards/systemrdl)：レジスタの記述言語。[PeakRDL-regblock](https://peakrdl-regblock.readthedocs.io/)：SystemRDLからRTLを作る公開の生成器。
-- [cocotbの文書](https://docs.cocotb.org/)：Pythonによるテストベンチ。
-- IEEE Std 1800.2（UVM）：レジスタ層の定義。本文は引用していません。
-- IEEE Std 1666（SystemC）：TLM-2.0を含むSystemCの定義。本文は引用していません。
-- [OpenTitanのレジスタ生成ツール](https://opentitan.org/book/util/reggen/)：1つの記述からRTL・ヘッダー・文書・RALを作る公開の実例。
-- [検証計画の抜けの点検](verification-gap-review.md)：システム・ソフトウェア統合（SCOPE-SYSTEM-SW）の位置付け。
+- [SystemRDL 2.0](https://www.accellera.org/downloads/standards/systemrdl): Register description language. [PeakRDL-regblock](https://peakrdl-regblock.readthedocs.io/): Public generator that creates RTL from SystemRDL.
+- [cocotb documentation](https://docs.cocotb.org/): Python-based testbench.
+- IEEE Std 1800.2 (UVM): Register abstraction layer definition. The text of the standard is not reproduced here.
+- IEEE Std 1666 (SystemC): SystemC definition including TLM-2.0. The text of the standard is not reproduced here.
+- [OpenTitan register generation tool](https://opentitan.org/book/util/reggen/): Public example that creates RTL, headers, documentation, and RAL from a single description.
+- [Checking for gaps in the verification plan](verification-gap-review.md): Positioning of system-software integration (SCOPE-SYSTEM-SW).

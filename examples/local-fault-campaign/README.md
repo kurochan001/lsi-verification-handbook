@@ -1,181 +1,183 @@
-# 故障注入キャンペーンで、分母を明示した検出率を求める
+# Measuring fault injection detection rates with an explicit denominator
 
-[ロックステップ監視](../local-lockstep-monitor/README.md)のRTLを題材に、故障注入のキャンペーンを最初から最後まで行う教材です。故障リストの生成、注入、結果の4分類、検出率と区間、根拠つきの事前除外を、それぞれ確かめられる形で実行します。
+[日本語](README.ja.md)
 
-**これは教材のキャンペーンです。ISO 26262の診断網羅率（DC）やASILの主張ではありません。** 分類の名前・分母・除外の考え方はこの教材で決めたもので、ISO 26262-5（2018年版）の該当の節とは照合していません（未照合）。
+This is a training material that conducts a fault injection campaign from start to finish using the RTL of [Lockstep monitoring](../local-lockstep-monitor/README.md). The exercise separately checks fault-list generation, injection, classification of results into four categories, detection rate and its interval, and the justification for exclusions made before injection.
 
-題材のRTL（`examples/local-lockstep-monitor/rtl/lockstep_monitor.sv`）は編集せず、そのまま参照します。この例のファイルは、ランナー・モデル・テストベンチ・除外の台帳だけです。
+**This is a campaign for training material. It is not a claim of diagnostic coverage (DC) or ASIL under ISO 26262.** The exercise defines its own classification labels, denominators, and exclusion rules. They have not been checked against the applicable clauses of ISO 26262-5 (2018).
 
-## 流れ
+The subject RTL (`examples/local-lockstep-monitor/rtl/lockstep_monitor.sv`) is not edited and is referenced as is. The files in this example are only the runner, model, testbench, and exclusion ledger.
+
+## Flow
 
 ```mermaid
 flowchart LR
-  accTitle: 故障注入キャンペーンの流れ
-  accDescr: 回路からフリップフロップを抽出して故障リストを作り、構造的に届かない故障を台帳で除外し、RTLとモデルの両方で注入して分類し、分母を明示した率と区間を求める。
-  Y["Yosysでフリップフロップを抽出"] --> L["故障リスト：全ビット×3種類×全サイクル"]
-  Y --> K["接続解析：観測する出力へ届くか"]
-  K --> X["除外の台帳（理由・ハッシュつき）"]
-  L --> S["抽出（smoke）／全数（nightly）"]
+  accTitle: Flow of the fault injection campaign
+  accDescr: Extract flip-flops from the circuit to build the fault list. Record structural exclusions, inject and classify faults in both RTL and model, and report the resulting rates and intervals with their denominators.
+  Y["Extract flip-flops using Yosys"] --> L["Fault list: all bits × 3 types × all cycles"]
+  Y --> K["Connectivity analysis: whether faults reach the observed outputs"]
+  K --> X["Exclusion ledger (with reasons and hashes)"]
+  L --> S["Extraction (smoke) / Full coverage (nightly)"]
   X --> S
-  S --> R["RTL：force・書換えで注入"]
-  S --> M["独立したモデルで同じ故障"]
-  R --> C{"毎サイクルの列が一致"}
+  S --> R["RTL: injection via force and rewriting"]
+  S --> M["Same fault in independent models"]
+  R --> C{"Column matches every cycle"}
   M --> C
-  C --> Q["4分類"] --> T["分母を明示した率と厳密な区間"]
+  C --> Q["Four categories"] --> T["Rate with a stated denominator and an exact confidence interval"]
 ```
 
-## 題材と観測する出力
+## Subject and observed output
 
-ロックステップ監視は、同じ演算を2つのコア（`acc0`、`acc1`）で行い、次の値を比べて、食い違えば警報（`error`）を上げて安全状態へ入ります。比べるのはコアの次の値だけで、出力のレジスタ（`result`、`done`）は比べません。
+Both cores (`acc0` and `acc1`) perform the same operations. The lockstep monitor compares the values listed below and asserts `error` and enters the safe state on a mismatch. Only the cores' next values are compared; the output registers (`result`, `done`) are not compared.
 
-| 区分 | 信号 | 分類での扱い |
+| Category | Signal | Handling in classification |
 | --- | --- | --- |
-| 機能の出力 | `result`、`done` | ゴールデン実行と毎サイクル比べる |
-| 安全機構の警報 | `error` | ゴールデン実行にない立上りを「検出」とみなす |
-| 状態の通知 | `safe`、`error_code` | 分類には使わない（`safe` の影響は、受け付けない操作として機能の出力に現れる） |
+| Functional output | `result`, `done` | Compare with golden execution every cycle |
+| Safety mechanism alarms | `error` | Treat rising edges not present in golden execution as "detected" |
+| State notifications | `safe`, `error_code` | Not used for classification (the effect of `safe` appears in the functional output as an unacceptable operation) |
 
-## 故障リスト
+## Fault list
 
-- **対象のビット**：Yosysで `proc`・`opt_clean` した後のネットリストから、フリップフロップのセルとその出力の名前を取り出します。7レジスタ・29ビットです（`acc0`・`acc1`・`result` 各8、`error_code` 2、`error`・`safe`・`done` 各1）。
-- **手書きにしない理由**：RTLの `reg` の宣言を拾うと、`always @*` の中の組合せの変数 `next0`・`next1`（16ビット）も入ります。フリップフロップではないので、注入しても次の評価で上書きされ、分母を水増しします。ランナーは、抽出の結果を、仕様から書いたモデルの状態（`model.py` の `STATE`）と照合します。
-- **故障の種類**：1サイクルの反転（そのサイクルの立上りの直後に値を反転し、次の更新で消える）と、持続する0固着・1固着（そのサイクルから最後まで値を固定）の3種類です。
-- **注入の時刻**：ゴールデン実行の全21サイクルです。
-- **母集団**：29ビット×3種類×21サイクル＝1,827故障です。
+- **Target bits**: Extract the flip-flop cell and its output name from the netlist after running `proc` and `opt_clean` in Yosys. There are 7 registers and 29 bits (`acc0`, `acc1`, and `result` each have 8; `error_code` has 2; `error`, `safe`, and `done` each have 1).
+- **Reasons for not doing it by hand**: Picking up the `reg` declaration in the RTL also includes the combinational variables `next0` and `next1` (16 bits) inside `always @*`. They are not flip-flops, so even if injected, they are overwritten in the next evaluation, inflating the denominator. The runner cross-checks the extraction results against the model state (`STATE` in `model.py`) written from the specification.
+- **Fault types**: There are three types: single-cycle inversion (inverting the value immediately after the rising edge of that cycle, which is cleared by the next update) and stuck-at-0 and stuck-at-1 faults that persist (fixing the value from that cycle until the end).
+- **Injection time**: All 21 cycles of the golden run.
+- **Population**: 29 bits × 3 fault types × 21 cycles = 1,827 faults.
 
-## 注入の方法：シミュレーターでの書換えと `force`
+## Injection method: Rewriting in the simulator and `force`
 
-RTLの写しに注入用のポートを足す方法と比べ、シミュレーターでの注入を選びました。
+We chose injection in the simulator rather than adding injection ports to the RTL copy.
 
-- **選んだ理由**：検証する回路が、配布しているRTLそのもの（ハッシュが一致）になります。注入用の回路が、正常の動作や合成の結果に入り込みません。故障リストも、同じRTLから抽出したものです。
-- **やり方**：1サイクルの反転は、テストベンチから階層参照でビットを書き換えます。固着は、そのビットへ `force` し、次の故障の前に `release` します。どちらの記述も、抽出したレジスタの一覧から `campaign.py` が生成します（`injector.svh`、出力先に保存）。
-- **読み返し**：注入の直後にビットを読み返し、反転なら元の値の逆、固着なら固定した値になっていることを毎回確かめます。
-- **弱点**：階層名とシミュレーターの `force` に頼ります。合成した後のネットリストでは名前が変わるので、そのままでは使えません。Icarus Verilog 14.0開発版で、変数のビット選択への書換えと定数のビット選択への `force` が動くことを確かめました。kirimasimでは実行していません。
+- **Reason for choice**: The circuit under test is the distributed RTL itself, as confirmed by its matching hash. The injection logic does not affect normal operation and is absent from the synthesized circuit. The fault list is also extracted from the same RTL.
+- **Method**: For a one-cycle inversion, the testbench changes the bit through a hierarchical reference. Stuck-at: Stuck-at sets `force` to that bit and `release` before the next fault. `campaign.py` generates both forms of injection from the extracted register list and saves them in `injector.svh` in the output directory.
+- **Readback**: Read the bit back immediately after each injection. For an inversion it must be the complement of its original value. For a stuck-at fault it must equal the forced value.
+- **Weakness**: Relies on hierarchy names and the simulator's `force`. Names change in the netlist after synthesis, so they cannot be used as-is. The Icarus Verilog 14.0 development build supported writing through a variable bit-select and applying `force` to a constant bit-select. Not executed in kirimasim.
 
-## ワークロード
+## Workload
 
-12個の操作（LOAD・ADD・XOR・不正な命令、間に空きサイクル）を、テストベンチが握手しながら与えます。テストベンチは次のように反応します。同じ動作を `model.py` の `Workload` が1行ずつ写していて、ゴールデン実行の列で一致を確かめます。
+The testbench issues 12 operations using the handshake, with idle cycles between operations. The operations include LOAD, ADD, XOR, and an illegal opcode. The testbench reacts as follows. `Workload` in `model.py` reproduces the same behavior line by line. The golden-run trace checks that they agree.
 
-- 操作を出したら `done` を待ちます。4サイクル待っても来なければ「止まった（stall）」として終わります。
-- `error` を見たら、次のサイクルで `recover` を出します。不正な命令の警報なら次の操作へ進み、それ以外は同じ操作をやり直します。やり直しが2回を超えたら「諦めた（abandon）」として終わります。
-- 96サイクルを超えたら「上限（cap）」として終わります。
+- After issuing the operation, wait for `done`. If it does not arrive after waiting for 4 cycles, it ends as "stalled".
+- Upon seeing `error`, issue `recover` in the next cycle. If it is an illegal instruction alert, proceed to the next operation; otherwise, retry the same operation. If the retry exceeds 2 times, it ends as "abandoned".
+- If it exceeds 96 cycles, it ends as "capped".
 
-ゴールデン実行は21サイクルで、不正な命令による警報が1回あります。
+The golden execution takes 21 cycles, and there is one alert due to an illegal instruction.
 
-## 分類の規則
+## Classification rules
 
-ゴールデン実行と故障を入れた実行の列を、サイクルごとに比べます。上から順に当てはめます。
+Compare the sequence of golden execution and fault-injected execution cycle by cycle. Apply them in order from top to bottom.
 
-| 順 | 分類 | 条件 |
+| Order | Category | Condition |
 | --- | --- | --- |
-| 1 | 時間切れ | 実行が止まった（stall）か、上限に達した（cap）。警報が出ていても、終わらない実行を安全とはみなさない |
-| 2 | 安全機構が検出 | ゴールデンにない警報の立上りが、機能の出力が最初に食い違ったサイクルと同じかそれより前にある |
-| 3 | 検出されず出力が相違 | 機能の出力が食い違った、ゴールデンにある警報が出なかった、または実行の長さが違う |
-| 4 | 影響なし | 上のどれでもない（機能の出力と警報が全サイクル一致し、最後まで終わった） |
+| 1 | Timeout | Execution stalled or reached the limit. Do not consider an execution that does not end as safe even if an alert is raised. |
+| 2 | Safety mechanism detects | A rising edge of an alert not present in the golden occurs at the same cycle or earlier than the cycle where the functional output first diverges. |
+| 3 | Not detected and the output differs | Functional outputs differ, an alarm present in the golden run is missing, or the runs have different lengths. |
+| 4 | No effect | None of the above (functional output and alerts match in all cycles, and execution completed to the end). |
 
-警報と同じサイクルに `result` が0になるのは安全状態への移行なので、2に数えます。
+A transition to a safe state where `result` becomes 0 in the same cycle as the alarm is counted as 2.
 
-## 事前の除外と台帳
+## Pre-exclusions and ledger
 
-各フリップフロップのビットから、ネットリストを前向きにたどって届く出力を求めます。セルの入力はすべての出力に影響するとみなすので、たどった範囲は実際より広く、届かないと判定したものは本当に届きません。観測する3つの出力（`result`・`done`・`error`）のどれにも届かないビットを除外します。
+From each bit of each flip-flop, trace forward through the netlist to determine the reachable outputs. Since a cell's input is considered to affect all outputs, the traced range is wider than reality, and items determined to be unreachable are truly unreachable. Exclude bits that do not reach any of the three observed outputs (`result`, `done`, `error`).
 
-- **結果**：除外は `error_code` の2ビットだけで、このレジスタは自分の出力へしか届きません。故障の数では126個です。
-- **台帳**：`exclusions.json` に、除外するビット、届く出力、理由、題材のRTLのハッシュを書いています。ランナーは毎回解析し直し、台帳と一致すること、RTLのハッシュが変わっていないことを確かめます。題材のRTLを変えると、台帳を見直すまでこの例は不合格になります。
-- **シミュレーションでの裏付け**：除外した126故障も毎回シミュレーションし、すべて「影響なし」であることを確かめます。
-- **対象**：1,827−126＝1,701故障です。
+- **Result**: Exclusions involve only 2 bits of `error_code`, and this register reaches only its own output. The number of faults is 126.
+- **Ledger**: `exclusions.json` lists the bits to exclude, reachable outputs, reasons, and the hash of the subject RTL. The runner re-analyzes each time, confirming that it matches the ledger and that the RTL hash has not changed. If the subject RTL is changed, this example fails until the ledger is reviewed.
+- **Simulation backing**: The 126 excluded faults are simulated each time, and it is confirmed that all have "no effect".
+- **Target**: 1,827 − 126 = 1,701 faults.
 
-## 率の定義と区間
+## Rate definition and interval
 
-| 率 | 分子 | 分母 |
+| Rate | Numerator | Denominator |
 | --- | --- | --- |
-| 検出率 | 安全機構が検出 | 影響のあった故障＝検出＋検出されず相違＋時間切れ（対象の故障だけ） |
-| 影響なしの割合 | 影響なし | 対象の故障 |
+| Detection rate | Safety mechanism detects | Affected faults = detected + undetected with discrepancy + timeout (only for the target faults) |
+| Percentage of unaffected | No effect | Target faults |
 
-時間切れは、検出していない側に数えます。
+Count timeouts on the undetected side.
 
-### 母集団の値
+### Population value
 
-モデルで対象の1,701故障を全数で分類した値です（nightlyでは、RTLでも全数を実行してモデルと一致することを確かめます）。
+Values obtained by classifying all 1,701 target faults in the model (in nightly runs, execute all faults on the RTL and verify consistency with the model).
 
-| 分類 | 故障の数 |
+| Category | Number of faults |
 | --- | --- |
-| 影響なし | 355 |
-| 安全機構が検出 | 714 |
-| 検出されず出力が相違 | 546 |
-| 時間切れ | 86 |
+| No effect | 355 |
+| Safety mechanism detects | 714 |
+| Not detected and the output differs | 546 |
+| Timeout | 86 |
 
-検出率は714／1,346＝53.0%、影響なしの割合は355／1,701＝20.9%です。
+The detection rate is 714/1,346 = 53.0%, and the unaffected rate is 355/1,701 = 20.9%.
 
-レジスタごとの内訳（反転／固着の順）は次のとおりで、どこが弱いかが分かります。
+The breakdown by register (in the order of stuck-at/transition faults) is as follows, revealing where weaknesses lie.
 
-| レジスタ | 検出 | 影響なし | 相違 | 時間切れ |
+| Register | Detected | No effect | Discrepancy | Timeout |
 | --- | --- | --- | --- | --- |
-| `acc0` | 104／228 | 48／78 | 16／30 | 0／0 |
-| `acc1` | 104／258 | 64／78 | 0／0 | 0／0 |
-| `result` | 0／0 | 0／46 | 168／290 | 0／0 |
-| `done` | 0／0 | 0／2 | 21／21 | 0／19 |
-| `error` | 20／0 | 0／11 | 0／0 | 1／31 |
-| `safe` | 0／0 | 4／24 | 0／0 | 17／18 |
+| `acc0` | 104 / 228 | 48 / 78 | 16 / 30 | 0 / 0 |
+| `acc1` | 104 / 258 | 64 / 78 | 0 / 0 | 0 / 0 |
+| `result` | 0 / 0 | 0 / 46 | 168 / 290 | 0 / 0 |
+| `done` | 0 / 0 | 0 / 2 | 21 / 21 | 0 / 19 |
+| `error` | 20 / 0 | 0 / 11 | 0 / 0 | 1 / 31 |
+| `safe` | 0 / 0 | 4 / 24 | 0 / 0 | 17 / 18 |
 
-- 相違の8割以上は `result` です。比較器はコアの次の値を比べ、出力のレジスタは比べないからです。
-- `acc0` の一部が検出されずに相違します。復帰の再同期（`acc1 <= acc0`）は `acc0` を確かめずに写すので、安全状態の間に `acc0` が反転すると、誤った値がコア1と `result` へ広がります。
-- `error` の1固着は時間切れになります。ワークロードが復帰を繰り返し、操作へ進めないからです。
+- At least 80% of the differences are in `result`. This is because the comparator compares the core's next value but does not compare the output register.
+- Part of `acc0` differs without the discrepancy being detected. Resynchronization of recovery (`acc1 <= acc0`) copies `acc0` without verification, so if `acc0` flips during the safe state, an incorrect value spreads to core 1 and `result`.
+- One stuck-at fault in `error` times out. Because the workload repeats recovery and cannot proceed to the operation.
 
-### 抽出したときの区間（smoke）
+### Interval (smoke) at extraction
 
-smokeは、対象の1,701故障から300個を、seedで決めて重複なしに選びます。分類した数から、二項分布の厳密な区間（Clopper-Pearson、両側、各裾にα/2、α＝0.001）を付けます。
+For smoke, 300 faults are selected without duplication from the 1,701 target faults, determined by the seed. Based on the classified count, an exact binomial interval (Clopper-Pearson, two-sided, α/2 in each tail, α=0.001) is applied.
 
-- **seed 17の結果**：検出率は126／230＝54.8%、区間は43.8〜65.5%。影響なしの割合は70／300＝23.3%、区間は15.9〜32.1%。どちらも母集団の値を含みます。
-- **区間の幅**：検出率の半幅は、およそ3.29×√(p(1−p)／230)＝0.108です。幅を半分にするには、4倍の故障が要ります。
-- **誤って不合格にする確率**：1回の判定で2つの区間を使うので、合わせて0.002以下を狙っています。重複なしの抽出は二項分布より散らばりが小さく、区間は保守的になります。
-- **確率の実測**：モデルの分類だけを使い、固定した2,000個のseedで同じ判定を行います。外れたのは1回でした。上限は12回です。設計どおり0.002なら平均4回で、12回を超える確率は1%未満です。この確認は、seedを固定しているので毎回同じ結果になります。
+- **Results for seed 17**: Detection rate is 126/230=54.8%, interval is 43.8–65.5%. The proportion of no impact is 70/300=23.3%, interval is 15.9–32.1%. Both include the population value.
+- **Interval width**: The half-width for the detection rate is approximately 3.29 × √(p(1−p)/230) = 0.108. To halve the width, four times the number of faults are required.
+- **Probability of false rejection**: Each verdict uses two intervals, so the target for their combined probability is at most 0.002. Sampling without replacement has less dispersion than the binomial distribution, making the interval conservative.
+- **Empirical probability measurement**: Use only the model’s classifications and repeat the same check with 2,000 fixed seeds. It missed once. The upper limit is 12. At the specified probability of 0.002, the expected count is 4 and the probability of more than 12 occurrences is below 1%. Since this check fixes the seed, it produces the same result every time.
 
-nightlyは、RTLで全1,827故障を実行してモデルと照合し、3つのseedの抽出も行います。
+The nightly run exercises all 1,827 faults in RTL, compares them against the model, and also samples faults with three seeds.
 
-### 比較器を弱めたとき（nightly）
+### When the comparator is weakened (nightly)
 
-題材の既存の変異1（比較がビット0を見ない）で全数のキャンペーンを行うと、検出率は53.0%から50.4%へ下がります（検出は714から670）。どのビットの検出が減ったかは `faults.json` で追えます。
+An exhaustive campaign on the existing mutation 1 (the comparison ignores bit 0) reduces the detection rate from 53.0% to 50.4%, with the number detected falling from 714 to 670. Which bit's detection decreased can be traced in `faults.json`.
 
-## 固定の故障（17個）
+## Fixed faults (17)
 
-ゴールデン実行のサイクル（0 LOAD、1 ADD、2〜3 空き、4 XOR、5 ADD、6 空き、7 LOAD、8 ADD、9 不正な命令、10 復帰、11 XOR、12〜13 空き、14 ADD、15 LOAD、16 ADD、17 空き、18 XOR、19〜20 後の空き）から、分類と終わり方を手で決めた故障です。RTLとモデルの両方の分類が、手で決めた分類と一致することを求めます。
+Faults manually classified and assigned termination behavior from the golden execution cycles (0 LOAD, 1 ADD, 2–3 idle, 4 XOR, 5 ADD, 6 idle, 7 LOAD, 8 ADD, 9 illegal instruction, 10 return, 11 XOR, 12–13 idle, 14 ADD, 15 LOAD, 16 ADD, 17 idle, 18 XOR, 19–20 subsequent idle). Requires that the classifications in both the RTL and the model match the manually assigned classifications.
 
-| 故障 | 分類 | 終わり方 | 場面 |
+| Fault | Category | Termination behavior | Scenario |
 | --- | --- | --- | --- |
-| `acc1[3]` 反転、6 | 影響なし | 完了 | 次のLOADで上書きされて消える |
-| `acc1[2]` 反転、2 | 検出 | 完了 | 次のXORで検出し、復帰・再実行で最後の値は正しい |
-| `done` 反転、1 | 相違 | 完了 | 完了を見落とし、同じADDを2回実行する |
-| `safe` 反転、2 | 時間切れ | 停止 | 警報なしで操作を受け付けなくなる |
-| `acc1[0]` 1固着、0 | 検出 | 諦め | やり直すたびに食い違う |
-| `error` 反転、2 | 検出 | 完了 | 偽の警報 |
-| `acc0[4]` 反転、9 | 相違 | 完了 | 安全状態の間の誤りを、復帰の再同期が広げる |
-| `result[5]` 反転、12 | 相違 | 完了 | 出力のレジスタは比較されない |
-| `error_code[1]` 反転、9 | 影響なし | 完了 | 除外したビット |
-| `error` 1固着、3 | 時間切れ | 上限 | 復帰を繰り返して進めない |
-| `acc0[0]` 反転、0 | 検出 | 完了 | ビット0（変異1で比較から外れる） |
-| `acc1[0]` 反転、2 | 検出 | 完了 | 同上 |
-| `done` 0固着、0 | 時間切れ | 停止 | 完了が来ない |
-| `result[7]` 1固着、0 | 相違 | 完了 | 最初のサイクルから出力が違う |
-| `acc0[6]` 反転、19 | 影響なし | 完了 | 最後の操作の後で使われない |
-| `acc1[5]` 反転、1 | 検出 | 完了 | 上位のビットの比較 |
-| `acc0[3]` 1固着、0 | 検出 | 完了 | 警報は先に出るが、復帰の後に誤った値のまま最後まで進む（最終の `result` は142、ゴールデンは126） |
+| `acc1[3]` inversion, 6 | No effect | Complete | Overwritten and cleared by the next LOAD |
+| `acc1[2]` inversion, 2 | Detected | Complete | Detected by the next XOR; the final value is correct after return and re-execution |
+| `done` stuck-at-1 | Discrepancy | Complete | Misses completion, executes the same ADD twice |
+| `safe` inversion, 2 | Timeout | Stall | Silently stops accepting operations |
+| `acc1[0]` stuck at 1, 0 | Detected | Give up | Inconsistent on each retry |
+| `error` inversion, 2 | Detected | Complete | False alarm |
+| `acc0[4]` inversion, 9 | Discrepancy | Complete | Resynchronization on recovery can propagate an error introduced in the safe state |
+| `result[5]` inversion, 12 | Discrepancy | Complete | Output registers are not compared |
+| `error_code[1]` inversion, 9 | No effect | Complete | Excluded bits |
+| `error` stuck-at-1, 3 | Timeout | Upper limit | Recovery repeats without progressing |
+| `acc0[0]` inversion, 0 | Detected | Complete | Bit 0 (excluded from comparison due to mutation 1) |
+| `acc1[0]` inversion, 2 | Detected | Complete | As above |
+| `done` stuck-at-0, 0 | Timeout | Stall | Completion does not arrive |
+| `result[7]` stuck at 1, 0 | Discrepancy | Complete | Output differs from the first cycle |
+| `acc0[6]` inverted, 19 | No effect | Complete | Not used after the last operation |
+| `acc1[5]` stuck-at-1 | Detected | Complete | Comparison of upper bits |
+| `acc0[3]` stuck at 1, 0 | Detected | Complete | The alert fires early, but the incorrect value persists until the end after recovery (final `result` is 142, golden is 126) |
 
-最後の場面は、分類が「検出」でも結果が正しいとは限らないことを示します。分類は最初の警報の時刻で決まり、警報の後のシステムの反応（ここでは再同期とやり直し）の正しさは別の問題です。
+The final case shows that even if the classification is 'detected', the result is not necessarily correct. The classification is determined by the time of the first alert, and the correctness of the system's response after the alert (here, resynchronization and retry) is a separate issue.
 
-## 構成
+## Configuration
 
-| ファイル | 内容 |
+| File | Description |
 | --- | --- |
-| `run.py` | ランナー。計画の固定、抽出、台帳の照合、注入、照合、分類、集計、証跡 |
-| `campaign.py` | ネットリストの読取り、接続解析、注入記述の生成、分類器、厳密な区間、集計 |
-| `model.py` | 題材の仕様から書いたモデル、テストベンチの反応を写したワークロード、故障の適用、母集団 |
-| `tb/fault_campaign_tb.sv` | 1回の起動で全故障を順に実行し、毎サイクルの列を書くテストベンチ |
-| `exclusions.json` | 除外の台帳 |
-| `requirements.json` | 6要求・25目標 |
-| `tests/test_campaign.py` | セルフテスト17件 |
+| `run.py` | Runner. Plan fixation, extraction, ledger cross-checking, injection, cross-checking, classification, aggregation, evidence |
+| `campaign.py` | Netlist parsing, connectivity analysis, fault-injection generation, classification, exact confidence intervals, and aggregation |
+| `model.py` | Model written from the subject specification, workload reflecting testbench responses, fault application, population |
+| `tb/fault_campaign_tb.sv` | Testbench that sequentially executes all faults in a single run and writes per-cycle columns |
+| `exclusions.json` | Exclusion ledger |
+| `requirements.json` | 6 requirements and 25 targets |
+| `tests/test_campaign.py` | 17 self-tests |
 
-## 実行方法
+## How to run
 
-Icarus Verilogと、固定版のYoWASP版Yosysが必要です。
+Icarus Verilog and the fixed version of YoWASP Yosys are required.
 
 ```sh
 python3 examples/local-fault-campaign/run.py --out artifacts/fault-campaign-smoke
@@ -183,61 +185,61 @@ python3 examples/local-fault-campaign/run.py --profile nightly --out artifacts/f
 python3 -m unittest discover -s examples/local-fault-campaign/tests -v
 ```
 
-`--yosys` でYosysを、`--iverilog`・`--vvp` でシミュレーターを指定できます。`--demo-bug N`（1〜4）は、正常の計画を題材の変異Nで実行し、不合格になることを見せます。
+You can specify Yosys with `--yosys` and simulators with `--iverilog` and `--vvp`. `--demo-bug N` (1–4) demonstrates failures by running mutations N on a normal plan.
 
-出力先には、`manifest.json`、`summary.json`、`junit.xml` のほか、`yosys/netlist.json`、`cones.json`、生成した `injector.svh`、各実行の `faults.txt`・`trace.txt`、故障ごとの記録 `faults.json`、集計 `campaign.json`、`coverage.json` が残ります。smokeで全体約1 MB、nightlyで約3 MBです。
+The output directory retains `manifest.json`, `summary.json`, `junit.xml`, `yosys/netlist.json`, `cones.json`, the generated `injector.svh`, `faults.txt` and `trace.txt` for each run, per-fault records `faults.json`, the summary `campaign.json`, and `coverage.json`. Approximately 1 MB for smoke tests and approximately 3 MB for nightly tests.
 
-## JUnitと変異
+## JUnit and mutations
 
-smokeは26件、nightlyは32件です。
+smoke has 26 cases, nightly has 32 cases.
 
-| 種類 | 件数 | 内容 |
+| Type | Count | Description |
 | --- | --- | --- |
-| 正常の確認 | 13（nightly 19） | ツール、抽出、台帳、除外の裏付け、ゴールデン、分類器と集計の既知の答え、固定の故障、抽出と区間、区間の較正、集計、目標。nightlyは全数と変異1の検出率、seedの追加 |
-| 題材の変異 | 4 | 1・2（比較・封じ込めの誤り）は `FC_MODEL`、3・4（復帰の値・不正な命令の誤り）は `FC_GOLDEN` |
-| 注入の誤り | 3 | 1：レジスタの取り違え（`FC_MODEL`）、2：反転しない（`FC_INJECT`）、3：`reg` の宣言から一覧を作る（`FC_INVENTORY`） |
-| 分類器・集計の誤り | 5 | 1：時間切れを影響なしに、2：警報の順序を見ない、3：最後の行だけ比べる、5：出なかった警報を検出に数える（以上 `FC_CLASSIFY`）、4：除外した故障を分母に入れる（`FC_ACCOUNT`） |
-| 台帳の誤り | 1 | `done[0]` を誤って除外した台帳を拒否し、その63故障のうち61が影響なしでないことを示す |
+| Normal-case verification | 13 (nightly 19) | Tools, extraction, fault register, validation of exclusions, golden run, known-answer checks for classification and counting, fixed faults, sampling and intervals, interval calibration, totals and targets. Nightly runs the exhaustive sweep, measures the detection rate for mutation 1, and adds seeds |
+| Subject mutations | 4 | 1 and 2 (comparison and containment errors) are `FC_MODEL`, 3 and 4 (return value and illegal instruction errors) are `FC_GOLDEN` |
+| Injection errors | 3 | 1: Register mix-up (`FC_MODEL`), 2: Not inverted (`FC_INJECT`), 3: Create a list from `reg` declarations (`FC_INVENTORY`) |
+| Classifier and aggregation errors | 5 | Mutation 1 classifies a timeout as having no effect, 2 ignores alarm order, 3 compares only the last row, and 5 counts an alarm that never occurred as a detection (`FC_CLASSIFY`). Mutation 4 includes excluded faults in the denominator (`FC_ACCOUNT`). |
+| Ledger errors | 1 | Reject the ledger where `done[0]` was incorrectly excluded, showing that 61 of the 63 faults are not impact-free |
 
-分類器の誤りは、手で答えを決めた9組の合成の列（`run.py` の `KNOWN`）で見つけます。分類器はRTLの列にもモデルの列にも同じものを使うので、RTLとモデルの比較では分類器の誤りは見えないからです。
+Classifier errors are found using 9 manually determined synthetic sequences (`run.py` of `KNOWN`) The same classifier processes both the RTL trace and the model trace. Comparing their classifications cannot reveal a defect in the classifier itself.
 
-## 追加で入れた誤り
+## Additional injected faults
 
-作業用の写しで、題材のRTL・テストベンチ・この例のコードへ1つずつ誤りを入れ、smokeを実行しました。題材のRTLを変えた写しでは、台帳のハッシュを更新し（見直したことにして）、動作の検査だけで見つかるかを確かめています。
+In a working copy, one error was injected into the subject RTL, testbench, and this example's code respectively, and smoke was executed In a copy with a modified subject RTL, the ledger hash is updated (as if reviewed) to verify whether errors can be found through behavioral inspection alone
 
-| 誤り | 不合格になった主な確認 |
+| Fault | Main confirmations that failed |
 | --- | --- |
-| RTL：復帰でコア1を再同期しない | 固定の故障、抽出 |
-| RTL：比較が下位4ビットだけ | 固定の故障、抽出 |
-| RTL：コア1のXORがOR | ゴールデン、除外の裏付け、固定の故障 |
-| RTL：XORで `done` を出さない | ゴールデン、除外の裏付け、固定の故障 |
-| RTL：不正な命令の通知を1にする | ゴールデン、除外の裏付け、固定の故障 |
-| RTL：安全状態で `result` を0にしない | 固定の故障、抽出 |
-| テストベンチ：待ちの上限が1長い | 固定の故障、抽出 |
-| テストベンチ：注入が1サイクル遅い | 除外の裏付け、固定の故障、抽出 |
-| テストベンチ：完了の後にやり直しの回数を戻さない | 固定の故障、抽出 |
-| 接続解析：フリップフロップの入力をたどらない | 台帳 |
-| 分類器：警報が厳密に先のときだけ検出 | 分類器の既知の答え、固定の故障 |
-| 区間：αを0.5にする | 抽出の区間 |
+| RTL: Core 1 is not resynchronized on recovery | Fixed faults, extraction |
+| RTL: Comparison is only on the lower 4 bits | Fixed faults, extraction |
+| RTL: Core 1's XOR is OR | Golden run, evidence for exclusions, and stuck-at faults |
+| RTL: Does not output `done` with XOR | Golden run, evidence for exclusions, and stuck-at faults |
+| RTL: Sets notification of illegal instruction to 1 | Golden run, evidence for exclusions, and stuck-at faults |
+| RTL: Do not drive `result` to 0 in the safe state | Fixed faults, extraction |
+| Testbench: The wait limit is one too long | Fixed faults, extraction |
+| Testbench: Injection is one cycle late | Evidence for exclusions, stuck-at faults, and sampling |
+| Testbench: Does not return the number of retries after completion | Fixed faults, extraction |
+| Connection analysis: Does not trace flip-flop inputs | Ledger |
+| Classifier: Detects only when the alarm is strictly earlier | Classifier known answers, stuck-at faults |
+| Interval: set α to 0.5 | Extraction interval |
 
-12個すべてを、smokeが不合格にしました。最初の版では、比較を下位4ビットにする誤りと、やり直しの回数を戻さない誤りを、固定の故障が見つけられず、抽出した故障だけが見つけていました。上位のビットの比較（`acc1[5]` の反転）と、警報が何度も出る固着（`acc0[3]` の1固着）を固定の故障に足して、固定の故障でも見つかるようにしました。
+All 12 failed the smoke test. In the first version, only the sampled faults exposed the comparison restricted to the low four bits and the failure to reset the retry count. The fixed faults missed both defects. The fixed fault set now includes a flip of `acc1[5]` to exercise comparison of higher bits and a stuck-at-1 fault on `acc0[3]` to generate repeated alarms. The fixed cases now expose both defects.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- **故障モデル**：フリップフロップの1ビットの反転と固着だけです。組合せの論理・配線・クロック・リセットの故障、複数のビットの同時の故障、持続時間の違う過渡故障は扱いません。
-- **母集団**：1つのワークロードの21サイクルについてのものです。率は、このワークロードでの値で、回路の性質そのものではありません。ワークロードを変えれば率も変わります。
-- **除外**：構造的な到達だけを根拠にしています。値の範囲から届かない故障（例：使われない値の範囲）は、除外せずにシミュレーションしています。
-- **モデルの独立性**：モデルは題材のREADMEの仕様表から書きましたが、題材のRTLを読んだ同じ人が書いています。テストベンチの反応は、モデルがそのまま写しています。両方が同じ誤解を持てば、比較では見つかりません。固定の故障の分類を手で決めたことが、その対策の1つです。
-- **分類**：分類は最初の警報と最初の食い違いの時刻で決まり、警報の後の反応の正しさは判定しません（`acc0[3]` の1固着の場面）。
-- **区間**：区間は抽出の誤差だけを表し、ワークロードの選び方の偏りは表しません。
-- **規格**：ISO 26262の安全な故障・残余故障・潜在故障などの用語や、診断網羅率の計算方法とは照合していません。この例の分類と率を、規格の指標として使わないでください。
-- **未実行**：Linux、kirimasim、統合ランナー経由では実行していません。
+- **Fault models**: only single-bit inversions and stuck faults of flip-flops. Does not handle combinational logic, wiring, clock, and reset faults, simultaneous multi-bit faults, or transient faults of varying durations.
+- **Population**: pertains to 21 cycles of one workload. The rate is the value in this workload, not an inherent property of the circuit. Changing the workload changes the rate.
+- **Exclusions**: Based solely on structural reachability. Faults unreachable from the value range (e.g., unused value ranges) are simulated without exclusion.
+- **Model independence**: The model was written from the specification table in the subject README, but by the same person who read the subject RTL. The testbench behavior is a direct reflection of the model. If both share the same misunderstanding, it will not be found in the comparison. Manual classification of fixed faults is one of the countermeasures.
+- **Category**: The times of the first alarm and the first mismatch determine the classification. It does not assess the correctness of the response after an alarm (see the stuck-at-1 case for `acc0[3]`).
+- **Section**: The intervals capture sampling error only. They do not account for bias in workload selection.
+- **Standard**: This work has not been cross-checked against ISO 26262 terminology such as safe, residual, or latent faults, or against its method for calculating diagnostic coverage. Do not use the classification and rates in this example as standard metrics.
+- **Unexecuted**: This example has not been run on Linux, with kirimasim, or through the integrated runner.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13、Icarus Verilog 14.0開発版、YoWASP版Yosys 0.70で次を確かめました。
+On 2026-11-21, the following were verified on macOS arm64, Python 3.13, Icarus Verilog 14.0 development version, and YoWASP version Yosys 0.70.
 
-- smoke（seed 17）：26件合格、約8秒。nightly（`--timeout 60`、seed 17〜19）：32件合格、約9秒。
-- 全1,827故障で、RTLの毎サイクルの列と終わり方がモデルと一致しました。
-- セルフテスト17件が合格しました（約23秒）。セルフテストは一時ディレクトリを `/tmp` の下に作り、YoWASP版のYosysへ相対パスで渡す扱いも確かめます。
-- 上の「追加で入れた誤り」12個は、すべてsmokeで不合格になりました。
+- smoke (seed 17): 26 passed, approximately 8 seconds. nightly (`--timeout 60`, seeds 17–19): 32 passed, approximately 9 seconds.
+- Among all 1,827 faults, the RTL’s per-cycle columns and termination matched the model.
+- 17 self-tests passed (approximately 23 seconds). The self-tests create a temporary directory under `/tmp` and also verify handling relative paths to the YoWASP version of Yosys.
+- All 12 of the above "additional injected faults" failed in smoke.

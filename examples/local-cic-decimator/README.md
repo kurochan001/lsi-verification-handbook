@@ -1,129 +1,131 @@
-# CICデシメーションフィルターの幅と折返しを、厳密な整数モデルとの一致で確かめる
+# Checking CIC decimator width and wraparound against an exact integer model
 
-CIC（Cascaded Integrator-Comb）フィルターは、乗算器を使わずに、積分器と櫛形（comb）の縦続だけでサンプルレートを下げます。検証で間違えやすいのは、次の3点です。
+[日本語](README.ja.md)
 
-- **レジスタの幅**：出力の振幅は、入力の（比×遅延）の段数乗倍まで大きくなります。1ビット足りないだけで、最大振幅に近い入力のときだけ結果が壊れます。
-- **積分器の折返し**：積分器は直流を足し続けるので、必ずあふれます。2の補数で折り返したまま計算を続ければ、最終の幅が足りている限り結果は正しい、という性質に頼ります。飽和させると壊れます。
-- **デシメーションの位相**：どのサンプルで出力するかが1つずれても、多くの入力ではそれらしい値が出ます。
+A CIC (Cascaded Integrator-Comb) filter lowers the sample rate using only cascaded integrators and comb filters, without multipliers. Three points are easy to get wrong in verification.
 
-この例は、小さなCICデシメーターを、回路とは別の構成で書いた厳密な整数モデルとビット一致で照合します。判定に許容誤差は使いません。固定小数点の丸めと飽和は[固定小数点FIRの例](../local-dsp/README.md)が扱っています。位置付けは[演算回路の検証手順](../../docs/method/arithmetic-datapath-verification.md)にあります。
+- **Register width**: The maximum output amplitude is the input amplitude multiplied by (ratio × delay) raised to the number of stages. If one bit is missing, the result is corrupted only for inputs near the maximum amplitude.
+- **Integrator folding**: Because the integrator continuously adds DC, it will always overflow. The calculation relies on two's-complement wraparound giving the correct final result as long as the final width is sufficient. Saturation causes corruption.
+- **Decimation phase**: Even if the output sample index is off by one, many inputs produce plausible values.
 
-## 仕様
+This example checks a small CIC decimator for bit-exact agreement with an exact integer model whose structure differs from the circuit. No tolerance is allowed in the judgment. [Fixed-point FIR example](../local-dsp/README.md) handles fixed-point rounding and saturation. See [Arithmetic verification guide](../../docs/method/arithmetic-datapath-verification.md) for their role in the verification flow.
 
-[`cic_decimator.sv`](rtl/cic_decimator.sv)は、`STAGES`段の積分器、`RATE`分の1の間引き、`STAGES`段の櫛形（遅延は出力サンプルで`DELAY`個）からなります。入力は符号つき8ビット（`IN_W`）です。
+## Specification
 
-| 信号 | 動作 |
+[`cic_decimator.sv`](rtl/cic_decimator.sv) contains `STAGES` integrator stages, decimation by `RATE`, and `STAGES` comb stages whose differential delay is `DELAY` output samples. The input is a signed 8-bit value (`IN_W`).
+
+| Signal | Behavior |
 | --- | --- |
-| `in_valid`・`in_data` | `in_valid`が1のクロックで、サンプルを1つ受け取る。受け取れないサイクルはない（逆圧なし）。`in_valid`が0のサイクルの`in_data`は使わない |
-| `sync` | 同期の再開。履歴（積分器と櫛形の遅延）を捨て、次に受け取るサンプルを周期の1つ目にする。同じサイクルに出されたサンプルは受け取らずに捨てる |
-| `out_valid`・`out_data` | 再開の後、受け取ったサンプルの`RATE`個ごとに1つ出力する。`RATE`個目を受け取った次のサイクルに、`out_valid`を1サイクルだけ1にする。`out_data`が意味を持つのは`out_valid`が1のサイクルだけ |
-| `rst_n` | 非同期リセット。周期の途中でも、履歴と位相を初期値へ戻す |
+| `in_valid` and `in_data` | In a clock cycle where `in_valid` is 1, one sample is received. There are no cycles in which reception is not possible (no backpressure). `in_data` in cycles where `in_valid` is 0 is not used. |
+| `sync` | Resumption of synchronization. Discard the history (integrator and comb delay) and make the next received sample the first in the period. Samples issued in the same cycle are not received and are discarded. |
+| `out_valid` and `out_data` | After resumption, output one sample for every `RATE` received samples. On the cycle after receiving the `RATE`th sample, assert `out_valid` for one cycle. `out_data` is meaningful only on cycles when `out_valid` is 1 |
+| `rst_n` | Asynchronous reset. Reset history and phase to initial values even mid-cycle. |
 
-再開（リセットまたは`sync`）の後に受け取ったサンプルを x[0], x[1], … とすると、k番目の出力は、長さ`RATE`×`DELAY`の移動和を`STAGES`回かけた列の、n ＝ k×`RATE`＋`RATE`−1 の値です。再開より前のサンプルは0として扱います。
+Assuming samples received after resumption (reset or `sync`) are x[0], x[1], …, the kth output is the value at n = k×`RATE`＋`RATE`−1 of a sequence obtained by applying a moving sum of length `RATE`×`DELAY` `STAGES` times. Samples prior to resumption are treated as zero.
 
-### 幅の決め方
+### Width determination method
 
-移動和を1回かけると、振幅は最大で`RATE`×`DELAY`倍になります。`STAGES`回かけるので、利得は G ＝（`RATE`×`DELAY`）の`STAGES`乗です。入力の最小値は −2の（`IN_W`−1）乗なので、出力の最小値は −2の（`IN_W`−1）乗×G です。これを2の補数で表すには、
+Applying the moving sum once increases the amplitude by a factor of up to `RATE`×`DELAY`. Since it multiplies by `STAGES`, the gain is G = (`RATE` × `DELAY`) raised to the `STAGES` power. The minimum input is −(2^(`IN_W`−1)). The minimum output is therefore −(2^(`IN_W`−1)) × G. To represent this in two's complement,
 
 `OUT_W` ＝ `IN_W` ＋ ⌈log2 G⌉
 
-ビットが要ります（⌈ ⌉は切上げ）。この回路は途中の段を切り詰めないので、積分器と櫛形のレジスタはすべてこの幅です。Hogenauerが示したCICのビット成長の考え方と同じ内容で、式はこの例で導き直しました。元の論文とは照合していません。
+bits are required (⌈ ⌉ denotes ceiling). This circuit does not truncate intermediate stages, so all integrators and comb registers use this width. This is the same concept of CIC bit growth as shown by Hogenauer; the equation is re-derived for this example. It has not been cross-checked against the original paper.
 
-| 構成 | 段数 | 比 | 遅延 | 利得 G | `OUT_W` | 1ビット少ない幅に収まる直流の範囲 |
+| Configuration | Number of stages | Ratio | Latency | Gain G | `OUT_W` | DC range that fits within a width one bit narrower |
 | --- | --- | --- | --- | --- | --- | --- |
 | `n3-r4-m1` | 3 | 4 | 1 | 64 | 14 | −64〜63 |
 | `n2-r5-m2` | 2 | 5 | 2 | 100 | 15 | −81〜81 |
 
-`n3-r4-m1`は利得が2のべき乗で、最小の入力（−128）の直流が、14ビットの最小値（−8192）にちょうど一致します。`n2-r5-m2`は2のべき乗でない場合です。
+`n3-r4-m1` has a gain that is a power of two, and the DC of the minimum input (−128) matches exactly the 14-bit minimum (−8192). `n2-r5-m2` is a case where the gain is not a power of two.
 
-### 途中の折返し
+### Intermediate aliasing
 
-積分器は入力の累積和を持つので、直流が続けば必ず`OUT_W`ビットの範囲を出ます。この回路は、あふれを検出も飽和もせず、折り返したまま足し続けます。加算と減算は2の`OUT_W`乗を法として正しく、最終の出力は必ず`OUT_W`ビットに収まるので、折返しは結果に影響しません。この性質は、すべての段が同じ幅を持つことに依っています。
+Because the integrator holds the cumulative sum of the inputs, if DC persists, it will definitely exceed the `OUT_W`-bit range. The circuit neither detects overflow nor saturates. It continues adding with wraparound. Addition and subtraction are correct modulo 2 raised to the power `OUT_W`. The final output always fits in `OUT_W` bits, so wraparound does not affect the result. This property relies on all stages having the same width.
 
-## 独立した期待値
+## Independent expected results
 
-[`run.py`](run.py)の`Model`は、回路とは別の構成で書いた参照モデルです。
+`Model` in [`run.py`](run.py) is a reference model structured differently from the circuit.
 
-- 積分器も櫛形も持ちません。受け取ったサンプルの列に、長さ`RATE`×`DELAY`の移動和を`STAGES`回かけます。
-- Pythonの整数は桁あふれしないので、語長も折返しもありません。出した値が`OUT_W`ビットに収まらなければ例外にします。つまり、モデルは幅が足りることも毎回確かめています。
+- It has neither an integrator nor a comb filter. Apply a moving sum of length `RATE` × `DELAY` to the received sequence of samples `STAGES` times.
+- Python integers have no fixed word length, so their arithmetic does not wrap around. If the output value does not fit within `OUT_W` bits, raise an exception. In other words, the model verifies each time that the width is sufficient.
 
-セルフテストは、このモデルを別の2つの求め方と突き合わせます。1つは、移動和の多項式のべき乗から求めた係数（インパルス応答）です。もう1つは、積分器と櫛形を`OUT_W`ビットの剰余で計算する、回路と同じ構造のPythonの計算です。3つが一致することで、「折り返す構造」と「折り返さない和」が同じ値になることを、回路を動かす前に確かめます。
+The self-test cross-checks this model against two other methods. One is the coefficients (impulse response) derived from the power of the moving-sum polynomial. The second Python model mirrors the circuit structure and computes the integrator and comb using fixed-width arithmetic that wraps at `OUT_W` bits. The agreement of the three verifies that the "folded structure" and the "non-folded sum" yield the same value before running the circuit.
 
-テストベンチ[`cic_tb.sv`](tb/cic_tb.sv)は、1行が1クロックのベクトルを読み、クロックの前に`out_valid`と`out_data`を期待値と比べます。比較は`!==`で行うので、有効な出力がXなら不合格です。時刻の誤りは`CIC_VALID`、値の誤りは`CIC_DATA`と、別のラベルで報告します。`in_valid`が0のサイクルには、`in_data`へ0でない値（0x5a）を与え、使われないことを確かめます。
+The testbench [`cic_tb.sv`](tb/cic_tb.sv) reads a vector of one clock per line and compares `out_valid` and `out_data` to the expected value before the clock. The comparison is performed with `!==`, so if the valid output is X, it is a failure. Timing errors are reported with the label `CIC_VALID`, and value errors with `CIC_DATA`. For cycles where `in_valid` is 0, a non-zero value (0x5a) is provided to `in_data` to verify it is unused.
 
-## 刺激
+## Stimulus
 
-| ケース | 内容 |
+| Case | Description |
 | --- | --- |
-| `boundaries` | 固定シナリオ。下の表の区間を`sync`で区切って並べる。`n3-r4-m1`で525行、`n2-r5-m2`で849行 |
-| `small-signal` | 1ビット少ない幅に収まる範囲の端（上の表の値）だけを使う固定シナリオ。直流は、第1積分器が折り返す長さまで続ける |
-| `random-seed<n>` | 乱数の操作列。リセット、`sync`（サンプルつき・なし）、空きサイクル、最大振幅の直流、最大振幅の符号の入替え、一様乱数のサンプルを混ぜる。smokeは40操作×1 seed、nightlyは300操作×3 seed |
+| `boundaries` | Fixed scenario. Arrange the intervals in the table below separated by `sync`. 525 lines with `n3-r4-m1`, 849 lines with `n2-r5-m2` |
+| `small-signal` | Fixed scenario using only the edge (values in the table above) that fits within a width one bit smaller. Hold the DC input until the first integrator wraps around. |
+| `random-seed<n>` | Random operation sequence. Mix reset, `sync` (with and without sampling), idle cycles, DC at maximum amplitude, sign inversion of maximum amplitude, and uniform random samples. smoke: 40 operations × 1 seed; nightly: 300 operations × 3 seeds |
 
-`boundaries`の区間は次のとおりです。どの目標も、乱数に任せず、この固定シナリオだけで届きます。
+The `boundaries` section is as follows. Each goal is reached using only this fixed scenario, without relying on randomness.
 
-| 区間 | 狙い |
+| Section | Purpose |
 | --- | --- |
-| 入力なしの空きサイクル | 受け取れる状態で入力が来ない |
-| 最小値（−128）の直流、最大値（＋127）の直流 | 出力の最小値と最大値。第1積分器が折り返す長さまで続ける |
-| 最大振幅を1サンプルごとに入れ替える | 最大振幅の交番 |
-| 最大振幅を`RATE`×`DELAY`サンプルごとに入れ替える | 出力が正負の両端の近くまで振れる |
-| 1ビット少ない幅に収まる端の「1つ超え」の直流（正・負） | 収まらない最小の振幅 |
-| 同じ端の「ちょうど」の直流（正・負） | 収まる最大の振幅 |
-| 第1積分器の累積和が、周期の最後のサンプルで半分の範囲を超える直流（正・負） | 第1積分器だけが狭い誤りを、その出力で見せる |
-| 0の列 | 0を入れれば0が出る |
-| 空きサイクルを挟んだ小さい値の列 | 受け取らないサイクルを位相に数えない |
-| 周期の途中で、サンプルを出しながら`sync` | 履歴とサンプルを捨て、位相を合わせ直す |
-| 周期の途中で、履歴があるままリセット | 履歴と位相が初期値へ戻る |
+| Idle cycles with no input | Input does not arrive when the receiver is ready |
+| DC at the minimum value (−128) and DC at the maximum value (+127) | The minimum and maximum values of the output. Continue until the first integrator reaches the wrap-around length |
+| Alternate between the maximum positive and negative amplitudes on each sample | Alternating maximum amplitude |
+| Swap the maximum amplitude every `RATE`×`DELAY` samples | The output swings near both positive and negative extremes |
+| Positive and negative DC inputs one unit beyond the range that would fit with one fewer bit | The minimum amplitude that does not fit |
+| DC (positive/negative) at the edge that exactly fits | The maximum amplitude that fits |
+| The cumulative sum of the first integrator exceeds half the range in DC (positive/negative) at the last sample of the period | Observe the error caused by narrowing only the first integrator at its output. |
+| Sequence of zeros | If 0 is input, 0 is output |
+| A sequence of small values with idle cycles in between | Do not count cycles without reception into the phase |
+| During a cycle, output samples while `sync` | Discard history and samples, and realign the phase |
+| During a cycle, reset while history remains | History and phase return to initial values |
 
-逆圧はないので、「処理中に次の要求を出し続ける」に当たるのは、連続してサンプルを与える通常の区間です。
+Since there is no backpressure, "continuing to issue requests during processing" corresponds to the normal interval where samples are provided consecutively.
 
-## 要求と目標
+## Requirements and goals
 
-[`requirements.json`](requirements.json)は5要求・14目標です。全通常ケースの合格に加えて、構成ごとに全目標への到達を要求します。
+[`requirements.json`](requirements.json) has five requirements and 14 goals. In addition to passing all normal cases, it requires reaching all targets for each configuration.
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| `CIC-WIDTH`（幅） | `range/min`、`range/max`（出力がとりうる最小値・最大値に一致）、`msb/positive`、`msb/negative`（1ビット少ない幅には収まらない出力） |
-| `CIC-WRAP`（折返し） | `wrap/integrator`（第1積分器が折り返した）、`wrap/output-after-wrap`（折り返した後の出力が照合に合格した） |
-| `CIC-PHASE`（位相） | `phase/first-output`、`phase/gap`、`phase/sync-realign`、`sync/discard-sample` |
+| `CIC-WIDTH` (width) | `range/min`, `range/max` (matching the minimum and maximum values the output can take), `msb/positive`, `msb/negative` (outputs that do not fit in a width one bit smaller) |
+| `CIC-WRAP` (wraparound) | `wrap/integrator` (the first integrator wrapped around), `wrap/output-after-wrap` (the output after wrapping passed the cross-check) |
+| `CIC-PHASE` (phase) | `phase/first-output`, `phase/gap`, `phase/sync-realign`, `sync/discard-sample` |
 | `CIC-RESET` | `reset/midstream` |
-| `CIC-ARITH`（値） | `result/zero`、`result/positive`、`result/negative` |
+| `CIC-ARITH` (value) | `result/zero`, `result/positive`, `result/negative` |
 
-`wrap/integrator`だけは、テストベンチが回路の中の第1積分器を読んで判定します。同じ符号の2数を足して符号が変わったことを見るだけで、合否には使いません。
+Only for `wrap/integrator` does the testbench read the first integrator inside the circuit to determine the result. This observation only records whether adding two numbers of the same sign changes the sign. It is not used to decide pass or fail.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-変異は7種類です。`detect-mutation<n>`は`boundaries`のベクトルで実行し、予定したラベルで不合格になることを要求します。
+There are seven types of mutations. Run `detect-mutation<n>` using the `boundaries` vectors and require it to fail with the expected label.
 
-| 変異 | 内容 | ラベル |
+| Mutation | Description | Label |
 | --- | --- | --- |
-| 1 | すべてのレジスタの幅を1ビット削る | `CIC_DATA` |
-| 2 | 積分器を、折り返さずに飽和させる | `CIC_DATA` |
-| 3 | 櫛形の遅延を1つ短く読む（遅延1の構成では、引かない） | `CIC_DATA` |
-| 4 | 再開の後の位相が1サンプルずれている | `CIC_VALID` |
-| 5 | `sync`が位相を合わせ直さない（履歴は捨てる） | `CIC_VALID` |
-| 6 | `in_valid`が0のサイクルにも積分する | `CIC_DATA` |
-| 7 | 第1積分器の幅だけを1ビット削る | `CIC_DATA` |
+| 1 | Reduce the width of all registers by 1 bit | `CIC_DATA` |
+| 2 | Make the integrator saturate without wrapping | `CIC_DATA` |
+| 3 | Read one less comb filter delay (do not subtract in the delay-1 configuration) | `CIC_DATA` |
+| 4 | The phase is shifted by one sample after resumption. | `CIC_VALID` |
+| 5 | `sync` does not re-align the phase (discards history). | `CIC_VALID` |
+| 6 | `in_valid` also integrates during cycles where it is 0. | `CIC_DATA` |
+| 7 | Reduces the width of only the first integrator by 1 bit. | `CIC_DATA` |
 
-### 幅を1ビット削った誤りは、どこを削ったかで見え方が違う
+### The error of reducing the width by 1 bit appears differently depending on which part is reduced.
 
-変異1と変異7は、どちらも「1ビット足りない」誤りですが、見つかる条件が違います。この例は、その差を追加の2ケースで毎回確かめます。
+Mutation 1 and mutation 7 are both "missing 1 bit" errors, but the conditions under which they are detected differ. This example verifies this difference by adding two additional cases each time.
 
-| ケース | ベクトル | 結果 |
+| Case | Vector | Result |
 | --- | --- | --- |
-| `detect-mutation1` | `boundaries` | 検出。最大振幅の直流で、出力が狭い幅の範囲を出る |
-| `survive-mutation1-small-signal` | `small-signal` | **合格のまま（見逃す）**。診断ケースとして、合格することを確かめる |
-| `detect-mutation7` | `boundaries` | 検出 |
-| `detect-mutation7-small-signal` | `small-signal` | 検出 |
+| `detect-mutation1` | `boundaries` | Detection. With a DC maximum amplitude, the output exceeds a narrow width range. |
+| `survive-mutation1-small-signal` | `small-signal` | **Passes (missed)**. Verify that it passes as a diagnostic case. |
+| `detect-mutation7` | `boundaries` | Detected |
+| `detect-mutation7-small-signal` | `small-signal` | Detected |
 
-- **変異1（全段を一様に削る）**：全体が1ビット少ない幅の剰余で正しく計算されるので、出力は「正しい値を狭い幅へ折り返したもの」になります。正しい出力が狭い幅に収まる限り、誤りは見えません。`small-signal`は、収まる範囲の端ちょうどの振幅まで使い、第1積分器が折り返す長さまで直流を続けますが、それでも合格します。全14目標のうち、この誤りが見える出力を要求するのは、`CIC-WIDTH`の4目標（`range/min`、`range/max`、`msb/positive`、`msb/negative`）だけです。
-- **変異7（第1積分器だけを削る）**：第1積分器は入力の累積和そのものなので、小さい直流でも、続けば狭い幅を出ます。そこで折り返した値は、後ろの広い段から見ると、最上位ビットの重みだけずれた入力です。そのずれは、後ろの段を通って出力の最上位ビットを反転させます。
+- **Mutation 1 (uniformly reducing the width of all stages)**: Since the entire system is calculated correctly with a remainder of one bit less width, the output becomes "the correct value folded into a narrower width". As long as the correct output fits within the narrow width, the error is not visible. `small-signal` uses amplitudes up to the edge of the fitting range and continues the DC signal until the first integrator folds back, yet it still passes. Of the 14 total targets, only the 4 targets of `CIC-WIDTH` (`range/min`, `range/max`, `msb/positive`, `msb/negative`) require an output where this error is visible.
+- **Mutation 7 (removing only the first integrator)**: The first integrator accumulates its inputs, so even a small sustained DC input eventually exceeds a narrow register's range. A value that wraps at that stage reaches the wider downstream stages with an error equal to the weight of the most significant bit. This shift propagates through the subsequent stages and inverts the most significant bit of the output.
 
-ただし、変異7が出力に見えるかどうかは、折り返す時刻と位相の関係に左右されます。最初の版の固定シナリオでは、`n3-r4-m1`でこの変異が合格しました。直流が半分の範囲を超えるサンプルが、いつも周期の1つ目に当たっていたためです。そこで入ったずれは、出力に使われる時刻には偶数の重みでしか現れず、最上位ビットの重みの偶数倍は法の中で消えます。固定シナリオに、累積和が周期の最後のサンプルで半分の範囲を超える区間（`run.py`の`crossing`）を足して、両方の構成で確実に見えるようにしました。セルフテストが、この区間がその時刻に範囲を超えることを確かめます。
+However, whether mutation 7 is visible at the output depends on the relationship between the timing and phase of the wraparound. In the fixed scenario of the first version, this mutation passed in `n3-r4-m1`. This is because samples where the DC exceeded half the range always fell on the first cycle. The resulting offset appears only with even weights at the output time, and even multiples of the MSB weight cancel out modulo the modulus. The fixed scenario adds an interval where the cumulative sum exceeds half the range at the last sample of the period (`run.py` of `crossing`), ensuring visibility in both configurations. The self-test verifies that this interval exceeds the range at that time.
 
-乱数だけに任せた場合の参考値です。モデルに一様乱数の入力を10万サンプル与えると、狭い幅の範囲を出た出力は、`n3-r4-m1`で25,000個のうち454個、`n2-r5-m2`で20,000個のうち0個でした（seed 1、この例の実行とは別に1回だけ数えた値）。後者の構成では、一様乱数だけの試験は変異1をまず見つけません。この例のランダム試験は、最大振幅の直流を混ぜているので、300操作では6個のseedすべてで変異1を検出しました。
+This is a reference value for relying solely on random numbers. With 100,000 uniformly random input samples, 454 of 25,000 outputs exceeded the narrower range for `n3-r4-m1`, compared with 0 of 20,000 for `n2-r5-m2`. These counts came from a single separate run with seed 1. With the latter configuration, a test using uniform random inputs alone is very unlikely to detect mutation 1. The random tests for this example mix a DC component at maximum amplitude, so mutation 1 was detected in all six seeds with 300 operations.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-cic-decimator/run.py --out artifacts/local-cic-decimator-smoke
@@ -131,27 +133,27 @@ python3 examples/local-cic-decimator/run.py --profile nightly --seed 17 --out ar
 python3 -m unittest discover -s examples/local-cic-decimator/tests
 ```
 
-必要なツールはIcarus Verilogだけです。`--configuration`で構成を1つに絞れます。`--demo-bug 1`〜`7`は、通常のケースにも変異を入れ、リグレッションが終了コード1になることを確かめます。`--iterations`はランダム試験の操作数、`--seed`は開始seedです。`--out`には新しいディレクトリを指定します。
+The only required tool is Icarus Verilog. `--configuration` allows focusing on a single configuration. `--demo-bug 1` to `7` introduce mutations into normal cases and verify that regression ends with exit code 1. `--iterations` is the number of random test iterations, and `--seed` is the starting seed. `--out` specifies a new directory.
 
-出力は[共通ランナー](../local-common/README.md)の形式で、`manifest.json`、ケースごとの`vectors.txt`・`simulation.log`・`wave.vcd`・`result.json`、`coverage.json`、`summary.json`、`junit.xml`です。JUnitは、2構成でsmoke 26件／nightly 30件です（構成ごとに、固定2＋ランダム1／3＋変異の検出8＋診断1＋目標の判定1）。
+The output is in [Shared runner](../local-common/README.md) format, including `manifest.json`, per-case `vectors.txt`, `simulation.log`, `wave.vcd`, `result.json`, `coverage.json`, `summary.json`, and `junit.xml`. For JUnit, there are 26 smoke tests and 30 nightly tests across two configurations (per configuration: 2 fixed + 1/3 random + 8 mutation detection + 1 diagnosis + 1 goal judgment).
 
-セルフテストは13件です。モデルの3通りの求め方の一致、幅が必要かつ十分であること、収まる範囲の端の値、固定シナリオの性質、計画の名前とラベル、全構成の実行と証跡、`--demo-bug`の終了コード、期待値を書き換えたときと出力をXにしたときのラベルを確かめます。Icarus Verilogが見つからなければ、skipせずに失敗します。
+There are 13 self-tests. Verify consistency among the three model derivation methods, that the width is necessary and sufficient, boundary values within the acceptable range, properties of fixed scenarios, names and labels in the plan, execution and evidence for all configurations, the exit code of `--demo-bug`, and labels when expected values are rewritten and when output is set to X. If Icarus Verilog is not found, it fails without skipping.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 途中の段を切り詰めない構成だけです。Hogenauerの切詰め（後ろの段ほど下位ビットを捨てて幅を減らす方法）と、その雑音の見積りは扱いません。切り詰める構成では、段ごとに幅が違い、この例の「全段が同じ幅だから折返しが打ち消される」という説明はそのままでは使えません。
-- デシメーションだけです。補間（インターポレーション）、通過域の落込みの補償フィルター、周波数応答の判定は扱いません。判定はビット一致だけで、許容誤差や統計は使っていません。
-- 逆圧はありません。出力は受け取り側を待たず、1サイクルだけ出ます。
-- 幅と折返しの性質は、2構成・入力8ビットでの実行と、モデルの検算で確かめたものです。任意の段数・比・遅延についての証明ではありません。フォーマルの検査は入れていません。
-- `out_valid`が0のサイクルの`out_data`は検査しません。下の確認記録にあるとおり、その値だけが変わる誤りは合格します。
-- 利得は32ビットの整数で計算するので、（`RATE`×`DELAY`）の`STAGES`乗が2の31乗を超える構成は対象外です。
-- 3つの計算（回路、移動和のモデル、積分器と櫛形のPython）は、同じ人が同じ仕様から書いています。外部の実装とは照合していません。
+- Only configurations that do not truncate intermediate stages are supported. Hogenauer truncation (a method that reduces width by discarding lower bits in later stages) and its noise estimation are not handled. With pruning, widths differ between stages. The argument that wraparound cancels because all stages use the same width no longer applies directly.
+- Only decimation is supported. Interpolation, compensation filters for passband droop, and frequency response evaluation are not handled. Evaluation is based solely on bit matching; tolerance and statistics are not used.
+- There is no backpressure. The output does not wait for the receiver and is produced for one cycle.
+- The width and folding properties were verified through execution with two configurations and 8-bit input, and by model cross-checking. This is not a proof for arbitrary numbers of stages, ratios, or delays. Formal verification is not included.
+- `out_data` is not checked in cycles where `out_valid` is 0. As shown in the verification records below, errors that change only that value pass.
+- Since gain is calculated as a 32-bit integer, configurations where (`RATE`×`DELAY`)^`STAGES` exceeds 2^31 are excluded.
+- The same person wrote all three calculations from the same specification: the circuit, the moving-sum model, and the Python integrator-and-comb model. Not cross-checked against external implementations.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13、Icarus Verilog 14.0開発版で確かめました。Linuxとkirimasimでは実行していません。
+Verified on 2026-11-21 with macOS arm64, Python 3.13, and Icarus Verilog 14.0 development version. This example has not been run on Linux or with kirimasim.
 
-- smoke（seed 17・3・5・99）とnightly（seed 17）が合格し、2構成とも14／14目標です。変異7種類は、2構成で予定のラベルどおり16件を検出し（変異7の`small-signal`での検出を含む）、変異1が`small-signal`で合格のまま残る診断2件も予定どおりでした。実行時間は、smoke・nightlyとも数秒です。
-- セルフテスト13件が合格しました。
-- RTLは、2構成・変異0〜7で`verilator --lint-only --Wall`（5.052）の警告0件です。`tools/check_tb_races.py`の候補は0件です。
-- 既存の変異とは別に、作業用の写しのRTLへ小さな誤りを12個入れてsmokeにかけました。10個は、2構成とも固定シナリオが不合格にしました（`out_valid`が下がらない、`sync`が積分器・櫛形の遅延・2段目以降の積分器を残す、`sync`と同時のサンプルを積分する、2段目以降の櫛形が誤った値を覚える、櫛形がサンプルの前の積分器の値を読む、積分器をレジスタ経由でつなぐ、周期が2回目から短くなる、入力を符号なしで広げる）。合格のまま残った2個は、`out_data`を毎サンプル更新する誤りと、`out_data`のリセット値を変える誤りで、どちらも`out_valid`が0のサイクルの`out_data`だけが変わります。仕様が意味を定めていない値なので、動作に差が出ない誤りと判断しました。
+- Smoke (seeds 17, 3, 5, 99) and nightly (seed 17) passed, with 14/14 targets for both configurations. Across both configurations, the tests recorded 16 detections with the expected failure labels for seven mutation types, including mutation 7 in `small-signal`. As expected, two diagnostics also showed mutation 1 surviving in `small-signal`. Execution time was a few seconds for both smoke and nightly.
+- 13 self-tests passed.
+- RTL produced zero warnings for `verilator --lint-only --Wall` (5.052) across two configurations and mutations 0 through 7. There are zero candidates for `tools/check_tb_races.py`.
+- In addition to existing mutations, 12 small errors were introduced into a working copy of the RTL and subjected to smoke testing. The fixed scenario rejected ten mutants in both configurations. The faults include failing to lower `out_valid`, retaining integrator or comb-delay state under `sync`, integrating a sample coincident with `sync`, storing the wrong value in later comb stages, using the pre-sample integrator in the comb, connecting integrators through a register, shortening the period after the first interval, and zero-extending a signed input. The two that remained passing were an error that updates `out_data` every sample and an error that changes the reset value of `out_data`; in both cases, only `out_data` changes in cycles where `out_valid` is 0. Since the specification does not define the meaning of the value, it was judged to be an error that does not affect the behavior.

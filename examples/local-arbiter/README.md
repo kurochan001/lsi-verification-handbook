@@ -1,77 +1,79 @@
-# ラウンドロビン・アービタを検証する
+# Verifying a round-robin arbiter
 
-複数の要求元から一つを選ぶアービタを、排他制御、受信待ち中の選択保持、受理順序、公平性の観点で検証する例です。要求元2／3／4の3構成をPythonとIcarus Verilogで実行します。商用ツールは不要です。
+[日本語](README.ja.md)
 
-## 1. 仲裁の仕様
+This example verifies an arbiter that selects one of several requesters. It checks mutual exclusion, stability of the selected requester while waiting for acceptance, acceptance order, and fairness. The three configurations of 2, 3, and 4 requesters are executed using Python and Icarus Verilog. Commercial tools are not required.
 
-| 信号 | 意味 |
+## 1. Arbitration specification
+
+| Signal | Meaning |
 | --- | --- |
-| `req[N-1:0]` | 各要求元の要求。未受理の要求は1を保持 |
-| `grant[N-1:0]` | 選択した要求元を示すone-hot、または要求なしの0 |
-| `ready` | 受信側がそのクロックで受理できる状態 |
-| `rst_n` | active lowの同期リセット |
+| `req[N-1:0]` | Requests from each requester. Unaccepted requests hold 1. |
+| `grant[N-1:0]` | A one-hot signal indicating the selected requester, or 0 if no request. |
+| `ready` | The state in which the receiver can accept at that clock. |
+| `rst_n` | Synchronous active-low reset |
 
-クロック立上りで`grant[i] && ready`が成立した要求だけを受理します。grantの提示だけでは受理しません。要求元は未受理のreqを下げず、リセットによる取消を許可します。受理後もreqを1に保つ場合は、続く新しい要求として扱います。
+Accepts only requests where `grant[i] && ready` holds on the clock rising edge. Presenting a grant alone does not constitute acceptance. The requestor does not deassert an unaccepted req and allows cancellation via reset. If req is kept high after acceptance, it is treated as a subsequent new request.
 
-初期優先位置は要求元0です。選択が固定されていなければ、その位置から番号順に巡回して最初の要求を選びます。受理した要求元の次を新しい優先位置とし、要求がない間は位置を保持します。これは等しい重みのラウンドロビンで、固定優先度や重み付き仲裁ではありません。
+The initial priority position is requestor 0. If the selection is not fixed, it rotates sequentially from that position to select the first request. After accepting a request, give the next requester in rotation priority and retain that position while no requests are pending. This is a round-robin arbiter with equal weights, not fixed-priority or weighted arbitration.
 
-`ready=0`の選択を一度クロックで取り込んだら、その要求が受理されるまでgrantを保持します。途中で別の要求元が現れても選択を変更しません。リセットは優先位置・選択保持を初期化し、未受理要求を取り消します。リセットのエッジは受理として数えません。
+Once `ready=0` is latched in one clock cycle, grant is held until the request is accepted. The selection is not changed even if another requester appears midway. Reset initializes the priority position and selection hold, and cancels unaccepted requests. The reset edge is not counted as an acceptance.
 
 ```mermaid
 flowchart LR
-  R["req：受理まで保持"] --> A["巡回優先順位＋待ち中の選択保持"]
-  A --> G["grant：最大1要求元"]
-  D["受信側ready"] --> H["grant AND readyで受理"]
+  R["req: held until accepted"] --> A["Round-robin priority, with the selected requester held during a stall"]
+  A --> G["grant: at most one requester"]
+  D["Receiver ready"] --> H["Accepted when grant AND ready"]
   G --> H
-  H --> P["受理した要因の次へ優先位置を更新"]
+  H --> P["Advance the priority pointer to the requester after the one just accepted"]
   P --> A
 ```
 
-この例は同期した要求の仲裁だけを扱います。データ経路、パケット途中の占有、QoS・重み・優先度変更、非同期入力は別の検証対象です。
+This example handles arbitration of synchronized requests only. The data path, mid-packet occupation, QoS/weight/priority changes, and asynchronous inputs are separate verification targets.
 
-## 2. 公平性の条件と待ち時間
+## 2. Fairness conditions and latency
 
-要求を出し続ける要求元は、**他の要求元の受理を最大N−1回待ち、自分を含むN回目までの受理機会で受理される**ことを検査します。受理機会は、リセット中でなく、要求があり、readyが1のクロックです。要求があるのにgrantを出さない場合も別途失敗させます。
+Checks that a requester that continuously issues requests **Waits for acceptance of other requesters up to N−1 times, and is accepted within the N-th acceptance opportunity including itself** An acceptance opportunity is a clock cycle in which reset is not asserted, a request is present, and ready is 1. A failure is also separately triggered when a request is present but no grant is issued.
 
-受信側が停止すると受理機会自体がなくなるため、実クロック数の待ちと混同しません。要求の継続中ずっとready=1なら、上記は最大Nサイクルの待ちに対応しますが、任意に長い停止を許す環境へ同じ実時間上限を適用しません。
+When the receiver stalls, acceptance opportunities themselves disappear, so this is not confused with waiting in terms of actual clock cycles. If ready remains 1 throughout the duration of a request, the above corresponds to a maximum wait of N cycles, but the same real-time upper limit is not applied to environments that allow arbitrarily long stalls.
 
-| 記録 | 意味 |
+| Record template | Meaning |
 | --- | --- |
-| `opportunities`／`accepted` | 受理機会と実際の受理数。両者の一致を要求 |
-| `SERVICE count` | 要求元ごとの受理回数。合計と全体の受理数を照合 |
-| `max_service_wait` | 完了した要求について、自分の受理を含む受理機会数の最大値。N以下 |
-| `max_wall` | 要求の提示からの最大サイクル待ち。受信停止と、後で取り消した要求の待ちも含む |
-| `cancelled` | リセットで取り消した未受理要求の件数 |
+| `opportunities` / `accepted` | Acceptance opportunities and the actual number of acceptances. A requirement for both to match. |
+| `SERVICE count` | The number of acceptances per requestor. Cross-checking the total against the overall number of acceptances. |
+| `max_service_wait` | Maximum number of grant opportunities, including one's own grant, for completed requests. N or less. |
+| `max_wall` | Maximum cycle wait from request presentation. Includes waiting for reception stop and requests cancelled later. |
+| `cancelled` | Number of ungranted requests cancelled by reset. |
 
-未受理の間も、他の要求元の受理がN回に達したら、その時点で公平性違反にします。最後は全要求を受理してから終了し、残った要求を単に無視して合格にはしません。リセットによる取消は受理とは分けます。
+While ungranted, if grants to other requesters reach N, declare a fairness violation at that point. End after granting all requests; do not pass by simply ignoring remaining requests. Distinguish cancellation by reset from granting.
 
-受信側を停止したままの診断ケースでは、readyを0にして長く待たせ、最後にリセットで取り消します。受理機会0・受理0・長い実サイクル待ちを確認します。このケースの成功は停止条件を識別できたという意味で、公平性を確認した証跡や通常機能のカバーには使いません。
+In diagnostic cases where the receiver is stopped, set ready to 0 to wait for a long time, and finally cancel with a reset. Confirm zero acceptance opportunities, zero acceptances, and long actual cycle waits. Success in this case means the stop condition was identified; it is not used as evidence for fairness verification or coverage of normal functionality.
 
-## 3. チェッカーと必須目標
+## 3. Checker and mandatory goals
 
-RTLは優先位置を持つ巡回探索、参照モデルは要求元の並びを回転する方式で期待順序を計算します。DUT内部の位置・ロックを参照しません。これとは別に、要求元ごとの待ちを数える公平性モニターを動かします。
+The RTL searches cyclically from its current priority position. The reference model computes the expected order by rotating the list of requesters. It does not refer to internal DUT positions or locks. Separately, run a fairness monitor that counts waits per requester.
 
-毎クロック、grantが既知か、最大1要求元か、要求のない要求元へgrantしていないか、待ち中に選択を変えていないか、期待順序と一致するかを確認します。送信側の要求保持も監視します。grantは受理エッジの前の値で記録し、受理後に優先位置が更新された値と取り違えません。
+On every cycle, check that grant is known, selects at most one requester and only one with an active request, stays stable while stalled, and follows the expected order. Also monitor request holding on the transmitter side. Record the grant immediately before the acceptance edge, before the priority position changes as a result of acceptance.
 
-| 必須目標 | 個数 |
+| Mandatory objective | Count |
 | --- | --- |
-| 全要求マスク×ready | 2のN乗×2 |
-| 要求元ごとの受理 | N |
-| 隣の要求元への受理順序の回転 | N |
-| 受信待ち、新規要求到来、再開 | 3 |
-| アイドル／未受理要求のリセット、復帰 | 3 |
-| 全競合でのN回の受理窓、全要求元の受理 | 2 |
-| 最後の要求の解消 | 1 |
+| All-request mask × ready | 2^N × 2 |
+| Acceptance per requestor | N |
+| Rotation of acceptance order to the adjacent requestor | N |
+| Waiting for reception, arrival of a new request, resumption | 3 |
+| Reset and recovery of idle/unaccepted requests | 3 |
+| Under full contention, check that every requester is accepted within a window of N accepted transfers. | 2 |
+| Clearance of the last request | 1 |
 
-要求は7件で、2要求元は21目標、3要求元は31目標、4要求元は49目標です。`requirements.json`から構成ごとの分母を生成し、別の構成の観測で補いません。
+There are seven requirements. The two-, three-, and four-requester configurations have 21, 31, and 49 coverage targets respectively. Generate denominators for each configuration from `requirements.json`, and do not supplement with observations from other configurations.
 
-要求マスク×readyの固定テストは、リセット直後の優先位置を使います。優先位置・要求マスク・ロック状態の全直積を網羅したという意味ではありません。連続競合、待ち中の新規要求、ランダムな履歴、リセットを別に確認します。
+The fixed test of request mask × ready uses the priority position immediately after reset. This does not mean that the full Cartesian product of priority position, request mask, and lock state has been covered. Verify continuous contention, new requests while waiting, random history, and reset separately.
 
-観測はそのサイクルの比較後に出し、正常ケース全体が完了した場合だけ集計します。変異・停止診断の観測は通常機能の達成に使いません。選定した機能目標の計測であり、SVAやcovergroup DBの値ではありません。
+Output observations after comparison in that cycle, and aggregate only if the entire normal case completes. Do not use mutation and stall-diagnosis observations to achieve normal functionality. This measures selected functional goals, not values from the SVA or covergroup DB.
 
-## 4. ローカルで実行する
+## 4. Run locally
 
-Python 3.10以上とIcarus Verilogの`iverilog`・`vvp`を用意し、リポジトリのルートから実行します。
+Prepare Python 3.10 or later and Icarus Verilog's `iverilog` and `vvp`, and execute from the repository root.
 
 ```sh
 python3 examples/local-arbiter/run.py --ports 3
@@ -79,44 +81,44 @@ python3 -m unittest discover -s examples/local-arbiter/tests -v
 python3 examples/local-arbiter/run.py --ports 4 --profile nightly --seed 73
 ```
 
-smokeは境界1ケース＋ランダム1 seed×200サイクル＋変異3ケース＋停止診断1ケース＋必須目標判定で**JUnit 7件／構成**です。nightlyはランダムを3 seed×2,000サイクルへ拡張して**JUnit 9件／構成**になります。初期リセットと最後の要求解消はランダムサイクル数に含めません。
+The smoke profile runs one boundary case, one random seed with 200 cycles, three mutation cases, one stall diagnostic, and a mandatory-target check, giving **7 JUnit tests per configuration**. The nightly profile expands random testing to 3 seeds with 2,000 cycles each, giving **9 JUnit tests per configuration**. Initial reset and the final request clearance are not included in the random cycle count.
 
-入力生成器は仕様上の受理順序から未受理要求の保持を計算し、DUTに依存しない全入力を事前に保存します。`--seed`と`--cycles`で入力を選べます。厳密な再現には全入力、ソースハッシュ、ツール版も照合します。既存の`--out`は上書きしません。
+The input generator calculates the retention of unaccepted requests from the specification's acceptance order and pre-saves all inputs independent of the DUT. Inputs can be selected with `--seed` and `--cycles`. For exact reproduction, cross-check all inputs, source hash, and tool version. An existing directory specified by `--out` will not be overwritten.
 
-ランナーはFIFO例を基に拡張し、IRQ例のプロセス実行・終了判定処理を利用します。`examples`一式を保持してください。
+The runner extends the FIFO example and utilizes the process execution and termination judgment processing of the IRQ example. Keep the `examples` set.
 
-## 5. 意図的な不具合とチェッカーの自己確認
+## 5. Intentional defects and checker self-verification
 
-| `--demo-bug` | 不具合 | 通常リグレッションでの検出ラベル |
+| `--demo-bug` | Defects | Detection labels in normal regression |
 | --- | --- | --- |
-| 1 | 複数の要求へ同時にgrant | `ARB_ONEHOT` |
-| 2 | 待ち中の選択保持を無視して再選択 | `ARB_STABILITY` |
-| 3 | 受理後も優先位置0のまま固定 | `ARB_ORDER` |
+| 1 | Simultaneous grant to multiple requests | `ARB_ONEHOT` |
+| 2 | Re-select while ignoring held pending selections | `ARB_STABILITY` |
+| 3 | Remains fixed at priority position 0 even after acceptance | `ARB_ORDER` |
 
-通常リグレッションでも3種類の変異を別々に実行し、検出を要求します。次は正常ケースにも不具合を入れ、終了コード1とJUnitのfailureを確認するデモです。
+Execute three types of mutations separately even in normal regression, and require detection. Next is a demo that introduces defects into normal cases and verifies exit code 1 and JUnit failure.
 
 ```sh
 python3 examples/local-arbiter/run.py --demo-bug 3
 ```
 
-固定優先度の変異は、通常は順序違反で先に止まります。専用の自己確認では順序チェッカーだけを無効にし、要求を保持したまま受信を続けて、公平性モニターが`ARB_FAIRNESS`で飢餓を検出することも確認します。この無効化は単体テスト内の明示した構成だけで、通常リグレッションには使いません。
+Fixed-priority mutations typically stop early due to order violations. In dedicated self-checking, disable only the order checker, continue receiving while holding requests, and also verify that the fairness monitor detects starvation at `ARB_FAIRNESS`. This disabling is used only in the explicit configuration within unit tests and is not used in normal regression.
 
-13テストで、3構成、3種類の変異、seedと入力の再現、受信停止の診断、独立した公平性検出、要求の不正な取下げ、受理・待ち記録の欠落、必須目標の未達、異常終了、証跡の上書き防止などを確認します。タイムアウトや無関係な異常を変異検出の成功にしません。
+The 13 self-tests cover three configurations, three mutation types, reproducibility of seeds and inputs, detection of a stalled receiver, an independent fairness check, illegal withdrawal of a request, missing acceptance or wait records, missed mandatory targets, abnormal exits and protection against overwriting evidence. Do not treat timeouts or irrelevant anomalies as successful mutation detection.
 
-## 6. 構成ごとの実行と証跡
+## 6. Execution and evidence per configuration
 
-要求元2／3／4の3構成を、`--ports`で1構成ずつ実行します。失敗デモは`--demo-bug 1/2/3`、seedは`--seed`で選べます。ランナーは失敗を非0の終了コードで返し、JUnitは結果表示に使います。
+Execute each of the 3 configurations for requestors 2, 3, and 4 one by one using `--ports`. Failures can be selected with `--demo-bug 1/2/3`, and seeds with `--seed`. The runner returns a non-zero exit code for failures, and JUnit is used for result display.
 
-出力先（既定は`artifacts/arbiter-local-日時/`）へ、構成・全入力・予定ケース・ソースハッシュ、ツール版、ビルド結果、ケース別の入力・ログ・VCD波形・受理数・待ち時間・結果、要求・カバーの集計、JUnitを保存します。`SERVICE`と`METRICS`の記録が欠ける正常ケースはエラーにします。
+The output directory (default `artifacts/arbiter-local-timestamp/`) holds the configuration, complete inputs, planned cases, source hashes, tool versions, and builds. It also contains each case's inputs, logs, VCDs, acceptance counts, wait times, and results, plus requirement and coverage summaries and JUnit. Treat normal cases lacking records in `SERVICE` and `METRICS` as errors.
 
-## 7. 実行確認
+## 7. Run results
 
-2026-10-26にPython 3.14.7・Icarus Verilog 14.0開発版で13テストとnightly全3構成を確認しました。各構成で21/21・31/31・49/49目標を達成し、3種類の変異を検出しました。nightlyはseed 17〜19を各2,000サイクル実行しています。停止診断の実サイクル待ちは9／13／17、受理機会と受理数はすべて0でした。
+On 2026-10-26, confirmed 13 tests and all 3 nightly configurations using Python 3.14.7 and Icarus Verilog 14.0 development version. The three configurations reached 21 of 21, 31 of 31, and 49 of 49 goals, respectively. The tests detected three mutation types. Nightly runs seeds 17 through 19, each for 2,000 cycles. For the stall diagnosis, the actual cycle wait was 9/13/17, and both the acceptance opportunities and acceptance counts were all 0.
 
-2026-10-26には、Icarus Verilog 11.0の環境でも3構成のsmokeが成功し、保存した証跡で21/21・31/31・49/49目標、3種類の変異、停止診断、予定6ケースの完了を確認しました。
+On 2026-10-26, smoke tests for 3 configurations succeeded even in the Icarus Verilog 11.0 environment; the saved evidence confirmed 21/21, 31/31, and 49/49 targets, 3 types of mutations, the stall diagnosis, and completion of the planned 6 cases.
 
-境界ケースの受理数は2／3／4要求元で19／40／85、最大受理機会待ちは2／3／4でした。停止診断の受理機会と受理数は0で、実サイクル待ちは9／13／17でした。
+For boundary cases, the acceptance counts were 19/40/85 for 2/3/4 requestors, and the maximum acceptance opportunity wait was 2/3/4. For the stall diagnosis, both the acceptance opportunities and acceptance counts were 0, and the actual cycle wait was 9/13/17.
 
-有限のシミュレーションによる確認であり、任意の無限の要求列に対する活性証明ではありません。製品では公平性の方式、受理条件、取消、占有期間、負荷と環境の進行条件を仕様と照合してください。[性能・負荷・進行性の点検](../../docs/method/verification-gap-review.md#7-性能負荷進行性)と[フォーマル検証の進行性](../../docs/method/formal-verification.md#2-要求から証明計画を作る)も参照してください。
+Finite simulation checks these cases. It does not prove liveness for arbitrary infinite sequences of requests. In the product, cross-check the fairness scheme, acceptance conditions, cancellation, occupancy period, and load and environmental progression conditions against the specification. Also refer to [Performance, load, and progress inspection](../../docs/method/verification-gap-review.md#7-performance-load-and-progress) and [Progress of formal verification](../../docs/method/formal-verification.md#2-build-a-proof-plan-from-requirements).
 
-2026-10-27の全体レビューで、ランナーが渡す`+WAVE`をテストベンチが読まず、VCDが生成されない問題を修正しました。13テストの構成別確認に、全ケースのVCDファイルとヘッダの検査を加えています。この修正はローカルで確認しました。
+Fixed the issue where the testbench did not read the `+WAVE` passed by the runner during the overall review on 2026-10-27, resulting in no VCD being generated. Added inspection of VCD files and headers for all cases to the per-configuration verification of the 13 tests. This fix was verified locally.

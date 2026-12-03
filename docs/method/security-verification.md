@@ -1,160 +1,162 @@
-# セキュリティの検証
+# Security verification
 
-ハードウェアのセキュリティの検証を、守る資産と想定する攻撃者から始め、アクセス制御、ライフサイクル、定時間、情報の流れ、故障攻撃への対策、乱数、鍵の消去、デバッグ・スキャン経由の漏えいへ展開します。入口は[APBのアクセス保護](../../examples/local-access-control/README.md)と[セキュリティ・ライフサイクル](../../examples/local-secure-lifecycle/README.md)です。
+[日本語](security-verification.ja.md)
 
-機能の検証は「してよいことができる」を主に確かめます。セキュリティの検証は「してはいけないことが、どの経路からもできない」を確かめます。この資料とリポジトリの例は、RTLのデジタルな動作の範囲を扱います。消費電力や電磁放射によるサイドチャネル、実デバイスへの故障注入、セキュリティ認証の評価は対象外です。
+Begin hardware security verification by identifying the assets to protect and the assumed attacker. Then address access control, lifecycle state, constant-time behavior, information flow, fault-injection countermeasures, randomness, key zeroization, and leakage through debug or scan. Start with [APB access protection](../../examples/local-access-control/README.md) and [Security lifecycle](../../examples/local-secure-lifecycle/README.md).
 
-## 機能の検証と違うところ
+Functional verification mainly confirms what is allowed to be done. Security verification confirms that what is not allowed cannot be done through any path. This document and repository examples cover the scope of RTL digital behavior. Side channels from power consumption and electromagnetic radiation, fault injection into physical devices, and security certification evaluation are out of scope.
 
-| 観点 | 機能の検証 | セキュリティの検証 |
+## Differences from functional verification
+
+| Aspect | Functional verification | Security verification |
 | --- | --- | --- |
-| 入力 | 仕様が認める使い方 | 仕様が禁じる使い方、想定しない順序、仕様に書かれていない入力 |
-| 合格条件 | 期待した結果が出る | 禁じた結果が出ない。拒否の応答だけでなく、副作用がない |
-| 経路 | 設計した経路 | 別名アドレス、デバッグ、スキャン、エラー情報、リセットの途中など、すべての経路 |
-| 網羅 | 機能の組合せ | 資産ごとの「到達できる経路」の全部。1つ残れば破られる |
-| 故障 | 偶発的な故障 | 意図的に起こす故障（電圧・クロックのグリッチ、レーザー） |
+| Input | Usage permitted by the specification | Usage prohibited by the specification, order not assumed, inputs not described in the specification |
+| Pass criteria | Expected results are obtained | Prohibited results do not occur. Not only rejection responses, but also no side effects |
+| Path | Designed path | All paths, including alias addresses, debugging, scan, error information, and during reset |
+| Coverage | Functional combinations | All of the "reachable paths" for each asset. Broken if even one remains |
+| Fault | Accidental fault | Faults intentionally induced (voltage and clock glitches, laser) |
 
-## 1. 資産と脅威のモデルを先に作る
+## 1. Create the asset and threat model first.
 
-検証項目は、資産の表と攻撃者の表から導きます。この2つがないと、何を拒否すれば合格なのかが決まりません。
+Derive verification items from the asset table and the attacker table. Without these two, it is undetermined what must be rejected to pass.
 
-| 決めること | 例 |
+| Items to decide | Example |
 | --- | --- |
-| 資産 | 鍵、乱数の内部状態、ライフサイクルの状態、ブートコード、デバッグの許可、ユーザーのデータ |
-| 資産ごとの性質 | 機密性（読めない）、完全性（書き換えられない）、可用性（使えなくされない） |
-| 攻撃者の能力 | ソフトウェアだけ（非特権・特権）、デバッグ端子への接続、基板への物理的な接近、故障の注入 |
-| 信頼する範囲 | ROM、常時動作のセキュリティ回路、製造時の書込み設備 |
-| 対象外 | 例：物理的な侵襲、消費電力の解析。理由と、別の評価へのつなぎ先を書く |
+| Assets | Keys, internal random number states, lifecycle states, boot code, debug permissions, user data |
+| Properties per asset | Confidentiality (cannot be read), integrity (cannot be rewritten), availability (cannot be made unavailable) |
+| Attacker capabilities | Software only (non-privileged and privileged), connection to debug ports, physical proximity to the board, and fault injection |
+| Trusted scope | ROM, always-on security circuits, and manufacturing write equipment |
+| Out of scope | Examples: physical intrusion and power analysis Write the rationale and the link to other evaluations |
 
 ```mermaid
 flowchart TD
-  accTitle: 資産と脅威のモデルから検証項目を導く
-  accDescr: 資産の一覧と攻撃者の能力から、資産ごとに到達できる経路を列挙する。各経路について、許可する条件と拒否する条件を決め、拒否のときに副作用がないことを検査項目にする。対象外にした脅威は、理由と別の評価へのつなぎ先を記録する。
-  A["資産の一覧<br/>鍵・状態・コード・許可"] --> P["資産ごとに到達できる経路を列挙"]
-  T["攻撃者の能力<br/>ソフト・デバッグ・故障"] --> P
-  P --> R["経路ごとの許可と拒否の条件"]
-  R --> C["検査項目<br/>拒否・副作用なし・通知"]
-  T --> X["対象外の脅威<br/>理由とつなぎ先"]
+  accTitle: Derive verification items from the asset and threat model
+  accDescr: From the asset list and attacker capabilities, enumerate the reachable paths for each asset For each path, determine the conditions for allowing and rejecting, and make the absence of side effects during rejection a verification item Record the reason and the link to another evaluation for excluded threats.
+  A["List of assets<br/>Keys, state, code, permissions"] --> P["Enumerate reachable paths for each asset"]
+  T["Attacker capabilities<br/>Software, debugging, faults"] --> P
+  P --> R["Conditions for allowing and denying per path"]
+  R --> C["Inspection items<br/>Denial, no side effects, notification"]
+  T --> X["Excluded threats<br/>Reason and link"]
 ```
 
-## 2. 対象境界を決める
+## 2. Define the verification boundary
 
-| 対象 | 主な確認事項 | このリポジトリの入口 |
+| Target | What to check | Where to start in this repository |
 | --- | --- | --- |
-| バスのアクセス制御 | 特権・セキュア属性による許可と拒否、設定のロック | [APBのアクセス保護](../../examples/local-access-control/README.md) |
-| メモリの保護 | 領域・優先順位・ロック、アクセス全体の包含 | [PMP判定](../../examples/local-riscv-pmp/README.md)、[特権モードとPMPの統合](../../examples/local-riscv-priv/README.md) |
-| ライフサイクルとデバッグの許可 | 状態の遷移、認証、試行の制限、タンパー時の消去 | [セキュリティ・ライフサイクル](../../examples/local-secure-lifecycle/README.md) |
-| 処理時間 | 秘密の値によってサイクル数や公開の信号が変わらない | [定時間比較](../../examples/local-constant-time/README.md) |
-| 暗号の演算 | 公開ベクトルとの一致、パディング、ブロックの連鎖 | [SHA-256](../../examples/local-sha256/README.md) |
-| 仮想記憶の権限 | U／S、SUM・MXR、ページフォルト | [Sv32ウォーク](../../examples/local-sv32/README.md)、[TLB](../../examples/local-tlb/README.md) |
-| 冗長化による検出 | 2系統の比較、安全状態 | [ロックステップ監視](../../examples/local-lockstep-monitor/README.md) |
+| Bus access control | Allowance and denial by privilege and secure attributes, and configuration locking | [APB access protection](../../examples/local-access-control/README.md) |
+| Memory protection | Regions, priorities, locks, and whether one region covers the entire access | [PMP checks](../../examples/local-riscv-pmp/README.md), [Privilege mode and PMP integration](../../examples/local-riscv-priv/README.md) |
+| Lifecycle and debug allowance | State transitions, authentication, attempt limits, and erasure upon tampering | [Security lifecycle](../../examples/local-secure-lifecycle/README.md) |
+| Processing time | Cycle count and public signals do not vary based on secret values | [Constant-time comparison](../../examples/local-constant-time/README.md) |
+| Cryptographic operations | Matching with the public vector, padding, and block chaining | [SHA-256](../../examples/local-sha256/README.md) |
+| Virtual memory permissions | U/S, SUM, MXR, and page faults | [Sv32 page-table walk](../../examples/local-sv32/README.md), [TLB](../../examples/local-tlb/README.md) |
+| Detection through redundancy | Comparison of two channels, safe state | [Lockstep monitoring](../../examples/local-lockstep-monitor/README.md) |
 
-## 3. 要求へ分解する
+## 3. Break down the requirements
 
-| 要求の領域 | 要求の例 | 確認方法 |
+| Requirement area | Example requirement | How to verify |
 | --- | --- | --- |
-| アクセス制御 | 許可のない属性の読出しは資産の値を返さない。書込みは状態を変えない | 属性を1つずつ変えた拒否の試験と、拒否後の状態の読出し |
-| 回避の経路 | 別名アドレス、幅の違うアクセス、バイト有効の一部、別のバスから届かない | アドレスマップの全域の走査、接続性の証明 |
-| ロック | ロック後は次のリセットまで設定を変えられない。ロックそのものも解除できない | ロック後の全レジスタへの書込み、部分リセットとの組合せ |
-| ライフサイクル | 遷移は決めた向きだけ。前の状態へ戻れない。不正な符号は最も制限された扱い | 全状態×全遷移要求。状態の符号を1ビット変えた故障注入 |
-| デバッグの許可 | 認証の前は停止・読出し・書込みができない。失敗の回数を数えて封鎖する | 認証の前後での全デバッグ操作、試行回数の境界 |
-| 定時間 | 秘密の値を変えても、完了までのサイクル数と公開の信号の列が同じ | 2実行を並べたフォーマル証明 |
-| 情報の流れ | 鍵から、スキャン出力・デバッグの読出し・エラー情報・未使用の出力へ流れない | 鍵だけが違う2実行で、観測点が一致することの証明 |
-| 故障への対策 | 状態や制御の1ビットが反転しても、権限のある状態へ移らず、エラーの状態へ入る | 全状態×全ビットの反転（フォーマルまたは全数の注入） |
-| 乱数 | 健全性の試験が異常を検出する。異常時は出力を止める | しきい値の境界、偏った源・固着した源のモデル |
-| 鍵の消去 | 消去の要求から決めた期限内に、すべてのコピーが消える | 中間レジスタ・パイプライン・バッファを含めた値の検査 |
-| リセットと電源 | リセットの途中や低電力からの復帰で、保護が外れた時間がない | リセットの解除順と、解除直後の最初のアクセス |
+| Access control | An access with unauthorized attributes must not return the protected asset on a read. Writes do not change the state | Tests that reject by changing one attribute at a time, and reading the state after rejection |
+| Bypass path | Alias addresses, accesses with different widths, partial byte enables, and transfers that do not arrive from other buses | Scanning the entire address map, proving connectivity |
+| Lock | After locking, settings cannot be changed until the next reset. The lock itself cannot be unlocked | Write access to all registers after lock, combined with partial reset |
+| Lifecycle states | Transitions occur only in the specified direction. Cannot revert to the previous state. Invalid sign is subject to the most restricted handling | All states × all transition requests. Fault injection that flips the state sign by 1 bit |
+| Debug permission | Before authentication, stop, read, and write are not possible. Count the number of failures and block them | Boundaries for all debug operations and attempt counts before and after authentication |
+| Fixed time | Even if secret values are changed, the number of cycles to completion and the sequence of public signals remain the same | Formal proof of two executions arranged in sequence |
+| Information flow | No flow from the key to scan outputs, debug reads, error information, or unused outputs | Proof that observation points match for two executions differing only in the key |
+| Countermeasures against faults | Even if a single bit of state or control flips, the system does not transition to an authorized state but enters an error state | Inversion of all states × all bits (formal verification or full injection) |
+| Random numbers | Health tests detect anomalies Stop output during anomalies | Threshold boundaries, biased sources, and stuck-source models |
+| Key erasure | All copies are erased within the deadline determined by the erasure request | Value inspection including intermediate registers, pipelines, and buffers |
+| Reset and power | No unprotected time exists during reset or wake-up from low power | Reset deassertion order and the first access immediately after deassertion |
 
-拒否の検査では、応答（エラー、0の読出し値）だけを見ても足りません。次の4つをそろえます。
+Checking for rejection is insufficient by only observing responses (errors, read values of 0). The following four are provided together.
 
-1. 許可された操作は成功する（対照）。
-2. 条件を1つ変えた操作は拒否される。
-3. 拒否された後、資産と関連する状態が変わっていない。
-4. 通知（割り込み、エラーの記録）が仕様どおりで、その通知に資産の値が含まれていない。
+1. Permitted operations succeed (control).
+2. Operations with one condition changed are rejected.
+3. After rejection, the asset and its associated state remain unchanged.
+4. Notifications (interrupts, error records) are as specified, and the asset value is not included in the notification.
 
-## 4. 重点にするクロス
+## 4. Priority coverage crosses
 
-| クロス | 見つかる誤り |
+| Cross | Errors the test detects |
 | --- | --- |
-| 特権 × セキュア属性 × 読み書き × レジスタの種類 | 属性の1ビットだけを見ている判定 |
-| ロックの状態 × 書込み先 × リセットの種類 | 部分リセットでのロックの解除 |
-| ライフサイクルの状態 × デバッグ操作 × 認証の状態 | 状態の一部でだけ開いているデバッグ |
-| 試験モード（スキャン）× 鍵のレジスタ | スキャンチェーンからの鍵のシフトアウト |
-| 消去の要求 × 処理の各段 | 中間状態に残る鍵 |
-| エラーの発生 × エラー情報の内容 | 拒否したアクセスのデータや鍵の一部がエラー情報に出る |
-| 故障の位置 × 状態 × 次の遷移 | 1ビットの反転で権限のある状態へ入る |
+| Privilege × Secure attribute × Read/write × Register type | A judgment that examines only one bit of the attribute |
+| Lock state × Write destination × Reset type | Unlocking the lock during a partial reset |
+| Lifecycle state × Debug operation × Authentication state | Debugging that is open only in a subset of states |
+| Test mode (scan) × key registers | Shift-out of keys from the scan chain |
+| Erasure request × each processing stage | Keys remaining in intermediate states |
+| Error occurrence × content of error information | Data or a portion of keys from rejected accesses appearing in error information |
+| Fault location × state × next transition | Enter an authorized state with a single-bit flip |
 
-## 5. 独立した期待値を用意する
+## 5. Derive expected results independently
 
-- **許可の表から**：属性・状態・アドレスに対する許可と拒否を、RTLの条件式と別の形（表）で書き、全組合せを走査します。
-- **影のモデルで副作用を見る**：拒否された操作を無視する参照モデルを持ち、拒否の後の全レジスタの読出しと比べます。
-- **2実行の比較**：秘密の値だけが違う2つの実行を並べ、公開の観測点が毎サイクル一致することを証明します。期待値を数値で作る必要がなく、「依存しない」という性質そのものを検査できます。[定時間比較の例](../../examples/local-constant-time/README.md)がこの形です。
-- **公開ベクトル**：暗号の演算は、標準に載っている既知のベクトルと、標準ライブラリによる別実装の両方で照合します。
-- **故障の全数**：状態の符号化が小さいときは、全状態×全ビットの反転をフォーマルまたは全数の注入で確かめます。
+- **From the permission table**: Write permissions and denials for attributes, states, and addresses in a different form (table) from the RTL conditional expressions, and scan all combinations.
+- **Observe side effects with a shadow model**: Use a reference model that ignores denied operations, and compare with reads of all registers after the denial.
+- **Comparison of two executions**: Align two executions that differ only in secret values, and prove that public observations match every cycle. It is not necessary to create expected values numerically; you can verify the property of "not depending" itself. [Example of fixed-time comparison](../../examples/local-constant-time/README.md) takes this form.
+- **Public vectors**: Cryptographic operations are cross-checked against known vectors in the standard and alternative implementations using standard libraries.
+- **Exhaustive fault coverage**: When state encoding is small, verify all-state × all-bit inversions using formal methods or exhaustive injection.
 
-2実行の比較では、公開してよい情報を先に決めます。比較の結果（一致・不一致）は公開されるので、それに依存する信号は「漏えい」ではありません。許す依存を仮定として明示し、強すぎる仮定で証明が空虚になっていないことを、到達の確認で確かめます。
+In two-execution comparisons, determine information that may be disclosed first. Since comparison results (match/mismatch) are disclosed, signals depending on them are not "leaks". Explicitly state permitted dependencies as assumptions, and verify that proofs are not vacuous due to overly strong assumptions by checking reachability.
 
-## 6. 検出力を確かめる
+## 6. Assess fault detection
 
-| 変異 | 検出する検査 |
+| Mutation | Check that detects the fault |
 | --- | --- |
-| 属性の判定を1ビット落とす | 属性を1つ変えた拒否の試験 |
-| 拒否のときも書込みを通す（応答だけエラー） | 拒否後の読出しの比較 |
-| ロックを部分リセットで解く | ロック×リセットのクロス |
-| ライフサイクルを戻れるようにする | 逆向きの遷移の拒否 |
-| 一致した桁で比較を打ち切る | 2実行のサイクル数の一致の証明 |
-| 鍵の消去で中間レジスタを残す | 消去後の全レジスタの検査 |
-| 試験モードで鍵のレジスタをチェーンに残す | 2実行のスキャン出力の一致の証明 |
+| Drop the attribute judgment by 1 bit | Test rejection with one attribute changed |
+| Allow writes even during rejection (only the response is an error) | Compare reads after rejection |
+| Unlock the lock with a partial reset | Cross test lock and reset |
+| Make the lifecycle reversible | Reject reverse transitions |
+| Terminate comparison at the matching digit | Proof of cycle count match for two executions |
+| Retain intermediate registers upon key erasure | Inspect all registers after erasure |
+| Retain key registers in the chain in test mode | Proof of scan output match for two executions |
 
-機能の試験だけで合格してしまう変異（応答はエラーだが書込みは通る、など）を必ず入れます。これらが検出されることで、副作用の検査が働いていることが分かります。
+Always include mutations that would pass functional tests alone (e.g., responses are errors but writes are accepted). Detection of these confirms that side-effect inspection is functioning.
 
-## 7. 既存の実行例との対応
+## 7. Related runnable examples
 
-| 項目 | 実行例 | 範囲 |
+| Item | Runnable example | Scope |
 | --- | --- | --- |
-| バスのアクセス制御とロック | [APBのアクセス保護](../../examples/local-access-control/README.md) | PPROTによる許可、設定のロック。属性は信頼された上位から来る前提 |
-| ライフサイクル・デバッグ認証・鍵の消去 | [セキュリティ・ライフサイクル](../../examples/local-secure-lifecycle/README.md) | 権限の判定と状態遷移。鍵は確認用に読出しを許している |
-| 定時間 | [定時間比較](../../examples/local-constant-time/README.md) | 公開ポートの値とサイクル数。比較結果の公開は許す |
-| ハッシュ演算 | [SHA-256](../../examples/local-sha256/README.md) | 最大2ブロック。`hashlib`との照合。サイドチャネルは対象外 |
-| メモリの保護 | [PMP判定](../../examples/local-riscv-pmp/README.md)、[特権モードとPMPの統合](../../examples/local-riscv-priv/README.md) | 4エントリーの判定回路の単体と、コアへ統合したときのM／Uモードとアクセスフォルト |
-| 仮想記憶の権限 | [Sv32ウォーク](../../examples/local-sv32/README.md)、[TLB](../../examples/local-tlb/README.md) | U／S・SUM・MXR・A／D |
-| アドレスの別名 | [アドレスマップ](../../examples/local-address-map/README.md)、[接続性の証明](../../examples/local-connectivity/README.md) | デコードと配線。保護の回避の観点では未整理 |
-| 2系統の比較 | [ロックステップ監視](../../examples/local-lockstep-monitor/README.md)、[TMR](../../examples/local-tmr/README.md) | 偶発的な故障のモデル |
-| デバッグの入口 | [JTAG TAP](../../examples/local-jtag-tap/README.md)、[デバッグモジュール](../../examples/local-riscv-debug/README.md) | TAPの動作と、JTAG経由の停止・再開・レジスタアクセス。認証は実装しておらず、ライフサイクルとの結合はない |
+| Bus access control and locking | [APB access protection](../../examples/local-access-control/README.md) | PPROT permission and configuration locking Assumption that attributes come from a trusted upper layer |
+| Lifecycle, debug authentication, and key erasure | [Security lifecycle](../../examples/local-secure-lifecycle/README.md) | Authority determination and state transitions Keys allow readout for verification |
+| Fixed time | [Constant-time comparison](../../examples/local-constant-time/README.md) | Public port values and cycle counts Disclosure of comparison results is permitted |
+| Hash operation | [SHA-256](../../examples/local-sha256/README.md) | Maximum of 2 blocks. Cross-checking with `hashlib`. Side channels are out of scope. |
+| Memory protection | [PMP checks](../../examples/local-riscv-pmp/README.md), [Privilege mode and PMP integration](../../examples/local-riscv-priv/README.md) | Unit testing of the 4-entry decision circuit, and M/U mode and access faults when integrated into the core. |
+| Virtual memory permissions | [Sv32 page-table walk](../../examples/local-sv32/README.md), [TLB](../../examples/local-tlb/README.md) | U/S, SUM, MXR, A/D |
+| Address aliasing | [Address map](../../examples/local-address-map/README.md), [Proof of connectivity](../../examples/local-connectivity/README.md) | Decoding and wiring. Unorganized from the perspective of bypassing protection |
+| Comparison of two systems | [Lockstep monitoring](../../examples/local-lockstep-monitor/README.md), [TMR](../../examples/local-tmr/README.md) | Model of transient faults |
+| Debug entry point | [JTAG TAP](../../examples/local-jtag-tap/README.md), [Debug module](../../examples/local-riscv-debug/README.md) | TAP operation, and stop, resume, and register access via JTAG. Authentication is not implemented, and there is no integration with the lifecycle |
 
-公開プロジェクトでは、[OpenTitanの参照例](../../examples/reference-opentitan-dv/README.md)と[Caliptraの参照例](../../examples/reference-caliptra/README.md)が、セキュリティIPの検証環境の入口です。
+In open-source projects, [OpenTitan reference example](../../examples/reference-opentitan-dv/README.md) and [Caliptra reference example](../../examples/reference-caliptra/README.md) serve as the entry points for the security IP verification environment.
 
-### まだ例がない項目
+### Items without examples
 
-| 項目 | 内容 | 状態 |
+| Item | Description | State |
 | --- | --- | --- |
-| 故障に強い状態機械 | 冗長な符号化のFSMとカウンター。全状態×全1ビット反転でエラー状態へ入ることの証明 | [実行例あり](../../examples/local-fsm-hardening/README.md)。保持ビットの一時的な反転だけ |
-| 情報の流れ | 鍵からスキャン出力・デバッグ読出し・エラー情報への流れがないことの2実行の証明 | [実行例あり](../../examples/local-secret-flow/README.md)。ポートのデジタルの値だけ |
-| 故障注入キャンペーン | 故障リスト、注入時刻の抽出、結果の分類、分母を明示した検出率 | [実行例あり](../../examples/local-fault-campaign/README.md)。FFの反転と固着だけ。ISO 26262の指標ではない |
-| 乱数の健全性試験 | 連続同値・適応比率の試験、起動時の試験、異常時の出力抑止 | [実行例あり](../../examples/local-trng-health/README.md)。2値の雑音源だけ |
-| ブロック暗号 | AES-128。公開ベクトル、処理サイクル数の非依存、中断時の消去 | [実行例あり](../../examples/local-aes/README.md)。暗号化だけ。サイドチャネルは対象外 |
-| セキュアブート | ROMによるイメージのハッシュの検証、改ざん・巻戻しの拒否 | [実行例あり](../../examples/local-secure-boot/README.md)。署名ではなくOTPのハッシュ値との照合 |
-| 一度だけ書ける記憶 | 書込み後のロック、多数決、書込み中の電源断 | [実行例あり](../../examples/local-otp-fuse/README.md)。書込みのパルスは全か無か |
+| Fault-tolerant state machines | Redundant encoding FSM and counter. Proof that transitioning to an error state occurs with all states × all 1-bit inversions. | [Runnable example available](../../examples/local-fsm-hardening/README.md). Only temporary inversion of held bits. |
+| Information flow | Proof of two executions showing no flow from the key to scan outputs, debug reads, or error information. | [Runnable example available](../../examples/local-secret-flow/README.md). Only digital values of the port. |
+| Fault injection campaign | Fault list, extraction of injection times, classification of results, and detection rate with explicit denominator. | [Runnable example available](../../examples/local-fault-campaign/README.md). Only FF inversion and stuck-at faults. Not an ISO 26262 metric. |
+| Random number health test. | Continuous equivalence, adaptive ratio tests, startup tests, and output suppression during errors. | [Runnable example available](../../examples/local-trng-health/README.md). A two-level noise source only |
+| Block cipher. | AES-128. Public vector, independence from processing cycle count, and erasure upon interruption. | [Runnable example available](../../examples/local-aes/README.md). Encryption only. Side channels are out of scope. |
+| Secure boot | Verification of image hashes via ROM, and rejection of tampering and rollback | [Runnable example available](../../examples/local-secure-boot/README.md). Compare with the hash stored in OTP instead of checking a signature |
+| Memory writable only once | Lock after write, majority voting, power loss during write | [Runnable example available](../../examples/local-otp-fuse/README.md). Write pulses are all-or-nothing |
 
-## 8. 製品で追加する確認
+## 8. Additional checks for a production implementation
 
-| 追加する確認 | 内容 |
+| Additional checks | Description |
 | --- | --- |
-| 脅威分析のレビュー | 資産・攻撃者・対象外の妥当性。検証項目との対応表 |
-| 対策の一覧と検証の対応 | 対策（冗長な符号化、二重化、整合性の検査）ごとに、故障注入の試験と結果を対応させる |
-| 情報の流れの解析 | SoC全体での、資産から観測点への経路の解析（専用のツールや形式的な方法） |
-| サイドチャネルの評価 | 消費電力・電磁放射・時間の測定。マスキングなどの対策の評価 |
-| 故障注入の評価 | 実デバイスへの電圧・クロックのグリッチ、レーザーなど |
-| 暗号の適合性 | 標準の試験ベクトルによる検証と、必要な認証 |
-| 製造と運用 | 鍵の書込み、ライフサイクルの進め方、返品解析時のデバッグの扱い |
-| ソフトウェアとの境界 | ROM・ファームウェアが前提にするハードウェアの保証と、その逆 |
+| Review of threat analysis | Are the chosen assets, attacker assumptions, and scope exclusions appropriate? Mapping table to verification items |
+| List of countermeasures and their verification correspondence | Correlate fault-injection tests and results for each countermeasure (redundant encoding, duplication, integrity checks) |
+| Information flow analysis | Analysis of paths from assets to observation points across the entire SoC (using dedicated tools or formal methods) |
+| Side-channel evaluation | Measurement of power consumption, electromagnetic radiation, and time Evaluation of countermeasures such as masking |
+| Fault injection evaluation | Voltage and clock glitches, lasers, etc., on actual devices |
+| Cryptographic compliance | Verification using standard test vectors and necessary certification |
+| Manufacturing and operation | Key writing, lifecycle progression, and handling of debugging during return analysis |
+| Boundary with software | Hardware guarantees assumed by ROM and firmware, and vice versa |
 
-## 9. 参考にした一次資料
+## 9. Primary sources
 
-- [CWEのハードウェア設計のビュー（CWE-1194）](https://cwe.mitre.org/data/definitions/1194.html)：ハードウェアの弱点の分類。アクセス制御、デバッグと試験、電源・クロック・リセット、鍵の管理などの観点の洗い出しに使えます。
-- [OpenTitanのセキュアなハードウェア設計の指針](https://opentitan.org/book/doc/security/implementation_guidelines/hardware/index.html)：冗長な符号化、定時間、故障への対策の設計上の考え方。
-- [OpenTitanの対策の検証の枠組み](https://opentitan.org/book/doc/contributing/dv/sec_cm_dv_framework/index.html)：共通の部品に故障を注入し、警報を確かめる検証の実例。
-- [NIST SP 800-90B](https://csrc.nist.gov/pubs/sp/800/90/b/final)：乱数源の健全性試験。
-- [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)と[FIPS 197](https://csrc.nist.gov/pubs/fips/197/final)：SHA-2とAESの定義と例。
-- [The RISC-V Instruction Set Manual, Volume II](https://docs.riscv.org/reference/isa/)：PMPと特権モード。
-- [検証計画の抜けの点検 9節](verification-gap-review.md#9-権限セキュリティ安全機構)：このリポジトリの計画上の位置付け。
+- [CWE hardware design view (CWE-1194)](https://cwe.mitre.org/data/definitions/1194.html): Classification of hardware weaknesses. Can be used to identify aspects such as access control, debugging and testing, power/clock/reset, and key management.
+- [OpenTitan secure hardware design guidelines](https://opentitan.org/book/doc/security/implementation_guidelines/hardware/index.html) discusses design techniques for redundant encoding, constant-time operation, and fault countermeasures.
+- [OpenTitan's countermeasure verification framework](https://opentitan.org/book/doc/contributing/dv/sec_cm_dv_framework/index.html): Verification examples of injecting faults into common components and confirming alerts.
+- [NIST SP 800-90B](https://csrc.nist.gov/pubs/sp/800/90/b/final): Random number generator health tests.
+- [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) and [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final): Definitions and examples of SHA-2 and AES.
+- [The RISC-V Instruction Set Manual, Volume II](https://docs.riscv.org/reference/isa/): PMP and privilege modes.
+- [Verification plan gap inspection Section 9](verification-gap-review.md#9-permissions-security-and-safety-mechanisms) describes how these checks fit this repository's verification plan.

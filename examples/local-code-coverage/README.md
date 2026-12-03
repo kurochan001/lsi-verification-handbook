@@ -1,16 +1,18 @@
-# コードカバレッジの未達を追加試験で補う
+# Closing code coverage gaps with additional tests
 
-4状態のコマンド実行回路を使い、Verilatorの行・分岐・式・toggle・FSMを実測する例です。基礎試験の未達を確認し、追加試験のDBと統合して再判定します。計測対象とポイント集合を固定し、機能比較に合格した実行だけを採用します。考え方は[コードカバレッジの手法](../../docs/method/code-coverage.md)を参照してください。
+[日本語](README.ja.md)
 
-## 回路と期待値
+This example measures Verilator line, branch, expression, toggle, and FSM coverage on a command controller with four states. Identify bins missed by the baseline tests, merge their coverage database with the one from the additional tests, and check the combined result. Fix the measurement targets and point set, and adopt only the executions that passed the functional comparison. Refer to [Code coverage techniques](../../docs/method/code-coverage.md) for the concept.
 
-回路は`req_valid && req_ready`で演算種別・2オペランド・enable・authorizedを受け取ります。enableとauthorizedがともに1なら、幅8／16ビットの剰余加算またはXORを実行し、それ以外はデータ0・error=1を返します。IDLEからEXECまたはDENYを経てRESPへ進み、応答を受理されるまで保持します。要求受理から2クロック後に応答が有効になります。同期・Low有効のリセットは保留処理を取り消します。
+## Circuit and expected results
 
-Pythonは受理時の要求から期待結果と応答期間を求め、C++ハーネスは実際のRTLのready・valid・データ・errorを比較します。演算中の入力変更、応答待ち、リセットでの取消しも照合します。カバレッジが増えたことだけで機能比較を省略しません。
+At `req_valid && req_ready`, the circuit accepts the operation type, two operands, enable, and authorized. When enable and authorized are both 1, perform addition modulo 2 raised to the selected width (8 or 16 bits), or perform XOR. Otherwise return zero data and error=1. Transition from IDLE to EXEC or DENY, then to RESP, and hold the response until it is accepted. The response becomes valid 2 clocks after request acceptance. A synchronous active-low reset cancels pending work.
 
-## 実行
+Python derives expected results and response periods from accepted requests, and the C++ harness compares the actual RTL ready, valid, data, and error signals. It also cross-checks input changes during operation, waiting for responses, and cancellations due to resets. Do not omit functional comparison solely because coverage has increased.
 
-Python 3.10以上、Verilator 5.052、C++20コンパイラーとmakeを用意し、リポジトリのルートで実行します。`verilator_coverage`も同じVerilatorの配布物を使います。
+## Run the example
+
+Prepare Python 3.10 or later, Verilator 5.052, a C++20 compiler, and make, then run from the repository root. `verilator_coverage` also uses the same Verilator distribution.
 
 ```sh
 python3 examples/local-code-coverage/run.py --out artifacts/code-coverage-demo
@@ -18,63 +20,63 @@ python3 examples/local-code-coverage/run.py --profile nightly --out artifacts/co
 python3 -m unittest discover -s examples/local-code-coverage/tests -v
 ```
 
-`--configuration width8|width16|all`、`--seed`、`--verilator`、`--coverage-tool`、`--jobs`、`--timeout`、`--build-timeout`、`--out`を指定できます。既存の出力先は上書きしません。smokeの追加試験は固定ケース＋ランダム8操作、nightlyは固定ケース＋100操作を3 seedで実行します。固定ケースだけでも必須ポイントに到達します。
+`--configuration width8|width16|all`, `--seed`, `--verilator`, `--coverage-tool`, `--jobs`, `--timeout`, `--build-timeout`, and `--out` can be specified. The tool preserves existing output. Smoke additional tests run fixed cases plus 8 random operations; nightly runs fixed cases plus 100 operations with 3 seeds. Even fixed cases reach the mandatory points.
 
-## 基礎試験・追加試験・統合
+## Basic tests, additional tests, integration
 
-基礎試験は小さな値の加算だけを実行します。機能比較は通りますが、XOR、拒否応答、待ち、データの上位ビット等が未達になります。追加試験で両演算・桁あふれ・全ビットの変化・3種類の許可不足・応答保持・途中リセットを確認します。
+Basic tests perform only addition of small values. Functional comparison passes, but XOR, rejection, wait, and upper data bits remain uncovered. Additional tests verify both operations, overflow, changes in all bits, three types of insufficient permissions, response hold, and mid-operation reset.
 
-[coverage-plan.json](coverage-plan.json)で、各構成のポイント集合のハッシュ、指標別の個数、必須から分ける2項目と理由を固定しています。RTLのハッシュ、DBのソース・種類・重複・集合を確認し、項目欠落や版違いを拒否します。異なる幅の率やDBで不足を補いません。
+In [coverage-plan.json](coverage-plan.json), the hash of the point set for each configuration, the count per metric, the two items separated from mandatory, and the reasons are fixed. Verify the RTL hash, DB source, type, duplication, and set; reject missing items or version mismatches. Insufficiencies are not compensated by rates or DBs of different widths.
 
 ```mermaid
 flowchart TD
-  accTitle: 機能確認済みのDBを採用してコードカバレッジを統合する
-  accDescr: 基礎試験と追加試験は別々のDBを作る。機能比較と完了、ソース・構成・ポイント集合を検査したDBを同じ構成内で統合し、カウンターの和と必須到達を判定する。
-  B["基礎試験<br/>加算中心"] --> D1["基礎試験DB"]
-  A["追加試験<br/>XOR・拒否・待ち等"] --> D2["追加試験DB"]
-  D1 --> V["機能比較・完了<br/>DB整合性を確認"]
+  accTitle: Adopt a DB with confirmed functionality to integrate code coverage
+  accDescr: Create separate DBs for basic tests and additional tests. Integrate the DBs that have been inspected for functional comparison, completion, source, configuration, and point sets within the same configuration, and determine the sum of counters and mandatory reachability.
+  B["Baseline tests<br/>Primarily addition"] --> D1["Basic test DB"]
+  A["Additional tests<br/>XOR, rejection, waits, and other cases"] --> D2["Additional test DB"]
+  D1 --> V["Functional comparison and completion<br/>Check database consistency"]
   D2 --> V
-  V -- "採用可能" --> M["同じ幅・計測設定<br/>採用DBを統合"]
-  V -- "機能失敗・欠落・不整合" --> X["不採用・失敗を記録"]
-  M --> C["カウンターの和<br/>必須項目の到達を判定"]
+  V -- "Acceptable" --> M["Integrate the same width and measurement settings<br/>adoption DB"]
+  V -- "Functional failure, omission, or inconsistency" --> X["Record non-adoption and failures"]
+  M --> C["Sum of counters<br/>determine reachability of mandatory items"]
 ```
 
-基礎試験の必須カバレッジが未達でも、機能比較とDBの整合性に問題がなければ、そのDBを統合に利用します。機能比較に失敗したDBは、カバレッジが高くても採用しません。統合後の分母と必須項目は、下表のように分けて読みます。
+The database can be merged even when the basic tests leave required coverage targets unhit, provided that functional comparisons pass and the database itself is consistent. DBs that fail the functional comparison are not adopted, even if the coverage is high. The denominator and mandatory items after integration are read separately as shown in the table below.
 
-8ビット構成の確認結果（Verilator 5.052）は次のとおりです。物理的なソース行数ではなく、ツールが生成したポイントを数えています。
+The verification results for the 8-bit configuration (Verilator 5.052) are as follows. It counts points generated by the tool, not physical source lines of code.
 
-| 指標 | 基礎試験の達成／生成数 | 統合後の達成／生成数 | 必須判定の達成／必要数 |
+| Metric | Achievement/Generation count for basic tests | Achievement/Generation count after integration | Achievement/Required count for mandatory judgments |
 | --- | --- | --- | --- |
-| 行・基本ブロック | 5/7 | 6/7 | 6/6 |
-| 分岐 | 14/18 | 18/18 | 18/18 |
-| 式 | 13/16 | 16/16 | 16/16 |
+| Lines and basic blocks | 5/7 | 6/7 | 6/6 |
+| Branches | 14/18 | 18/18 | 18/18 |
+| Expression | 13/16 | 16/16 | 16/16 |
 | toggle | 67/108 | 108/108 | 108/108 |
-| FSM状態 | 3/4 | 4/4 | 4/4 |
-| 抽出されたFSM遷移 | 3/6 | 5/6 | 5/5 |
+| FSM states | 3/4 | 4/4 | 4/4 |
+| Extracted FSM transitions | 3/6 | 5/6 | 5/5 |
 
-注釈レポートの`Annotation Summary`は、各行に付随する全ポイントの達成状況を集計するため、上表の`line`指標の率とも区別します。
+The `Annotation Summary` of the annotation report aggregates the achievement status of all points associated with each line, so it is distinguished from the rate of the `line` metric in the above table.
 
-16ビット構成ではtoggleの生成数は188、基礎試験は99/188、統合後は188/188です。その他の個数は同じです。lineとFSM遷移の原本には、未達のdefault項目が各1個残ります。2ビットの全4符号をcaseで列挙しており、2値モデルで通常到達しない防御用のdefaultと、ツールが作るdefault遷移です。これらを必須から分ける根拠と、除外前の分母・ゼロの記録を残します。
+In the 16-bit configuration the tool generates 188 toggle coverage points. The basic tests hit 99/188, and the merged results cover 188/188. The counts for other items are the same. The raw line and FSM-transition results each retain one unhit default point. All four 2-bit values are enumerated in the case statement, resulting in a defensive default that is normally unreachable in a two-value model and a default transition generated by the tool. Retain the rationale for separating these from mandatory items, as well as the denominator and zero records before exclusion.
 
-Verilator 5.052のFSM抽出には制約があります。本回路では状態4個と遷移6項目が生成されますが、IDLEからの条件分岐と自己遷移はFSM項目に含まれていません。分岐・式と機能比較で確認し、上表をソース全体のFSM遷移網羅率とは扱いません。Low有効リセットを内部の正論理信号へ対応させた状態専用の`always_ff`と、FSMメタコメントを使って計測を確認しました。
+Verilator 5.052 has constraints on FSM extraction. This circuit generates four states and six transitions, but conditional branches from IDLE and self-transitions are not included in the FSM items. Verify via branch/expression and functional comparison, and do not treat the above table as the FSM transition coverage for the entire source. We checked coverage using a dedicated `always_ff` block for the state register, mapping the active-low reset to an internal active-high signal and applying the FSM metacomments.
 
-## 合格条件と対照確認
+## Pass conditions and cross-checking
 
-同じ構成・同じ計測設定の、機能比較と全サイクルの完了検査が成功したDBだけを、実際の`verilator_coverage --write`で統合します。統合後の全カウンターが入力DBの和と一致すること、指標ごとの必須項目がヒットしていることを確認します。全体の平均率だけでは判定しません。
+Only the DBs where functional comparison and completion checks for all cycles succeeded with the same configuration and measurement settings are integrated using the actual `verilator_coverage --write`. Confirm that all counters after integration match the sum of the input DBs and that required items for each metric have hit. Judgment is not made based solely on the overall average rate.
 
-次の対照確認も行います。
+The following cross-checking is also performed.
 
-- **刺激不足**：基礎試験に必須ポイントの未達が残ることを確認します。この試験の正しい実測値は、後の統合へ利用します。
-- **演算結果の誤り**：演算結果の下位1ビットを壊した回路を全ケースで動かします。必須カバレッジが達成されても、完全な操作列の機能比較は`CODE_DATA`で失敗する必要があります。このDBは統合へ加えません。
-- **計測なし**：カバレッジを有効にせずビルドした回路が機能比較に合格しても、DB欠落として判定から拒否します。ビルド失敗やクラッシュをこの診断の成功へ数えません。
+- **Insufficient stimulus** checks that the basic tests leave some required coverage points unhit. Use the correct measured values of this test for subsequent integration.
+- **Error in the operation result**: Run a circuit that corrupts the lower 1 bit of the operation result in all cases. Even if mandatory coverage is achieved, functional comparison of the complete operation sequence must fail with `CODE_DATA`. Do not add this DB to integration.
+- **No measurement**: Even if a circuit built without enabling coverage passes functional comparison, reject it from the determination as a missing DB. Do not count build failures or crashes as success for this diagnosis.
 
-起動前の初期化を終えてからカウンターをクリアし、その後の入力列に含むリセットは計測します。式の項目はVerilatorの定義に従い、MC/DCの証跡には使いません。
+After completing initialization before startup, clear the counter and measure resets included in subsequent input sequences. Expression items follow Verilator's definitions and are not used for MC/DC evidence.
 
-## 証跡と確認結果
+## Evidence and verification results
 
-出力先にはマニフェスト・ツール版・ビルドログ、ケース別のベクトル・実行ログ・波形・`coverage.dat`・`result.json`、統合DB、指標別の全ポイント・ゼロ項目・必須から分けた根拠、`summary.json`、`junit.xml`を保存します。終了時にソースハッシュの一致も確認します。
+The output directory contains the manifest, tool versions, build logs, per-case vectors, run logs, waveforms, `coverage.dat` and `result.json`, the merged database, and `summary.json` and `junit.xml`. For each metric it also records all coverage points, zero-hit items, and the rationale for excluding items from mandatory coverage. At exit, also verify the source hash match.
 
-`width8-coverage.json`と`width8-annotated/command_unit.sv`で、統合結果とソースの注釈を確認できます。基礎試験の注釈を別途作る場合は、次のように実行します。
+With `width8-coverage.json` and `width8-annotated/command_unit.sv`, you can check the integrated results and source annotations. If creating separate annotations for basic tests, execute as follows.
 
 ```sh
 verilator_coverage --annotate artifacts/code-coverage-demo/baseline-annotated \
@@ -82,6 +84,6 @@ verilator_coverage --annotate artifacts/code-coverage-demo/baseline-annotated \
   artifacts/code-coverage-demo/width8-baseline/coverage.dat
 ```
 
-JUnitはsmoke 23件／nightly 27件です。セルフテスト10件には、DBの欠落・重複・不正値・別ソース、統合時の集合不一致、空の必須集合、ソース変更、カバレッジ達成時の機能失敗、実ツールでの統合と注釈生成を含みます。2026-10-31に両構成のsmoke／nightly・10セルフテスト、全構成・変異0／1のVerilator lintとYosysの構造検査が成功しました。
+JUnit has 23 smoke tests and 27 nightly tests. The 10 self-tests include DB missing/duplicate/invalid values, cross-source differences, set mismatches during integration, empty mandatory sets, source changes, functional failures at coverage achievement, and integration and annotation generation with actual tools. On 2026-10-31, smoke and nightly passed in both configurations, along with 10 self-tests. Verilator lint and Yosys structural checks also passed for all configurations and mutation settings 0 and 1.
 
-[Verilatorの計測定義](https://verilator.org/guide/latest/simulating.html#coverage-analysis)、[オプション](https://verilator.org/guide/latest/exe_verilator.html#cmdoption-coverage-line)、[DB統合と注釈](https://verilator.org/guide/latest/exe_verilator_coverage.html)を参照しています。この例は新規作成の2値モデルで、全SystemVerilog構文・全FSMの抽出・4値やX伝搬・MC/DC・商用DBとの互換性の確認は含みません。
+References [Verilator measurement definitions](https://verilator.org/guide/latest/simulating.html#coverage-analysis), [Options](https://verilator.org/guide/latest/exe_verilator.html#cmdoption-coverage-line), and [DB integration and annotations](https://verilator.org/guide/latest/exe_verilator_coverage.html). This example uses a newly written two-state model. Its checks do not cover all SystemVerilog syntax, extraction of every FSM, four-state behavior or X propagation, MC/DC, or compatibility with commercial coverage databases.

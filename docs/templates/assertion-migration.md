@@ -1,45 +1,47 @@
-# 目視確認からアサーションへ移す記録
+# Migrating a waveform check to an assertion
 
-[目視確認を自動判定へ移す手順](../method/assertion-based-regression.md)で使う雛形です。目視での判定条件、仕様、実装したチェッカー、検出力、リグレッションの結果を対応付けます。以下の記入欄は未記入で、製品への適用・承認を示すものではありません。
+[日本語](assertion-migration.ja.md)
 
-## 対象と元の確認
+Use this template with the [procedure for automating manual waveform checks](../method/assertion-based-regression.md). Trace the original pass criteria through the specification to the implemented checker, its detection capability and the regression result. These fields await completion and approval for a specific product.
 
-- 記録ID・改訂・担当・レビュー担当：
-- 対象IP・構成・動作モード・適用階層：
-- 要求ID・版・仕様の出典：
-- 元の目視手順・波形の保存先・再現ケース・不具合ID：
-- 何を見て合否としていたか：
-- 適用するリグレッションの段階・頻度・実行時間の予算：
+## Target and original check
 
-## 自動判定にする条件
+- Record ID, revision, owner and reviewer
+- Target IP, configuration, operating mode and hierarchy where the checker applies
+- Requirement ID, revision and specification source
+- Original waveform review procedure, waveform location, reproducing case and defect ID
+- Observations previously used to determine pass or fail
+- Regression stage, frequency and runtime budget
 
-- 対象信号、受理・完了の定義、観測点：
-- クロック・サンプル時点とNBA更新との関係：
-- 検査を開始する前件、後件、期限・許容する範囲：
-- リセット・モード切替・中断・履歴・X/Zの扱い：
-- DUTの保証と、環境側の前提を分担する箇所：
-- アサーション名・ソース・適用先・有効化設定・失敗ラベル：
-- 参照モデル・スコアボードと分担する比較：
-- 前件と完了経路のcover・必須目標・必要な刺激：
+## Conditions to check automatically
 
-## 対照確認と回帰試験
+- Target signals, definitions of acceptance and completion, and observation points
+- Clock, sampling time and relationship to nonblocking assignment (NBA) updates
+- Antecedent that starts checking, consequent, deadline and tolerances
+- Behavior during resets, mode changes and interruptions, including history and X/Z handling
+- Which conditions the DUT guarantees and which the environment must provide
+- Assertion name, source, binding target, enable settings and failure label
+- Comparisons assigned to the reference model or scoreboard
+- Cover for the antecedent and completion paths, required targets and stimulus
 
-- 正常ケースと、後件まで比較が完了した実行ID：
-- 壊す動作・故障位置、予定したアサーションと非ゼロ終了、検出した実行ID：
-- 前件のない刺激・収集／チェッカー無効化で、未検査を識別できた結果：
-- 終了前の観測期間・排出、開始済み検査の完了／取消し／未完了の扱い：
-- 予定ケース・終了コード・JUnit・ログ・cover・入力／ソースの版の照合：
-- 追加した固定ケース・seed、変更後も継続実行する設定：
-- 残す目視・別解析、その理由・担当・次の対応：
-- 自動化した範囲と移行を確認したレビュー記録、[サインオフ記録](signoff-record.md)への参照：
+## Control cases and regression
 
-## 割り込み教材での記入例
+- Passing case and run ID showing that the comparison reached the consequent
+- Behavior deliberately broken, fault location, expected assertion and nonzero exit status, and run ID that detected the fault
+- Evidence that an unchecked case is identifiable with no antecedent in the stimulus or with collection or the checker disabled
+- Observation and drain time before exit, and how to account for completed, canceled or unfinished checks that have started
+- Comparison of planned cases, exit status, JUnit, logs, cover and input/source revisions
+- Fixed cases and seeds added, and how they will continue to run after the change
+- Remaining manual checks or other analyses, with reasons, owners and next actions
+- Review record covering the automated scope and migration, and link to the [sign-off record](signoff-record.md)
 
-以下は[既存のSVA実行例](../../examples/local-sva/README.md)との対応例です。製品の移行完了を示す記録ではありません。
+## Worked example using interrupt logic
 
-| 元の確認条件 | 要求・アサーション | 観測と期待結果 | 到達・検出の確認先 |
+This mapping comes from the [runnable SVA example](../../examples/local-sva/README.md). Its scope is the teaching example.
+
+| Original check | Requirement and assertion | Observation and expected result | Evidence of reachability and detection |
 | --- | --- | --- | --- |
-| 同時イベントとW1Cでセット優先になるか | SVA-SET-WINS／ap_set_wins | kで同時受理、k+1のサンプルでPEND=1 | cp_set_wins_seen／cp_set_wins_done、sva-boundaries、detect-rtl-mutation1 |
-| 入力操作がない間にPENDを保持するか | SVA-HOLD／ap_hold | kで操作なし、k+1とkのPENDが同じ | cp_hold_seen／cp_hold_done、detect-checker-fault2 |
+| Does set take priority when an event and a write-one-to-clear (W1C) coincide? | SVA-SET-WINS / ap_set_wins | Both are accepted at k. The sample at k+1 has PEND=1. | cp_set_wins_seen / cp_set_wins_done, sva-boundaries, detect-rtl-mutation1 |
+| Is PEND held when no input operation occurs? | SVA-HOLD / ap_hold | There is no operation at k. PEND has the same value at k+1 and k. | cp_hold_seen / cp_hold_done, detect-checker-fault2 |
 
-アサーションの記述と対応は[要求カタログ](../../examples/local-sva/requirements.json)・[チェッカー](../../examples/local-sva/irq_checker.sv)を参照してください。移行完了はアサーションの追加だけで判断せず、適用先・到達・検出力・継続実行・残件を確認して記録します。
+See the [requirements catalog](../../examples/local-sva/requirements.json) and the [checker](../../examples/local-sva/irq_checker.sv) for the assertion definitions and mappings. Before signing off the migration, record where each assertion applies, whether it was reached, what it detected, how it will continue to run, and what remains open.

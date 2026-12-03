@@ -1,166 +1,170 @@
-# ミューテーション検証で検証環境の検出力を確かめる
+# Using mutation testing to measure a testbench's ability to detect defects
 
-[一般化した検証手順](spec-to-verification-method.md)の段階Fを具体化した資料です。回路へ小さな誤りを意図的に入れた変異（mutant）を作り、既存の刺激・スコアボード・SVA・フォーマル検証のプロパティが、その誤りを検出できるかを調べます。ミューテーションテスト、変異テスト、ミューテーションカバレッジなどと呼ばれる手法です。[YosysHQ MCY](https://yosyshq.readthedocs.io/projects/mcy/en/latest/index.html)にも、検証環境の評価に使う実装があります。
+[日本語](mutation-verification.ja.md)
 
-以下は本リポジトリで定めた運用手順と、教材回路での確認例です。手作業の変異に加え、[MCYで候補を自動生成する実行例](../../examples/local-auto-mutation/README.md)も用意しています。製品での検出率を評価したものではありません。
+This document expands on Stage F of [General verification procedure](spec-to-verification-method.md). Create mutations by intentionally introducing small errors into the circuit, and investigate whether existing stimuli, scoreboards, SVA, and formal verification properties can detect those errors. A technique also called mutation testing, mutant testing, or mutation coverage. [YosysHQ MCY](https://yosyshq.readthedocs.io/projects/mcy/en/latest/index.html) also provides an implementation for evaluating the verification environment.
 
-## 1. 何を評価するか
+The following describes the operational procedures defined in this repository and confirmation examples using the instructional circuit. Alongside manually created mutations, the repository includes [An execution example of automatically generating candidates in MCY](../../examples/local-auto-mutation/README.md). This does not evaluate detection rates in products.
 
-| 手法・目的 | 意図的に変えるもの | 評価するもの |
+## 1. What to evaluate
+
+| Method and purpose | What is intentionally altered | What is evaluated |
 | --- | --- | --- |
-| ミューテーション検証 | RTL・ネットリストの条件、定数、接続、状態更新など | 誤実装を既存の検証環境が検出できるか |
-| 安全・セキュリティ機構の故障注入 | ビット反転、stuck-at、一時的な信号異常など | 回路の検出・訂正・封じ込め・復帰が要求どおりか |
-| Dynamic CDCの影響注入 | 同期化後に値が見える時刻など | 不確定な遅延に転送・受信処理が耐えるか |
+| Mutation testing | RTL/netlist conditions, constants, connections, state updates, etc. | Whether the existing verification environment can detect misimplementations |
+| Fault injection in safety and security mechanisms | Bit flips, stuck-at, transient signal anomalies, etc. | Whether circuit detection, correction, containment, and recovery are as required |
+| Dynamic CDC metastability-effects injection | Timing such as when values become visible after synchronization | Whether transfer and reception processing can withstand uncertain delays |
 
-同じ注入機構を使う場合も、目的、故障・変異モデル、分母、合格条件を分けます。ミューテーションでは、変異による仕様違反をチェッカーが検出し、テストが不合格になれば検出と判定します。安全機構の故障注入では、回路が仕様どおりに訂正・通知・復帰し、そのチェックが合格する場合もあります。どちらも「異常が起きたらシミュレーションが止まればよい」という判定にはしません。
+Even when using the same injection mechanism, separate the purpose, fault/mutation model, denominator, and pass criteria. In mutations, if the checker detects a specification violation caused by the mutation and the test fails, it is considered detected. In safety mechanism fault injection, the circuit may correct, notify, and recover as specified, and the check may pass. Neither adopts the judgment that 'simulation should stop if an anomaly occurs'.
 
-コード・機能カバレッジが到達を測るのに対し、この検証では意図した誤りが判定へ届くかを調べます。到達率100%でも、比較がない、マスクが広すぎる、assertの前件が成立しない、といった検証環境の不備を見つけるために併用します。
+While code and functional coverage measure reachability, this verification checks whether the intended faults reach the decision logic. It is used in conjunction with coverage to find verification environment deficiencies such as missing comparisons, masks that are too broad, or antecedents of assertions that do not hold, even at 100% reachability.
 
-## 2. 要求と想定する誤実装から変異を選ぶ
+## 2. Select mutations from requirements and assumed faulty implementations
 
-まず、重要要求と、レビューで見落としやすい誤りを結び付けて少数の変異を作ります。原則として一つの変異に一つの変更を入れます。複数の変更を同時に入れる場合は、打ち消しや原因の混同があり得るため、別の計画として扱います。
+First, link important requirements with errors that are easy to overlook in reviews to create a small number of mutations. As a general rule, apply one change per mutation. When applying multiple changes simultaneously, treat them as a separate plan, as they may cancel each other out or cause confusion about the cause.
 
-- 比較の境界を変える：`<`と`<=`、FIFOのfull/empty、最小・最大値。
-- 優先順位を変える：イベントとclear、resetと更新、複数要求の仲裁。
-- マスクや条件を変える：enable、権限、バイトイネーブル、エラー検出条件。
-- データを変える：上位ビットを落とす、レーン・ID・アドレスを交換する。
-- 状態更新を変える：リセット値、保持の欠落、カウンタの増減、取りこぼし・重複。
-- 時間・順序を変える：応答を1サイクルずらす、待ち中のデータ保持を壊す。
+- Change the comparison boundary: `<` and `<=`, FIFO full/empty, minimum/maximum values.
+- Change the priority: events and clear, reset and update, arbitration of multiple requests.
+- Change masks or conditions: enable, permissions, byte enables, error detection conditions.
+- Modify the data by dropping high bits or swapping lanes, IDs, or addresses.
+- Change state updates: reset values, missing holds, counter increments/decrements, missed or duplicate events.
+- Change timing or order: shift responses by one cycle, break data holding during wait states.
 
-仕様が許すレイテンシや無効期間のデータを変えただけなら、誤実装ではない場合があります。変異ID、変更前後の差分、対象構成・要求、想定する動作差、その差を起こす入力、期待する検出点を登録します。無差別に変異数を増やすだけでなく、要求・階層・種類ごとの偏りも確認します。
+A mutation may still be a valid implementation if it changes only a latency allowed by the specification or the data presented while invalid. Register the mutation ID, differences before and after the change, target configuration and requirements, expected behavioral differences, inputs that cause the difference, and expected detection points. Do not simply increase the number of mutations indiscriminately; also check for biases per requirement, hierarchy, and type.
 
-## 3. 元の回路との比較を基準に実行する
+## 3. Run against an original-design baseline
 
-1. 仕様・RTL・検証環境・構成・仮定・ツールの版を固定する。元の回路で予定するテスト・証明が合格し、チェッカーが有効であることを確認する。
-2. 元の回路を保持し、変異ごとに分離した作業場所・ビルド・出力を使う。意図した変更が実行するモデルへ入ったことを、差分とビルド入力で確認する。
-3. 元の回路と同じ入力条件・チェッカーで実行する。検証側の期待値を、変異した出力に合わせて変えない。ランダム試験ならseed・制約・実際の入力も保存する。
-4. 失敗したチェッカー・要求・時刻・比較値・波形を確認し、想定した誤りを検出したかを分類する。別のチェッカーが検出した場合も対応を記録する。
-5. 未検出なら、到達・伝搬・観測・判定を調べ、刺激、観測点、比較、assert、仮定を改善する。
-6. 改善後は元の回路と変異の両方を再実行する。元の回路を誤って失敗させるようになっていないか、通常リグレッションも確認する。
+1. Fix the versions of the specification, RTL, verification environment, configuration, assumptions, and tools. Confirm that the planned tests and proofs for the original circuit pass and that the checker is effective.
+2. Keep the original circuit and use separate workspaces, builds, and outputs for each mutation. Confirm that the intended changes have entered the model to be executed by checking the diff and build inputs.
+3. Execute with the same input conditions and checker as the original circuit. Do not change the verification side's expected values to match the mutated outputs. For random tests, also save the seed, constraints, and actual inputs.
+4. Check the failed checker, requirement, timestamp, comparison values, and waveform, and classify whether the intended error was detected. Record the mapping even if a different checker detects the fault.
+5. If not detected, examine reachability, propagation, observation, and judgment; improve stimulus, observation points, comparisons, assertions, and assumptions.
+6. After improvement, re-execute both the original circuit and the mutation. Verify that the original circuit has not been inadvertently caused to fail, and also check normal regression.
 
-最初の評価と、未検出を見て改善した後の評価は別の版・実行として残します。変異に合わせてテストを追加した後の検出を、追加前から検出できていたように報告しません。
-
-```mermaid
-flowchart TD
-  accTitle: 元の設計との比較と変異の検出を確認する流れ
-  accDescr: 元設計の合格を確認し、同じ入力とチェッカーで変異を検査する。チェッカーの検出と、未検出や実行不能の調査を分ける。
-  O["元の設計を既存環境で検証"] --> P{"元の設計は合格か"}
-  P -- "いいえ" --> B["元設計・期待値・環境の問題を先に解消"]
-  P -- "はい" --> M["1か所を変異させ、同じ入力とチェッカーで実行"]
-  M --> J{"有効なチェッカーが動作差を検出したか"}
-  J -- "はい" --> D["検出D：ラベル・要求・時刻を記録"]
-  J -- "いいえ" --> A["刺激・伝搬・観測・判定と実行状態を調査"]
-  A --> C["未検出S・等価E・適用外A・無効I・未完了Qを分類"]
-  C -- "検証環境を改善した場合" --> O
-```
-
-検出Dへ進めるのは、予定した検証で仕様違反を検出したと確認できる場合です。ビルド失敗や実時間タイムアウトは、図の調査・分類側へ残します。
-
-通常のエラー比較やassertで誤りを検出したことと、コンパイル失敗、シミュレータのクラッシュ、ランナーの時間制限を区別します。仕様で決めた応答期限のチェッカーが違反を検出した場合は検出ですが、単なる実行時間切れを検出へ足しません。フォーマル検証の`unknown`や帰納段階だけの候補も、到達可能な反例を確認せず検出にはしません。
-
-## 4. 未検出を分析し、動作を変えない変異を区別する
-
-未検出の変異では、次を順に調べます。
-
-1. **変更が適用されたか**：別構成やキャッシュされたモデルを実行していないか。
-2. **活性化されたか**：誤った条件・境界へ刺激が到達したか。過剰なassumeや制約で禁止されていないか。
-3. **差が伝搬したか**：出力・状態・通知へ差が出たか。後の更新で上書きされたり、マスクで隠れたりしないか。
-4. **観測したか**：モニター・チェッカーの対象と時間窓に差が入ったか。幅や型の変換で差を失っていないか。
-5. **判定したか**：比較の欠落、広すぎる許容、無効なassert、失敗をランナーへ返さない経路がないか。
-
-変異が対象構成で元の回路と同じ振る舞いになることもあります。未使用ビット、無効なデータ期間などが例です。ただし、テストを通っただけでは等価と判断できません。仕様が区別する観測点・入力・初期状態・構成を定義し、必要に応じて等価性検証や独立した解析で根拠を示します。[MCYの方法論](https://yosyshq.readthedocs.io/projects/mcy/en/latest/methodology.html)も、動作を変える変異と変えない変異の区別を扱っています。
-
-等価性の判定範囲が狭すぎると、検出すべき差を除外できます。有限深さで差が見つからなかった結果を、非有界の等価性証明として扱いません。また、等価と判断した変異をtestbenchが失敗させたら、等価性の前提・観測点と、testbenchの許容範囲の両方を見直します。
-
-### 未検出と実行不能を分類する
-
-元の回路の合格を基準にして変異を実行し、検出・未検出・等価性の疑い・実行不能を分けます。
+Retain the initial evaluation and the evaluation after improvement based on undetected cases as separate versions/executions. Do not report detection after adding tests tailored to the mutation as if it had been detectable before the addition.
 
 ```mermaid
 flowchart TD
-  accTitle: 未検出と実行不能を分類する
-  accDescr: 元の回路の合格を基準にして変異を実行し、検出・未検出・等価性の疑い・実行不能を分けます。
-  B["元の回路が同じ検証で合格"] --> M["変異を適用して実行"] --> E{"検査を有効に実行できた？"}
-  E -- "いいえ" --> X["ビルド失敗・タイムアウト等を別記録"]
-  E -- "はい" --> C{"意図した違反を検出？"}
-  C -- "はい" --> D["検出済み：ラベル・観測を保存"]
-  C -- "いいえ" --> U["刺激・観測・判定不足や等価性を調査"]
+  accTitle: The flow of comparing with the original design and confirming mutation detection.
+  accDescr: Confirm the original design passes, and inspect mutations with the same inputs and checker. Separate checker detection from investigation of undetected or unexecutable cases.
+  O["Verify the original design in the existing environment."] --> P{"Did the original design pass?"}
+  P -- "No" --> B["Resolve issues with the original design, expected values, and environment first."]
+  P -- "Yes" --> M["Mutate one location and execute with the same input and checker."]
+  M --> J{"Did the valid checker detect a behavioral difference?"}
+  J -- "Yes" --> D["Detection D: Record label, requirement, and timestamp."]
+  J -- "No" --> A["Investigate stimulus, propagation, observation, judgment, and execution state."]
+  A --> C["Classify as Undetected S, Equivalent E, Inapplicable A, Invalid I, and Incomplete Q"]
+  C -- "When the verification environment is improved" --> O
 ```
 
-コンパイル不能や無関係なクラッシュだけを検出成功にしません。等価変異とする根拠・除外・分母は別に記録します。
+Proceed to Detected D only when it can be confirmed that the planned verification detected a specification violation. Leave build failures and real-time timeouts in the investigation and classification step of the diagram.
+
+Distinguish a defect detected by the usual comparison or assertion from a compilation failure, simulator crash, or runner timeout. If a checker enforcing a response deadline defined in the specification detects a violation, it is Detected; do not add mere execution timeouts to Detected. Candidates from formal verification `unknown` or induction steps only are not counted as Detected without confirming a reachable counterexample.
+
+## 4. Analyze Undetected and distinguish mutations that do not change behavior
+
+For undetected mutations, check the following in order.
+
+1. **Whether the change was applied**: Whether a different configuration or a cached model was executed.
+2. **Whether it was activated**: Whether the stimulus reached incorrect conditions or boundaries. Whether it was prohibited by excessive assume statements or constraints
+3. **Whether the difference propagated**: Whether a difference appeared in the output, state, or notification. Whether it is overwritten by subsequent updates or hidden by a mask.
+4. **Whether it was observed**. Did the difference reach a signal that the monitor or checker observes within its observation window? Whether the difference is lost due to width or type conversion.
+5. **Whether it was judged**. Look for a missing comparison, excessive tolerance, disabled assertion, or failure that never reaches the runner.
+
+Mutations may exhibit the same behavior as the original circuit in the target configuration. Unused bits, invalid data periods, and the like are examples. However, passing a test alone does not allow a determination of equivalence. Define the observation points, inputs, initial states, and configurations that the specification distinguishes, and provide evidence through equivalence checking or independent analysis as needed. [MCY methodology](https://yosyshq.readthedocs.io/projects/mcy/en/latest/methodology.html) also handles the distinction between mutations that change behavior and those that do not.
+
+If the scope of equivalence determination is too narrow, differences that should be detected may be excluded. Do not treat results where no difference was found at a finite depth as proofs of unbounded equivalence. Additionally, if the testbench fails a mutation judged to be equivalent, review both the premises and observation points of the equivalence and the tolerance range of the testbench.
+
+### Classifying undetected cases and unexecutable cases
+
+Execute mutations with the original circuit's pass as the baseline, and classify them as detected, undetected, suspected equivalent, or unexecutable.
+
+```mermaid
+flowchart TD
+  accTitle: Classifying undetected cases and unexecutable cases
+  accDescr: Execute mutations with the original circuit's pass as the baseline, and classify them as detected, undetected, suspected equivalent, or unexecutable.
+  B["The original circuit passes the same verification."] --> M["Apply the mutation and execute."] --> E{"Was the checker enabled and executed successfully?"}
+  E -- "No" --> X["Record build failures, timeouts, etc., separately."]
+  E -- "Yes" --> C{"Was the intended violation detected?"}
+  C -- "Yes" --> D["Detected: Save labels and observations."]
+  C -- "No" --> U["Investigate insufficient stimulus, observations, or judgment, and equivalence."]
+```
+
+Do not count compilation failures or unrelated crashes as detection successes. Record the reasons for classifying mutants as equivalent, any exclusions, and the denominator separately.
 
 
-## 5. 検出率と未完了を集計する
+<a id="5-検出率と未完了を集計する"></a>
 
-キャンペーンの版と変異一覧を固定し、次を別々に数えます。
+## 5. Aggregate detection rates and incomplete results
 
-| 分類 | 判定 |
+Fix the campaign version and mutation list, and count the following separately.
+
+| Category | Verdict |
 | --- | --- |
-| 検出D | 合法な条件で仕様違反を起こす変異を、有効なチェッカーが検出した |
-| 未検出S | 仕様上の動作差を確認した変異が、予定する検証を完了しても検出されなかった |
-| 等価E | 記録した条件・観測範囲で動作差がない根拠がある |
-| 適用外A | 対象構成・変異計画に適用しない理由がレビューされた |
-| 無効I | 変異を構築できない、構文・エラボレーションが成立しないなど |
-| 未完了Q | 未実行、タイムアウト、ツールエラー、動作差・等価性の未確定、原因を確認できない失敗など |
+| Detected D | Mutations that cause specification violations under legal conditions, detected by a valid checker |
+| Undetected S | The mutant demonstrably changes specified behavior, yet the planned checks completed without detecting it |
+| Equivalent E | There is evidence of no behavioral difference within the recorded conditions and observation scope. |
+| Not applicable A | The reasons for not applying to the target configuration and mutation plan have been reviewed. |
+| Invalid I | Unable to construct the mutation, or syntax/elaboration fails. |
+| Incomplete Q | Not executed, timeout, tool error, undetermined behavioral difference/equivalence, failure with unidentifiable cause, etc. |
 
-総数を`C = D + S + E + A + I + Q`として照合します。未検出を安易にEへ移さず、動作差も等価性も未確定ならQとして調査を続けます。Dも、元の回路の既存の失敗や、仕様に反する入力による失敗を混ぜません。
+Cross-check the total count as `C = D + S + E + A + I + Q`. An undetected mutant needs evidence before it can be classified as E. If both a behavior difference and equivalence remain unresolved, retain Q and investigate. D does not mix existing failures of the original circuit or failures caused by inputs that violate the specification.
 
-判定済みの非等価変異に対する検出率を`D / (D + S)`とする場合は、判定済みの範囲の率だと明記します。未完了を含む対象全体の進捗として、`D / (C - E - A - I)`とQの内訳も併記します。分母が0なら率は未定義として件数を示します。この集計式は本手順の運用案で、外部ツールに共通の定義ではありません。
+If the detection rate for determined non-equivalent mutations is `D / (D + S)`, explicitly state that it is the rate within the determined scope. To show progress across the full target set, including incomplete items, report `D / (C - E - A - I)` and a breakdown of Q. If the denominator is 0, the rate is undefined; show the count instead. This aggregation formula is an operational proposal for this procedure and is not a common definition for external tools.
 
-たとえばC=20、D=12、S=3、E=2、A=0、I=1、Q=2なら、判定済みの検出率は12/15=80%、未完了を含む対象に対する検出済み割合は12/17です。これは説明用の算術例で、実行実績ではありません。両方の分母と除外の根拠を表示し、未完了を集計から除外して検出率を高く見せないようにします。
+For example, with C=20, D=12, S=3, E=2, A=0, I=1, and Q=2, the detection rate among resolved nonequivalent mutants is 12/15=80%. The detected fraction when incomplete items are included is 12/17. This is an arithmetic example for explanation, not an execution record. Show both denominators and the reasons for exclusions. Keep incomplete items visible so their omission cannot inflate the apparent detection rate.
 
-種類・要求・階層・構成別にも集計し、重要な要求の未検出を、多数の簡単な変異の検出で埋め合わせません。検出率100%でも、選ばなかった誤実装、変異モデルにない不具合、仕様やチェッカーの共通の誤りまで除去した証明ではありません。ATPGの故障網羅率や安全機構の診断網羅率とは分けます。
+Aggregate by type, requirement, hierarchy, and configuration, and do not offset undetected critical requirements with detections of numerous simple mutations. A 100% detection rate does not prove that errors in unselected incorrect implementations, defects not covered by the mutation model, or common errors in the specification or checker have been eliminated. Distinguish from ATPG fault coverage and safety mechanism diagnostic coverage.
 
-## 6. 割り込みの例
+## 6. Interrupt example
 
-既存の説明用モデルでは、次の確認を行っています。セット優先などの期待値は、この例の仮の仕様です。
+The existing explanatory model performs the following checks. Expected values such as set priority are provisional specifications for this example.
 
-| 変異 | 差を起こす条件 | 検出するチェッカー |
+| Mutation | Conditions that cause differences | Checker expected to detect the mutant |
 | --- | --- | --- |
-| イベントとW1Cの同時受理で、クリアを優先する | イベントとクリアが同時に受理される | `ap_set_wins`／`IRQ_SET_WINS` |
-| IRQ_ENが無効ならPENDへのイベント保存も止める | mask中にイベントが受理される | `ap_set_only`／`IRQ_SET_ONLY` |
-| 無操作時のPEND保持を壊す | イベントもクリアもない | `ap_hold`／`IRQ_HOLD` |
+| Prioritize clear when event and W1C are accepted simultaneously | Event and clear are accepted simultaneously | `ap_set_wins` / `IRQ_SET_WINS` |
+| Stop saving events to PEND if IRQ_EN is disabled | Event accepted during mask | `ap_set_only` / `IRQ_SET_ONLY` |
+| Break PEND retention during no-operation | Neither event nor clear | `ap_hold` / `IRQ_HOLD` |
 
-[SVA資料の確認記録](sva-verification.md#10-コード例の確認範囲)に、Verilatorを使った結果があります。[フォーマル検証の確認例](formal-verification.md#8-証明対象の漏れと不具合の検出力を確認する)では、クリア優先の変異を検出した一方、競合を禁止するassumeを加えると証明が通り、必要なcoverが未達になる例も示しています。
+There are results using Verilator in [Recorded SVA results](sva-verification.md#10-what-was-verified-in-the-code-example). [Formal verification confirmation example](formal-verification.md#8-check-for-missing-proof-obligations-and-assess-defect-detection) detects a clear-priority mutation. Adding an assumption that forbids the conflicting inputs lets the proof pass while leaving the required cover target unhit.
 
-これらは製品DUTの評価でも、自動生成した大量の変異を使うキャンペーンでもありません。本資料の追加で再実行したものではなく、既存の説明用コードの確認結果への参照です。
+These are neither evaluations of the product DUT nor campaigns using a large number of automatically generated mutations. This is a reference to the confirmation results of existing explanatory code, not something re-executed with additions to this document.
 
-[ローカルECC例](../../examples/local-ecc/README.md)では、入力符号語へのビット誤り注入と、訂正回路そのものの変異を区別して実行します。正常回路への1／2ビット誤りは仕様上の訂正・検出を確認する刺激で、回路のミューテーションではありません。3／4ビット誤りによる誤訂正・見逃しは、保証範囲外の診断として別に記録します。[SPI例](../../examples/local-spi/README.md)と[タイマー・ウォッチドッグ例](../../examples/local-timer-watchdog/README.md)も、それぞれ5種類・4種類の誤実装を予定したチェッカーで検出します。[非同期FIFO](../../examples/local-async-fifo/README.md)、[I²C](../../examples/local-i2c/README.md)、[APB＋タイマー＋ウォッチドッグ](../../examples/local-apb-timer/README.md)にも、それぞれ4種類の変異検出を用意しています。[AHB-Lite](../../examples/local-ahb/README.md)はアドレス／データの誤対応や1サイクルERROR、[AXI4-Lite](../../examples/local-axi/README.md)は受理後のバス値への依存や応答保持の違反も検出します。これらはローカルで動作する教材です。
+In [Local ECC example](../../examples/local-ecc/README.md), bit error injection into the input codeword and mutation of the correction circuit itself are executed separately. One- or two-bit errors in the normal circuit are stimuli to verify specification-defined correction and detection, not circuit mutations. Record miscorrections and undetected errors caused by three- and four-bit faults separately. They are diagnostic results outside the code’s guarantees. The planned checkers detect five kinds of faulty implementation in [SPI example](../../examples/local-spi/README.md) and four in [Timer watchdog example](../../examples/local-timer-watchdog/README.md). [Asynchronous FIFO](../../examples/local-async-fifo/README.md), [I²C](../../examples/local-i2c/README.md), and [APB, timer, and watchdog](../../examples/local-apb-timer/README.md) each have four types of mutation detection prepared. [AHB-Lite](../../examples/local-ahb/README.md) detects address/data mismatches and one-cycle ERROR; [AXI4-Lite](../../examples/local-axi/README.md) also detects dependency on bus values after acceptance and violations of response retention. These are locally operating teaching materials.
 
-## 7. 証跡と完了判定
+## 7. Evidence and completion determination
 
-変異ごとに、少なくとも次を記録します。
+For each mutation, record at least the following.
 
-- キャンペーンID・版、変異ID、対象要求・改訂・構成・階層。
-- 元の回路と変異の版・差分・ハッシュ、変異生成器と設定の版。
-- 想定する動作差、期待する検出点、動作差・等価性の根拠と適用条件。
-- 元の回路の合格証跡、テスト・seed・制約・入力、チェッカー・仮定・ツールの版。
-- 実行ID、分類、最初の失敗・時刻・比較値、ログ・波形・反例。
-- 未検出の原因・対策、改善前後の検証環境の版と結果、レビュー。
+- Campaign ID and version, mutation ID, target requirement, revision, configuration, and hierarchy.
+- Version, diff, and hash of the original circuit and the mutation, and version of the mutation generator and settings.
+- Expected behavioral difference, expected detection point, basis for behavioral difference and equivalence, and applicable conditions.
+- Pass evidence of the original circuit, test seed, constraints, and inputs, and version of the checker, assumptions, and tools.
+- Execution ID, classification, first failure, timestamp, comparison values, logs, waveforms, and counterexamples.
+- Cause of undetected mutations and countermeasures, versions and results of the verification environment before and after improvement, and review.
 
-完了は、計画した変異の分類・証跡がそろい、必須要求の未検出・未完了へ対応があり、改善後に元の回路も合格することを確認して判断します。残す未検出には、理由・影響・代替検証・担当と期限を付けます。対象変異を削ったり分母から外したりする場合は、計画の変更として根拠を残します。
+Completion is determined by confirming that the classification and evidence of planned mutations are complete, that there is a response to undetected or incomplete requirements, and that the original circuit also passes after improvements. For remaining undetected items, add reasons, impacts, alternative verifications, owners, and deadlines. When removing target mutations or excluding them from the denominator, document the rationale as a plan change.
 
-結果は[サインオフ記録](../templates/signoff-record.md)へつなぎます。CIで行うなら、短時間の代表変異を変更時に確認し、広い変異集合は定期実行するなど、対象・資源制限・計画版を明示します。通常の製品リグレッションと、意図した失敗が検出結果になる実行を取り違えないようにします。
+Connect results to [Sign-off record](../templates/signoff-record.md). If performed in CI, specify targets, resource limits, and plan versions, such as verifying representative mutations on changes with short execution time and running broad mutation sets periodically. Do not confuse normal product regression runs with runs where intentional failures are detected.
 
-[APBブリッジ](../../examples/local-bus-bridge/README.md)はデコード・エラー返却・書込みデータ・APBフェーズの4種類の変異、[AXI4](../../examples/local-axi4/README.md)はデータ・ID・RLAST・ストローブの4種類の変異を実行します。AXI4では、部分書込み前後のデータが同じだとストローブ無視を検出できないため、異なるデータで固定刺激を構成します。[独立プロトコルチェッカー](../../examples/local-bus-validation/README.md)自体にも意図した違反を与え、予定の検出点が動くことを確認します。
+The [APB bridge](../../examples/local-bus-bridge/README.md) exercises four mutation classes covering decode, error response, write data, and APB phase. The [AXI4](../../examples/local-axi4/README.md) exercises four covering data, ID, RLAST, and strobes. In AXI4, since identical data before and after a partial write prevents detection of strobe ignoring, construct fixed stimuli with different data. Inject deliberate violations into [Independent protocol checker](../../examples/local-bus-validation/README.md) itself and confirm that each expected check fires.
 
-[システム教材](../../examples/local-system-regression/README.md)では、DMAの境界分割・IRQ、接続先・応答先、クロック跨ぎの破棄漏れ、タイムアウト後の古い応答、低電力の隔離・保持などへ変異を入れます。等価性例では内部補助条件を外した変異BMCで、外部インターフェースの不一致を確認し、内部状態の違いだけを不具合と誤認しないようにします。
+[System-level exercises](../../examples/local-system-regression/README.md) introduces mutations in DMA boundary splitting and interrupts, request and response routing, missing discards at clock-domain crossings, stale responses after timeout, and low-power isolation and retention. In equivalence examples, use mutation BMC with internal auxiliary conditions removed to verify mismatches on the external interface, ensuring that differences in internal state alone are not mistaken for defects.
 
-[追加検証7例](../../examples/local-advanced-regression/README.md)には、RTL変異だけでなく、Cドライバの単位・状態判定・IRQ処理の誤り、意図的な期待値破損、バックエンド間の不一致、進行条件を外した期限違反があります。正常なRTLを誤った期待値で失敗させる診断を、RTL不具合の検出率へ含めません。ケースごとの注入先・予定ラベル・分類を確認します。
+In addition to RTL mutations, [Seven additional verification cases](../../examples/local-advanced-regression/README.md) covers incorrect units, state checks, and IRQ handling in C drivers, deliberate corruption of expected values, disagreements between backends, and a missed deadline after a progress condition is removed. Do not include diagnostics that cause normal RTL to fail with incorrect expected values in the RTL defect detection rate. Verify the injection targets, expected labels, and classifications for each case.
 
-## 8. 参考にした一次資料
+## 8. Primary sources
 
-- [YosysHQ MCY](https://yosyshq.readthedocs.io/projects/mcy/en/latest/index.html)：テストベンチを変異で評価するツールの実例です。
-- [YosysHQ MCYの方法論](https://yosyshq.readthedocs.io/projects/mcy/en/latest/methodology.html)：元の回路の合格、動作差・等価性、検証環境との不一致を扱う考え方の参照先です。
+- [YosysHQ MCY](https://yosyshq.readthedocs.io/projects/mcy/en/latest/index.html): An example of a tool that evaluates testbenches with mutations.
+- [YosysHQ MCY methodology](https://yosyshq.readthedocs.io/projects/mcy/en/latest/methodology.html): Reference for the approach handling pass/fail of the original circuit, behavioral differences/equivalence, and mismatches with the verification environment.
 
-変異の選定手順、分類・集計、記録形式は、このリポジトリで定めた運用案です。
+The mutation selection procedure, classification/aggregation, and recording format are operational plans defined in this repository.
 
-## ローカルで試す追加例
+## Additional examples to run locally
 
-[失敗の縮小例](../../examples/local-failure-reduction/README.md)では、変異の検出ラベルを維持して操作列を短くします。[新しい結合・UVMの例](../../examples/local-workflow-regression/README.md)でも予定ラベルと非ゼロ終了を要求し、誤った期待値の診断はRTL変異の検出率と分けて記録します。
+The [Failure minimization example](../../examples/local-failure-reduction/README.md) shortens the operation sequence while preserving the mutation's detection label. [New integration and UVM examples](../../examples/local-workflow-regression/README.md) also requires planned labels and non-zero exit codes, and records diagnosis of incorrect expected values separately from the RTL mutation detection rate.
 
-## 自動生成した候補で改善前後を比較する
+## Compare before and after using automatically generated candidates.
 
-[MCYの実行例](../../examples/local-auto-mutation/README.md)では、smokeで32件・nightlyで96件を実際に生成します。うち1件はMCYが必ず加える無変更の設計で、等価であることを別に要求する対照とし、候補の数と分母には入れません。同じ候補を弱いテスト・全機能状態遷移を調べる強いテスト・非有界の機能等価性証明で評価します。等価性はpendingとirqを観測し、未規定の診断出力は除外します。
+In [MCY example](../../examples/local-auto-mutation/README.md), 32 cases are actually generated for smoke and 96 for nightly. One of these is a design with no changes that MCY always adds; it serves as a control requiring equivalence separately and is not included in the candidate count or denominator. Evaluate the same candidates using weak tests, strong tests that examine all-function state transitions, and unbounded functional equivalence proofs. Equivalence is observed by monitoring pending and irq, excluding unspecified diagnostic outputs.
 
-生のSQLite結果、生成命令・RTL、比較ログ、証明・反例を保存して分類を再計算します。等価候補、未検出、検出、判定の矛盾、未完了を区別し、コンパイル失敗を検出率へ加えません。検出率100%の結論は、生成した有限候補と記載した比較範囲に限ります。
+Save raw SQLite results, generated instructions, RTL, comparison logs, proofs, and counterexamples, then recalculate classifications. Distinguish between equivalent candidates, undetected, detected, contradictory judgments, and incomplete, and do not add compilation failures to the detection rate. The conclusion of 100% detection rate is limited to the finite candidates generated and the comparison scope described.

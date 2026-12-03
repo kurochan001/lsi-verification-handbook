@@ -1,87 +1,89 @@
-# アウトスタンディング数・レイテンシ・測定区間を性能モニターで検証する
+# Checking outstanding counts, latency, and measurement intervals with a performance monitor
 
-タグ付き要求と応答を追跡し、アウトスタンディング数（受け付け済みで未完了の要求数）、完了数、レイテンシの最大値、測定区間の完了数と経過サイクルを数える回路です。性能の平均値だけでなく、最大待ち、同時未完了、測定区間の境界、不正な応答を分けて確認します。
+[日本語](README.ja.md)
 
-## 測定の関係
+A circuit that tracks tagged requests and responses, counts the outstanding transaction count (accepted but incomplete requests), completion count, maximum latency, completion count within the measurement interval, and elapsed cycles. Separately verify not only the average performance but also the maximum wait, simultaneous incomplete requests, measurement interval boundaries, and invalid responses.
+
+## Measurement relationship
 
 ```mermaid
 flowchart LR
-  accTitle: 性能モニターの測定経路
-  accDescr: 要求のタグと経過サイクルを保持し、応答のタグでレイテンシと完了数を更新する。
-  Q["要求<br/>valid・tag"] --> O["未完了スロット<br/>飽和する経過サイクル"]
-  R["応答<br/>valid・tag"] --> C["対応付け"]
+  accTitle: Performance monitor measurement path
+  accDescr: Hold the request tag and elapsed cycles, and update latency and completion count using the response tag.
+  Q["Request <br/>valid, tag"] --> O["Elapsed cycles until the incomplete slot <br/>saturates"]
+  R["Response <br/>valid, tag"] --> C["Mapping"]
   O --> C
-  C --> L["レイテンシ<br/>経過値を255で制限"]
-  L --> M["完了数・最大値"]
-  L --> W["測定区間<br/>done・cycles・max"]
+  C --> L["Latency<br/>elapsed value limited to 255"]
+  L --> M["Completion count, maximum value"]
+  L --> W["Measurement interval<br/>done, cycles, max"]
   S["start / stop"] --> W
 ```
 
-図はタグで対応付ける測定の構成です。バスのプロトコルや仲裁方式を再現した図ではありません。
+The figure shows the measurement configuration mapped by tag. This is not a figure reproducing the bus protocol or arbitration scheme.
 
-## 仕様
+## Specification
 
-- 最大`SLOTS`件の要求を同時に保持します。有効タグは0〜SLOTS−1です。範囲外タグの要求は受理せず、同じタグが未完了の間も`req_ready=0`で止まります。
-- 応答が未完了タグと一致すれば、要求の受理から応答の受理までのサイクル差を計測し、完了数と最大値を更新します。応答と要求が同じサイクルでも、更新前の未完了状態で判定します。
-- `total_done`と`total_max`はリセットまで保持します。`total_max`と`window_max`は8ビットで、255サイクル以上は255へ飽和します。
-- `start`は測定区間の`window_done`・`window_cycles`・`window_max`と`error`をクリアし、測定を開始します。同じサイクルの応答は全体統計だけへ加算し、測定区間の統計には加算しません。
-- `stop`はそのサイクルまで測定区間の統計へ加算し、次のサイクルから測定を停止します。`start`と`stop`が同時なら`start`を優先します。
-- 未完了でないタグへの応答は`error=1`にし、`start`またはリセットまで保持します。
-- `window_cycles`は測定中のサイクル数です。完了数だけで帯域を判断せず、経過サイクルと併記します。
+- Holds up to `SLOTS` requests simultaneously. Valid tags are 0 to SLOTS−1. Requests with out-of-range tags are rejected. While an earlier request with the same tag is outstanding, `req_ready=0` stalls a new request.
+- If the response matches an incomplete tag, measure the cycle difference from request acceptance to response acceptance, and update the completion count and maximum value. When a request and a response coincide, use the outstanding-request state from before the update to decide how to count them.
+- `total_done` and `total_max` are held until reset. `total_max` and `window_max` are 8-bit, and saturate to 255 for 255 cycles or more.
+- `start` clears `window_done`, `window_cycles`, `window_max`, and `error` for the measurement interval and starts measurement. Responses in the same cycle are added only to the overall statistics, not to the measurement interval statistics.
+- `stop` adds to the measurement interval statistics up to that cycle, and stops measurement from the next cycle. If `start` and `stop` are simultaneous, prioritize `start`.
+- A response for a tag with no outstanding request sets `error=1`. The flag stays set until `start` or reset.
+- `window_cycles` is the number of cycles during measurement. Do not determine bandwidth based solely on the completion count; also report the elapsed cycles.
 
-## 測定区間の境界と長いレイテンシ
+## Boundaries of the measurement interval and long latency
 
-要求から応答までの全期間をレイテンシとし、測定区間内で完了した要求を区間内の統計へ含めます。要求の発行が測定区間外でも、応答が測定対象のサイクルに入れば加算します。
+Define latency as the entire period from request to response, and include requests completed within the measurement interval in the statistics for that interval. Even if a request is issued outside the measurement interval, add it if the response falls within the measured cycles.
 
 ```mermaid
 sequenceDiagram
-  accTitle: 要求の発行時刻と測定区間の完了集計
-  accDescr: 測定開始より前に発行した要求でも、測定区間内で完了すれば全期間のレイテンシを区間内の最大レイテンシへ反映する。
-  participant Q as 要求・応答
-  participant M as 性能モニター
-  Q->>M: タグ0の要求を受理
-  Note over M: 経過値の計測を開始
-  Q->>M: startで測定を開始
-  Note over M: 区間統計をクリア<br/>未完了要求は維持
-  Q->>M: 後続サイクルでタグ0の応答
-  Note over M: 全体・区間を更新<br/>完了数と最大値<br/>最大値は255で飽和
-  Q->>M: stopで測定を終了
-  Note over M: stopまで集計
+  accTitle: Request issuance time and completion aggregation of the measurement interval
+  accDescr: If a request completes within the measurement window, include its full latency when computing the window maximum, even if the request was issued before the window began.
+  participant Q as Request / Response
+  participant M as Performance monitor
+  Q->>M: Accept request with tag 0
+  Note over M: Start measuring elapsed value
+  Q->>M: Start measurement with start
+  Note over M: Clear interval statistics<br/>Uncompleted requests are maintained
+  Q->>M: Response for tag 0 in subsequent cycle
+  Note over M: Update overall and interval<br/>Completion count and maximum value<br/>Maximum value saturates at 255
+  Q->>M: End measurement with stop
+  Note over M: Aggregate until stop
 ```
 
-| 同時に起きる入力 | 要求・応答の扱い | 測定区間・errorの扱い |
+| Inputs occurring simultaneously | Handling of requests and responses | Handling of measurement intervals and errors |
 | --- | --- | --- |
-| startと有効応答 | 全体の完了数・最大値へ反映 | 区間内の統計は0、errorも0。区間内の統計には未加算 |
-| 測定中にstopと有効応答 | 応答を完了 | このサイクルまで集計し、その後は測定を停止 |
-| startとstop | 未完了要求は維持 | startを優先し、新しい測定を開始 |
-| 同じ未完了タグへの要求と応答 | 応答を完了し、要求はready=0で未受理 | 新しい要求は次の受理機会まで待つ |
-| 範囲外タグの応答（start=0） | 完了数を増やさない | errorをセットし保持 |
+| Start and valid responses | Reflect total completion count and maximum values | Statistics within the interval are 0, and errors are also 0. Not added to statistics within the interval |
+| Stop and valid response during measurement | Complete the response | Aggregate up to this cycle, then stop measurement |
+| Start and stop | Maintain incomplete requests | Prioritize start, begin a new measurement |
+| Requests and responses for the same incomplete tag | Completes the response; the request is unaccepted with ready=0 | A new request waits until the next acceptance opportunity |
+| Response for an out-of-range tag (start=0) | Does not increment the completion count | Sets and holds error |
 
-RTLは要求ごとの経過値を飽和させ、Pythonは幅制限のない時刻差を255で制限して照合します。測定区間内の完了数／経過サイクルはトランザクションのスループットであり、転送バイト数を含む帯域ではありません。
+The RTL saturates the elapsed value per request, and Python limits the time difference with no width restriction to 255 for matching. The completion count / elapsed cycles within the measurement interval represent the transaction throughput, not the bandwidth including transferred bytes.
 
-## 独立した期待値と構成
+## Independent expected results and testbench structure
 
-Pythonはスロットの開始時刻と測定の有効状態を保持し、RTLのカウンター更新順を写さずに各サイクルの期待値を求めます。固定シナリオは連続要求、全スロット使用、タグの入替え、長い待ち、不正応答、測定の開始・停止、リセット復帰を含みます。
+Python holds the slot start time and measurement validity, and determines the expected value for each cycle without mirroring the RTL counter update order. The fixed scenario includes continuous requests, full slot usage, tag swapping, long waits, invalid responses, measurement start/stop, and reset recovery.
 
-| 構成 | 最大アウトスタンディング数 |
+| Configuration | Maximum outstanding transaction count |
 | --- | --- |
 | `slots2` | 2 |
 | `slots4` | 4 |
 
-[要求カタログ](requirements.json)は4要求・13目標です。ランダム刺激は現在の未完了タグを参照して応答を選ぶため、合法な完了と不正な応答の両方を作ります。
+[Requirements catalog](requirements.json) lists 4 requirements and 13 targets. Random stimulus selects responses by referencing current unfinished tags, generating both valid completions and invalid responses.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | 最大レイテンシを更新しない | PERF_LATENCY |
-| 2 | 未完了でない応答を記録しない | PERF_ERROR |
-| 3 | `start`で測定区間内の完了数をクリアしない | PERF_WINDOW |
-| 4 | 応答後も未完了スロットを解放しない | PERF_COUNT |
+| 1 | Do not update the maximum latency | PERF_LATENCY |
+| 2 | Do not record responses that are not unfinished | PERF_ERROR |
+| 3 | Do not clear the completion count within the measurement interval in `start` | PERF_WINDOW |
+| 4 | Do not release unfinished slots after a response | PERF_COUNT |
 
-変異4は`req_ready`とアウトスタンディング数の不一致で検出します。ネガティブテストの観測は通常の13目標へ加算しません。
+Mutation 4 is detected by a mismatch between `req_ready` and the outstanding transaction count. Negative test observations do not add to the usual 13 targets.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-performance-monitor/run.py --out artifacts/perf-monitor
@@ -89,12 +91,12 @@ python3 examples/local-performance-monitor/run.py --profile nightly --out artifa
 python3 -m unittest discover -s examples/local-performance-monitor/tests -v
 ```
 
-smokeは200操作×1 seed、nightlyは1000操作×3 seedを固定シナリオへ加えます。各構成7／9件、全体14／18件のJUnitで、セルフテストは7件です。
+In addition to directed scenarios, smoke runs 200 operations with one seed and nightly runs 1,000 operations for each of three seeds. JUnit reports seven smoke and nine nightly cases per configuration, for totals of 14 and 18. There are seven self-tests.
 
-## 確認範囲
+## Verification scope
 
-2026-10-28にPython 3.14.7、Icarus Verilog 14.0開発版で両構成のsmoke／nightly、13目標、4種類の変異、確認5件が成功しました。
+On 2026-10-28, smoke/nightly for both configurations, 13 targets, 4 types of mutations, and 5 confirmed cases succeeded with Python 3.14.7 and Icarus Verilog 14.0 development version.
 
-2026-10-29のレビュー修正後も両構成のsmoke／nightlyが成功し、セルフテストは7件です。再発防止ケースと図表を追加し、実行したソースハッシュを現行ファイルと照合しています。
+After the review fix on 2026-10-29, smoke/nightly for both configurations succeeded, and the self-test consists of 7 items. Added recurrence-prevention cases and figures, and cross-checked the executed source hash against the current file.
 
-レイテンシはシミュレーションのクロックサイクルであり、実周波数での時間や帯域を保証しません。最大値は255で飽和するため、それ以上の長さは区別できません。完了数と測定区間のサイクル数は16ビットで65536で折り返します。バスの帯域制限、仲裁、QoS、クロック周波数、STA、シリコン実測は対象外です。
+Latency is the simulation clock cycle and does not guarantee time or bandwidth at actual frequency. The maximum value saturates at 255, so longer lengths cannot be distinguished. The completion count and the number of cycles in the measurement interval wrap around at 65536 with 16 bits. Bus bandwidth limits, arbitration, QoS, clock frequency, STA, and silicon measurements are out of scope.

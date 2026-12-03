@@ -1,299 +1,313 @@
-# IEEE 1800-2023のPDFから要求を抽出し、テストで検証する手順
+# Extracting requirements from the IEEE 1800-2023 PDF and verifying them with tests
 
-本資料はkirimasim-testsでの適用記録です。数値・ツール版・作業状況は本文に記載した確認時点のもので、パス・コマンド・CIは特記のない限り複製元の構成を前提とします。[実行に必要なファイルと復元先](../../tools/README.md#動作確認する場所と依存ファイル)も参照してください。
+[日本語](requirements-to-tests-method.ja.md)
 
-この文書は、規格のPDFを出発点に、要求台帳を作り、既存テストとの照合と新規テストの作成で検証を積み上げ、網羅率を計測するまでの手順をまとめたものです。
-2026-10-22〜24の作業（要求の全抽出、20%→52.2%までの照合・テスト追加、台帳の見直し）で使った方法を、別の担当者が同じ結果を再現できる形で書いています。
-作業はまだ途中で、未完了の部分は「既知の限界」に書いています。
+This case study records work performed in kirimasim-tests. Numeric values, tool versions, and work status reflect the verification point documented in the main text; paths, commands, and CI assume the source configuration unless otherwise specified. See also [Required files and restoration layout](../../tools/README.md#working-directory-and-dependencies).
 
-関連資料: [要求抽出の結果](requirement-extraction.md) / [未解決事項](requirement-extraction-notes.md) / [計測規則と更新手順](coverage-rules.md) / [テストの書式](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/README.md#test-format) / [半導体の仕様書への一般化](../method/spec-to-verification-method.md)
+This document summarizes the procedure starting from the standard's PDF to create a requirements register, accumulate verification through cross-checking with existing tests and creating new tests, and measuring coverage.
+This document describes the work performed on 2026-10-22 through 2026-10-24 so that another reviewer can reproduce it: extracting all requirements, mapping and adding tests to raise coverage from 20% to 52.2%, and reviewing the ledger.
+The work is still in progress; the unfinished parts are written in 'Known Limitations'.
 
-## 1. 前提と原則
+Related materials: [Results of requirement extraction](requirement-extraction.md) / [Open interpretation issues](requirement-extraction-notes.md) / [Measurement rules and update procedures](coverage-rules.md) / [Test format](https://github.com/kurochan001/kirimasim-tests/blob/0da4f2fc/README.md#test-format) / [Generalization to semiconductor specifications](../method/spec-to-verification-method.md)
 
-- **規格の本文を複製しない。** PDFと抽出テキストはリポジトリの外に置きます。台帳・テスト・コメントには、要求を自分の言葉で書き、節番号と出典ブロックIDを引用します。ヘッダの定数名と値、予約語のように、インターフェースそのものである事実は扱えます。
-- **期待値は規格から先に決める。** シミュレータの出力を期待値に写しません。シミュレータは、期待値を確かめるためと、`:oracle:`を記録するためだけに使います。
-- **作った者と確かめる者を分ける。** 照合案と新規テストは、作成者とは別の検証者が反証を試み、合格したものだけを台帳へ取り込みます。不確かなものは却下します。
-- **AIのレビューは人の承認ではない。** 台帳の`reviewer`欄と資料に、その旨を必ず書きます。
-- **数値を守るより正しい集計を優先する。** 誤りが分かった対応は取り下げ、基準値は理由を付けて書き直します。
+## 1. Prerequisites and principles
 
-## 2. 全体の流れ
+- 3. **Do not reproduce the text of the standard.** Place the PDF and extracted text outside the repository. 4. In ledgers, tests, and comments, write requirements in your own words and cite section numbers and source block IDs. 5. Facts such as header constant names and values, and reserved words, which are part of the interface itself, can be handled.
+- **6. Determine expected values from the standard first.** Do not copy simulator output into the expected results. The simulator is used only to check the expected results and record `:oracle:`.
+- **Separate the creator from the verifier.** The matching proposal and new test are cross-checked by a verifier different from the creator, and only those that pass are entered into the ledger. Reject uncertain mappings.
+- **AI review is not human approval.** The `reviewer` column of the ledger and the documentation must always state this.
+- **Prioritize accurate counts, even if a previously reported figure must change.** When an error is discovered, withdraw the response and rewrite the baseline value with justification.
+
+## 2. Overall flow
 
 ```text
-PDF ─┬─> A. 出典索引・節台帳（位置とハッシュだけ）
-     └─> B. 要求の抽出と出典監査（behaviors.json / requirement-audit.json）
+PDF ─┬─> A. Source index and clause ledger (locations and hashes only)
+     └─> B. Requirement extraction and source audit (behaviors.json / requirement-audit.json)
               │
-              ├─> C. 台帳の見直し（観測可能な形への組み替え、解釈保留の解消）
+              ├─> C. Review the ledger; express requirements as observable results and resolve open interpretations
               │
-              ├─> D. 既存テストとの照合 ──┐
-              ├─> E. 新規テストの作成 ────┤─> F. 独立した検証 ─> G. 統合・計測・記録
-              └─> E'. 表形式の要求の生成テスト ┘
+              ├─> D. Match requirements to existing tests ────────┐
+              ├─> E. Write new tests ────────────────────────────┼─> F. Independent verification ─> G. Merge, measure and record
+              └─> E'. Generate tests for tabular requirements ───┘
 ```
 
-各段階の成果物は`coverage/`の台帳と`docs/`の資料で、Gの統合時にまとめて検査します。
+The deliverables for each stage are the `coverage/` ledger and the `docs/` documentation, which are inspected together during G integration.
 
-| 段階 | 主な成果物 | 次へ進める条件 | 詳細 |
+| Stage | Main deliverables | Condition to proceed | Details |
 | --- | --- | --- | --- |
-| A. 出典索引・節台帳 | `requirement-source-index.json`（ページ・行の位置、ブロックのSHA-256）、`standard-sections.json` | 全節の位置とブロック境界を記録する。本文は含めない | [4章](#4-段階ab要求の抽出と出典監査) |
-| B. 要求の抽出と出典監査 | `behaviors.json`、`requirement-audit.json` | 全ブロックを分類し、要求の`source_spans`と双方向に照合する | [4章](#4-段階ab要求の抽出と出典監査) |
-| C. 台帳の見直し | 書き直した要求行、`source_note`の経緯、理由付きの基準値 | 解釈保留は規格内部の根拠で解消するか、決め手として欠けているものを記録する | [5章](#5-段階c台帳の見直し) |
-| D. 既存テストとの照合 | 照合案（`checks`・`evidence`）、`test-matching-reviews.json` | 誤実装なら期待出力が変わると、具体的な値で説明できる場合だけ登録する | [6章](#6-段階d既存テストとの照合) |
-| E／E'. 新規テストの作成・生成 | `tests/`のテスト、`generators/`の生成器、`:oracle:` | 期待値を規格から先に決め、シミュレータで確かめる | [7章](#7-段階e新規テストの作成) |
-| F. 独立した検証 | テストの判定（`testverdict`）、照合案の判定（`verdict`） | 作成者とは別の検証者が反証を試み、合格したものだけを残す | [8章](#8-段階f独立した検証) |
-| G. 統合・計測・記録 | `coverage/results/`の結果、統合した台帳、生成物、文書 | 全検査が通り、統合直前の入力が承認時の入力と一致する | [9章](#9-段階g統合計測記録) |
+| A. Source Index and Section Ledger | `requirement-source-index.json` (page and line location, block SHA-256), `standard-sections.json` | Record the location and block boundaries of all sections. Do not include the main text | [Chapter 4](#4-stages-a-and-b-requirement-extraction-and-source-audit) |
+| B. Requirement Extraction and Source Audit | `behaviors.json`, `requirement-audit.json` | Classify all blocks and cross-check bidirectionally with requirements `source_spans` | [Chapter 4](#4-stages-a-and-b-requirement-extraction-and-source-audit) |
+| C. Review of the ledger | Rewritten requirement rows, rationale for `source_note`, and criteria values with reasons | Resolve a deferred interpretation using evidence within the standard or record exactly what evidence is missing. | [Chapter 5](#5-stage-c-review-the-ledger) |
+| D. Cross-checking with existing tests | Cross-check proposal (`checks`, `evidence`), `test-matching-reviews.json` | Register only if an incorrect implementation changes the expected output and can be explained with specific values | [Chapter 6](#6-step-d-cross-checking-with-existing-tests) |
+| E/E'. Creation and generation of new tests | `tests/` tests, `generators/` generators, `:oracle:` | Determine expected values from the standard first, then verify with the simulator | [Chapter 7](#7-stage-e-creation-of-new-tests) |
+| F. Independent verification | Test verdict (`testverdict`), verdict of matching proposals (`verdict`) | A verifier different from the creator attempts to refute, retaining only those that pass | [Chapter 8](#8-stage-f-independent-verification) |
+| G. Integration, Measurement, and Recording | `coverage/results/` results, integrated ledger, artifacts, and documents | Full inspection passes, and the input immediately prior to integration matches the input at approval time | [Chapter 9](#9-stage-g-integration-measurement-and-recording) |
 
 ```mermaid
 flowchart TD
-  accTitle: ケーススタディの要求から統合・計測まで
-  accDescr: 出典を固定した要求に対し、既存テストの照合案または新規テストを作る。独立レビューと承認時入力の照合を経て統合し、設計網羅と実行確認を別々に計測する。見直しや入力変更はレビューへ戻す。
-  R["要求・出典・解釈を整理"] --> T["既存テストの照合案<br/>または新規テストを作る"]
-  T --> V["作成者とは別の検証者<br/>独立レビュー"]
-  V -- "見直し" --> T
-  V -- "必要な判定が合格" --> S["承認時と現在の<br/>入力を照合"]
-  S -- "入力が変化" --> V
-  S -- "一致" --> G["受け入れた案を<br/>統合・検査"]
-  G --> M["設計網羅・実行確認を<br/>別々に計測"]
+  accTitle: From requirements in the case study to integration and measurement
+  accDescr: For requirements with pinned sources, propose a mapping to existing tests or write new tests. Integrate after independent review and cross-checking of the input at approval time, and separately measure design coverage and execution verification Return revisions or input changes to review.
+  R["Organize requirements, sources, and interpretations."] --> T["Cross-check existing tests<br/>or create new tests"]
+  T --> V["Conduct independent review<br/>by a verifier other than the author"]
+  V -- "Review." --> T
+  V -- "All required checks pass" --> S["Cross-check input at approval time<br/>with current input"]
+  S -- "Input changes." --> V
+  S -- "Match" --> G["Integrate and inspect the accepted proposal separately<br/>"]
+  G --> M["Measure design coverage and execution confirmation<br/>separately"]
 ```
 
-図は段階間の受け渡しです。テストの妥当性と照合案の採否は別の判定として扱います。レビュー済みの案でも、入力が変わればそのまま統合しません。対応付けの成立と、現在の版に対する実行の合格も、別の情報として次の台帳へ残します。
+The diagram shows handoffs between stages. Evaluate the test’s validity separately from the decision to accept its proposed requirement mapping. Even for reviewed proposals, integration does not proceed if the input changes. The establishment of mapping and the pass of execution for the current version are recorded as separate information in the next ledger.
 
-## 3. 準備
+## 3. Preparation
 
-### 3.1 資料
+### 3.1 Resource
 
-- 規格のPDFと、`pdftotext -layout`で抽出したテキスト（`out/lrm_pdftotext_layout.txt`）を、1つの資料ディレクトリに置きます。ツールの既定の場所は`tools/requirement_source.py`の`DEFAULT_SOURCE`です。
-- PDFと抽出テキストのSHA-256は、`coverage/standard-sections.json`と`coverage/requirement-source-index.json`に固定されています。
-  `python3 tools/behavior_coverage.py --check --verify-source <資料dir>`で、手元の資料が同じ版であることを確かめます。
+- Place the standard PDF and the text extracted with `pdftotext -layout` (`out/lrm_pdftotext_layout.txt`) in a single documentation directory. The tool's default location is `tools/requirement_source.py`'s `DEFAULT_SOURCE`.
+- The SHA-256 of the PDF and the extracted text are fixed in `coverage/standard-sections.json` and `coverage/requirement-source-index.json`.
+  With `python3 tools/behavior_coverage.py --check --verify-source <source-dir>`, verify that the local documentation is the same version.
 
-### 3.2 シミュレータ
+### 3.2 Simulator
 
-保存済みの実行証跡と同じ版を使います。版が違う結果は、別の実行回として扱われます。
+Use the same version as the saved execution evidence. Results with different versions are treated as separate execution runs.
 
-| シミュレータ | 版 | 用途 |
+| Simulator | Version | Purpose |
 | --- | --- | --- |
-| Icarus Verilog | 13.0（`Icarus Verilog version 13.0 (stable) (v13_0-dirty)`） | 第一の確認先。`iverilog@13.0` |
-| Verilator | 5.052 | Icarusが規格に従わない、またはコンパイルできない場合。seed 1と73の両方で一致したら`verilator@5.052` |
+| Icarus Verilog | 13.0 (`Icarus Verilog version 13.0 (stable) (v13_0-dirty)`) | First verification target. `iverilog@13.0` |
+| Verilator | 5.052 | When Icarus does not comply with the standard or fails to compile. If both seed 1 and seed 73 match `verilator@5.052` |
 
-Icarus 13.0は、`v13_0`タグからビルドします。macOSでは、次の2点が必要です。
+Icarus 13.0 builds from the `v13_0` tag. macOS requires the following two items.
 
-- Homebrewのbison（`PATH=/opt/homebrew/opt/bison/bin:$PATH`）を使う。
-- `driver/main.c`の`#include "ivl_alloc.h"`の後に、`#if defined(__APPLE__)` `#include <mach-o/dyld.h>` `#endif`を足す。
+- Use bison from Homebrew (`PATH=/opt/homebrew/opt/bison/bin:$PATH`).
+- After `driver/main.c`, add `#include "ivl_alloc.h"`, `#if defined(__APPLE__)`, `#include <mach-o/dyld.h>`, and `#endif`.
 
-ビルドしたものは、実行ファイルの位置からライブラリを探すので、場所を移しても動きます。
-`run_icarus.py --iverilog-bin <dir>/bin`で指定します。Verilatorは`OBJCACHE=ccache`を付けるとビルドが速くなります。
+The built artifact searches for libraries from the executable's location, so it works even after moving the location.
+`run_icarus.py --iverilog-bin <dir>/bin` specifies the path. Verilator builds faster when `OBJCACHE=ccache` is set.
 
-### 3.3 リポジトリのツール
+### 3.3 Repository Tools
 
-| ツール | 役割 |
+| Tools | Role |
 | --- | --- |
-| `tools/requirement_source.py --show <節>` | 節の本文をブロックID付きで表示（本文はリポジトリに出力しない） |
-| `tools/import_standard_sections.py` | 節台帳の取り込みと検査 |
-| `tools/behavior_coverage.py` | 台帳の検査、計測、基準値、履歴、生成レポート |
-| `tools/requirement_audit.py` | 出典監査と台帳の双方向の照合（`behavior_coverage`から呼ばれる） |
-| `tools/requirement_matching.py` | 全テストの引用節・対応・保留判断の台帳（`coverage/test-matching.json`） |
-| `tools/run_icarus.py`、`tools/run_verilator.py` | 実行と判定。`--json`で入力ハッシュとランナーのハッシュ付きの結果を書く |
-| `tools/new_test.py` | 新規テストの雛形 |
-| `tools/lint_metadata.py` | メタデータと書式の検査 |
-| `tools/suite_stats.py`、`suite_catalog.py`、`coverage_depth.py` | READMEの表、カタログ、深さの集計 |
-| `generators/` | 表形式の要求を網羅する生成テスト |
+| `tools/requirement_source.py --show <clause>` | Display the section body with block IDs (do not output the body to the repository). |
+| `tools/import_standard_sections.py` | Ingestion and inspection of the section ledger. |
+| `tools/behavior_coverage.py` | Ledger inspection, measurement, baseline values, history, and report generation. |
+| `tools/requirement_audit.py` | Source audit and bidirectional matching of the ledger (called from `behavior_coverage`). |
+| `tools/requirement_matching.py` | Ledger for all test citations, mappings, and deferral decisions (`coverage/test-matching.json`) |
+| `tools/run_icarus.py`, `tools/run_verilator.py` | Execution and verdicts. Write results with input hash and runner hash as specified in `--json` |
+| `tools/new_test.py` | Template for new tests |
+| `tools/lint_metadata.py` | Metadata and format validation |
+| `tools/suite_stats.py`, `suite_catalog.py`, `coverage_depth.py` | README tables, catalog, and depth aggregation |
+| `generators/` | Generated tests covering tabular requirements |
 
-### 3.4 照合キット（`tools/matching_kit/`）
+### 3.4 Matching kit (`tools/matching_kit/`)
 
-照合案の受付、検証者の判定、統合を機械化した補助スクリプトです。使い方は[キットのREADME](../../tools/matching_kit/README.md)にあります。
-照合案・判定・メモは、リポジトリ外の作業ディレクトリに追記型のJSONLとして置きます。リポジトリを変えるのは`merge.py`だけです。
+An auxiliary script that automates the acceptance of matching proposals, determination of verifiers, and integration. Usage is described in [README of the kit](../../tools/matching_kit/README.md).
+Matching proposals, determinations, and notes are stored as append-only JSONL files in a working directory outside the repository. Only `merge.py` changes the repository.
 
-| スクリプト | 役割 |
+| Script | Role |
 | --- | --- |
-| `partition.py` | 未対応の要求を、節を分けずに担当範囲のファイルへ区切る。引用テストのある要求は`p..`（先に照合）、ない要求は`g..`／`a..`／`h..`（新規テストが必要）。 |
-| `propose.py` | `req`（要求・出典・候補テスト・既存の保留）、`test`（テストのヘッダ・入力ファイル・リンク）、`scope`（担当範囲の進捗）、`add`／`group`／`hold`（照合案の追記）、`verdict`／`testverdict`（検証者の判定）。追記の時点で`behavior_coverage.validate()`と同じ条件を検査する。条件は、節の引用、正常系と違法系の一致、anchorの実在、入力ファイル、既存の保留、取り下げ済みの組（`withdrawn-20261023.json`）、利用禁止のテスト。 |
-| `merge.py` | 最新の判定が`accept`の案だけを、統合直前の台帳に対して再検査してから`behaviors.json`と`test-matching-reviews.json`へ統合する。本リポジトリの改訂版では承認時のスナップショットを現行入力と照合し、一致した入力digestを記録する。統合済みの案は飛ばす。担当者名と日付は引数で渡す。 |
-| `runsim.py` | Icarus 13.0とVerilator 5.052（seed 1/73）で実行し、どれが一致するかを表示する。 |
-| `workflows/*.js` | Claude CodeのWorkflowで、区間ごとに作成担当と検証担当を流すスクリプト（10章）。指示文に判断基準が入っている。 |
+| `partition.py` | Split the unmapped requirements into files for the assigned work ranges, keeping each section intact. Requirements with existing reference tests use `p..` (matching first); requirements without them use `g..`/`a..`/`h..` (new test required).  |
+| `propose.py` | `req` (requirements, sources, candidate tests and existing deferrals), `test` (test headers, inputs and links), `scope` (progress within each assignment), `add`/`group`/`hold` (append proposed mappings), and `verdict`/`testverdict` (reviewer verdicts). At the time of addition, verify the same conditions as `behavior_coverage.validate()`. Checks cover clause citations, agreement on the valid/illegal classification, the existence of each anchor, the input files, previous deferrals, withdrawn pairs (`withdrawn-20261023.json`), and tests barred from use.  |
+| `merge.py` | Integrate only the `accept` proposal into `behaviors.json` and `test-matching-reviews.json` after rechecking against the ledger immediately prior to integration. In this repository revision, cross-check the snapshot at approval time against the current input and record matching input digests. Skip already integrated proposals. Pass the responsible person's name and date as arguments.  |
+| `runsim.py` | Execute with Icarus 13.0 and Verilator 5.052 (seed 1/73) and display which one matches.  |
+| `workflows/*.js` | In the Claude Code workflow, a script (Chapter 10) assigns creation and verification responsibilities by interval. The instruction contains the criteria for judgment.  |
 
-`tools/test_matching_kit.py`が、検査の主な条件をCIで確かめます。
+`tools/test_matching_kit.py` verifies the main conditions of inspection in CI.
 
-承認時スナップショットの照合は、2026-10-26に本リポジトリで加えた改訂です。承認後に照合案・テスト入力・関連要求が変わった場合や、スナップショットのない旧形式の承認では、新規の統合を停止します。変更後の内容を独立にレビューしてから承認し直します。ケーススタディ当時の上流ツールとの差は[照合キットの説明](../../tools/matching_kit/README.md#workflows)と[由来](../../PROVENANCE.md)に記録しています。
+The matching of the approval snapshot is a revision added to this repository on 2026-10-26. If the matching proposal, test input, or related requirement changes after approval, or if the approval is in the old format without a snapshot, new integration is stopped. Re-approve after independently reviewing the content after the change. The differences between the upstream tools at the time of the case study are recorded in [Description of the matching kit](../../tools/matching_kit/README.md#workflows) and [Provenance and revision history](../../PROVENANCE.md).
 
-## 4. 段階A・B：要求の抽出と出典監査
+<a id="4-段階ab要求の抽出と出典監査"></a>
 
-[要求抽出の結果](requirement-extraction.md)と[計測規則](coverage-rules.md)に詳しい規則があります。要点は次のとおりです。
+## 4. Stages A and B: Requirement Extraction and Source Audit
 
-1. **出典索引**：全1,740節について、PDFのページと行の位置、出典ブロックの境界、各ブロックのSHA-256を記録します（`requirement-source-index.json`、本文は含めない）。
-2. **節台帳**：各節の規定と参考の別、状態（`unreviewed`→`in_progress`→`complete`／`no_behavior`）、確認メモを記録します（`standard-sections.json`）。
-3. **要求の行**（`behaviors.json`）：1行は「1つの条件または観測の単位」です。
-   - `id`、`clause`、`kind`（`normal`／`error`／`boundary`）、`modality`、`behavior`、`acceptance`、`source_note`、`source_spans`（節とブロックID）、`checks`を持たせます。
-   - `checks: []`は未対応の意味です。
-4. **出典監査**（`requirement-audit.json`）：全ブロックを`requirements`／`heading`／`informative`／`example`／`reference`のどれかに分類します。`requirements`の場合は、どの要求に対応するかを書きます。`source_spans`と双方向で照合されます。
-5. **解釈保留**：規格の中で整合しない記述は、`interpretation_issue`を付けて行に残し、節を`in_progress`にします。この行にはテストを対応付けられません。
-6. **分母**：登録行の全体が暫定値の分母です。`denominator_review.state`は、意味上の重複整理と保留の解決を経て承認されるまで`pending`のままにします。
+Detailed rules exist for [Results of requirement extraction](requirement-extraction.md) and [Coverage measurement rules](coverage-rules.md). The key points are as follows.
 
-抽出のときに守ること（見直しで分かったこと）：
+1. **Source Index** records PDF page and line positions, source-block boundaries, and each block's SHA-256 for all 1,740 sections (`requirement-source-index.json`). It does not include the standard's text.
+2. **Section Ledger**: Record the distinction between mandatory and reference provisions for each section, the state (`unreviewed`→`in_progress`→`complete`/`no_behavior`), and confirmation notes (`standard-sections.json`).
+3. **Requirement lines** (`behaviors.json`): One line represents a single condition or observation unit.
+   - Assign `id`, `clause`, `kind` (`normal`/`error`/`boundary`), `modality`, `behavior`, `acceptance`, `source_note`, `source_spans` (section and block ID), and `checks`.
+   - `checks: []` means that no test is mapped to this requirement.
+4. **Source Audit** (`requirement-audit.json`): Classify all blocks into one of `requirements`, `heading`, `informative`, `example`, or `reference`. For `requirements`, identify the requirement or requirements to which the test maps. `source_spans` is cross-checked bidirectionally.
+5. **Interpretation pending**. Keep conflicting statements from the standard in the relevant row with `interpretation_issue` and mark the section `in_progress`. This row cannot be mapped to a test.
+6. **Denominator**. The provisional denominator includes all registered rows. `denominator_review.state` remains `pending` until approved, after semantic deduplication and resolution of pending items.
 
-- **観測できる形で書く。** 「予約されている」ことは、識別子に使うと拒否されることでしか観測できません。このような行は、最初から`kind: error`で書きます。
-- **正常系と違法系を1行に混ぜない。** 「Xは受理され、Yは拒否される」は2行に分けます。照合の道具が、正常系の行に違法系テストを対応付けることを拒むためです。
-- **実装依存の前提を受入条件で固定する。** 例：`begin_keywords`を書かないときのキーワード集合は実装依存なので、版を明示した範囲で書く。
-- **使い方の規則（アプリケーション側の義務）や値の意味づけは、ヘッダの宣言を述べる行と分ける。** 例：「各値形式に対応するメンバー」「ユーザーは直接インクルードしないこと」。宣言は宣言の行に、使い方は使い方の行にします。
-- **既存の行と意味が重なる行を増やさない。** 分母が膨らみ、確定値の承認が難しくなります。
+Things to observe during extraction (learned during review):
 
-## 5. 段階C：台帳の見直し
+- **Express the requirement in observable terms.** "Reserved" can only be observed by being rejected when used as an identifier. Write such rows as `kind: error` from the start.
+- **Put valid and illegal behavior in separate rows.** "X is accepted, Y is rejected" must be split into two rows. The matching tool rejects an attempt to link a test of an illegal construct to a row that specifies valid behavior.
+- **Fix implementation-dependent assumptions in acceptance criteria.** For example, the keyword set used when `begin_keywords` is omitted is implementation-dependent. State the version to which the acceptance criterion applies.
+- **Separate lines describing usage rules (application-side obligations) or value semantics from lines stating header declarations.** Examples include which member applies to each value format and the rule that users must not include the header directly. Place declarations on declaration lines and usage on usage lines.
+- **Do not add lines that overlap in meaning with existing lines.** This inflates the denominator and makes it harder to approve a final figure.
 
-### 5.1 観測可能な形への組み替え
+<a id="5-段階c台帳の見直し"></a>
 
-要求IDと`source_spans`を保ったまま、`kind`、`behavior`、`acceptance`を書き直し、`source_note`に変更の日付と理由を追記します。
-要求の内容が変わるので、基準値を理由付きで書き直します。
+## 5. Stage C: Review the ledger.
+
+### 5.1 Reorganize into observable forms
+
+Retain the requirement ID and `source_spans`. Revise `kind`, `behavior`, and `acceptance`, then append the date and reason for the change to `source_note`.
+Rewrite the baseline with reasons because the requirement content has changed.
 
 ```sh
 python3 tools/behavior_coverage.py --write-baseline --update --require-source-reviewed \
-  --history coverage/behavior-history.json --reason '具体的な理由'
+  --history coverage/behavior-history.json --reason 'specific reason'
 ```
 
-分母のSHA-256は変わります。変更前後の割合を比べるときは、分母を明記します。
+The denominator SHA-256 will change. When comparing ratios before and after changes, explicitly state the denominator.
 
-### 5.2 解釈保留の解消
+### 5.2 Resolving deferred interpretations
 
-規格の公式な正誤表がないことを前提に、次の基準で判断します。
+Judge based on the following criteria, assuming there is no official errata list from the standard.
 
-- **解消する**：規格の内部に決定的な根拠がある場合。
-  - 本文の綴りが、規範的なヘッダ（附属書I/K/M）やAPI・構文・表の定義と食い違い、定義側が一貫している場合。
-  - 式の誤りが、同じ概念を定める本文や他の式から一意に復元できる場合。
-- **保留を続ける**：規範どうしが実質的に衝突し、どちらを採っても他方を捨てる場合。根拠が推測にとどまる場合。
+- **Resolve**: When there is a definitive basis within the standard.
+  - Use this rule when the spelling in the main text conflicts with a normative header in Annex I, K, or M, or with an API, syntax, or table definition, and the definitions themselves agree.
+  - When an error in an expression can be uniquely reconstructed from the text defining the same concept or from other expressions.
+- **Continue deferring**: When normative provisions substantially conflict, and adopting either one requires discarding the other. When the basis remains speculative.
 
-手順：
+Procedure:
 
-1. 論点ごとに、分析担当が判断・根拠（節とブロックID）・書き直した要求文・節の確認メモを作る。
-2. 別の検証担当が反証を試みる。
-3. 採用された論点の行から`interpretation_issue`を外し、`source_note`に採用した解釈を追記する。
-4. 節に他の保留が残らなければ、`standard-sections.json`と`requirement-audit.json`の両方で`complete`にする。
-5. 保留を続ける論点には、[未解決事項](requirement-extraction-notes.md)に「決め手として欠けているもの」を書く。
+1. For each issue, the analyst records the decision, the supporting clause and block ID, revised requirement text, and notes from the clause review.
+2. A different verification assignee attempts to refute it.
+3. Remove `interpretation_issue` from the row of the adopted issue and append `source_note` with the adopted interpretation.
+4. If no other deferred items remain in the section, set both `standard-sections.json` and `requirement-audit.json` to `complete`.
+5. For each issue that remains open, record the evidence still needed for a decision in [Open interpretation issues](requirement-extraction-notes.md).
 
-書き直した要求文が、正常系と違法系の混在を新たに作っていないかも確認します（4章）。
+Verify that the rewritten requirement statement does not newly create a mix of normal and error cases (Chapter 4).
 
-## 6. 段階D：既存テストとの照合
+<a id="6-段階d既存テストとの照合"></a>
 
-### 6.1 候補と制約
+## 6. Step D: Cross-checking with existing tests
 
-- 候補は、要求の節を`:lrm:`で引用しているテストに限られます（`behavior_coverage.validate()`の制約）。
-- 違法系の要求（`kind: error`）には、`:should_fail_because:`付きの違法系テストだけを対応付けられます。
-- 解釈保留の行、既存の保留判断がある組、取り下げ済みの組、利用禁止のテストは使えません。
+### 6.1 Candidates and constraints
 
-### 6.2 対応を登録する基準
+- Only tests citing the requirement’s section in `:lrm:` are candidates, as required by `behavior_coverage.validate()`.
+- Requirements for illegal constructs (`kind: error`) can be linked only to negative tests marked with `:should_fail_because:`.
+- Exclude rows with deferred interpretations, previously deferred pairs, withdrawn pairs, and tests barred from use.
 
-1. 要求の`behavior`・`acceptance`・`source_spans`と、該当節の本文・図表を読む。
-2. テストの`.sv`、C helper（`:vpi_c:`／`:dpi_c:`）、include、期待出力まで読む。
-3. 「この動作を誤実装したら期待出力が変わるか」を、具体的な値・時刻・型・対象で答えられる場合だけ登録する。
-4. 次のものは、要求全体の証拠にしません。
-   - 引用節・テスト名・説明文・APIが呼ばれた事実だけ
-   - 非NULLだけの確認、常に0でも通る検査、真になる入力しかない比較
-   - 別の型へ代入して元の型が見えない確認
-   - count／typeだけで対象の同一性を見ない検査
-   - 規格が順序を決めない評価（同じ式の中の関数呼び出しの順など）に依存する観測
-5. 独立した複数条件の一部しか見ていなければ登録しません。全条件を複数のテストで分担できるなら、`check_groups`（グループ内はAND、グループ間はOR）にします。
-6. `checks`には、テスト、日本語の観測内容と誤実装との区別、日付、担当、入力digest、`evidence`（刺激の行と期待出力の行の文字列anchor）を残します。
+### 6.2 Criteria for registering a test mapping
 
-### 6.3 保留判断
+1. Read the requirement's `behavior`, `acceptance`, and `source_spans`, along with the main text and figures/tables of the relevant section.
+2. Read the test's `.sv`, C helper (`:vpi_c:`/`:dpi_c:`), includes, and expected outputs.
+3. Register only when the impact on expected output can be answered with specific values, times, types, and targets for 'if this behavior were incorrectly implemented'.
+4. The following are not used as evidence for the entire requirement.
+   - Citation section, test name, description, and the fact that an API was called only
+   - Checks that establish only that a result is non-NULL, checks that pass even if the result is always 0, and comparisons exercised only on inputs that yield true
+   - Verification where the original type becomes invisible after assignment to a different type
+   - Inspections that do not verify object identity based solely on count and type
+   - An observation that depends on evaluation order where the standard leaves that order unspecified, such as the order of function calls in the same expression
+5. Registration does not occur if only a subset of independent multiple conditions is observed If all conditions can be shared across multiple tests, use `check_groups` (AND within groups, OR between groups)
+6. `checks` retains tests, Japanese observation content and distinction from misimplementation, date, assignee, input digest, and `evidence` (string anchors for stimulus rows and expected output rows)
 
-対応を見送った理由が後の作業に役立つ場合は、`test-matching-reviews.json`に記録します。
+### 6.3 Deciding whether to defer a mapping
 
-- 区分は`partial_observation`／`oracle_issue`／`citation_refinement`／`compound_requirement`です。
-- 説明文の先頭に、通し番号（M01、M02…）を付けます。
-- 期待値が規格と矛盾するテストや、正常系なのに違法な構文を含むテストは`oracle_issue`です。テスト自体はこの作業では直しません。
+If the reason for deferring a mapping will be useful for later work, record it in `test-matching-reviews.json`.
 
-### 6.4 実績
+- The categories are `partial_observation`, `oracle_issue`, `citation_refinement`, and `compound_requirement`.
+- Prefix the explanatory text with a running number (M01, M02, ...).
+- Tests whose expected values contradict the standard, or tests that are normal cases but contain invalid syntax, are `oracle_issue`. The test itself is not corrected in this work.
 
-照合だけでは、区間あたり8〜35要求（未対応要求の約6〜15%）しか採用されませんでした。
-主な理由は、要求の条件を刺激する既存テストがそもそも無いことです。照合は最初に安く済ませ、残りは新規テストで埋めます。
+### 6.4 Run results
 
-## 7. 段階E：新規テストの作成
+Matching existing tests alone yielded approved mappings for only 8–35 requirements per range, about 6–15% of the unmapped requirements.
+The main reason is that no existing test exercises the required conditions. Matching is done cheaply first, and the remainder is filled with new tests.
 
-### 7.1 共通の規則
+<a id="7-段階e新規テストの作成"></a>
 
-READMEの「Test format」「Metadata」「How a test is judged」「Tests with C code」「Where the expected outputs come from」「Contributing」に従います。要点は次のとおりです。
+## 7. Stage E: Creation of new tests
 
-- `tools/new_test.py chNN test_<内容> --lrm "節 ..."`で雛形を作ります。置き場所は、先頭の引用節の章のディレクトリです。対応付ける要求の節は、必ず`:lrm:`に含めます。
-- 1本で、密接に関連する1〜数個の要求を完全に検証します。誤実装なら出力が変わるよう、対照となるケースを入れます（真と偽、境界の両側、x/zを扱う要求ではxとzの両方）。出力は規格が決める値だけにし、実際の値を表示します。
-- 期待値を先に書き、`runsim`で確かめます。一致しなければ、まず自分の期待値を規格で確かめ直します。シミュレータ側の誤りなら、`docs/simulator-differences.md`とテストのコメントに書きます（未対応の構文は記録しない）。
-- `:oracle:`の付け方：
-  - Icarus 13.0が一致すれば`iverilog@13.0`を付ける。
-  - Verilatorのseed 1と73の両方が一致すれば`verilator@5.052`を付ける。
-  - どちらも一致しなければ`spec`だけにする。
-  - kirimasimとLyraの結果は`:oracle:`に記録しない。これらは、期待値の裏付けを増やすための比較用です（nightlyで実行）。
-  - `:fourstate:`と`` `timescale ``は実態に合わせる。
-- 違法系のテストは、`kind: error`の要求にだけ使います。エラーは1つだけにし、`:expected_stderr_regex:`でファイルと行を示します。未対応構文のエラーを、規格違反の検出と取り違えないようにします。
-- コメント行を「Verilator」という語で始めないでください（BADVLTPRAGMAになる）。実行に数秒以上かかるテストや、巨大なメモリを使うテストは避けます。
+### 7.1 Common rules
 
-### 7.2 VPI・DPIのテスト
+Follow these sections of the README: “Test format,” “Metadata,” “How a test is judged,” “Tests with C code,” “Where the expected outputs come from,” and “Contributing.” The key points are as follows.
 
-- CとC++の両方でコンパイルできるように書き、`extern "C"`で囲みます（VerilatorはC++としてコンパイルする）。
-- Verilatorは、`vpi_register_systf`で登録したシステムタスクを呼べません。Verilatorでも動かしたい出力は、`cbStartOfSimulation`などのコールバックか、`vlog_startup_routines`から出します。
-- 標準ヘッダだけをインクルードします（`vpi_user.h`、`sv_vpi_user.h`、`svdpi.h`、Cライブラリ）。
-- どちらのシミュレータでも動かない`:oracle: spec`のテストは、1800-2023版の標準ヘッダ（Verilator同梱の`vltstd`）に対して、CとC++の両方でコンパイルできることを確かめます。
+- Create a template using `tools/new_test.py chNN test_<description> --lrm "clause ..."`. The location is the directory of the chapter containing the leading quoted section. The section of requirements to be mapped must always be included in `:lrm:`.
+- Verify one or a few closely related requirements completely with a single test. Add control cases that would produce different output for a faulty implementation. Exercise true and false outcomes, both sides of a boundary, and both x and z for requirements that concern those values. Print the observed values, restricting the output to values the standard determines.
+- Write the expected value first and confirm it with `runsim`. If they do not match, first reconfirm your expected value against the standard. If the difference is a simulator defect, record it in `docs/simulator-differences.md` and in a test comment. Exclude unsupported syntax from that record.
+- How to attach `:oracle:`:
+  - Attach `iverilog@13.0` if Icarus 13.0 matches.
+  - Attach `verilator@5.052` if both Verilator seeds 1 and 73 match.
+  - Use only `spec` if neither matches.
+  - Do not record kirimasim and Lyra results in `:oracle:`. These are for comparison to increase evidence for expected values (run nightly).
+  - Align `:fourstate:` and `` `timescale `` with the actual implementation.
+- Use illegal-design tests only for requirements marked `kind: error`. Create only one error, and specify its file and line in `:expected_stderr_regex:`. Distinguish errors due to unsupported syntax from diagnostics that actually detect the intended violation of the standard.
+- Do not start comment lines with the word "Verilator" (BADVLTPRAGMA). Avoid tests that take more than a few seconds to execute or use huge amounts of memory.
 
-### 7.3 ヘッダの規定を検証する技法
+### 7.2 Testing VPI and DPI
 
-附属書I/K/L/Mのような、ヘッダの定数・宣言の要求に使った技法です。
+- Write code that can be compiled in both C and C++, and wrap it with `extern "C"` (Verilator compiles as C++).
+- Verilator cannot call system tasks registered with `vpi_register_systf`. Outputs that should also run on Verilator are emitted via callbacks such as `cbStartOfSimulation` or from `vlog_startup_routines`.
+- Include only standard headers (`vpi_user.h`, `sv_vpi_user.h`, `svdpi.h`, C library).
+- For `:oracle: spec` tests that neither simulator can execute, the reviewers verify that the code compiles in both C and C++ against the 1800-2023 standard header, `vltstd` as supplied with Verilator.
 
-- **定数**：`#ifdef`で囲み、未定義なら行が欠けるようにします。値は`enum`の初期化子に使い、整数定数式でなければコンパイルを止めます。さらに`1 / (INT_MIN <= c && c <= INT_MAX)`でint範囲外も止めたうえで、数値を出力します。
-- **型と宣言**：`SAME_TYPE(e, T)`で、評価されない式の型を完全一致で比べます。Cでは`_Generic`、C++では`decltype`と自作の`same<A,B>`テンプレートを使います（`<type_traits>`は使えない）。関数はリンクされないので、シミュレータが実装していない関数でも宣言だけを検査できます。
-- **構造体**：フィールドの順序は`offsetof`の大小で確かめます。共用体であることは、全メンバーの`offsetof`が等しいことで確かめます。typedef名は、ポインタ型の一致で確かめます。
-- **ガード**：アプリケーション側で先にガードマクロと別の型を定義し、ヘッダが型定義を省くことを確かめます（省かなければ二重定義でコンパイルが止まる）。2つのヘッダを順に読み込む方法でも確かめます。二重インクルードの検査では、マクロを別の値に定義し直してから読み込み、値が保たれることを見ます。
-- **マクロの値**：`#if`は未定義の名前を0として扱うので、`defined()`も確かめるか、Cの定数式へ退避して比べます。式そのものが規定されている場合は、展開結果を文字列化して比較します。
-- **自己確認**：規格本文のソースから復元した参照ヘッダに対して、テストをネイティブでコンパイル・実行し、期待出力と一致することを確かめます。
+### 7.3 Techniques to verify the specification of headers
 
-### 7.4 表形式の要求は生成器で作る
+Techniques used for requirements on header constants and declarations, such as those in Annexes I/K/L/M.
 
-1行が「表の1セル」に当たる要求（予約語、定数など）は、`generators/`に生成器を書きます。
+- **Constants**. Guard the output with `#ifdef` so an undefined constant produces no line. Use the value as the initializer for `enum`; stop compilation if it is not an integer constant expression. Furthermore, stop with `1 / (INT_MIN <= c && c <= INT_MAX)` for values outside the int range, then output the numeric value.
+- **Types and Declarations**: With `SAME_TYPE(e, T)`, compare the type of unevaluated expressions with exact match. In C, use `_Generic`; in C++, use `decltype` and the custom `same<A,B>` template (`<type_traits>` is not usable). The functions are not linked, so these tests can check declarations even for functions the simulator does not implement.
+- **Struct**: Field order is verified using `offsetof` size comparisons. Check that the object is a union by verifying that `offsetof` gives the same offset for every member. typedef names are verified by pointer type matching.
+- **Guard**: The application side defines the guard macro and a separate type first, and the header is verified to omit the type definition (if omitted, double definition stops compilation). We also verify by reading two headers sequentially. In the double-inclusion check, we redefine the macro to another value before reading and verify that the value is preserved.
+- **Macro value**. Because `#if` treats an undefined name as zero, also check `defined()`, or capture the value in a C constant expression before comparing it. If the expression itself is specified, we stringify the expansion result and compare.
+- **Self-check**: For the reference header restored from the standard source text, we compile and execute the test natively and verify that the output matches the expected result.
 
-- 参照モデルは規格の表から作ります。表どうしの一致（例：版ごとの追加分の和が附属書Bと一致すること）を、生成器の中で検査します。
-- 違法系のケースは`Case(should_fail_because=...)`とし、本文のエラー行を「`// illegal`」で終えます。`common.render`が、その行番号から`:expected_stderr_regex:`を作ります。
-- 実行結果から`generators/oracles.txt`に`:oracle:`を記録し、`generate.py`で書き直します。`record_oracles.py`は、`--verilator`を付けると対象外の生成テストまで`spec`に戻すので、新しいケースだけを同じ規則で追記します。
-- 生成器のコメントを直すと、エラーの行番号が変わることがあります。照合案のanchorも合わせて直します。
+### 7.4 Generator-based creation for tabular requirements
 
-## 8. 段階F：独立した検証
+For requirements that correspond to a single row, such as reserved words or constants, write a generator at `generators/`.
 
-検証者は、作成者の説明を鵜呑みにせず、規格本文とテストを自分で読んで反証を試みます。
+- The reference model is constructed from the tables in the standard. The generator checks that the tables agree. For example, the union of the keywords added by each version must match Annex B.
+- Use `Case(should_fail_because=...)` for a negative test and end the source line that should trigger the diagnostic with `// illegal`. `common.render` generates `:expected_stderr_regex:` starting from that line number.
+- `:oracle:` is recorded from the execution results into `generators/oracles.txt`, and then rewritten using `generate.py`. Since `record_oracles.py` returns to `spec` even for out-of-scope generation tests when `--verilator` is added, only new cases are appended following the same rules.
+- Changing comments in the generator may alter the line numbers of errors. Also adjust the anchor of the matching proposal.
 
-- **テストの判定**（`testverdict`）：期待出力の全行を規格から自分で導いて照合します。合法性、決定性、メタデータ、lint、`:oracle:`の記載と実際の一致も確かめます。期待値が規格から導けないテストは`defective`です。
-- **照合案の判定**（`verdict`）：刺激が要求の全条件を起こし、期待出力が誤実装と区別できる場合だけ`accept`にします。テストが`defective`なら`reject`、不確かなら`reject`です。
-- **変異による検出力の確認**：規格どおりのヘッダや入力を1か所ずつ誤らせ、出力が変わるかビルドが止まることを確かめます（変異試験）。
-- **大量の機械的な案**：独立に抽出した値（例：PDFの表から別の方法で取り出した一覧）との照合結果に基づいて、スクリプトで一括判定してよいことにします。
-- **横展開**：検証者がある種類の欠陥を見つけたら、採用済みの全件を同じ観点で点検します。
-  2026-10-24には、`input int`で欠陥とされた3本をもとに点検し、採用済みの1本と既存テスト7本に同じ形が見つかりました。
-- **実績**：2026-10-24の13区間では、新規テスト624本のうち30本（約5%）が欠陥、照合案2,215件のうち166件（約7%）が却下でした。
-  欠陥30本のうち、期待値そのものの誤りは4本でした。残りは、規格が決めない値の出力（7本）、設計の合法性（7本）、違法系のエラー行（6本）、メタデータ（5本）、書きかけ（1本）です。
+<a id="8-段階f独立した検証"></a>
 
-これまでの検証で見つかった穴（同じ種類の誤りを最初から避けるためのチェックリスト）：
+## 8. Stage F: Independent Verification
 
-| 指摘 | 対策 |
+The verifier does not take the author's explanation at face value but reads the standard text and the test independently to attempt refutation.
+
+- **Test Verdict** (`testverdict`): Derive all rows of the expected output from the standard independently and match them. Also verify the legality, determinism, metadata, lint, and that the recording of `:oracle:` matches the actual value. A test from which the expected value cannot be derived from the standard is `defective`.
+- **Verdict of the matching proposal** (`verdict`): Only accept (`accept`) when the stimulus triggers all conditions of the requirement and the expected output can be distinguished from an incorrect implementation. If the test is `defective`, verdict (`reject`) is reject; if uncertain, verdict (`reject`) is reject.
+- **Checking detection capability with mutants**: Confirm that output changes or the build halts by introducing errors one at a time in headers or inputs compliant with the standard (mutation testing).
+- **Large batches of generated proposals**: It is acceptable to batch-determine via script based on cross-check results against independently extracted values (e.g., a list extracted from a PDF table by a different method).
+- **Check for the same issue across accepted items**. When a reviewer finds a class of defect, inspect all previously accepted items for the same problem.
+  On 2026-10-24, based on the three defects identified by `input int`, an inspection revealed the same pattern in one adopted test and seven existing tests.
+- **Run results**. In the 13 ranges reviewed on 2026-10-24, 30 of the 624 new tests were defective (about 5%) and reviewers rejected 166 of the 2,215 proposed mappings (about 7%).
+  Among the 30 defects, 4 were errors in the expected value itself. The remaining issues involved output of unspecified values (7 tests), design legality (7), the reported line of an illegal construct (6), metadata (5), and unfinished work (1).
+
+Gaps identified in previous verification (checklists to avoid the same type of error from the start):
+
+| Pointers | Corrective action |
 | --- | --- |
-| `(int)`キャストで、浮動小数の定義を区別できない | `enum`の初期化子に使う |
-| int範囲外の値が切り詰められて一致する | 範囲検査で0除算させる |
-| 共用体であることを確かめていない | 全メンバーの`offsetof`が等しいことを見る |
-| ガードは定義の有無しか見ていない | 先にガードを定義して、ヘッダが省くことを確かめる |
-| `#if`は未定義の名前を0として扱う | `defined()`を併用するか、Cの定数式へ退避する |
-| 未定義動作に依存する検査（例：32ビットのシフト） | 対応付けを見送る |
-| 複合要求の一部（z側だけ、縮む場合がない、片方の向きだけ）しか観測していない | 対照のケースを足すか、AND集合にする |
-| 個数だけで、同一性を見ていない | 対象の名前・値で照合する |
-| 同じ`$display`の中の評価順に依存する | 規格が順序を決めない観測をしない |
-| 違法系の`:expected_stderr_regex:`が、違反の前後にある合法な行を指す | 「`// illegal`」の行と照らし、正しい実装がその行で報告することを確かめる |
-| 違法系に、意図した違反とは別の違反が重なる（例：automaticタスクの項目への階層参照） | 違反を1つにし、それを除いた設計にエラーがないことを確かめる |
-| ANSI形式で種類を省いた入力ポートで、ネットに使えない型（`input int`などの2状態型、仮想インターフェース）を使う | `input var int`のように`var`を付ける（23.2.2.3、6.7.1） |
-| 違反の行に付けた説明のコメントが、それ自体で違反になる（`` `line ``と同じ行のコメントは22.12で禁止） | 指令の行にはコメントを置かない |
-| 強度やtri-stateを出力するのに`:fourstate: no`になっている | 強度の構文を使うテストは`:fourstate: yes`にする |
-| 未サイズの値の`$bits`、同時刻の事象の順序、VPIの反復順や要素名のように、規格が決めない値を出力する | 出力しないか、規格が決める形に変える |
+| A `(int)` cast can hide a floating-point definition | Use `enum` in the initializer |
+| Values outside the int range are truncated and match | Cause division by zero in range checking |
+| Fail to verify that it is a union | Check that all members have equal `offsetof` |
+| The guard only checks for the presence or absence of a definition | Define the guard first and verify that the header omits it |
+| `#if` treats an undefined name as zero | Use `defined()` together or fall back to C constant expressions |
+| A check that relies on undefined behavior, such as a 32-bit shift | Defer the mapping |
+| Observed only a part of the compound requirement (z side only, no shrinking, only one direction) | Add a control case or require every member of an AND set to pass |
+| Check only the count, not identity | Cross-check by target name and value |
+| Evaluation order within the same `$display` | Avoid observations that depend on an order left unspecified by the standard |
+| A negative test’s `:expected_stderr_regex:` points to a valid line immediately before or after the violation. | Cross-check the line with `// illegal` to confirm that the correct implementation reports on that line |
+| In an error case, an unintended violation overlaps with another violation (e.g., hierarchical reference to an automatic task item) | Ensure there is only one violation and no errors in the design except for that violation |
+| Use a type that cannot be used on nets (such as two-state types like `input int` or virtual interfaces) with an input port that omits the type in ANSI form | Add `var` like `input var int` (23.2.2.3, 6.7.1) |
+| An explanatory comment on the line of the intended violation creates a separate violation: 22.12 prohibits a comment on the same line as `` `line `` | Do not place comments on directive lines |
+| The test prints drive strength or tri-state values but is marked `:fourstate: no` | Mark tests that use drive-strength syntax as `:fourstate: yes` |
+| The test prints values the standard leaves unspecified, such as `$bits` for an unsized value, ordering among simultaneous events, VPI iteration order, or element names | Omit the output or change it to a form defined by the standard |
 
-## 9. 段階G：統合・計測・記録
+<a id="9-段階g統合計測記録"></a>
 
-1. `defective`のテストと、判定のないテストを取り除きます（または、リポジトリ外へ退避します）。生成物は`tests/`を全件走査するので、未検証のテストを作業ツリーに残したまま再生成しないでください。
-2. 残ったテストのlintを通し、事前実行で`:oracle:`の記載と実際の結果が食い違わないことを確かめます。
-   新しいテストが、ほかに引用するテストのない節を1本だけで引用していないかも、ここで`coverage_depth.py --check --minimum-tests 2`で確かめます。引用した節には2本以上のテストが必要です。背景として引いただけの節なら、`:lrm:`から外します。
-3. 記録用に本実行し、`coverage/results/<名前>-<日付>-icarus13.json`、`-verilator-seed1.json`、`-verilator-seed73.json`として保存します。全件の結果は上書きしません。部分実行の結果も合成しません。
-4. 採用された案を統合します。統合は「未対応の要求」だけを受け付けます。この参照実装では、テストと照合案を確定し、独立レビューと承認時スナップショットの記録を済ませてから統合します。統合直前の入力が承認時の入力と一致しなければ、統合を停止して再レビューします。
+## 9. Stage G: Integration, Measurement, and Recording
+
+1. Remove tests marked as `defective` and tests without assertions (or archive them outside the repository) Do not regenerate without leaving unverified tests in the work tree, since the product scans all `tests/`.
+2. Lint the remaining tests, then run them to check that their actual results agree with the `:oracle:` annotations.
+   Here, `coverage_depth.py --check --minimum-tests 2` also verifies whether a new test cites only a single section that is not cited by any other tests. Cited sections require two or more tests. If a section is cited only as background, remove it from `:lrm:`.
+3. Execute this run for recording and save as `coverage/results/<name>-<date>-icarus13.json`, `-verilator-seed1.json`, and `-verilator-seed73.json`. Do not overwrite all results. Do not merge partial execution results.
+4. Integrate the adopted proposal. The integration step accepts mappings only for requirements that currently have none. In this reference implementation, finalize the tests and proposed mappings, obtain an independent review and record the approved snapshot before integration. If the input immediately before integration does not match the input at approval, stop integration and re-review.
 
    ```sh
    python3 tools/matching_kit/merge.py <work>/proposals/<wave> \
-     --reviewer '<モデル名> (AI); not an independent human review' --date YYYY-MM-DD
+     --reviewer '<model-name> (AI); not an independent human review' --date YYYY-MM-DD
    ```
 
-5. 生成物を更新します。
+5. Update the artifacts.
 
    ```sh
    python3 tools/behavior_coverage.py --update --require-source-reviewed --history coverage/behavior-history.json
@@ -303,18 +317,18 @@ READMEの「Test format」「Metadata」「How a test is judged」「Tests with 
    python3 tools/coverage_depth.py --update
    ```
 
-   統合した後でテストを直した場合は、次のようにします。
-   - 直したテストを再実行し、`coverage/results/<名前>-refinement-<日付>-*.json`のように別名で保存します。
-   - 刺激・期待値・要求との対応を独立に再レビューし、承認後に台帳の`inputs_sha256`を新しい入力で計算し直します。
-   - 基準線との差になるので、`behavior_coverage.py --update --require-source-reviewed --write-baseline --reason '<理由>'`で理由を残します。
-   - `--history`は、作業の最後に1回だけ付けます。付けるたびに、履歴が1件増えます。
+   If tests are corrected after integration, proceed as follows.
+   - Re-run the corrected tests and save them with an alias such as `coverage/results/<name>-refinement-<date>-*.json`.
+   - Independently review the stimulus, expected result, and requirement mapping again. After approval, recompute the register’s `inputs_sha256` using the new inputs.
+   - Since this differs from the baseline, document the reason in `behavior_coverage.py --update --require-source-reviewed --write-baseline --reason '<reason>'`.
+   - Attach `--history` only once at the end of the work. Each attachment increments the history by one entry.
 
-6. 文書を更新します：結果報告（新規）、README、`coverage/README.md`の結果ファイル一覧、`docs/nightly-results.md`のmain集計、累積の指摘資料、`docs/simulator-differences.md`。
-7. 全検査を通してからコミットします。
+6. Update the documents: results report (new), README, the `coverage/README.md` results file list, the `docs/nightly-results.md` main summary, cumulative issue documentation, and `docs/simulator-differences.md`.
+7. Commit only after passing all inspections.
 
    ```sh
    python3 -m unittest discover -s tools -p 'test_*.py'
-   python3 tools/behavior_coverage.py --check --require-source-reviewed --verify-source <資料dir>
+   python3 tools/behavior_coverage.py --check --require-source-reviewed --verify-source <source-dir>
    python3 tools/requirement_matching.py --check
    python3 tools/suite_stats.py --check
    python3 tools/suite_catalog.py --check
@@ -324,52 +338,52 @@ READMEの「Test format」「Metadata」「How a test is judged」「Tests with 
    git diff --check
    ```
 
-8. push した後、最初のnightly（または手動実行）で、すべてのシミュレータのジョブが最後まで走ったことを確かめます。
-   新しいテストが、シミュレータを暴走させることがあるためです。2026-10-24には、違法なシーケンスの循環でVerilatorが再帰を止めず、ランナーのメモリを使い切ってジョブが止まりました。いまはVerilatorのジョブでプロセスごとのメモリを制限しています。
+8. After pushing, verify that all simulator jobs have completed by the first nightly run (or manual execution).
+   New tests can cause the simulator to hang. On 2026-10-24, an illegal sequence loop prevented Verilator from stopping recursion, exhausting the runner's memory and halting the job. Currently, per-process memory is limited in Verilator jobs.
 
-### 計測の読み方
+### Interpretation of measurements
 
-- **暫定値**：全登録行を同じ重みで数えます。附属書の定数や予約語は、1個が1行です。このため、それらの行で値が大きく動きます。全体の値と並べて、本文（1〜40章）だけの値と章別の内訳を必ず載せます。
-- **実行確認**：証跡の入力・ランナーのハッシュが現行版と一致する`pass`だけを数えます。`known`、`unsupported`、`fail`、古い入力は数えません。
-  違法系の要求は、`:oracle:`に固定版のトークンがあるシミュレータの結果だけを数えます。
-  AND集合は、同じシミュレータの同じ実行回でメンバー全員が成功した場合だけ数えます。
-- **確定値**：分母の承認（意味上の重複整理と解釈保留の解決）までは出しません。
+- **Provisional value**: All register rows are counted with the same weight. Constants and reserved words in the annex are counted as one per row. Consequently, the values in those rows vary significantly. Compare the total value with the values in the main text (Chapters 1–40) and always include the chapter-wise breakdown.
+- **Run results**: Count only `pass` where the evidence input and runner hash match the current version. Do not count `known`, `unsupported`, `fail`, or results from stale inputs.
+  For a requirement concerning an illegal construct, count only simulator results with a version-pinned token in `:oracle:`.
+  Count an AND set only when every member passes in the same run on the same simulator.
+- **Confirmed values** are withheld until the denominator is approved. Approval requires identifying semantic duplicates and resolving outstanding interpretations.
 
-## 10. 並列化と費用
+## 10. Parallelization and cost
 
-規模の大きい照合とテスト作成は、要求を節の順に約220要求ずつの担当範囲に分けて、並列に進めました。
+Large-scale matching and test creation were performed in parallel by dividing requirements into responsibility ranges of approximately 220 requirements per section, in order of the sections.
 
-| 構成 | 内容 | 実績 |
+| Configuration | Description | Run results |
 | --- | --- | --- |
-| 照合担当＋検証担当 | 引用テストのある要求を照合する | 1組で約50万〜65万トークン。採用は8〜35要求 |
-| テスト作成担当＋検証担当 | 照合で埋まらない要求に新規テストを書く | 作成担当1体で10〜76本のテストと、数十〜200件超の対応案 |
-| 照合とテスト作成を1体で | 既存テストで足りればそれを使い、足りなければ書く | 引用テストのない範囲では、実質テスト作成 |
-| 検証だけ | 作成済みの案とテストを検証する | 1体で約15万〜40万トークン |
+| Verification owner + verification owner | Cross-check requirements that have referenced tests | Each pair used approximately 500,000 to 650,000 tokens. Adoption is 8 to 35 requirements |
+| Test creation owner + verification owner | Write new tests for requirements not covered by cross-checking | Each authoring agent produced 10–76 tests and from several dozen to more than 200 proposed mappings. |
+| Perform cross-checking and test creation in one unit | Use existing tests if sufficient; otherwise write new ones | Where no test cites the clause, this effectively means writing new tests. |
+| Verification only | Verify existing proposals and tests | Approximately 150,000 to 400,000 tokens per agent |
 
-- 同時に動かす担当は、マシンの負荷（シミュレータのビルド）を見て決めます。今回は18コアで、load average 6〜9程度でした。
-- **中断と再開**：照合案・判定・テストの一覧は、すべて追記型のファイルに残します。中断時は、未検証のテストをリポジトリ外へ退避します。再開時は、まず検証だけを行い、足りなければ作成を再開します。
-- **費用の目安**：附属書ヘッダの検証は3回で約130万トークン、解釈保留46件の見直しは約110万、予約語の生成テストの検証は約15万でした。
-  13区間の検証だけ（照合案2,215件、新規テスト624本、2026-10-24）は約560万トークンで、1区間あたり約43万でした。
+- Choose how many workers to run concurrently based on the load that simulator builds place on the machine. This time, 18 cores, with a load average of approximately 6 to 9
+- **Interruption and resumption**: Lists of matching proposals, verdicts, and tests are all appended to append-only files. During interruption, unverified tests are archived outside the repository During resumption, verification only is performed first, and creation is resumed if coverage is insufficient
+- **Cost estimate**. Checking the annex headers took about 1.3 million tokens over three runs. Reviewing 46 deferred interpretations took about 1.1 million tokens, and checking the generated reserved-keyword tests took about 150,000.
+  Verifying the 13 ranges alone (2,215 proposed mappings and 624 new tests on 2026-10-24) took about 5.6 million tokens, or about 430,000 per range.
 
-## 11. 再現性のために固定するもの
+## 11. Items to fix for reproducibility
 
-- 資料：PDFと抽出テキストのSHA-256、出典索引のSHA-256。
-- 台帳：分母のSHA-256（`behavior-summary.json`）、基準値（`behavior-baseline.json`の理由）、履歴（`behavior-history.json`）、計測規則の版（`metric_policy_version`）。
-- テスト：入力digest（テスト本体、期待値、C、include、`:files:`）、ランナーのSHA-256、シミュレータの版とseed。
-- 判断：照合案と判定のJSONL、検証者の識別子、日付、担当、使った指示文（Workflowスクリプト）。
-- 生成テスト：生成器の`VERSION`と`oracles.txt`。
+- Materials: SHA-256 of PDF and extracted text, SHA-256 of the source index.
+- Ledger: SHA-256 of the denominator (`behavior-summary.json`), baseline value (reason for `behavior-baseline.json`), history (`behavior-history.json`), and version of the measurement rule (`metric_policy_version`).
+- Tests: input digest (test body, expected value, C, include, `:files:`), runner SHA-256, simulator version and seed.
+- For every decision, retain the proposed mappings and verdicts in JSONL, the verifier ID, date, assigned reviewer, and the instructions used in the workflow script.
+- Generated tests: generator `VERSION` and `oracles.txt`.
 
-## 12. 既知の限界と未完了
+## 12. Known limits and incomplete items
 
-- 暫定設計網羅率は77.81%（9,585/12,319、2026-10-26の取り込み元`0da4f2fc`の時点）で、75%の目標を超えました。同日のその後の上流`5fb3c45d`では82.87%（10,209/12,319）です（[索引](README.md#適用範囲と確認記録)）。2026-10-25の時点は60.39%（[未登録テストの照合](existing-test-matching-unregistered-20261025.md)）でした。直前の2026-10-24時点は59.59%（[2回目の結果報告](gap-tests-2-20261024.md)）でした。同日、保留理由が刺激の不足だった13要求には新しいテスト6本を書き足し、シミュレータ側のCTestスイートからも23本を取り込みました。作業途中の新規テストや照合案はリポジトリ外にも置かれていたため、このリポジトリだけではその全件を再現できません。
-- 対象外にしているもの：
-  - 附属書F（アサーションの形式意味論）は、書き換え規則でシミュレータの出力から観測しにくい。
-  - 34章（保護エンベロープ）は、暗号化がツールごとに異なる。
-  - 22.14.3〜22.14.8のVERSION-SET行は、前の版の全予約語をその版で試すテストが必要。
-- 解釈保留は19論点・21行が残っています（規範どうしの衝突）。
-- 未対応の行には、観測できない記述（処理系の裁量、アプリケーション側の義務、規格が決めない順序）がまだ混ざっています。全行の点検（観測可能／混在／観測不能／重複の分類と分割）は未実施です。
-- `:oracle: spec`だけのテスト（どのシミュレータでも動かないもの）は、AIの検証だけに依っています。人による確認はまだです。
-- 比較用のLyra（2026-10-24追加）は、独立した裏付けとしては限られます。Lyraとkirimasimはフロントエンドにslangを共有しているので、構文解析や展開に関する両者の一致は、独立した裏付けになりません。同時に加えたnvcは、SystemVerilogへの対応が少なく（合格は6,009本中1,611本）、DPI・VPIのテストも実行できないため、2026-10-25に外しました。
-- 比較で見つかった、期待値が規格と食い違う疑いのあるテスト（Icarus・Verilator由来の期待値）は、除外の候補として[シミュレータと規格の差異](simulator-differences.md#expected-outputs-that-may-follow-both-releases-rather-than-the-standard)に記録しています。まだ除外していません。
-- 照合キットのWorkflowスクリプトは、Claude CodeのWorkflowツールを前提にしています。ほかの環境では、指示文を同じ基準で使う必要があります。
-- 附属書ヘッダのテスト24本を作った生成スクリプトは、使い捨てとしてリポジトリに入れていません。コミット済みのテストと、7.3節の技法が基準です。
+- Provisional design coverage reached 77.81% (9,585/12,319) at upstream revision `0da4f2fc` on 2026-10-26, exceeding the 75% target. On the same day, the subsequent upstream `5fb3c45d` was 82.87% (10,209/12,319) ([Index](README.md#scope-and-verification-record)). The status as of 2026-10-25 was 60.39% ([Mapping unregistered tests](existing-test-matching-unregistered-20261025.md)). The status as of 2026-10-24, immediately prior, was 59.59% ([Second results report](gap-tests-2-20261024.md)). On the same day, the reviewers wrote 6 tests for the 13 requirements deferred for lack of stimulus and incorporated 23 tests from the simulator’s CTest suite. Since new tests and matching proposals during work were also placed outside the repository, the entire set cannot be reproduced using only this repository.
+- Items excluded:
+  - Annex F defines formal assertion semantics through rewrite rules that are difficult to observe in simulator output.
+  - Chapter 34 (Protection Envelope) has encryption that differs by tool.
+  - VERSION-SET lines in 22.14.3 through 22.14.8 require tests that try all reserved words from the previous version within that version.
+- Conflicts between normative provisions leave 19 interpretation issues affecting 21 rows open.
+- The unmapped rows still include provisions that a test cannot observe directly, such as implementation discretion, application obligations, and ordering left unspecified by the standard. Line-by-line inspection (classification and splitting of observable/mixed/unobservable/duplicate) has not been performed.
+- Tests relying solely on `:oracle: spec` (those that do not run on any simulator) depend exclusively on AI verification. Manual confirmation is pending.
+- Lyra, added for comparison on 2026-10-24, provides limited independent corroboration. Since Lyra and kirimasim share slang in the frontend, their agreement on parsing and elaboration does not constitute independent evidence. The nvc simulator, introduced at the same time, passed only 1,611 of 6,009 SystemVerilog tests and could not run the DPI or VPI tests. It was removed on 2026-10-25.
+- Tests identified in comparison where expected values appear inconsistent with the standard (derived from Icarus or Verilator) are recorded in [Differences between simulator behavior and the standard](simulator-differences.md#expected-outputs-that-may-follow-both-releases-rather-than-the-standard) as candidates for exclusion. It has not yet been excluded.
+- The matching kit’s Workflow script assumes the Claude Code Workflow tool is available. In other environments, instructions must be used according to the same criteria.
+- The script that generated the 24 tests for the annex headers was used once and is not included in the repository. Committed tests and the techniques in Section 7.3 are the criteria.

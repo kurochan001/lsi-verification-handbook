@@ -1,45 +1,47 @@
-# FP16／MXFP8／MXFP4のブロック内積・GEMM・量子化を検証する
+# Verifying FP16, MXFP8, and MXFP4 block dot products, GEMM, and quantization
 
-Qiitaの[設計仕様の記事](https://qiita.com/sukimaengineer/items/ead428dd5487ae3cd7da)と、著者のmxfp4リポジトリ（非公開）を基にした実行例です。取り込み元は`347edbb8e45454e84945a13c1815e08937feff3f`に固定しました。RTLとプレーンSVのテストベンチの28ファイルを[upstream/](upstream/)へ取り込み、出典と元ファイルのSHA-256を[upstream.json](upstream.json)へ保存しています。取り込み元は公開されていないので、仕様書・図・UVM環境・再現ケース・Makefileは2026-11-13に除きました。仕様は上のQiitaの記事で読めます。
+[日本語](README.ja.md)
 
-取り込み元の付録B（草案）を基にしたFP16／MXFP8（E4M3）拡張も実装しました。[実装仕様・使い方・検証範囲](MULTIPRECISION.md)を参照してください。既存MXFP4回路との比較を含め、下記ランナーで一括実行できます。
+This is an example based on the Qiita article [Design specification article](https://qiita.com/sukimaengineer/items/ead428dd5487ae3cd7da) and the author's mxfp4 repository (private). The import source is fixed to `347edbb8e45454e84945a13c1815e08937feff3f`. 28 files of the RTL and plain SV testbenches are imported into [upstream/](upstream/), and the source and original file SHA-256s are saved to [upstream.json](upstream.json). Since the import source is not public, the specification document, diagrams, UVM environment, reproducer, and Makefile were removed on 2026-11-13. The specification can be read in the Qiita article above.
 
-## 対象と構成
+I also implemented FP16/MXFP8 (E4M3) extension based on Appendix B (draft) of the import source. See [Implementation specification, usage, and verification scope](MULTIPRECISION.md). Including comparison with existing MXFP4 circuits, they can be executed in batch using the runners below.
 
-取り込み元の仕様書Rev.1.3に従い、32要素のE2M1とE8M0スケールからなる136ビットのブロックを扱います。E2M1を値の2倍の整数へ変換し、32項の積和を厳密に計算します。ブロック間ではFP32に丸めて昇順に累積します。4×4のGEMMは行・列バスから各PEへブロードキャストする出力固定型で、PE間でデータを受け渡す構成ではありません。
+## Target and configuration
+
+In accordance with the Rev.1.3 specification of the source document, it handles a 136-bit block consisting of 32-element E2M1 and E8M0 scales. Convert E2M1 to an integer with twice the value, and compute the sum of 32 products exactly. Between blocks, round to FP32 and accumulate in ascending order. The 4×4 GEMM uses an output-stationary architecture. Row and column buses broadcast to the processing elements, and data does not pass directly between them.
 
 ```mermaid
 flowchart LR
-  A["A行ブロック・B列ブロック"] --> D["E2M1デコード・整数積和"]
-  D --> X["拡張指数でスケールを合成"] --> C["FP32へ逐次累積する16個のPE"]
-  C --> O["4×4の出力レジスタ"]
-  F["32個のFP32入力"] --> M["最大絶対値・共有スケール"] --> Q["E2M1への最近接偶数丸め"]
-  Q --> B["136ビットのMXFP4ブロック"]
+  A["A row block, B column block"] --> D["E2M1 decode, integer multiply-accumulate"]
+  D --> X["Synthesize scale with extended exponent"] --> C["16 PEs that sequentially accumulate to FP32"]
+  C --> O["4×4 output register"]
+  F["32 FP32 inputs"] --> M["Maximum absolute value and shared scale"] --> Q["Round-to-nearest-even to E2M1"]
+  Q --> B["136-bit MXFP4 block"]
 ```
 
-| 対象 | 実行する検査 |
+| Target | Inspections to perform |
 | --- | --- |
-| デコード・整数積和・累積 | 全256通りの要素積、符号、相殺、NaN、範囲外、連続投入、ブロック順序 |
-| エンコーダ | 全7中点と前後・正負、全ゼロ、DAZ、NaN・Inf、入力位置、ランダムブロック |
-| GEMM | 4×4のKBLK=4と1、2×3のKBLK=3、行列全要素のビット一致、done前の出力保持、処理中リセットと再起動、doneのサイクル数 |
-| 発展機能 | FIFOとバックプレッシャ、near/far加算器、gradual underflow、3/4スケーリング |
-| FP16／MXFP8拡張 | 厳密なFP16積と平衡FP32加算ツリー、E4M3の42ビット積和、3モードのGEMM・変換・診断・出力停止 |
+| Decode, integer multiply-accumulate, and accumulation | All 256 element products, signs, cancellation, NaN, out-of-range, continuous injection, block order |
+| Encoder | All 7 midpoints and preceding/following, positive/negative, all zeros, DAZ, NaN/Inf, input positions, random blocks |
+| GEMM | 4×4 KBLK=4 and 1, 2×3 KBLK=3, bit-wise match of all matrix elements, output hold before done, reset and restart during processing, done cycle count |
+| Advanced features | FIFO and backpressure, near/far adders, gradual underflow, 3/4 scaling |
+| FP16/MXFP8 extensions | Exact FP16 multiplication and balanced FP32 addition tree, E4M3 42-bit multiply-accumulate, 3-mode GEMM, conversion, diagnosis, and output stop |
 
-下記ランナーはプレーンSV版と有理数照合を実行します。取り込み元のUVM環境は収録せず、その結果も成功に含めません。付録BのFP16/MXFP8仕様は取り込み元では草案でした。本リポジトリで[拡張RTL](rtl/)と独立モデル、3モードの検証を追加し、草案の丸め境界・参照モデル・制御の記述を修正しています。
+The following runners execute the plain SV version and rational cross-checking. The source UVM environment is not included, and its results are not counted as passing. The FP16/MXFP8 specifications in Appendix B were drafts in the source. This repository adds [Extended RTL](rtl/) and independent model, 3-mode verification, and corrects the draft rounding boundaries, reference model, and control descriptions.
 
-## MXFP4の数値規約の注意点
+## Notes on MXFP4 numeric conventions
 
-整数積和を変換する先は、仮数24ビット・符号付き拡張指数の内部形式です。極端なスケールではFP32の格納範囲を外れるため、先にFP32へ変換してFTZやInf化するのではなく、アキュムレータとの加算後に丸めと範囲判定を行います。既定は入力DAZ・結果FTZ、丸めはRNE、NaNは`0x7fc00000`です。gradual underflowは別の切替で検証します。
+The destination for integer multiply-accumulate conversion is an internal format with a 24-bit mantissa and signed extended exponent. At extreme scales, the FP32 storage range is exceeded; therefore, rounding and range checking are performed after addition with the accumulator, rather than converting to FP32 first and flushing to zero or infinity. The defaults are input DAZ and result FTZ, rounding is RNE, and NaN is `0x7fc00000`. Gradual underflow is verified with a separate switch.
 
-厳密モデルも**各累積ステップで丸める**必要があります。例えば`2^24, 1, -2^24`の順に足す結果は`+0`で、すべてを厳密に合計して最後だけ丸めると`1`になります。[reference.py](reference.py)はPythonの有理数で各ステップを計算し、上流のSV参照モデルと異なる方法で期待ビット列を作ります。
+The exact model must also **Round at each accumulation step**. For example, adding in the order of `2^24, 1, -2^24` yields `+0`, whereas summing all strictly and rounding only at the end yields `1`. [reference.py](reference.py) computes each step using Python's rational numbers and generates expected bit patterns using a different method than the upstream SV reference model.
 
-エンコーダは、NaNまたはInfを1要素でも含む入力をscale=`0xff`・要素全0へ変換します。全要素がDAZ後に0になる場合も、符号によらず全0ブロックです。3/4スケーリングは通常のAlgorithm 1とは別に照合し、RNEで不偏になるとは主張しません。OCPの形式定義と、この教材固有の数値規約・配置・制御は区別します。
+If any input element is NaN or Inf, the encoder sets scale=`0xff` and all elements to 0. Even if all elements become zero after DAZ, it is an all-zero block regardless of sign. Cross-check 3/4 scaling separately from standard Algorithm 1 and do not claim it is unbiased under RNE. Distinguish the OCP format definition from the numerical conventions, layout, and control rules defined for this example.
 
-GEMMの`done`は`1 + KBLK + LAT`のタイミングで立ちますが、`c_o`はそのサイクル末にラッチされます。読み出しは**次のサイクル以降**です。A/Bバッファはリセットしないため、全アドレスへの書込みを終えてから起動し、busy中には書き換えない契約です。
+GEMM `done` rises at the timing of `1 + KBLK + LAT`, but `c_o` is latched at the end of that cycle. Read access is **From the next cycle onward**. The A/B buffers are not reset; the contract is to start after writing to all addresses and not to rewrite during busy.
 
-## 準備と実行
+## Setup and execution
 
-POSIX環境、Python 3.10以上、Verilator、C++コンパイラを使います。制約付きランダム化にはPATH上のZ3も必要です。本リポジトリでの確認版はVerilator 5.052です。Pythonの追加パッケージは不要です。拡張は同じツールで実行します。
+Use a POSIX environment, Python 3.10 or later, Verilator, and a C++ compiler. PATH's Z3 is also required for constrained randomization. The confirmed version in this repository is Verilator 5.052. No additional Python packages are required. Extensions are executed with the same tool.
 
 ```sh
 python3 examples/local-mxfp4/run.py
@@ -48,33 +50,33 @@ python3 examples/local-mxfp4/run.py --stage multiprecision
 python3 -m unittest discover -s examples/local-mxfp4/tests -v
 ```
 
-smokeは上流の試行数を短縮し、独立した有理数照合には64本のランダム列を加えます。nightlyは上流READMEの大規模実行条件を使い、有理数照合のランダム列は1,024本です。各有理数構成で固定の全数・境界ケースも必ず実行します。拡張のnightlyでは全65,536通りのE4M3要素ペアと、FP16の全65,536コードのFP32経由の変換も照合します。FP16はさらに、隣接する非負の有限値31,743組すべての中点とその前後を、正負両方で確認します。
+Smoke tests reduce the number of upstream trial runs and add 64 random sequences for independent rational number cross-checking. The nightly profile uses the large-run settings from the upstream README and checks 1,024 random sequences against rational arithmetic. Fixed full-range and boundary cases for each rational number configuration are always executed. The extended nightly run also checks all 65,536 pairs of E4M3 values and conversions through FP32 for all 65,536 FP16 encodings. For FP16, midpoints and their surrounding values for all 31,743 pairs of adjacent non-negative finite values are verified in both positive and negative directions.
 
-既定の`--stage all`は、既存の12回のSV実行・4構成の有理数照合と、拡張の内積・エンコーダ・3構成のGEMMを実行します。lint・誤った期待値の検出・要求対応の確認を合わせて26件のJUnitを出力します。`--stage core`は従来部分の19件、`--stage multiprecision`は拡張の8件です。共通の要求対応確認は各実行に1件だけ含めます。セルフテスト21件はこれらとは別です。
+The default `--stage all` runs the original 12 SV simulations and four rational-reference configurations, plus the extended dot-product and encoder checks and three GEMM configurations. lint, detection of incorrect expected values, and requirement mapping verification produce a total of 26 JUnit tests. `--stage core` covers 19 items for the conventional portion, and `--stage multiprecision` covers 8 items for the extension. Include only one common requirement mapping verification per execution. The 21 self-tests are separate from these.
 
-`--seed`は既定17、`--iterations`は有理数照合のランダム列数、`--jobs`はC++ビルドの並列数（既定4）です。`--timeout`は各実行の秒数（既定600）、`--build-timeout`は各ビルドの秒数（既定300）です。nightlyのクラスベース試験は5000系列を実行し、共有CIでは120秒を超える場合があるため、試験量を減らさずに実行時間の上限を確保しています。ツールは`--verilator`、新規の出力先は`--out`で指定できます。既存の出力先を上書きしません。Icarus用の共通ランナーとは別の実行例です。
+`--seed` is the default 17, `--iterations` is the number of random sequences for rational number cross-checking, and `--jobs` is the number of parallel C++ builds (default 4). `--timeout` is the duration in seconds per execution (default 600), and `--build-timeout` is the duration in seconds per build (default 300). The nightly class-based tests run 5,000 sequences and can take more than 120 seconds on shared CI. The timeout accommodates the full workload. The tool can be specified with `--verilator`, and the new output destination with `--out`. It does not overwrite existing output destinations. This is a separate execution example from the common runner for Icarus.
 
-## 合格条件と証跡
+## Pass criteria and evidence
 
-上流テストは終了コード0だけでは合格にしません。唯一の正のチェック件数、エラー0、唯一のPASS表示、FAIL・ERROR・TIMEOUT表示の不在が必要です。有理数照合は予定された全結果の値・valid時点・完了件数を確認し、誤った期待ビットを与えた対照実行では、既存部分は`BDP_DATA`、拡張は`MP_RESULT`による異常終了を要求します。ビルド失敗やタイムアウトは検出成功に数えません。
+Upstream tests do not pass based solely on exit code 0. A single positive check count, zero errors, a single PASS display, and the absence of FAIL, ERROR, and TIMEOUT displays are required. The rational-model checks compare every planned result value, its valid cycle, and the completion count. A control run that supplies incorrect expected bits must fail with `BDP_DATA` in the original path and `MP_RESULT` in the extension. Build failures and timeouts are not counted as detection successes.
 
-[requirements.json](requirements.json)の15要求群は、成功した通常テスト群との対応を記録します。部分実行では選択した範囲に含まれる要求群だけを判定し、対象外の要求群も明示します。これはソースコードカバレッジやネイティブcovergroupの達成率ではありません。出力にはソースハッシュ・実行計画の`manifest.json`、版情報、ビルド／実行ログ、有理数ベクトルとVCD、`coverage.json`、`summary.json`、`junit.xml`を保存します。`artifacts/`はGit管理外です。
+[requirements.json](requirements.json) maps each of the 15 requirement groups to the passing normal tests that exercise it. In partial execution, only the requirement group included in the selected range is judged, and requirement groups outside the scope are explicitly indicated. This is not the achievement rate of source code coverage or native covergroups. The output saves the source hash, execution plan `manifest.json`, version information, build/execution logs, rational vectors and VCD, `coverage.json`, `summary.json`, and `junit.xml`. `artifacts/` is outside Git management.
 
-## 取り込み時の修正
+## Corrections at ingestion
 
-- 参照モデルの引数`x/y`とローカル変数`X/Y`の紛らわしい名前を変更し、現行VerilatorのSIMILARNAME警告を解消しました。
-- クラスの32要素の乱数配列を同じ要素配置のpacked配列へ変更し、Verilator 5.052の生成一時配列に対するUNDRIVEN警告を回避しました。制約付きランダム化自体は維持しています。
-- 不一致とシミュレーション時間切れを`$fatal`で非ゼロ終了にしました。
-- GEMMのテストを構成変更可能にし、KBLK=1・非2冪の3・長方形構成を追加しました。NaNを入れる位置とアドレス幅も構成に合わせます。出力がdoneの次サイクルまで更新されないことと、処理中リセットによる取消し・入力バッファを保持した再起動も確認します。
-- 長方形GEMMのA/Bバッファで、共通の書込みアドレス幅をそのまま狭い側の配列へ渡していた箇所を修正しました。全幅で範囲を検査してから、各配列の添字幅へ変換します。
-- 取り込み元のMakefileにあった7回のlintは、同じ対象・オプションで[ランナー](run.py)が実行します。
-- 3つのテストベンチのコメントにあったシミュレータ名を「Ghost」へ置き換えました（7か所）。コメント以外は変えていません。
+- Renamed the confusing names of the reference model arguments `x/y` and local variables `X/Y`, resolving the SIMILARNAME warning in the current Verilator.
+- Changed the class's 32-element random array to a packed array with the same element layout, avoiding the UNDRIVEN warning for generated temporary arrays in Verilator 5.052. Constraint-based randomization itself is maintained.
+- Set mismatches and simulation timeouts to non-zero exit via `$fatal`.
+- Made GEMM tests configurable and added KBLK=1, non-power-of-two 3, and rectangular configurations. Align the NaN insertion position and address width with the configuration. Verify that the output is not updated until the cycle after done, and also verify cancellation due to reset during processing and restart while holding the input buffer.
+- Fixed the rectangular GEMM A/B buffers where the common write address width was passed directly to the narrower array. Check the range at the full width, then convert to the index width of each array.
+- [Runner](run.py) executes the seven lints from the Makefile of the source with the same targets and options.
+- Replaced simulator names in the comments of the three testbenches with "Ghost" (7 locations). Nothing else was changed except for comments.
 
-取り込んだファイルには、このリポジトリと同じライセンス（`Apache-2.0 WITH LLVM-exception`、[LICENSE](../../LICENSE)）を適用します。取り込み元は著作者が同じ非公開リポジトリで、ライセンスの表示を持たないため、ここで明示しています。
+Apply the same license as this repository (`Apache-2.0 WITH LLVM-exception`, [LICENSE](../../LICENSE)) to the imported files. The import source is a private repository with the same author and lacks license attribution, so it is explicitly stated here.
 
-`upstream.json`には、取り込み元の各ファイルのSHA-256（`files_sha256`）、ここで追跡しているファイルのSHA-256（`local_sha256`）、両者が違う13ファイルの変更理由（`local_changes`）を記録しています。変更理由のうち、このリポジトリの履歴で確かめられるのは、シミュレータ名の置換えだけです。残りは上の「取り込み時の修正」の記録との対応で、取り込み元が非公開で元のファイルを保存していないので、差分そのものとは照合できません。`rtl/quant_encoder.sv`は、取り込みの時点で元のハッシュと違っていますが、理由の記録がありません。セルフテストが、追跡しているファイルと`local_sha256`の一致、違うファイルの一覧と`local_changes`の一致を確かめます（2026-11-21のレビューで追加）。取り込んだコミットにはLICENSEファイルがなく、取り込み元のファイルへ新たなライセンス表記は追加していません。
+`upstream.json` records the SHA-256 of each source file (`files_sha256`), the SHA-256 of the tracked file here (`local_sha256`), and the reasons for changes in the 13 files where they differ (`local_changes`). Among the reasons for changes, only the replacement of simulator names can be verified in this repository's history. The remaining items correspond to the corrections recorded above. The source was private and the original files were not retained, so the actual diffs are unavailable for comparison. `rtl/quant_encoder.sv` differs from the original hash at the time of import, but no reason is recorded. The self-test verifies the match between the tracked file and `local_sha256`, and the match between the list of differing files and `local_changes` (added in the 2026-11-21 review). The imported commit lacks a LICENSE file, and no new license attribution was added to the import source files.
 
-## 参考
+## Reference
 
-- [OCP MX仕様v1.0](https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf)：E2M1、E8M0、内積の内部精度・順序と量子化の規定。
-- 上流の元コミット`347edbb8e45454e84945a13c1815e08937feff3f`（非公開のリポジトリ）：回路とテストベンチの出典。
+- [OCP MX Specification v1.0](https://www.opencompute.org/documents/ocp-microscaling-formats-mx-v1-0-spec-final-pdf): Internal precision, order, and quantization rules for E2M1, E8M0, and dot products.
+- Upstream original commit `347edbb8e45454e84945a13c1815e08937feff3f` (private repository): Source of the circuit and testbench.

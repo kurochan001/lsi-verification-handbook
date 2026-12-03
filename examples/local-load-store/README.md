@@ -1,73 +1,75 @@
-# バイト・ハーフワードのロード・ストアを、ISSとの比較で確かめる
+# Checking byte and halfword loads and stores against an ISS
 
-RV32Iのロード・ストアには、ワード（32ビット）のほかに、バイト（LB・LBU・SB）とハーフワード（LH・LHU・SH）があります。誤りやすいのは、番地の下位ビットによるバイトレーンの選択、符号拡張とゼロ拡張の区別、サブワードのストアをワードに書き込む位置、ロードした値を次の命令へ転送する経路です。この例では、[ISSとの逐次比較の例](../local-riscv-iss/README.md)のRV32Iコアにサブワードのアクセスを加え、全サイズ・全レーンを確かめます。
+[日本語](README.ja.md)
 
-## バイトレーンと拡張
+RV32I load and store operations include, in addition to word (32-bit) accesses, byte (LB, LBU, SB) and halfword (LH, LHU, SH) accesses. Common pitfalls include byte lane selection based on the lower bits of the address, distinguishing between sign extension and zero extension, the position where a subword store writes into a word, and the path for forwarding the loaded value to the next instruction. This example adds subword access to the [Example of sequential comparison with the ISS](../local-riscv-iss/README.md) RV32I core and verifies all sizes and all lanes.
+
+## Byte lanes and extension
 
 ```mermaid
 flowchart LR
-  accTitle: サブワードのストアとロード
-  accDescr: ストアは、バイトやハーフワードの値をデータ線の全レーンに並べ、番地の下位ビットで選んだレーンだけ書込み許可を立てる。ロードは、ワードを読み、番地の下位ビットで選んだレーンのバイトかハーフワードを取り出し、命令に応じて符号拡張かゼロ拡張をする。
-  S["SB・SH・SW<br/>rs2の値"] --> R["全レーンに並べる<br/>番地で書込み許可を選ぶ"]
-  R --> M["データメモリ<br/>バイト単位で書き込む"]
-  M --> W["ロード：ワードを読む"]
-  W --> L["番地でレーンを選ぶ"]
-  L --> E["LB・LH：符号拡張<br/>LBU・LHU：ゼロ拡張"]
-  E --> F["WB：レジスタへ書込み・EXへ転送"]
+  accTitle: Subword stores and loads
+  accDescr: A store replicates the byte or halfword across the data bus. The low address bits select which byte lanes receive a write enable. A load reads a word, extracts the byte or halfword from the lane selected by the lower bits of the address, and performs sign extension or zero extension according to the instruction.
+  S["SB, SH, SW <br/> rs2 value"] --> R["Replicate the data across all lanes<br/>Select the write enables by address"]
+  R --> M["Data memory<br/>Byte-wise writes"]
+  M --> W["Load: read word"]
+  W --> L["Select byte lane by address"]
+  L --> E["LB and LH: sign extension<br/>LBU and LHU: zero extension"]
+  E --> F["Write-back: write to register and forward to EX"]
 ```
 
-| アクセス | 番地の条件 | 書込み許可（`dmem_be`） | ロードした値 |
+| Access | Address conditions | Write enable (`dmem_be`) | Loaded value |
 | --- | --- | --- | --- |
-| バイト | 任意 | 番地のビット1:0のレーン1つ | ビット7を符号拡張（LB）、またはゼロ拡張（LBU） |
-| ハーフワード | 2の倍数 | 番地のビット1で選ぶ2レーン | ビット15を符号拡張（LH）、またはゼロ拡張（LHU） |
-| ワード | 4の倍数 | 4レーンすべて | そのまま |
+| Byte | Arbitrary | One lane selected by address bits [1:0] | Sign-extend bit 7 (LB), or zero-extend (LBU) |
+| Halfword | Multiple of 2 | Two lanes selected by address bit 1 | For LH, sign-extend the halfword using bit 15 as the sign bit. For LHU, zero-extend it. |
+| Word | Multiple of 4 | All 4 lanes | As-is |
 
-境界に合わないアクセスは扱いません。ISSはこれを誤りとして拒否し、命令列の生成器も作りません。境界に合わないアクセスの例外は、[例外・割り込みの例](../local-riscv-traps/README.md)で扱います。
+Accesses not aligned to boundaries are not handled. The ISS rejects this as an error, and the instruction sequence generator does not produce it. Exceptions for unaligned accesses are handled in [Exception and interrupt example](../local-riscv-traps/README.md).
 
-コア[`rv32i_core.sv`](../local-riscv-iss/rtl/rv32i_core.sv)は、メモリ段でストアの値を全レーンに並べて書込み許可を出し、ロードの値をレーンから取り出して拡張します。拡張した値をレジスタに書き、EXへも転送します。テストベンチは、書込み許可のあるバイトだけを書き換えます。
+In the memory stage, the [`rv32i_core.sv`](../local-riscv-iss/rtl/rv32i_core.sv) core replicates the store value across the lanes and asserts the appropriate write enables. For a load, it extracts the requested lane data and extends the value. Write the extended value to the register and also forward it to EX. The testbench modifies only the bytes that are permitted to be written.
 
-## ISSとの比較
+## Comparison with the ISS
 
-ISSとアセンブラに6命令を加えました。ISSは、データメモリをワードの配列として持ち、サブワードのストアでは該当するバイトだけを書き換え、ロードでは該当するバイトを取り出して拡張します。ストアの退出の記録には、書き込んだサイズ分の値（SBなら下位8ビット）を入れます。追加した6命令の番号は従来の32命令の後なので、ISSとの比較の例の命令列と期待値は変わりません。
+Six instructions were added to the ISS and the assembler. The ISS holds the data memory as an array of words; for subword stores, it modifies only the corresponding bytes, and for loads, it extracts the corresponding bytes and extends them. A store's retirement record includes the data bits actually written, such as the low eight bits for SB. Since the numbers of the six added instructions follow the conventional 32 instructions, the instruction sequence and expected values in the comparison example with the ISS remain unchanged.
 
-退出の記録には、この例で加えた5つの印を付けます。
+The retirement trace includes 5 markers added for this example.
 
-| 目標 | 内容 |
+| Goals | Description |
 | --- | --- |
-| `lsu/negative-subword-load` | LB・LHで、読んだ値の最上位ビットが1（符号拡張が効く） |
-| `lsu/odd-byte` | 奇数番地のバイトのアクセス |
-| `lsu/upper-half` | 上位のハーフワード（番地のビット1が1）のアクセス |
-| `lsu/subword-store-then-word-load` | 最後にサブワードのストアで書いたワードを、ワードとして読む |
-| `lsu/subword-load-use` | サブワードのロードの直後に、その値を使う |
+| `lsu/negative-subword-load` | For LB and LH, the most significant bit of the read value is 1 (sign extension applies) |
+| `lsu/odd-byte` | Single-byte accesses at odd addresses |
+| `lsu/upper-half` | Access to the upper halfword (address bit 1 is 1) |
+| `lsu/subword-store-then-word-load` | Read the word written by the last subword store as a word |
+| `lsu/subword-load-use` | Use the value immediately after a subword load |
 
-## 固定の命令列とランダムな命令列
+## Directed and randomized instruction sequences
 
-固定の命令列は、ISSとの比較の例の固定の命令列（ワード単位の32命令）に続けて、次を実行します。
+The fixed instruction sequence starts with the 32 word-sized instructions from the ISS comparison example, then executes the following.
 
-1. `0x12345678`と`0xfedcba98`をワードで書き、全4レーンからLB・LBU、上下のハーフワードからLH・LHUで読む
-2. 4レーンにSBで別々の値を書き、ワードで読む。上下のハーフワードにSHで書き、ワードで読む
-3. LB・LHUの直後にその値を使う、LBした値をSBする、x0へのLB
+1. Write `0x12345678` and `0xfedcba98` as words, and read them using LB and LBU from all 4 lanes, and LH and LHU from the upper and lower halfwords
+2. Use SB to write a different value in each of the four byte lanes, then read the whole word. Write with SH to the upper and lower halfwords, then read as a word
+3. Use the value immediately after LB or LHU, store the value from LB using SB, and LB to x0
 
-ランダムな命令列は、ISSとの比較の例の生成器で、ロード・ストアのサイズも選ぶようにしたものです（境界に合う番地だけ）。
+The random instruction sequence is generated by the generator for comparison with the ISS, selecting load and store sizes as well (only addresses aligned to boundaries).
 
-[要求カタログ](requirements.json)は4要求・11目標で、固定の命令列だけで11目標に達します。全命令の目標は、追加した6命令を含む38命令を求めます。
+[Requirements catalog](requirements.json) lists 4 requirements and 11 targets. The fixed instruction sequence alone reaches 11 targets. The goals for all instructions require 38 instructions, including the 6 added ones.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-コアの変異9〜12です。`--demo-bug 1..4`は、変異9〜12を通常の実行に入れます。
+These are core mutations 9–12. `--demo-bug 1..4` injects mutations 9–12 into the normal runs.
 
-| 番号 | 誤実装 | 検出ラベル | 最初に食い違う退出 |
+| ID | Faulty implementation | Detection label | The first mismatch in retirement |
 | --- | --- | --- | --- |
-| 9 | LB・LHをゼロ拡張する | `ISS_DATA` | 負のバイトを読むLB |
-| 10 | SB・SHを、番地によらず最下位のレーンに書く | `ISS_DATA` | 後でそのワードを読むLW |
-| 11 | ロードのバイトを、番地のビット1だけで選ぶ | `ISS_DATA` | 奇数番地のLB |
-| 12 | WBからの転送路だけ、拡張前のワードを渡す | `ISS_DATA` | LBの直後にその値を使うADD |
+| 9 | Zero-extend LB and LH | `ISS_DATA` | LB that reads a negative byte |
+| 10 | Write SB and SH to the lowest lane regardless of address | `ISS_DATA` | LW that reads that word later |
+| 11 | Select load bytes using only bit 1 of the address | `ISS_DATA` | LB at an odd address |
+| 12 | Pass the pre-extension word only on the forwarding path from WB | `ISS_DATA` | ADD that uses the value immediately after LB |
 
-変異10では、ストア自体の退出の記録（番地と値）は正しいままです。誤りはメモリの中身に残り、そのワードを後で読んだときに初めて現れます。変異12では、レジスタファイルには正しい値が入るので、ロードの直後に使う場合だけ食い違います。
+In mutation 10, the retirement trace of the store itself (address and value) remains correct. The error remains in memory content and appears only when that word is read later. In mutation 12, the register file holds the correct value, so discrepancies occur only when used immediately after the load.
 
-seed 17〜19のランダムな命令列だけで実行すると、変異9〜11は300命令でもすべてのseedで検出できます。変異12は、300命令では3つのseedのうち2つ、2000命令では3つすべてで検出しました。
+When executed with only random instruction sequences for seeds 17–19, mutations 9–11 can be detected in all seeds even with 300 instructions. Mutation 12 was detected in 2 of the 3 seeds with 300 instructions and in all 3 seeds with 2000 instructions.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-load-store/run.py --out artifacts/load-store
@@ -75,10 +77,10 @@ python3 examples/local-load-store/run.py --profile nightly --out artifacts/load-
 python3 -m unittest discover -s examples/local-load-store/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使い、構成は`rv32i`の1つです。smokeは300命令×1 seed、nightlyは2000命令×3 seedです。JUnitはsmokeが7件、nightlyが9件です。セルフテストは8件で、ISSのサブワードの意味（手で計算した値との比較）、境界に合わないアクセスの拒否、6命令の符号化とLLVMの`llvm-mc`の出力との一致も確かめます。
+Using [Shared procedure](../local-common/README.md), the configuration is one of `rv32i`. smoke is 300 instructions × 1 seed, and nightly is 2000 instructions × 3 seeds. JUnit reports 7 smoke cases and 9 nightly cases. The self-test consists of 8 tests and also verifies the meaning of the ISS subword (comparison with manually calculated values), rejection of misaligned accesses, encoding of 6 instructions, and consistency with the output of LLVM `llvm-mc`.
 
-## 確認範囲
+## Verification scope
 
-2026-10-31に、Python 3.14.7、Icarus Verilog 14.0開発版で、smoke／nightly、11目標、4種類の変異、セルフテスト8件が成功しました。Verilator 5.052の`--lint-only -Wall`では、`PREDICT`0〜2と変異0〜12のどの組合せでも警告はありません。ロード・ストアを加えた後も、ISSとの比較の例と分岐予測器の例の回帰とセルフテストは成功しています。
+On 2026-10-31, with Python 3.14.7 and Icarus Verilog 14.0 development version, smoke/nightly, 11 targets, 4 types of mutations, and 8 self-tests succeeded. Verilator 5.052 reports no warnings with `--lint-only -Wall` for any combination of `PREDICT` settings 0–2 and mutation settings 0–12. Even after adding load/store, regression tests for the ISS comparison example and branch predictor example, and self-tests have succeeded.
 
-境界に合わないアクセス（例外として[例外・割り込みの例](../local-riscv-traps/README.md)で扱います）、アトミック命令、キャッシュ、メモリの順序付け（FENCE）は扱いません。アトミック命令は[LR／SCとAMOの例](../local-riscv-atomic/README.md)、FENCEは[ストアバッファの例](../local-store-buffer/README.md)が、このコアとは別の回路で扱います。
+Misaligned accesses, atomic instructions, caches, and memory ordering (FENCE) are outside this example's scope. [Exception and interrupt example](../local-riscv-traps/README.md) covers misaligned accesses as exceptions. [LR/SC and AMO example](../local-riscv-atomic/README.md) covers atomic instructions and [Store-buffer example](../local-store-buffer/README.md) covers FENCE. Each uses a circuit separate from this core.

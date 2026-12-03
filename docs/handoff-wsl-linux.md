@@ -1,55 +1,57 @@
-# WSLのLinuxで確認するためのハンドオフ
+# Handoff guide for verification on Linux under WSL
 
-2026-11-07に[リポジトリ全体のレビュー](../PROVENANCE.md#repository-review-20261107)を行い、修正を`05e957f`までmainへ入れました。この時点で全例の検証を手元で通したのはmacOS arm64だけで、Linuxでの実行はGitHub ActionsのUbuntu 24.04に任せていました。この資料は、WSLのLinuxで同じ検証をやり直すための手順です。人でもClaude Codeでも、上から順に進められます。
+[日本語](handoff-wsl-linux.ja.md)
 
-**この手順はmacOSで書き、2026-11-07にWSL2のUbuntu 24.04で初めて実行しました。** [結果と、手順から直した箇所](../PROVENANCE.md#wsl-linux-check-20261107)を記録してあります。別の環境でやり直してずれていたら直し、直した内容も結果と一緒に記録してください。
+Performed [Review of the entire repository](../PROVENANCE.md#repository-review-20261107) on 2026-11-07, and merged fixes up to `05e957f` into main. At that point, verification of all cases was run locally only on macOS arm64, and execution on Linux was left to GitHub Actions on Ubuntu 24.04. This document provides the procedure to redo the same verification on WSL Linux. Both humans and Claude Code can proceed in order from the top.
 
-## 確かめること
+**This procedure was written on macOS and first executed on WSL2 Ubuntu 24.04 on 2026-11-07.** [Results and sections corrected from the procedure](../PROVENANCE.md#wsl-linux-check-20261107) have been recorded. Retry in a different environment; if there is a discrepancy, fix it and record the changes along with the results.
 
-| 項目 | CIで分からない理由 |
+## What to check
+
+| Item | Reasons unknown in CI |
 | --- | --- |
-| 手順書どおりに、空の環境から全ツールを構築できる | CIは構築結果をキャッシュから戻すことが多い |
-| 文書検査、全セルフテスト、全例のsmoke・nightlyがmacOSと同じ結果になる | CIと別のLinux環境でも同じになるかを見る |
-| kirimasimで、Icarus向けに自動選択した例（2026-11-07時点は80例・107構成）のsmokeが合格する | CIは最新版を実行する。ここではmacOSの記録と同じ版で、OSの違いだけを比べる |
+| All tools can be built from a clean environment following the procedure. | CI often restores build results from cache. |
+| Documentation checks, all self-tests, and the smoke and nightly runs for every example produce the same results as on macOS. | Check if the same results are obtained in CI and other Linux environments. |
+| Smoke tests pass for the examples automatically selected for Icarus in kirimasim (80 examples and 107 configurations as of 2026-11-07). | CI runs the latest version. Here, use the same version as the macOS record and compare only the OS differences. |
 
-[CIの状態](#ciの状態)は別に確認します。
+[CI status](#ci-status) will be checked separately.
 
-## 1. WSLを用意する
+## 1. Prepare WSL
 
-WSL2のUbuntu 24.04（x86-64）を使います。CIと同じ版です。固定版のOSS CAD SuiteはLinuxではx64だけなので、Arm版のWindowsでは全例を実行できません。
+Use Ubuntu 24.04 (x86-64) for WSL2. It is the same version as CI. The pinned OSS CAD Suite provides only an x64 Linux build, so the full set of examples cannot run under this setup on Windows on Arm.
 
-PowerShellで次を実行します。
+Execute the following in PowerShell.
 
 ```powershell
 wsl --install -d Ubuntu-24.04
 ```
 
-同じ名前のdistroが既にあれば、開発ツールが入っていないことを確かめて、それを使えます。開発に使っているdistroは避けます。別版のコンパイラーやVerilator、`VERILATOR_ROOT`のような環境変数が結果に影響し得るので、空の環境から構築できることも確かめられません。
+If a distro with the same name already exists, verify that it does not have development tools installed, and use it. Avoid using the distro used for development. A different compiler or Verilator version, or an environment variable such as `VERILATOR_ROOT`, can affect the result. This run does not establish that the build works in a clean environment.
 
-Windows側のコマンドがLinuxのPATHに混ざらないよう、`/etc/wsl.conf`に次を追記します。既存の`[boot]`などは残します。PowerShellで`wsl --terminate Ubuntu-24.04`を実行してから開き直します。`wsl --shutdown`は他のdistroも止めます。
+To prevent Windows-side commands from mixing into the Linux PATH, append the following to `/etc/wsl.conf`. Leave existing `[boot]`, etc., as is. Run `wsl --terminate Ubuntu-24.04` in PowerShell, then reopen. `wsl --shutdown` also stops other distros.
 
 ```ini
 [interop]
 appendWindowsPath=false
 ```
 
-作業はLinux側のホームディレクトリで行います。`/mnt/c`の下では、実行ビット、シンボリックリンク、大文字・小文字の区別が変わるので、固定版の照合が失敗します。
+Perform work in the Linux-side home directory. Under `/mnt/c`, the executable bit, symbolic links, and case sensitivity change, causing fixed-version matching to fail.
 
-次で確認します。
+Verify with the following.
 
 ```sh
 uname -m                      # x86_64
 . /etc/os-release; echo "$VERSION_ID"   # 24.04
-nproc; free -h; df -h ~       # 空きディスクは50GB以上を目安にする
+nproc; free -h; df -h ~       # Aim for at least 50 GB of free disk space.
 ```
 
-ディスクの目安はWSLの実測です。終了時の使用量はOSを含めて47GBでした。内訳は、OSS CAD Suiteが3.2GB、ネイティブツールが2.9GB、kirimasimの構築が8.9GB、smokeの出力が12GB、nightlyの出力が15GB、kirimasimの出力が915MBです。再実行すると、その分が増えます。
+The disk space estimate is based on WSL actual measurements. The usage at the end, including the OS, was 47 GB. The breakdown is: OSS CAD Suite 3.2 GB, native tools 2.9 GB, kirimasim build 8.9 GB, smoke output 12 GB, nightly output 15 GB, and kirimasim output 915 MB. Re-execution increases the usage by that amount.
 
-長い実行はtmuxの中で行い、実行中はWindowsをスリープさせません。
+Perform long executions within tmux, and do not put Windows to sleep during execution.
 
-## 2. OSのパッケージとPython・Node.jsを入れる
+## 2. Install OS packages and Python and Node.js
 
-パッケージはCIの一覧に、Git、curl、tmuxと、kirimasimに必要な`libbz2-dev`を加えたものです。
+The packages are those in the CI list, plus Git, curl, tmux, and `libbz2-dev` required by kirimasim.
 
 ```sh
 sudo apt-get update
@@ -58,7 +60,7 @@ sudo apt-get install -y autoconf automake bison cmake flex g++ gcc gperf help2ma
   git curl tmux libbz2-dev
 ```
 
-全例にはPython 3.13以上、文書検査にはNode.js 22以上が必要です。Ubuntu 24.04の標準はPython 3.12とNode.js 18なので、別に入れます。Pythonは、macOSの実行でも使ったuvの配布物です。cocotbが読み込む共有ライブラリーも含まれています。
+All examples require Python 3.13 or later, and documentation checks require Node.js 22 or later. The defaults for Ubuntu 24.04 are Python 3.12 and Node.js 18, so install them separately. Python uses the uv distribution used for macOS execution. Shared libraries loaded by cocotb are also included.
 
 ```sh
 curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -69,29 +71,29 @@ curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
 source "$HOME/.nvm/nvm.sh"
 nvm install 24
 
-command -v git node npm       # どれも /mnt/c で始まらないこと
+command -v git node npm       # None of them must start with /mnt/c
 ```
 
-## 3. リポジトリを取得する
+## 3. Obtain the repository
 
 ```sh
 cd ~
-git clone -c core.autocrlf=false https://github.com/kurochan001/lsi-verification-method.git
-cd lsi-verification-method
+git clone -c core.autocrlf=false https://github.com/kurochan001/lsi-verification-handbook.git
+cd lsi-verification-handbook
 git log -2 --oneline
 ```
 
-このリポジトリには`.gitattributes`がありません。改行がCRLFに変わると、固定したハッシュと一致しなくなります。Windows側のGitで取得した作業ツリーは使わないでください。
+This repository does not contain `.gitattributes`. If line endings change to CRLF, they will no longer match the fixed hash. Do not use the working tree obtained via Git on Windows.
 
-macOSの`artifacts/`は持ってきません。Git管理外で、ツールも証跡もmacOS用です。
+Do not bring over macOS `artifacts/`. Outside Git management, both the tools and the evidence are for macOS.
 
-## 4. ツールを構築する
+## 4. Build the tools
 
-CIの`Prepare and diagnose full environment`までと同じ手順です。[環境の準備](../tools/ENVIRONMENT.md)に説明があります。`--out`は毎回新しい場所を指定します。失敗したら別の`--out`でやり直します。
+The procedure is the same up to CI `Prepare and diagnose full environment`. See [Prepare the environment](../tools/ENVIRONMENT.md). `--out` specifies a new location each time. If it fails, retry with a different `--out`.
 
 ```sh
 PY="$(uv python find 3.13)"
-J=2     # 初回はCIと同じ2並列にする
+J=2     # For the first run, use the same two parallel jobs as CI.
 
 "$PY" tools/build_native.py --profile full --jobs "$J" --out artifacts/toolchains/native
 "$PY" tools/setup_oss_cad.py --out artifacts/toolchains/oss
@@ -103,23 +105,23 @@ J=2     # 初回はCIと同じ2並列にする
   --ngspice-home "$PWD/artifacts/toolchains/ngspice/install" \
   --out artifacts/toolchains/full
 
-artifacts/toolchains/full/python/bin/cocotb-config --libpython   # libpythonのパスが出ること
+artifacts/toolchains/full/python/bin/cocotb-config --libpython   # The libpython path must be output.
 ```
 
-ネイティブツールの構築は、WSL（32論理CPU、2並列）で約10分でした。Verilator、OpenSTA、SystemCをソースから構築するので、マシンによってはさらにかかります。各段階の上限は既定で1800秒です。足りなければ`--timeout`で延ばします。
+Building the native tools took about 10 minutes on WSL (32 logical CPUs, 2 parallel jobs). Building Verilator, OpenSTA, and SystemC from source may take longer on some machines. The upper limit for each stage is 1800 seconds by default. If insufficient, extend with `--timeout`.
 
-環境の診断が合格しても、回路の検証が合格したことにはなりません。
+Even if the environment diagnosis passes, it does not mean the circuit verification has passed.
 
-OSS CAD Suiteに同梱のPythonを直接起動しないでください。`.pyc`が増えて固定版の照合が失敗します。レビュー中に一度起きました。心配なときは`"$PY" tools/setup_oss_cad.py --check artifacts/toolchains/oss/oss-cad-suite`で確かめられます。
+Do not directly launch the Python bundled with OSS CAD Suite. If `.pyc` files increase, matching with the fixed version fails. This occurred once during review. When in doubt, you can verify with `"$PY" tools/setup_oss_cad.py --check artifacts/toolchains/oss/oss-cad-suite`.
 
-## 5. 検証を実行する
+## 5. Execute verification
 
-先頭の変数は、この節と次の節のコマンドすべてで使います。新しいシェルを開いたときは定義し直します。
+The leading variable is used in all commands in this section and the next section. Redefine when opening a new shell.
 
 ```sh
 J=2
 T="$PWD/artifacts/toolchains"
-R="$PWD/artifacts/wsl-check"     # 再実行するときは別の名前にする
+R="$PWD/artifacts/wsl-check"     # Use a different name when re-executing.
 PYF="$T/full/python/bin/python"
 ARGS=(--job-timeout 10800 --command-timeout 60 --formal-timeout 1800
       --child-timeout 7200 --build-timeout 600
@@ -131,25 +133,25 @@ ARGS=(--job-timeout 10800 --command-timeout 60 --formal-timeout 1800
       --tool-bin "$T/full/formal/bin"
       --tool-bin "$T/ngspice/install/bin")
 
-# 文書検査
+# Documentation checks
 "$PYF" tools/check_docs.py --out "$R/docs"
 
-# 全セルフテスト。PATHの変更はこのコマンドだけに留める
+# All self-tests. Limit PATH changes to this command only.
 ( export PATH="$T/native/install/bin:$T/full/formal/bin:$T/ngspice/install/bin:$PATH"
   export COCOTB_PYTHON="$PYF"
   "$PYF" tools/run_selftests.py --jobs "$J" --timeout 600 --out "$R/selftests" )
 
-# 全例。先にツールだけを確認する
+# All examples. Check only the tools first.
 "$PYF" tools/run_regression.py --profile nightly --check-tools "${ARGS[@]}" --out "$R/preflight"
 "$PYF" tools/run_regression.py --profile smoke --jobs "$J" "${ARGS[@]}" --out "$R/smoke"
 "$PYF" tools/run_regression.py --profile nightly --jobs "$J" "${ARGS[@]}" --out "$R/nightly"
 
-# 保存した結果を監査する
+# Audit the saved results.
 "$PYF" tools/regression_report.py --plan "$R/smoke/manifest.json" --campaign "$R/smoke" --out "$R/smoke-report"
 "$PYF" tools/regression_report.py --plan "$R/nightly/manifest.json" --campaign "$R/nightly" --out "$R/nightly-report"
 ```
 
-kirimasimは、macOSで使ったものと同じコミットから構築します。初回の`cmake`は、固定版のslangなどを取得します。
+Build kirimasim from the same commit used on macOS. The initial `cmake` acquisition obtains a fixed version of slang, etc.
 
 ```sh
 git clone https://github.com/kurochan001/kirimasim.git ~/kirimasim
@@ -162,9 +164,9 @@ git -C ~/kirimasim checkout 97d5b0001e7ca759ae8f928c6217690a119d1700
   --command-timeout 60 --job-timeout 900 --out "$R/kirimasim"
 ```
 
-時間はマシンで大きく変わります。WSL（32論理CPU、2並列）ではセルフテストが約2分、smokeが約18分、nightlyが約21分、kirimasimの構築が約3分、実行が約12分でした。CIの2並列ではセルフテストが約4分、nightlyが約49分でした（2026-11-05、今回の修正の前）。macOSでは、全例を6並列で実行してsmokeが約6分、nightlyが約7分で、セルフテストが約1分、kirimasimが約3分でした。
+Execution time varies significantly by machine. On WSL (32 logical CPUs, 2 parallel), self-tests took about 2 minutes, smoke tests about 18 minutes, nightly tests about 21 minutes, kirimasim build about 3 minutes, and execution about 12 minutes. On CI with 2 parallel, self-tests took about 4 minutes and nightly tests about 49 minutes (2026-11-05, before this fix). On macOS, running all examples with six parallel jobs took about 6 minutes for smoke, 7 minutes for nightly, 1 minute for self-tests, and 3 minutes for kirimasim.
 
-## 6. 結果を読む
+## 6. Read the results
 
 ```sh
 "$PYF" - "$R" <<'PY'
@@ -182,80 +184,84 @@ print('kirimasim success', k['success'], k['passed'], '/', k['planned'], k['nati
 PY
 ```
 
-macOSの結果は次のとおりです。件数はOSに依存しないはずなので、違っていたら原因を調べます。表は2026-11-07の`05e957f`での値です。その後に例を加えたので、今のmainでは件数が増えます。2026-11-21時点の計画は、文書検査589判定、セルフテスト204グループ・2,402件、全例191ジョブ、kirimasim 152構成です。比べるときは、同じコミットの[由来](../PROVENANCE.md)の記録を使います。
+The macOS results are as follows. The counts should not depend on the OS; if they differ, investigate the cause. The table shows values as of 2026-11-07 `05e957f`. Examples were added afterward, so the count increases in the current main. As of 2026-11-21, the plan is 589 document checks, 204 self-test groups and 2,402 items, 191 jobs for all examples, and 152 kirimasim configurations. When comparing, use the [Provenance and revision history](../PROVENANCE.md) record of the same commit.
 
-| 検査 | macOSの結果 |
+| Checks | macOS results |
 | --- | --- |
-| 文書検査 | 461判定がすべて合格（この資料を含む） |
-| セルフテスト | 134グループ、1,319件、skipなし（`summary.json`の予定は136判定） |
-| 全例smoke | 108／108 |
-| 全例nightly | 108／108 |
-| kirimasim | 107／107。lowering 938回、シミュレーション2,371回、全起動の終了コード0が2,499回・1が810回（loweringを含む）、異常終了0回 |
+| Documentation checks | All 461 checks passed (including this document) |
+| Self-tests | 134 groups, 1,319 items, no skips (`summary.json` plans 136 checks) |
+| All examples smoke | 108 / 108 |
+| Nightly full regression | 108 / 108 |
+| kirimasim | 107 / 107. 938 lowering runs, 2,371 simulation runs, exit code 0 for 2,499 of all launches (including lowering) and 810 for exit code 1, 0 abnormal terminations |
 
-`success`と`complete`がどちらもtrueであることを確かめます。終了コード0だけでは合格にしません。
+Verify that both `success` and `complete` are true. Exit code 0 alone is insufficient for a pass.
 
-合格の結果でも、次は変わります。問題ではありません。
+Even with a passing result, the next step changes. Not a problem.
 
-- ツールとライブラリーのパス。ngspiceは`libngspice.so`になります。
-- OSS CAD Suiteのハッシュ。Linux x64用の値が[`oss_cad.json`](../tools/oss_cad.json)に固定されています。
-- コンパイラーの警告文と実行時間。
+- Paths for tools and libraries. ngspice becomes `libngspice.so`.
+- Hash of the OSS CAD Suite. The value for Linux x64 is fixed to [`oss_cad.json`](../tools/oss_cad.json).
+- Compiler warnings and execution time.
 
-## 7. 失敗したとき
+## 7. When it fails
 
-計画の件数、検査、時間上限を減らして合格させないでください。失敗を再実行の結果で置き換えないでください。再実行は別の`--out`で行い、[履歴レポート](../tools/REPORTING.md)に`--campaign`を複数渡すと、初回の失敗を残したまま判定できます。
+Do not pass by reducing the number of plan items, checks, and time limits. Do not replace failures with re-execution results. Perform re-execution with a different `--out`, and if you pass multiple `--campaign` to [Run history report](../tools/REPORTING.md), you can make a determination while leaving the initial failure intact.
 
-まず、同じコミットのCIが合格しているかを確かめます。CIも失敗するならリポジトリの問題の可能性が高く、CIが合格するならWSLの環境の違いから調べます。
+First, verify whether the CI for the same commit has passed. If CI also fails, the issue is likely with the repository; if CI passes, investigate differences in the WSL environment.
 
-| 症状 | 原因の候補 |
+| Symptom | Possible causes |
 | --- | --- |
-| `unsupported OSS CAD platform: linux-arm64` | Arm版のWindows。固定版がないので、この範囲は実行できない |
-| OSS CAD Suiteの`inventory`が失敗する | `/mnt/c`の下で作業している。同梱のPythonを直接起動した |
-| パッチ、生成器の出力、lintのハッシュが合わない | 改行がCRLFになっている |
-| `npm`やNode.jsでパスが`/mnt/c`のエラーが出る | Windows側のコマンドが使われている |
-| `local-cocotb`でlibpythonが見つからない | 共有ライブラリーのないPythonからvenvを作った |
-| コンパイラーが`Killed`で落ちる | メモリー不足。`--jobs`を下げるか、Windows側の`.wslconfig`で`memory`を増やす |
-| 60秒の時間切れが一部の例で出る | 並列数が多すぎる可能性がある。`--jobs`を下げ、別の`--out`で再実行し、両方を記録する |
-| `stale source`、`campaign source changed`、`source-freshness`の失敗 | 実行中に作業ツリーを変更した |
+| `unsupported OSS CAD platform: linux-arm64` | Arm-based Windows. No fixed version is available, so this range cannot be executed. |
+| The `inventory` in OSS CAD Suite fails. | Working under `/mnt/c`. Launched the bundled Python directly. |
+| Patch, generator output, and lint hash do not match | Line endings are CRLF |
+| Path errors occur in `npm` or Node.js for `/mnt/c` | Windows-side commands are being used |
+| libpython not found in `local-cocotb` | venv created from Python without shared libraries |
+| Compiler crashes with `Killed` | Out of memory Lower `--jobs`, or increase `memory` in the Windows-side `.wslconfig` |
+| A 60-second timeout occurs in some examples | The number of parallel jobs may be too high Lower `--jobs`, re-run with a different `--out`, and record both |
+| Failure of `stale source`, `campaign source changed`, and `source-freshness` | The working tree was modified during execution |
 
-kirimasimだけが失敗するなら、同じ例をIcarusでも実行します。Icarusは合格し、kirimasimの`events/`に未実装や異常終了があれば、kirimasim側の差です。Linuxに固有の結果として記録し、テストベンチを直す前に原因を確かめます。
+If only kirimasim fails, run the same example with Icarus as well If Icarus passes and kirimasim has `events/` issues such as unimplemented features or abnormal termination, the difference lies on the kirimasim side Record Linux-specific results and verify the cause before fixing the testbench.
 
-## 8. 結果を記録する
+## 8. Record results
 
-[`PROVENANCE.md`](../PROVENANCE.md)に新しい節を追加します。過去の節は書き換えません。次を書きます。
+Add a new section to [`PROVENANCE.md`](../PROVENANCE.md). Do not rewrite past sections. Write the following.
 
-- 日付と、検証したコミット。
-- WSLの版、Ubuntuの版、CPU数とメモリー、GCC・Python・Node.jsの版。
-- 第6節の出力と、macOSの結果との違い。
-- 失敗した試行とその原因。この手順から直した箇所。
+- The date and the verified commit.
+- The WSL version, Ubuntu version, number of CPUs and memory, and the versions of GCC, Python, and Node.js.
+- The differences between the output of Section 6 and the macOS results.
+- Failed attempts and their causes. Items fixed from this procedure.
 
-`artifacts/`の証跡はGit管理外なので、そのマシンに残ります。
+The evidence for `artifacts/` is outside Git management, so it remains on that machine.
 
-## CIの状態
+<a id="ciの状態"></a>
 
-`05e957f`のQualityとAffected（`42285207844`）は合格しました。Affectedは全例108／108のsmokeを実行し、比較基準は`6e87b32`でした。文書だけの`b18e36b`では、比較基準は`05e957f`で、回路は0件でした。
+## CI status
 
-`0dd92f8`では、Nightly（`42310539185`）が全セルフテストと全例108／108のnightlyに合格し、Kirimasim latest（`42308647137`）が`b279f56275cd`で107／107に合格しました。
+The Quality and Affected (`42285207844`) for `05e957f` passed. Affected ran smoke for all 108 of 108 examples, using `6e87b32` as the baseline. For the `b18e36b` with documentation only, the baseline was `05e957f`, and there were 0 circuits.
 
-`d22ce24`のNightlyは、形式証明のテストがPATH上の`yosys`を見つけられず、3回失敗しました（`42418277397`・`42529177368`・`42737039795`）。修正した`db8e657`では、定期実行のNightly（`42923645700`）が合格しています。Kirimasim latestの定期実行は、2026-11-11までの4回とも合格しました（最新は`42927683689`、kirimasim `7de185f776a1`）。[記録](../PROVENANCE.md#nightly-formal-fix-20261110)があります。
+For `0dd92f8`, Nightly (`42310539185`) passed all self-tests and all 108/108 nightly tests, and Kirimasim latest (`42308647137`) passed 107/107 with `b279f56275cd`.
 
-2026-11-27と11-28のNightlyは、環境の準備で失敗しました。11-28のKirimasim latestのログでは、公式UVMのアーカイブの取得結果が固定したSHA-256と一致していません（[記録](../PROVENANCE.md#review-interrupt-lin-20261129)）。取得元から正しいアーカイブが得られない間は、手元で取得したアーカイブを`setup_environment.py --uvm-archive`で渡します。
+For `d22ce24` Nightly, the formal verification tests failed 3 times because `yosys` on PATH could not be found (`42418277397`, `42529177368`, `42737039795`). In the corrected `db8e657`, the regularly executed Nightly (`42923645700`) passed. The regularly executed Kirimasim latest passed all four runs up to 2026-11-11 (latest is `42927683689`, kirimasim `7de185f776a1`). See [Record template](../PROVENANCE.md#nightly-formal-fix-20261110).
 
-今の状態は次で確認します。
+The Nightly runs on 2026-11-27 and 11-28 failed due to environment preparation. In the Kirimasim latest log for 11-28, the result of fetching the official UVM archive did not match the fixed SHA-256 ([Record template](../PROVENANCE.md#review-interrupt-lin-20261129)). Until a correct archive can be obtained from the source, pass the locally obtained archive using `setup_environment.py --uvm-archive`.
+
+The current state will be verified with the following.
 
 ```sh
 gh run list --workflow nightly.yml --limit 3
 gh run list --workflow kirimasim.yml --limit 3
 ```
 
-## 作業の約束
+<a id="作業の約束"></a>
 
-Claude Codeのメモリーは別のマシンへ引き継がれないので、ここに書きます。Claude Codeが作業の最初に読む[CLAUDE.md](../CLAUDE.md)にも、同じ約束の要点を置いています。
+## Work commitments
 
-- 報告は日本語で行います。
-- pushは「コミットしてmainにpush」と言われたときだけ行います。ブランチやpull requestは作らず、mainへ直接pushします。
-- 長い作業の途中で、pushせずにローカルでコミットするのは構いません。
-- pushには`gh auth login`と`gh auth setup-git`が必要です。
-- kirimasimのバグと思われるものを見つけたら、確認を待たずに[kirimasimのテンプレート](https://github.com/kurochan001/kirimasim/blob/main/.github/ISSUE_TEMPLATE/bug_report.yml)でBug Issueを発行し、番号を報告します。先に、既存のIssueとの重複、最新の`main`での最小例の再現、テストベンチ側の競合でないことを確かめます。テンプレートの投稿方針に従い、商用シミュレータの出力、規格の本文、非公開のパスは載せません。
-- kirimasimに関わる作業では、Kirimasim latestのSummaryの先頭でUVMの確認結果を見て、進んでいたら[UVM例の実行](case-study-kirimasim/README.md#kirimasimがuvmに対応したら)を提案します。メールなどの通知はありません。Linuxのビルドは解析が通り、`local-uvm`のloweringで未実装の連想配列のために止まります（UVMの`src/base/uvm_policy.svh:51`）。macOSのビルドは[#110](https://github.com/kurochan001/kirimasim/issues/110)で止まります。
+Claude Code's memory is not carried over to another machine, so it is written here. Claude Code also places the same key commitments at the top of [CLAUDE.md](../CLAUDE.md), which it reads first during work.
 
-[レビューの未解決の項目](../PROVENANCE.md#repository-review-20261107)は、この確認の範囲に含めません。
+- Reporting is conducted in Japanese.
+- Push is performed only when instructed to "commit and push to main". Do not create branches or pull requests; push directly to main.
+- It is acceptable to commit locally without pushing during the middle of a long task.
+- push requires `gh auth login` and `gh auth setup-git`.
+- If a bug suspected to be in kirimasim is found, issue a Bug Issue with [kirimasim template](https://github.com/kurochan001/kirimasim/blob/main/.github/ISSUE_TEMPLATE/bug_report.yml) without waiting for confirmation and report the number. First, verify there is no overlap with existing Issues, reproduce the minimal example with the latest `main`, and confirm it is not a testbench-side race condition. Following the template submission policy, do not include outputs from commercial simulators, the standard text, or private paths.
+- For work involving kirimasim, check the UVM verification results at the top of the Kirimasim latest Summary, and if progressing, propose [Running the UVM examples](case-study-kirimasim/README.md#when-kirimasim-supports-uvm). There are no notifications such as emails. The Linux build passes analysis but stops due to an unimplemented associative array in `local-uvm` lowering (UVM's `src/base/uvm_policy.svh:51`). macOS builds stop at [#110](https://github.com/kurochan001/kirimasim/issues/110).
+
+[Unresolved review items](../PROVENANCE.md#repository-review-20261107) is excluded from the scope of this verification.

@@ -1,34 +1,36 @@
-# 2×2 NoCの経路とバックプレッシャを検証する
+# Verifying routing and backpressure in a 2×2 mesh NoC
 
-4ノードを正方形に並べ、東、北の順に12ビットのパケットを届けます。各入力のFIFO深さを `buf1`（1個）と `buf2`（2個）に切り替え、混雑時にも受理済みのパケットが正しい出口へ1回届くことを確かめます。
+[日本語](README.ja.md)
+
+Four nodes form a square. They deliver 12-bit packets by routing east first, then north. Set each input FIFO to `buf1` (one entry) or `buf2` (two entries). Check that each accepted packet reaches the correct output exactly once, even under congestion.
 
 ```mermaid
 flowchart LR
-  accTitle: 2×2メッシュの有向リンク
-  accDescr: 0から3へは1を経由し、0から2と2から3にも一方向のリンクがある。
-  N0["0"] -->|東| N1["1"]
-  N0 -->|北| N2["2"]
-  N1 -->|北| N3["3"]
-  N2 -->|東| N3
+  accTitle: Directed links in the 2×2 mesh
+  accDescr: Traffic from node 0 to node 3 passes through node 1. There are also directed links from 0 to 2 and from 2 to 3.
+  N0["0"] -->|East| N1["1"]
+  N0 -->|North| N2["2"]
+  N1 -->|North| N3["3"]
+  N2 -->|East| N3
 ```
 
-## 回路と期待値
+## Circuit and expected results
 
-- ノード番号は `2*y+x` です。各パケットは宛先2ビット、送信元2ビット、通番4ビット、データ4ビットで構成します。自ノード宛はローカル出口へ届けます。西または南への移動が必要なパケットは注入時に破棄します。
-- 各ルータには3入力FIFOと3出力保持段があります。同じ出力を要求した入力はラウンドロビンで仲裁し、サービス後は選ばれた入力の次に優先権を移します。受信側はリンク用FIFOの登録済み満杯フラグで流量を制御します。
-- Pythonモデルはキューを使ってエッジ前の入力受付・リンク詰まりを計算します。TBは各行でこれらのピンを照合し、受理したパケットの宛先・送信元・通番・データを記録します。配信時に表から照合して消すため、誤配信、改変、余分な配信を区別できます。出口で停止中は有効信号と全データの保持も検査します。
-- 全出口を開けて注入・配信が止まり、未配信が200サイクルを超えると失敗です。リセットでは未配信の表も破棄し、復帰後に新しいパケットを送ります。固定試験は自己宛、1・2ホップ、到達不能宛、複数流、下流閉塞、連続配信とリセットを通ります。
+- Nodes are numbered `2*y+x`. A packet contains a two-bit destination, two-bit source, four-bit sequence number, and four-bit data field. Deliver a packet addressed to its own node through the local output. Drop a packet at injection if its route would require movement west or south.
+- Each router has three input FIFOs and three output holding stages. When inputs request the same output, round-robin arbitration selects one. After service, priority passes to the input following the one selected. On the receive side, registered link-FIFO full flags provide flow control.
+- The Python queue model calculates input acceptance and link stalls from the state before each edge. The testbench compares those pins on each row and records the destination, source, sequence number, and data of every accepted packet. At delivery, match the packet against the table and remove it. This distinguishes misdelivery, corruption, and extra deliveries. While an output stalls, check that valid and the entire data word stay stable.
+- Once all outputs are open and injection and delivery stop, fail if packets remain undelivered for more than 200 cycles. Reset clears the outstanding delivery table. Send new packets after reset release. Directed tests exercise local delivery, one and two hops, unreachable destinations, concurrent streams, downstream stalls, consecutive deliveries, and reset.
 
-[要求カタログ](requirements.json)には経路、流量制御・先頭詰まり、有限時間での排出、リセットの13目標があります。`live/cyclic-drain` は本教材で同時に発生する複数の送信元の流れを観測します。配線は有向・単一VCで、任意の循環網のデッドロック自由性は証明対象外です。
+[Requirements catalog](requirements.json) lists 13 goals covering routing, flow control and head-of-line blocking, bounded drain time, and reset. `live/cyclic-drain` observes simultaneous streams from multiple sources in this example. The network has directed links and a single virtual channel. It does not prove deadlock freedom for arbitrary cyclic networks.
 
-## 変異と検出結果
+## Mutants and detection results
 
-1. 東リンクのデータ4ビットを0にする。期待データの比較で `MESH_DATA`。
-2. ローカル出口で転送済みパケットの有効を残す。重複配信で `MESH_BP`。
-3. ローカル出口の仲裁を止める。最初の単独パケットが排出期限を超えて `MESH_LIVE`。
-4. 経路計算の宛先Xビットを反転する。配信先の比較で `MESH_ROUTE`。
+1. Force the four east-link data bits to zero. Expected data comparison reports `MESH_DATA`.
+2. Leave valid asserted after a packet transfers at the local output. Duplicate delivery reports `MESH_BP`.
+3. Disable arbitration at the local output. The first isolated packet misses its drain deadline and reports `MESH_LIVE`.
+4. Invert the destination X bit in the routing calculation. Checking the delivery destination reports `MESH_ROUTE`.
 
-## 実行と確認範囲
+## Running the example and verification scope
 
 ```sh
 python3 examples/local-noc-mesh/run.py --out artifacts/noc-mesh-smoke
@@ -36,4 +38,4 @@ python3 examples/local-noc-mesh/run.py --profile nightly --out artifacts/noc-mes
 python3 -m unittest discover -s examples/local-noc-mesh/tests -v
 ```
 
-2026-11-23にIcarus Verilogで2構成を実行しました。smokeは各構成で固定列、ランダム200反復×1 seed、変異4件の計6件です。nightlyは1000反復×3 seedとして各8件です。全体は12／16実行、JUnitはカバレッジ判定を含めて14／18件、各構成13／13目標、各4／4変異を検出しました。セルフテストは6件です。パケット単位の同期転送を扱い、独立クロック間の転送や物理リンクの符号化は対象外です。
+Both configurations were run with Icarus Verilog on 2026-11-23. For each configuration, smoke runs one directed sequence, 200 random iterations with one seed, and four mutants, for six cases in total. Nightly runs 1,000 iterations for each of three seeds, giving eight cases per configuration. The totals were 12 smoke and 16 nightly runs, with 14 and 18 JUnit cases including the coverage verdicts. Each configuration reached 13/13 goals and detected 4/4 mutants. There are six self-tests. The model covers synchronous packet transfers. Independent clock domains and physical link encoding are outside scope.

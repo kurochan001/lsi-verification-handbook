@@ -1,29 +1,31 @@
-# 内部スキャンと、縮退故障を検出するATPGパターンを検証する
+# Verifying internal scan and ATPG patterns for stuck-at fault detection
 
-[JTAG TAP](../local-jtag-tap/README.md)はチップ端子の境界走査、[MBIST](../local-mbist/README.md)はメモリセルの故障を扱います。この例は、内部のフリップフロップをスキャンチェーンで制御・観測し、組合せ回路の単一縮退故障（stuck-at-0／1）を検出するパターンを生成します。ATPGは、自動テストパターン生成（Automatic Test Pattern Generation）の略です。スキャンの基本構造は[OpenROADのDFT資料](https://openroad.readthedocs.io/en/latest/main/src/dft/README.html)を参照しています。
+[日本語](README.ja.md)
 
-## ロード・キャプチャ・アンロード
+[JTAG TAP](../local-jtag-tap/README.md) handles boundary scan of chip pins, [MBIST](../local-mbist/README.md) handles memory cell faults. This example generates patterns that control and observe internal flip-flops via scan chains and detect single stuck-at faults (stuck-at-0/1) in combinational logic. ATPG is an abbreviation for Automatic Test Pattern Generation. The basic scan structure refers to [OpenROAD DFT documentation](https://openroad.readthedocs.io/en/latest/main/src/dft/README.html).
+
+## Load-Capture-Unload
 
 ```mermaid
 flowchart LR
-  accTitle: ATPGパターンを実際のスキャンチェーンで検証する
-  accDescr: Pythonで入力を全数調査し、故障を検出するパターンを選ぶ。RTLへ初期状態をシフト入力し、機能動作を1クロック実行して結果を取り込み、シフト出力する。無故障と故障時の応答差をシリアル出力で観測する。
-  A["64入力を全数調査<br/>14単一縮退故障"] --> P["貪欲法で3パターンを選ぶ"]
-  P --> L["4ビットをシフト入力"] --> C["機能動作を1クロック<br/>応答をキャプチャ"]
-  C --> U["4ビットをシフト出力"] --> O["無故障時の応答との差を観測"]
+  accTitle: Verify ATPG patterns on actual scan chains
+  accDescr: Exhaustively search inputs in Python and select patterns that detect faults. Shift initial state into the RTL, execute functional operation for one clock cycle to capture results, and shift out. Observe the response difference between fault-free and faulty conditions via the serial output.
+  A["Enumerate all 64 inputs<br/>14 single stuck-at faults"] --> P["Select 3 patterns using a greedy algorithm."]
+  P --> L["Shift in 4 bits."] --> C["Run one functional clock<br/>Capture the response"]
+  C --> U["Shift out 4 bits."] --> O["Observe the difference from the fault-free response."]
 ```
 
-回路は4個のフリップフロップと2ビットの一次入力を持ちます。`scan_enable=1`ならシフトし、0なら組合せ回路の出力を取り込みます。`forward`では`q[3]`、`reverse`では`q[0]`からシフト出力します。リセットは全フリップフロップを0にします。
+The circuit has 4 flip-flops and a 2-bit primary input. If `scan_enable=1`, shift; if 0, capture the outputs of the combinational logic. With `forward`, shift out from `q[3]`; with `reverse`, shift out from `q[0]`. Reset sets all flip-flops to 0.
 
-[`atpg.py`](atpg.py)は、初期状態16通り×一次入力4通りを全数調査します。7個の名前付き内部ノードの、それぞれsa0／sa1の計14故障を対象にし、無故障と異なるキャプチャ値を作れる入力を調べます。残る故障を最も多く検出する入力を順に選び、3パターンへまとめます。最小パターン数を証明するアルゴリズムではありません。
+[`atpg.py`](atpg.py) exhaustively examines all 16 initial states × 4 primary input combinations. Targeting 14 faults (sa0/sa1 for each of the 7 named internal nodes), it searches for inputs that produce capture values different from the fault-free case. It sequentially selects inputs that detect the largest number of remaining faults and groups them into 3 patterns. It is not an algorithm that proves the minimum number of patterns.
 
-意図的に、ノード`n5`を論理0としています。`n5`のsa0は冗長故障であり、64入力のどれでも応答を変えません。生成したパターンは、**全14故障のうち13故障、検出可能な13故障のすべて**を検出します。冗長故障を検出成功に含めません。対象は指定したノード出力の単一故障で、全ゲート端子・配線分岐・スキャンセルを網羅した故障リストではありません。
+Intentionally, node `n5` is set to logic 0. The sa0 fault on `n5` is redundant and does not change the response of any of the 64 inputs. The generated patterns detect **13 of the 14 faults, and all 13 detectable faults**. Redundant faults are not included in detection success. The target is a single fault at the specified node output, not a fault list that covers all gate terminals, wire branches, and scan cells.
 
-テストベンチは、ロード・キャプチャ・アンロードをRTLで実行し、内部状態とシリアル出力の両方を比較します。故障の検出数は、アンロード時の**実際の`scan_out`**が無故障時と異なった故障の種類数です。Pythonモデルの検出数をそのままログに出すものではありません。無故障の期待値は論理式をまとめた別の式、故障時の期待値は名前付きノードの故障モデルで計算します。
+The testbench performs load-capture-unload in RTL and compares both the internal state and the serial output. The detection count is the number of distinct faults for which **Actual `scan_out`** during unload differs from the fault-free value. The number of detections from the Python model is not output directly to the log. The expected value for no-fault conditions is calculated using a consolidated logical expression, while the expected value for fault conditions is calculated using the fault model of named nodes.
 
-## 実行と検出する誤り
+## Running the example and the faults it detects
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Run the commands from the repository root with Python 3.10 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-scan-atpg/atpg.py
@@ -32,21 +34,21 @@ python3 examples/local-scan-atpg/run.py --profile nightly
 python3 -m unittest discover -s examples/local-scan-atpg/tests -v
 ```
 
-最初のコマンドは、入力数・故障数・検出可能数・冗長故障・選んだパターンをJSONで表示します。`run.py`は毎回パターンを生成し、通常の64入力と全14故障×3パターンを必ず試します。その後、ランダムな機能／シフト動作を加えます。
+The first command displays the number of inputs, number of faults, number of detectable faults, redundant faults, and selected patterns in JSON. `run.py` generates patterns each time and always attempts the normal 64 inputs and all 14 faults × 3 patterns. Thereafter, random functional/shift operations are added.
 
-構成は`forward`・`reverse`です。JUnitはsmoke 14件／nightly 18件、通常ケースの目標は10個で、各ケースの`COUNT detectable_faults=13`も照合します。判定・証跡は[共通手順](../local-common/README.md)を使います。
+The configurations are `forward` and `reverse`. JUnit has 14 smoke tests and 18 nightly tests; the target for normal cases is 10, and `COUNT detectable_faults=13` for each case is also cross-checked. Use [Shared procedure](../local-common/README.md) for judgment and evidence.
 
-| 変異 | 誤り | 検出ラベル |
+| Mutation | Fault | Detection label |
 | --- | --- | --- |
-| 1 | シフト方向を逆にする | `SCAN_SHIFT` |
-| 2 | scan_enableを無視して機能動作する | `SCAN_SHIFT` |
-| 3 | キャプチャしても状態を更新しない | `SCAN_CAPTURE` |
-| 4 | `n3`への故障注入の接続を外す | `SCAN_CAPTURE` |
+| 1 | Reverse the shift direction. | `SCAN_SHIFT` |
+| 2 | Operate functionally while ignoring scan_enable. | `SCAN_SHIFT` |
+| 3 | Does not update the state even when captured | `SCAN_CAPTURE` |
+| 4 | Disconnect fault injection to `n3` | `SCAN_CAPTURE` |
 
-変異4は、DUTではなく検証用の故障モデルへの誤りです。`--demo-bug 1..4`は通常ケースにも誤りを入れ、終了コード1を確認します。7セルフテストには、無故障式とノードモデルの全64入力の一致、パターンの故障検出集合、**全64入力×14故障を両シフト方向のRTLで実行**する照合、非対称なビット列のシリアル順序を含みます。
+Mutation 4 is an error in the verification fault model, not the DUT. `--demo-bug 1..4` introduces errors in normal cases and verifies exit code 1. The seven self-tests check agreement between the fault-free expression and the node model for all 64 inputs, the faults each pattern detects, **Execute all 64 inputs × 14 faults in RTL for both shift directions**, and serial order for asymmetric bit patterns.
 
-2026-10-31に、Python 3.14.7・Icarus Verilog 14.0開発版で2構成のsmoke／nightlyと7セルフテストが成功しました。Verilator 5.052でRTLの全構成・変異0〜4をlintしています。
+On 2026-10-31, two configurations of smoke/nightly and seven self-tests succeeded with Python 3.14.7 and Icarus Verilog 14.0 development version. Linting all RTL configurations and mutations 0–4 with Verilator 5.052.
 
-## 確認範囲
+## Verification scope
 
-明示的に書いたスキャン回路と故障注入点を持つ、小規模なデジタル教材です。OpenROADを実行してスキャン挿入した結果や、製造テストのサインオフではありません。合成後の故障リスト抽出・故障等価性・複数故障・遷移故障・ブリッジ故障・at-speed試験・テスト電力・ATE波形は対象外です。遷移故障と実速度のキャプチャは、[遷移故障の例](../local-transition-fault/README.md)で扱います。`fault_*`は教材の検証用ポートであり、製品のテストアクセス方式ではありません。
+A small-scale digital educational material with explicitly written scan circuits and fault injection points. This example does not demonstrate scan insertion with OpenROAD or constitute manufacturing test sign-off. Post-synthesis fault list extraction, fault equivalence, multiple faults, transition faults, bridge faults, at-speed testing, test power, and ATE waveforms are out of scope. Transition faults and real-speed capture are handled in [Transition fault example](../local-transition-fault/README.md). `fault_*` is a verification port for instructional materials, not a product test access method.

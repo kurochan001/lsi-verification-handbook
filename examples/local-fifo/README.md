@@ -1,59 +1,65 @@
-# FIFOのランダム検証を実行する
+# Randomized verification of a FIFO
 
-PythonとIcarus Verilogで、同期FIFOを検証する例です。スコアボードでデータの値・順序と占有数を比較し、境界条件のディレクテッドテストとランダムテストを組み合わせます。深さとデータ幅を変えた6構成を実行します。
+[日本語](README.ja.md)
 
-[IRQ・CDCの実行例](../local-irq-cdc/README.md)に続く題材です。プロセスの実行・停止、ログの終了判定は、同例の[`run.py`](../local-irq-cdc/run.py)を再利用しています。このリポジトリ全体を取得して実行してください。
+An example that verifies a synchronous FIFO using Python and Icarus Verilog. The scoreboard compares data values, order, and occupancy, combining directed tests and random tests for boundary conditions. Executes six configurations with varying depths and data widths.
 
-## 要求と受理した操作を区別する
+This is a topic following [IRQ and CDC examples](../local-irq-cdc/README.md). Process execution/pause and log termination criteria reuse [`run.py`](../local-irq-cdc/run.py) from the same example. Obtain and execute this entire repository.
 
-書込み・読出しの受理をエッジ前の空・満杯から判定し、参照キューで値・順序・占有数を比較します。
+## Distinguish between requirements and accepted operations.
+
+Determine write/read acceptance based on empty/full status before the edge, and compare values, order, and occupancy using a reference queue.
 
 ```mermaid
 flowchart TD
-  accTitle: 要求と受理した操作を区別する
-  accDescr: 書込み・読出しの受理をエッジ前の空・満杯から判定し、参照キューで値・順序・占有数を比較します。
-  I["wr_en・rd_en・data"] --> A["エッジ前のempty・fullで受付判定"]
-  A --> D["DUT FIFO"] --> C["rd_valid・rd_data・件数を比較"]
-  A --> Q["独立参照キュー"] --> C
+  accTitle: Distinguish between requirements and accepted operations.
+  accDescr: Determine write/read acceptance based on empty/full status before the edge, and compare values, order, and occupancy using a reference queue.
+  I["wr_en, rd_en, data"] --> A["Acceptance decision based on empty/full before the edge"]
+  A --> D["DUT FIFO"] --> C["Compare rd_valid, rd_data, and count"]
+  A --> Q["Independent reference queue"] --> C
 ```
 
-本FIFOは満杯なら同時読出しがあっても書込みを受理しません。ready/valid FIFOの別例と受付規則が異なります。
+When the FIFO is full, it rejects a write even if a read occurs in the same cycle. Differs from the ready/valid FIFO example and its acceptance rules.
 
-## 1. FIFOの仕様
+<a id="1-fifoの仕様"></a>
 
-[`sync_fifo.sv`](rtl/sync_fifo.sv)は説明用の単一クロックFIFOです。深さ1・3・8、データ幅8・16で確認します。深さ3は、ポインターの折り返しを2のべき乗に依存させないための構成です。
+## 1. FIFO specification
 
-- active lowの同期リセットで、占有数・出力データ・読出し有効信号を0にする。保持中のデータは破棄する。
-- 書込みは、エッジ直前に満杯でなく、`wr_en=1`のとき受け付ける。
-- 読出しは、エッジ直前に空でなく、`rd_en=1`のとき受け付ける。受け付けたデータをエッジ後の`rd_data`へ出し、`rd_valid=1`にする。
-- 空でも満杯でもない状態の同時読出し・書込みは両方受け付け、占有数を維持する。読出しデータは、先に保持していた先頭データとする。
-- 空での同時要求は書込みだけを受け付ける。入力を直接読出し出力へ通すバイパスは行わない。
-- 満杯での同時要求は読出しだけを受け付ける。そのエッジで空きができても書込みは受け付けない。
-- 読出しがないサイクルは、`rd_valid=0`、`rd_data`は直前の値を保持する。
+[`sync_fifo.sv`](rtl/sync_fifo.sv) is a single-clock FIFO for explanation. Verify with depths 1, 3, 8 and data widths 8, 16. A depth of 3 is configured so that pointer wrapping does not depend on powers of two.
 
-同時要求の扱いはこの例の仕様です。すべてのFIFOに共通の規則ではないため、実際のIPへ適用するときは受付条件と出力タイミングを合わせます。非同期FIFO・CDC、実バス、UVM、SVA、フォーマル検証はこの例の対象に含みません。
+- An active-low synchronous reset clears the occupancy count, output data, and read-valid signal to 0. Data held in the FIFO is discarded.
+- Writes are accepted when the FIFO is not full immediately before the edge and `wr_en=1`.
+- Reads are accepted when the FIFO is not empty immediately before the edge and `rd_en=1`. Accepted data is output to `rd_data` after the edge, and `rd_valid=1` is set.
+- Simultaneous reads and writes in a state that is neither empty nor full are both accepted, maintaining the occupancy count. Read data is the head data that was held previously.
+- Simultaneous requests when empty accept only writes. No bypass that passes input directly to the output.
+- Simultaneous requests when full accept only reads. Writes are not accepted even if space becomes available at that edge.
+- On cycles with no read, `rd_valid=0` and `rd_data` hold their previous values.
 
-同じRTLを使う[フォーマル検証例](../local-fifo-formal/README.md)は別の例として用意しています。シミュレーションの結果と、制御の証明・データの有界検査の範囲を分けて記録します。
+Handling of simultaneous requests is defined by the specification of this example. Since this is not a rule common to all FIFOs, align acceptance conditions and output timing when applying to actual IP. Asynchronous FIFOs, CDC, physical buses, UVM, SVA, and formal verification are not included in the scope of this example.
 
-## 2. スコアボードとカバレッジ
+A separate [Formal verification example](../local-fifo-formal/README.md) uses the same RTL. Record the simulation results, the scope of the control proof, and the depth of the bounded data checks separately.
 
-[`fifo_tb.sv`](tb/fifo_tb.sv)は、RTLの循環ポインターを写さず、先頭を取り出して残りを詰める参照キューを使います。入力はクロックの立下りで与え、立上りのNBA更新後に占有数、full／empty、`rd_valid`、出力データを比較します。未受理の書込み・読出しが状態を変えていないことも比較に含めます。
+<a id="2-スコアボードとカバレッジ"></a>
 
-必要な比較がすべて合格したサイクルだけ、`COVER`記録を出します。[`requirements.json`](requirements.json)の必須目標と照合し、ケースがすべて成功しても未達があればリグレッションを失敗させます。
+## 2. Scoreboard and coverage
 
-| 観点 | 必須目標 |
+[`fifo_tb.sv`](tb/fifo_tb.sv) uses a reference queue that removes the first entry and shifts up the remainder, independently of the RTL's circular pointer. Provide inputs on the clock falling edge, and compare occupancy, full/empty, `rd_valid`, and output data after the rising-edge NBA update. Also compare that unaccepted writes and reads have not changed the state.
+
+Output `COVER` records only for cycles where all required comparisons passed. Cross-check against the mandatory goals of [`requirements.json`](requirements.json); if any are unmet even when all cases pass, fail the regression.
+
+| Aspect | Mandatory objective |
 | --- | --- |
-| 状態×操作 | 空・満杯・中間状態それぞれで、保持／書込み要求／読出し要求／同時要求 |
-| データ | 0、全ビット1、交互ビットの値を実際に読み出して比較 |
-| リセット | 空・データ保持中のリセット、保持中リセットの解除後の転送 |
-| 反復転送 | 深さ分の書込み・読出しを繰り返し、ポインターの折り返しを含む転送を比較 |
-| 受付抑止 | 満杯時の書込み要求、空での読出し要求 |
+| State × Operation | Under empty, full, and intermediate states: hold, write request, read request, and simultaneous request |
+| Data | Read back and compare zero, all-ones, and alternating-bit patterns |
+| Reset | Reset during empty and data-hold states; transfer after deasserting reset during hold |
+| Repeated transfers | Repeat writes and reads equal to the depth, and compare transfers including pointer wraparound |
+| Request suppression | Write requests when full, read requests when empty |
 
-深さ1には中間状態がないため、該当する1要求・4目標を対象外とし、理由を`coverage.json`へ記録します。深さ1は7要求・18目標、深さ3・8は8要求・22目標です。構成ごとに判定し、6構成の和集合で未達を補いません。この目標数は説明用の計画で、全データ値や全操作列の網羅を表すものではありません。covergroup DBの計測ではなく、手続き的なチェッカーの観測記録を集計しています。
+Since depth 1 has no intermediate states, the corresponding 1 requirement and 4 targets are excluded, and the reason is recorded in `coverage.json`. Depth 1 has 7 requirements and 18 targets; depths 3 and 8 have 8 requirements and 22 targets. Judgments are made per configuration, and unmet targets are not covered by the union of the 6 configurations. This target count is an explanatory plan and does not represent coverage of all data values or all operation sequences. It aggregates observation records from procedural checkers, not measurements of the covergroup DB.
 
-## 3. ローカルで実行する
+## 3. Run locally
 
-POSIX環境のPython 3.10以上、`iverilog`、`vvp`を使います。Pythonの追加パッケージは不要です。リポジトリのルートで実行します。
+Python 3.10 or later in a POSIX environment, `iverilog`, and `vvp` are used. No additional Python packages are required. Run from the repository root.
 
 ```sh
 python3 -m unittest discover -s examples/local-fifo/tests -v
@@ -61,14 +67,14 @@ python3 examples/local-fifo/run.py --depth 3 --width 8
 python3 examples/local-fifo/run.py --depth 8 --width 16 --profile nightly --seed 73
 ```
 
-| プロファイル | 通常回路のケース | 変異検出 | 要求・カバレッジ判定 | 構成ごとのJUnit件数 |
+| Profile | Normal circuit cases | Mutation detection | Requirement and coverage determination | Number of JUnit tests per configuration |
 | --- | --- | --- | --- | --- |
-| smoke | 境界テスト1件＋ランダム1 seed・200サイクル | 3件 | 1件 | 6件 |
-| nightly | 境界テスト1件＋ランダム3 seed・各2000サイクル | 3件 | 1件 | 8件 |
+| smoke | 1 boundary test + 1 random seed, 200 cycles | 3 tests | 1 test | 6 tests |
+| nightly | 1 boundary test + 3 random seeds, 2000 cycles each | 3 tests | 1 test | 8 items |
 
-各ランダムケースには、初期リセットと、最後に保持データを読み出す処理も付けます。表のサイクル数はランダム生成部分の長さです。`nightly`のseedは指定値と、その次の2値を使います。`--cycles 500`などでランダム部分の長さも指定できます。
+Each random case also includes an initial reset and a process to read out the held data at the end. The cycle counts in the table represent the length of the randomly generated portion. `nightly` uses the specified seed value and the next two values. `--cycles 500` can also specify the length of the random portion.
 
-正常な出力の例は次のとおりです。
+An example of normal output is as follows.
 
 ```text
 PASS     d3-w8-boundaries: 85 checked cycles
@@ -80,50 +86,52 @@ Coverage: 22/22 required goals
 Regression: PASS
 ```
 
-出力先は既定で`artifacts/fifo-local-日時/`です。`--out`で指定する場合も、新しいディレクトリを選びます。既存の結果は上書きしません。
+The output destination defaults to `artifacts/fifo-local-timestamp/`. When specified with `--out`, a new directory is selected. Existing results are not overwritten.
 
-## 4. ランダム検証で確認すること
+## 4. Items to verify with random verification
 
-ランダム部分では書込み・読出し要求、データ、動作中リセットを生成します。データは境界パターンと乱数値を混ぜ、書込み要求を出しても満杯なら受け付けないこと、読出し要求を出しても空なら出力を有効にしないことを含めて比較します。リセットで破棄されるデータは、参照キューも同じ仕様で破棄します。
+In the random portion, generate write/read requests, data, and resets during operation. Mix boundary patterns and random values in the data, and compare including the behavior that write requests are rejected when full and read requests do not enable output when empty. Data discarded by the reset is also discarded by the reference queue according to the same specification.
 
-seedと生成した全入力列をマニフェストと`vectors.txt`へ保存します。ツールや生成器の版が変わった場合は、seedだけで同じ入力列を再現できるとは扱いません。固定の境界テストで必須条件を確実に確認し、ランダムテストでその間の値・順序・リセットの組み合わせを広げます。
+Save the seed and all generated input sequences to the manifest and `vectors.txt`. If the tool or generator version changes, do not assume that the same input sequence can be reproduced using only the seed. Ensure mandatory conditions are verified with fixed boundary tests, and expand the combinations of values, order, and resets in random tests.
 
-## 5. 意図的な不具合の検出
+## 5. Detection of Intentional Faults
 
-通常回路とは別に、次の3種類の変異を同じ境界テストへかけます。
+In addition to the normal circuit, apply the following three types of mutations to the same boundary test.
 
-| 変異 | 意図した不具合 | 必須の失敗ラベル |
+| Mutation | Intended fault | Required failure label |
 | --- | --- | --- |
-| 1 | 読出しデータの最下位ビットを反転 | `FIFO_DATA_ORDER` |
-| 2 | 満杯でも書込みを受け付ける | `FIFO_COUNT` |
-| 3 | データ保持中のリセットを無視 | `FIFO_RESET` |
+| 1 | Invert the least significant bit of read data | `FIFO_DATA_ORDER` |
+| 2 | Accepts writes even when full | `FIFO_COUNT` |
+| 3 | Ignore resets during data hold | `FIFO_RESET` |
 
-意図したチェッカーによる検出を確認した場合に、変異検出の項目を成功にします。コンパイル失敗、タイムアウト、別の失敗ラベル、完了記録の欠落は検出成功にしません。変異から得たカバレッジを通常機能の達成には加算しません。
+If detection by the intended checker is confirmed, mark the mutation detection item as passed. Compilation failure, timeout, a different failure label, or missing completion records do not count as detection success. Coverage obtained from mutations is not added to the achievement of normal functionality.
 
-通常回路側へ不具合を入れ、リグレッションが失敗することを試すには次を使います。
+Run the following to inject a defect into the normal circuit and confirm that the regression fails.
 
 ```sh
 python3 examples/local-fifo/run.py --demo-bug 1
 ```
 
-このコマンドは非0で終了します。`--demo-bug 2`、`--demo-bug 3`でも同様に確認できます。通常回路の失敗と、予定した変異検出の成功は別に記録します。
+This command exits with a non-zero status. The same can be confirmed with `--demo-bug 2` and `--demo-bug 3`. Failures of the normal circuit and successes of the intended mutation detection are recorded separately.
 
-## 6. 6構成を実行する
+## 6. Run 6. 6 configurations
 
-深さ1／3／8×幅8／16の6構成を、`--depth`と`--width`で1構成ずつ実行します。構成を含むケース名・クラス名を使い、結果を混同しないようにします。nightlyは`--profile nightly`、seedは`--seed`、失敗デモは`--demo-bug 1`などで選びます。JUnitは結果表示用で、リグレッションの合否は終了コードへ反映します。
+Run one configuration each with `--depth` and `--width` for the 6 configurations of depth 1/3/8 × width 8/16. Use case names and class names that include the configuration to avoid mixing up results. Select nightly with `--profile nightly`, seed with `--seed`, and failure demos with `--demo-bug 1`, etc. JUnit is for result display; pass/fail of regression testing is reflected in the exit code.
 
-## 7. 保存する証跡と確認範囲
+<a id="7-保存する証跡と確認範囲"></a>
 
-出力先（既定は`artifacts/fifo-local-日時/`）に、入力のハッシュ・構成・seed・全入力列を持つ`manifest.json`、ツール版、ビルド結果、ケース別ログ・VCD波形・判定、要求スナップショット、`coverage.json`、`summary.json`、`junit.xml`を保存します。
+## 7. Evidence to Save and Scope of Verification
 
-タイムアウトやSIGTERM／SIGINTでは実行中のプロセスグループを停止します。中断時には途中の証跡を残しますが、最終JUnit・summaryの完成は保証しません。コンテナ・パッケージはタグだけでは厳密な版固定にならないため、実際のツール版も記録します。
+Save the `manifest.json` containing the input hash, configuration, seed, and all input sequences, the tool version, build results, per-case logs, VCD waveforms, judgments, requirement snapshots, `coverage.json`, `summary.json`, and `junit.xml` to the output destination (default is `artifacts/fifo-local-timestamp/`).
 
-2026-10-26にmacOS・Python 3.14.7・Icarus Verilog 14.0の開発版で、全6構成のsmokeとnightlyを実行しました。各構成で必須18／22目標と3種類の変異の検出を確認し、ランナーの10テストも合格しました。製品FIFOへの適用、性能・タイミング・物理検証、すべてのパラメータへの一般化を示す結果ではありません。
+On timeout or SIGTERM/SIGINT, stop the running process group. An interrupted run retains its partial evidence. The final JUnit report and summary may be incomplete. Container and package tags alone do not ensure strict version pinning, so the actual tool version is also recorded.
 
-同日に、Debian・Python 3.11.2・Icarus Verilog 11.0の環境でも、FIFOの全6構成のsmokeとランナー10テストが成功しました。各構成の`summary.json`から、深さ1の18／18目標、深さ3・8の22／22目標、3種類の変異の検出を照合しました。nightlyの全2000サイクル×3 seedの確認は、上記のmacOSでの実行です。
+On 2026-10-26, smoke and nightly tests for all 6 configurations were executed on macOS with Python 3.14.7 and the development version of Icarus Verilog 14.0. For each configuration, the mandatory 18/22 targets and detection of three types of mutations were confirmed, and the runner's 10 tests also passed. This does not demonstrate results for application to the product FIFO, performance/timing/physical verification, or generalization to all parameters.
 
-11例全体の構成は[初期の11例の構成](../../README.md#初期の11例の構成)を参照してください。
+On the same day, smoke tests for all 6 FIFO configurations and the runner's 10 tests also succeeded in the Debian environment with Python 3.11.2 and Icarus Verilog 11.0. Cross-checked the detection of 18/18 targets at depth 1, 22/22 targets at depths 3 and 8, and three types of mutations from each component's `summary.json`. The verification of all 2000 cycles × 3 seeds for nightly was performed on macOS as described above.
 
-## ready/valid通信への展開
+Refer to [Configurations of the first 11 examples](../../README.md#初期の11例の構成) for the configurations of all 11 examples.
 
-[ready/valid通信のランダム検証例](../local-stream/README.md)では、validとreadyが同時に成立したときの受理、受信待ち中のデータ保持、満杯での同時送受信による入替えを検証します。本FIFO例の、満杯時は同時読出しがあっても書込みを受け付けない仕様とは異なります。ポートの意味と受理条件を対象回路の仕様に合わせて判定します。
+## Expansion to ready/valid communication
+
+[Random verification example for ready/valid communication](../local-stream/README.md) checks acceptance when valid and ready are asserted together, data stability while the receiver waits, and replacement of an item on simultaneous send and receive when the buffer is full. This FIFO example differs from the specification that does not accept writes even during simultaneous reads when full. Determine the meaning of ports and acceptance conditions in accordance with the specification of the target circuit.

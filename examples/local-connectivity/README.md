@@ -1,86 +1,88 @@
-# SoCの配線を接続表からフォーマルに証明する
+# Proving SoC connectivity from a connection table
 
-SoCの上位階層で、ブロック同士と端子をつなぐ配線を検証する教材です。各ブロックは単体で検証済みでも、結合時に割り込み番号の取り違え、使わない入力の固定値の誤り、デバッグ信号の出し忘れ・止め忘れ、リセットのつなぎ間違いが起きます。この例では、結合の仕様を接続表（CSV）に書き、表から検査回路を生成し、すべての行が成り立つことをフォーマル検証で証明します。
+[日本語](README.ja.md)
 
-## 表から検査回路を作って証明する
+This is a tutorial for verifying wiring that connects blocks and terminals at the SoC top level. Integration can still introduce errors after each block passes its own tests. Examples include swapped interrupt numbers, incorrect tie-offs on unused inputs, debug outputs that are missing or remain enabled, and miswired resets. The example specifies connectivity in a CSV table, generates a checker from that table, and uses formal verification to prove every listed connection.
+
+## Generating a check circuit from the table and proving it
 
 ```mermaid
 flowchart LR
-  accTitle: 接続表からの検査回路の生成と証明
-  accDescr: 接続表とYosysで読み出した端子一覧から検査回路を生成する。生成時に表の漏れと幅の不一致を検出する。SoCの上位階層はブロックを端子だけのブラックボックスに置き換えて平坦化し、表に出てくるブロックの端子を外部端子として取り出す。SBYで表のすべての行を証明する。
-  T["接続表<br/>connectivity.csv"] --> G["generate.py<br/>漏れ・重複・幅・未使用を検査"]
-  Y["Yosysで読み出した端子一覧"] --> G
-  G --> C["検査回路<br/>conn_check.sv"]
-  R["soc_top.sv"] --> F["ブラックボックスで平坦化<br/>ブロックの端子をexpose"]
-  B["ip_blackbox.sv<br/>出力は毎サイクル任意の値"] --> F
-  F --> S["SBYで全行を証明"]
+  accTitle: Generation of a check circuit from the connection table and proof
+  accDescr: Generate a check circuit from the connection table and the terminal list read by Yosys. Detect table omissions and width mismatches during generation. The SoC top level flattens blocks by replacing them with black boxes consisting only of terminals, and extracts the terminals of the blocks appearing in the table as external terminals. Prove all rows of the table with SBY.
+  T["Connection table<br/>connectivity.csv"] --> G["generate.py<br/>Check for missing or duplicate connections, width mismatches, and unused signals"]
+  Y["Terminal list extracted by Yosys"] --> G
+  G --> C["Checker circuit<br/>conn_check.sv"]
+  R["soc_top.sv"] --> F["Flatten with black boxes<br/>Expose the block ports"]
+  B["ip_blackbox.sv<br/>Outputs may take arbitrary values on every cycle"] --> F
+  F --> S["Prove all rows with SBY"]
   C --> S
 ```
 
-検証対象は[`soc_top.sv`](rtl/soc_top.sv)の配線と、配線に含まれる小さな論理（端子の切替え、固定値、CPUへの割り込みのレジスタ1段）だけです。8つのブロックは、[`ip_blackbox.sv`](ip_blackbox.sv)の端子だけのモジュールに置き換えます。ブラックボックスの出力は毎サイクル任意の値をとるので、証明はブロックがどう動いても成り立ちます。ブロックの中身は、それぞれの単体検証で確かめる前提です。
+Verification covers only the wiring in [`soc_top.sv`](rtl/soc_top.sv) and its small amount of logic: port selection, constants, and a single register stage on the interrupt path to the CPU. The eight blocks are replaced with modules containing only the terminals of [`ip_blackbox.sv`](ip_blackbox.sv). Since the output of the black box takes an arbitrary value every cycle, the proof holds regardless of how the block operates. It is assumed that the contents of the blocks are verified in their respective unit tests.
 
-## 接続表
+## Connection table
 
-[`connectivity.csv`](connectivity.csv)の1行が、生成される1つのassertになります。表は26行です。
+Each row of [`connectivity.csv`](connectivity.csv) becomes one generated assertion. The table has 26 rows.
 
-| 列 | 内容 |
+| Column | Description |
 | --- | --- |
-| `id` | 行の名前。assertは`ap_`に小文字の`id`を付けた名前になります |
-| `to` | 接続先。ブロックの入力かSoCの出力で、空白で区切って複数書けます |
-| `from` | 接続元。ブロックの出力、SoCの入力、幅付きの定数と、それらの連結 |
-| `when` | 行が成り立つ条件。空欄なら常に成り立ちます |
-| `delay`・`reset` | `1`なら、1サイクル前の`from`と一致します。ただし1サイクル前に`reset`が0なら0です |
-| `note` | 説明。生成した検査回路のコメントになります |
+| `id` | Row name. assert is named by appending a lowercase `id` to `ap_`. |
+| `to` | Connection destination. Block input or SoC output; multiple entries can be written separated by spaces. |
+| `from` | Connection source. Block output, SoC input, width-specified constants, and their concatenations. |
+| `when` | Condition under which the row holds. If blank, it always holds. |
+| `delay` and `reset` | If `1`, it matches the `from` from one cycle earlier. However, if `reset` is 0 one cycle earlier, it is 0 |
+| `note` | Description. Comments for the generated test circuit |
 
-| 行の種類 | 行数 | 例 |
+| Row type | Number of rows | Example |
 | --- | --- | --- |
-| クロック・リセット | 3 | 端子のリセットは同期化回路だけに入れ、ほかのブロックは同期化したリセットを使う |
-| 割り込み番号の割当て | 7 | 番号0は「割り込みなし」に予約し、0に固定する |
-| CPUへの割り込み | 1 | 割り込みコントローラーの出力を1段のレジスタで遅らせる |
-| DMAの転送要求・GPIO入力 | 3 | 使わないDMAチャネルの要求を0に固定する |
-| 端子の切替えとデバッグ | 12 | 条件とその否定の2行で、どちらの場合も接続先を決める |
+| Clocks and resets | 3 | Route the external reset pin only to the synchronizer. All other blocks use the synchronized reset. |
+| Assignment of interrupt numbers | 7 | Number 0 is reserved for "no interrupt" and fixed to 0 |
+| Interrupts to the CPU | 1 | Delay the output of the interrupt controller by one register stage |
+| DMA transfer requests and GPIO inputs | 3 | Fix the requests for unused DMA channels to 0 |
+| Pin switching and debugging | 12 | Specify the connection destination for both cases using two rows: the condition and its negation |
 
-割り込み番号は次のように割り当てます。
+Interrupt numbers are assigned as follows:
 
-| 番号 | 0 | 1 | 2 | 3 | 4 | 5 | 6・7 |
+| ID | 0 | 1 | 2 | 3 | 4 | 5 | 6 and 7 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 要因 | なし（0に固定） | タイマー | UART | GPIO | DMAの完了 | DMAのエラー | 未使用（0に固定） |
+| Cause | None (fixed to 0) | Timer | UART | GPIO | DMA completion | DMA error | Unused (fixed to 0) |
 
-端子は、システム制御ブロックの`pinmux_o`と`debug_en_o`で切り替えます。
+The pin is switched between `pinmux_o` and `debug_en_o` of the system control block.
 
-| 端子 | 条件 | 出力・出力許可 | 入力の行き先 |
+| Pins | Condition | Output / Output enable | Input destination |
 | --- | --- | --- | --- |
-| 0 | `pinmux_o[0]=1` | UARTの送信・常に出力 | GPIO |
+| 0 | `pinmux_o[0]=1` | UART transmit / Always output | GPIO |
 | 0 | `pinmux_o[0]=0` | GPIO | GPIO |
-| 1 | `pinmux_o[1]=1` | 0・出力しない | UARTの受信とGPIO |
-| 1 | `pinmux_o[1]=0` | GPIO（UARTの受信はアイドルの1） | GPIO |
-| 2 | `debug_en_o=1` | 0・出力しない | デバッグのTDIとGPIO |
-| 2 | `debug_en_o=0` | GPIO（TDIは0） | GPIO |
-| 3 | `debug_en_o=1` | デバッグのTDO・常に出力 | GPIO |
-| 3 | `debug_en_o=0` | GPIO（TDOは出さない） | GPIO |
+| 1 | `pinmux_o[1]=1` | 0: Do not output | UART receive and GPIO |
+| 1 | `pinmux_o[1]=0` | GPIO (UART receive is idle 1) | GPIO |
+| 2 | `debug_en_o=1` | 0: Do not output | Debug TDI and GPIO |
+| 2 | `debug_en_o=0` | GPIO (TDI is 0) | GPIO |
+| 3 | `debug_en_o=1` | Debug TDO: Always output | GPIO |
+| 3 | `debug_en_o=0` | GPIO (Do not output TDO) | GPIO |
 
-## 生成時に表を検査する
+## Inspect the table at generation
 
-[`generate.py`](generate.py)は、YosysでRTLを読んでブロックとSoCの端子の幅を取り出し、表と照合してから[`conn_check.sv`](conn_check.sv)を書きます。生成物は登録してあり、セルフテストで表から再生成した結果と一致することを確かめます。生成物の先頭には、表とRTLのSHA-256を書き込みます。`run.py`は実行前にこれを照合し、表やRTLを変えたのに再生成していなければ、証明を始めずに止まります。古い検査回路を証明して合格としないためです。
+[`generate.py`](generate.py) reads the RTL in Yosys, extracts the widths of blocks and SoC ports, cross-checks them against the table, and then writes [`conn_check.sv`](conn_check.sv). The generated files are registered, and self-tests verify that the results regenerated from the table match. The beginning of the generated files contains the SHA-256 hashes of the table and RTL. Before running the proof, `run.py` checks this information. If the table or RTL has changed and the generated files are stale, it stops. This is to avoid accepting old verification circuits as passing.
 
-| 検出する誤り | 理由 |
+| Errors to detect | Reason |
 | --- | --- |
-| ブロックの入力・SoCの出力のビットで、表にないもの | 仕様のない配線は検証されないまま残る |
-| 同じビットに、条件の重なる行が2つ以上ある | 条件`c`と`!c`の2行か、条件なしの1行に限る |
-| `to`と`from`の幅が違う | Verilogの比較は幅を黙って拡張するので、検査が意図と変わる |
-| 表で一度も使わないブロックの出力・SoCの入力のビット | つなぎ忘れの可能性が高い。バスの1ビットだけの漏れも見つける |
-| `from`・`when`・`reset`に、ブロックの入力やSoCの出力を書いた | 接続先どうしを比べる行は、配線を何も確かめない |
-| 存在しない端子名 | 名前の誤りで検査対象が変わるのを防ぐ |
+| Bits of block inputs and SoC outputs that are not in the table | Wiring without specifications remains unverified |
+| Two or more rows with overlapping conditions exist for the same bit | Limited to two rows of conditions `c` and `!c`, or one row with no conditions |
+| The widths of `to` and `from` differ | Verilog comparisons silently extend widths, causing the check to differ from the intent |
+| Bits of blocks never used in the table and SoC inputs | High possibility of missing connections. Detect even a single-bit omission on a bus |
+| Wrote block inputs and SoC outputs to `from`, `when`, and `reset` | Rows comparing destinations do not verify any wiring |
+| Non-existent port names | Prevent changes to the verification target due to name errors |
 
-フォーマル検証は表の各行が成り立つことを示しますが、表そのものの漏れは示しません。そのため、漏れは生成の段階で止めます。表が仕様を誤って写していれば、検査はその誤りを確かめてしまう点にも注意します。
+Formal verification shows that each row of the table holds, but does not show omissions in the table itself Therefore, omissions are caught at the generation stage Note that if the table incorrectly transcribes the specification, the verification will merely confirm that error
 
-## 配線の書き方によらず確かめる
+## Verify regardless of how the wiring is written
 
-接続先と接続元を構造でたどる検査は、間に論理が入ると判定が難しくなります。例えば`soc_top.sv`では、端子3の出力許可を`debug_en || gpio_oe[3]`と書いています。表の「デバッグ有効時は1、無効時はGPIOの値」とは書き方が違いますが、どちらの条件でも値は一致します。フォーマル検証は値の一致を確かめるので、書き方の違いには左右されず、条件付きの接続や固定値も同じ方法で扱えます。
+Verification that traces connections between destinations and sources structurally becomes difficult to judge when logic is inserted in between For example, in `soc_top.sv`, the output enable for port 3 is written as `debug_en || gpio_oe[3]`. Although the notation differs from "1 when debug is enabled, GPIO value when disabled," the values match under either condition. Since formal verification checks for value equality, it is unaffected by notation differences, and conditional connections or fixed values can be handled using the same method.
 
-## Yosysで内部の端子を取り出す
+## Extract internal ports with Yosys
 
-検査回路は、平坦化したSoCの内部にあるブロックの端子を参照する必要があります。オープンソース版YosysのVerilog読込みは、SystemVerilogの`bind`や階層参照（`u_irq.src_i`のような名前）を扱えません。そこで、SoCを平坦化してから`expose`コマンドで、表に出てくるブロックの端子を外部端子として取り出し、`soc_probe`という名前に変えます。生成した検査回路は、`soc_probe`の取り出した各端子に接続します。
+The check circuit must reference the ports of blocks inside the flattened SoC. The Verilog parser in the open-source version of Yosys cannot handle SystemVerilog `bind` or hierarchical references (such as names like `u_irq.src_i`). Therefore, after flattening the SoC, use the `expose` command to extract the ports of the blocks listed in the table as external ports and rename them to `soc_probe`. The generated check circuit connects to each port extracted by `soc_probe`.
 
 ```text
 read -formal -sv soc_top.sv ip_blackbox.sv
@@ -93,28 +95,28 @@ rename soc_top soc_probe
 read -formal -sv conn_check.sv
 ```
 
-この手順は[共通フォーマル手順](../local-formal-common/README.md)の`prepare`フックで渡します。コンパイル後のパラメーターは、検査回路ではなく`soc_probe`で照合します。
+Pass this procedure via the [Shared formal verification procedure](../local-formal-common/README.md) `prepare` hook. Match post-compilation parameters against `soc_probe`, not the check circuit.
 
-## タスク
+## Task
 
-6タスク、6件のJUnitです。
+6 tasks, 6 JUnit tests.
 
-- `connectivity-proof`：26個のassertをk-induction（深さ3）で証明します。配線は組み合わせ回路なので、ほとんどの行は深さ1でも閉じます。ただし、CPUへの割り込みの行は1サイクル前の値と比べるため、深さ1では帰納法の最初の状態でレジスタが任意の値になり、閉じません。帰納法自体は深さ2で閉じますが、この行のassertはクロックで値を取り込んだ1ステップ後に判定されます。そのため、この行の誤り（リセットの外し忘れなど）をベースケースの反例として示すには、深さ3が必要です。深さ2では、この誤りはFAILではなくUNKNOWNになります。
-- `scenario-cover`：表に出てくる6つの条件（`pinmux_o[0]`、`pinmux_o[1]`、`debug_en_o`とその否定）と、CPUへの割り込みが1になる状態に到達することを確認します。条件が常に偽なら、その条件の行は何も検査しないためです。
-- 4種類の変異：深さ8のBMCで、予定したassertの反例を要求します。
+- `connectivity-proof`: Prove 26 asserts using k-induction (depth 3). Because the wiring is combinational, most connection-table entries can be proved at depth 1. The CPU interrupt check compares against the previous cycle. At depth 1 the registers can take arbitrary values in the initial induction state, so the inductive step does not close. The induction itself closes at depth 2, but the assert on this line is evaluated one step after capturing the value with the clock. Therefore, depth 3 is required to demonstrate errors on this line (such as forgetting to deassert reset) as counterexamples in the base case. At depth 2, this error becomes UNKNOWN instead of FAIL.
+- `scenario-cover`: Verify that the six conditions appearing in the table (`pinmux_o[0]`, `pinmux_o[1]`, `debug_en_o`, and their negations) and the state where the CPU interrupt is 1 are reached. If a condition is always false, its row performs no checks.
+- Four types of mutations: at BMC depth 8, request the counterexample of the intended assertion.
 
-| 番号 | 誤実装 | 期待する反例 |
+| ID | Faulty implementation | Expected counterexample |
 | --- | --- | --- |
-| 1 | タイマーとUARTの割り込みを入れ替える | `ap_irq1_timer`（`ap_irq2_uart`も同時に破れる） |
-| 2 | 受信を割り当てないときのUARTの受信を0に固定する | `ap_uart_rx_idle` |
-| 3 | デバッグ無効時も端子3にTDOを出す | `ap_pad3_gpio` |
-| 4 | DMAのリセットを、同期化前の端子のリセットにつなぐ | `ap_rst` |
+| 1 | Swap the timer and UART interrupts | `ap_irq1_timer` (`ap_irq2_uart` also violated simultaneously) |
+| 2 | Fix the UART receive to 0 when no receive is assigned | `ap_uart_rx_idle` |
+| 3 | Output TDO on pin 3 even when debug is disabled | `ap_pad3_gpio` |
+| 4 | Connect the DMA reset to the pin reset before synchronization | `ap_rst` |
 
-変異2では、受信線が0のままになり、UARTはスタートビットが来続けていると判断します。変異3では、デバッグを無効にした製品でもデバッグ回路の出力が端子に出ます。どちらも単体検証では見つからず、結合して初めて現れる誤りです。
+In mutation 2, the receive line remains at 0, and the UART determines that start bits are continuously arriving. In mutation 3, the debug circuit output is exposed on the pin even in products where debug is disabled. Neither error is found in unit verification; it appears only when combined.
 
-## 実行
+## Run the example
 
-[共通フォーマル手順](../local-formal-common/README.md)の固定版ツールを使います。
+Use the fixed version of [Shared formal verification procedure](../local-formal-common/README.md).
 
 ```sh
 . artifacts/toolchains/formal-venv/bin/activate
@@ -123,10 +125,10 @@ python3 examples/local-connectivity/generate.py --check
 python3 -m unittest discover -s examples/local-connectivity/tests -v
 ```
 
-`generate.py --check`は、登録した`conn_check.sv`が表と一致するかを確かめます。表を変えたら`generate.py`で再生成します。`--demo-bug 1..4`は証明のタスクにも変異を入れ、証明がFAILになることを確かめます。セルフテストは12件で、表の検査を確かめる8件にはYosysが必要です。
+`generate.py --check` verifies whether the registered `conn_check.sv` matches the table. Regenerate with `generate.py` when the table is changed. `--demo-bug 1..4` introduces mutations into proof tasks and verifies that proofs fail. There are 12 self-tests, and 8 of them that check the table require Yosys.
 
-## 確認範囲
+## Verification scope
 
-2026-10-31に、Python 3.14.7とYoWASP版Yosys・SBY・Z3（[共通フォーマル手順](../local-formal-common/README.md)の固定版）で、6タスクが成功しました。各タスクは約2秒です。証明のタスクに4種類の変異を入れると、どれもFAILになりました。セルフテスト12件も成功しています。CPUへの割り込みの行に誤り（リセットを外す、同期化前のリセットを使う）を入れた場合も、証明は`ap_cpu_irq`の反例でFAILになりました。
+On 2026-10-31, 6 tasks succeeded with Python 3.14.7 and the Yosys, SBY, and Z3 versions from YoWASP ([Shared formal verification procedure](../local-formal-common/README.md) fixed version). Each task takes about 2 seconds. Introducing four types of mutations into proof tasks caused all of them to fail. All 12 self-tests also succeeded. When errors (removing reset, using reset before synchronization) were introduced into the CPU interrupt row, proofs failed with counterexamples from `ap_cpu_irq`.
 
-対象は配線と配線上の小さな論理です。ブロックの中身、クロックの品質や分周・停止、リセットの解除タイミングとクロックドメインの乗換え、アナログの端子、スキャンチェーンは扱いません。ブラックボックスの端子はこの例のために定めたもので、実際の案件では各ブロックのRTLから端子一覧を取り出して作ります。接続表の`from`と`to`は、名前・ビット範囲・幅付きの定数とそれらの連結だけを扱います。
+The targets are wiring and small logic on the wiring. Does not handle block internals, clock quality or division/stopping, reset release timing and clock domain crossing, analog pins, or scan chains. The black box ports are defined for this example; in actual projects, the port list is extracted from each block's RTL. The `from` and `to` columns of the connection table handle only names, bit ranges, width-specified constants, and their concatenations.

@@ -1,43 +1,45 @@
-# クロック停止・再開とリセット制御を結合検証する
+# Clock stopping, restarting, and reset control
 
-常時動作クロック側の制御と、停止できるクロック側の簡単な演算器を接続した新規教材です。動作中の処理を排出してから停止し、停止中の要求を受け付けず、再開後に処理できることを確認します。
+[日本語](README.ja.md)
 
-## 停止とリセット解除の順序
+This is a new teaching material that connects the control on the always-active clock side with a simple arithmetic unit on the stoppable clock side. Drain the in-flight operations before stopping, do not accept requests while stopped, and verify that operations can be processed after resuming.
 
-新規受付を止めて処理を排出し、停止後はクロック再開と同期解除を待ってから受付を再開します。
+## Sequence of stop and deassertion of reset
+
+Stop accepting new work and drain pending operations. After the clock stops, resume accepting work only once the clock has restarted and reset has been synchronously deasserted.
 
 ```mermaid
 stateDiagram-v2
-  accTitle: 停止とリセット解除の順序
-  accDescr: 新規受付を止めて処理を排出し、停止後はクロック再開と同期解除を待ってから受付を再開します。
+  accTitle: Sequence of stop and deassertion of reset
+  accDescr: Stop accepting new work and drain pending operations. After the clock stops, resume accepting work only once the clock has restarted and reset has been synchronously deasserted.
   [*] --> RUN
-  RUN --> DRAIN: 停止要求
-  DRAIN --> STOP: 受付済み処理が完了
-  STOP --> WAKE: wakeでクロック再開
-  WAKE --> RUN: リセット解除を確認
+  RUN --> DRAIN: Stop request
+  DRAIN --> STOP: Completion of accepted operations
+  STOP --> WAKE: Resume clock with wake
+  WAKE --> RUN: Verify deassertion of reset
 ```
 
-図は通常の停止・再開の流れです。非同期リセットは別途アサートされ、停止中には同期解除が進みません。
+The figure shows the normal stop and resume flow. The asynchronous reset is asserted separately. Synchronous deassertion cannot advance while the clock is stopped.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 処理中の停止 | 受付済み演算を完了して停止 | 結果・完了数 |
-| クロック停止中 | work_clkの立上り回数が増えない | 実クロックの観測 |
-| 停止中のリセット解除 | 再開後の2／3段同期完了まで受付しない | 解除状態と再開 |
+| Processing during the stop | Complete accepted operations and stop | Results and completion count |
+| During clock stop | The number of rising edges of work_clk does not increase | Observation of the actual clock |
+| Reset deassertion during stop | No acceptance until two or three stages of synchronization complete after resumption | Deassertion state and resumption |
 
-## クロック・リセットの契約
+## Clock and reset contract
 
-ゲート制御は常時動作クロックの立下りで更新し、実際の`work_clk`の立上り回数も観測します。停止中はエッジが増えず、動作中は予定どおり増えることを要求します。停止要求を受けた時点から新規受付を止め、既に受け付けた演算は完了させます。処理時間は4ワーククロックです。
+Gate control updates on the falling edge of the always-on clock. The test also counts rising edges of the actual `work_clk`. Require the edge count to remain fixed while the clock is stopped and to increase as expected while it runs. Stops accepting new requests from the time the stop request is received, and completes already accepted operations. Processing time is four work clocks.
 
-演算器のリセットは非同期にアサートし、解除はワーククロックの2／3段同期回路を通します。停止中にアサートして解除した場合、クロックが再開するまではリセット解除が進みません。WAKEは解除完了まで新規受付を抑えます。リセットなしの停止では結果を保持し、リセットした場合は結果・完了数・保留処理を破棄します。
+Assert the ALU reset asynchronously; release it through a two- or three-stage synchronizer on the working clock. If asserted and released during a stop, the reset release does not proceed until the clock resumes. WAKE suppresses new requests until release is complete. Stopping without reset holds the result. Reset clears the result and completion count and discards pending work.
 
-常時動作側と演算器側は、停止していない期間には同じクロック源です。制御入力はテストベンチがクロックの低い期間に変更します。任意の非同期パルスの取り込みやRDC構造全般を検証する例ではありません。
+The always-active side and the ALU side share the same clock source during periods when not stopped. Control inputs are changed by the testbench during the low phase of the clock. This is not an example for verifying the capture of arbitrary asynchronous pulses or the RDC structure in general.
 
-## 試験と実行
+## Tests and how to run them
 
-処理中・アイドル中の停止、停止中の要求、結果保持、停止中のリセットと解除待ち、動作中リセット、再開後の演算を含め、各10目標を要求します。Pythonの参照モデルと、受付・停止・解除・結果・完了数を照合します。
+Each configuration requires ten targets. These cover stopping while busy or idle, requests while stopped, holding the result, reset while stopped and waiting for release, reset during operation, and computation after restart. Compare acceptance, stopping, release, results, and completion counts against the Python reference model.
 
-4種類の変異は排出前の停止、解除同期の迂回、再開時の結果消失、停止要求と同時の誤受付です。
+The four mutations are: stop before drain, bypassing release synchronization, result loss upon restart, and erroneous acceptance simultaneous with a stop request.
 
 ```sh
 python3 examples/local-clock-reset/run.py --out artifacts/clock-reset
@@ -45,6 +47,6 @@ python3 examples/local-clock-reset/run.py --profile nightly
 python3 -m unittest discover -s examples/local-clock-reset/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。smokeは24回、nightlyは160回×3 seedの演算・停止・再開を固定シナリオへ追加します。2構成合計JUnitは14／18件です。VCDには常時動作側とワーク側の両クロックを保存します。
+Use [Shared procedure](../local-common/README.md). In addition to the directed cases, smoke runs 24 compute, stall, and resume operations. Nightly runs 160 with each of three seeds. The total JUnit count for the two configurations is 14/18. The VCD saves both the always-on clock and the work clock.
 
-デジタル動作モデルです。実際のICGセル、グリッチ、メタスタビリティ、recovery/removal、クロックスキュー、STA、静的CDC/RDC、UPFの確認は別途必要です。クロックゲートの回路は[クロックゲーティングの例](../local-clock-gating/README.md)、構造的なCDC／RDC解析の手順は[CDC／RDCの構造解析の例](../local-cdc-structural/README.md)で扱います。この例の合格を、それらの物理的な保証へ置き換えません。
+It is a digital behavioral model. Verification of actual ICG cells, glitches, metastability, recovery/removal, clock skew, STA, static CDC/RDC, and UPF is required separately. The clock gate circuit is handled in [Clock gating example](../local-clock-gating/README.md); the procedure for structural CDC/RDC analysis is handled in [Example of structural analysis for CDC/RDC](../local-cdc-structural/README.md). Passing this example does not replace those physical guarantees.

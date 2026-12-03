@@ -1,62 +1,64 @@
-# 仕様書から検証項目を作るための記入用シート
+# Worksheet for deriving verification items from a specification
 
-[割り込み回路での完成例](../method/spec-to-test-items-walkthrough.md)と一緒に使う雛形です。対象IPごとにコピーして記入します。各行は未記入・未判定であり、承認済みの要求や実行結果を示しません。
+[日本語](spec-to-test-items.ja.md)
 
-入力となる仕様書から作成する場合は、[仕様書の書き方](../method/lsi-specification-writing.md)と[仕様書用テンプレート](lsi-specification.md)を先に使います。このシートは、その仕様を検証項目へ展開するための記録です。
+Use this worksheet alongside the [worked interrupt example](../method/spec-to-test-items-walkthrough.md). Copy it for each target IP. The placeholder rows await completion and review.
 
-## 対象と前提
+If you also need to write the source specification, start with the [specification writing guide](../method/lsi-specification-writing.md) and the [specification template](lsi-specification.md). Use this worksheet to turn that specification into verification items.
 
-- 対象IP・構成・動作モード：
-- 仕様書名・版・ハッシュ、適用するエラッタ：
-- 対象の段落・表・図と出典ID：
-- クロック、入力の受理条件、状態更新・出力の観測時点：
-- リセット方式・初期化・有効な検査期間：
-- 環境が満たす前提、対象外とする範囲・理由：
-- 作成担当・レビュー担当・仕様回答者・改訂日：
+## Scope and assumptions
 
-## 仕様課題
+- Target IP, configuration and operating mode
+- Specification title, revision, hash and applicable errata
+- Source paragraphs, tables, figures and their IDs
+- Clocks, input acceptance criteria, state update and output observation times
+- Reset scheme, initialization and valid checking interval
+- Environment assumptions, exclusions and justification
+- Author, reviewer, person responsible for specification answers and revision date
 
-| 課題ID | 出典・要求候補 | 未確定の条件・質問 | 回答・適用版・判断記録 | 状態 |
+## Specification issues
+
+| Issue ID | Source and candidate requirement | Open condition or question | Answer, applicable revision and decision record | Status |
 | --- | --- | --- | --- | --- |
-| Q-001 | 未記入 | 未記入 | 未回答 | 仕様確認待ち |
+| Q-001 | To complete | To complete | Awaiting answer | Awaiting specification clarification |
 
-同時動作の優先順位、許される時間幅、異常時の応答などを推測で埋めません。回答を要求と仕様へ反映した後に解決扱いにします。
+Record open questions about simultaneous operations, timing tolerances and error responses. Resolve the issue after the answer has been incorporated into both the requirement and the specification.
 
-## 要求台帳
+## Requirements register
 
-| 要求ID・改訂 | 出典ID | 前提条件・受理する事象 | 観測可能な合格基準 | 関連課題・状態 |
+| Requirement ID and revision | Source ID | Preconditions and accepted event | Observable pass criterion | Related issues and status |
 | --- | --- | --- | --- | --- |
-| REQ-001 r1 | 未記入 | 未記入 | 未記入 | 未判定 |
+| REQ-001 r1 | To complete | To complete | To complete | Unevaluated |
 
-独立に合否を判定できる要求を分け、同じ意味の要求は出典をまとめます。要求の書き方は[一般化手順の6節](../method/spec-to-verification-method.md#6-段階b要求の抽出)を参照してください。
+Give independently checkable requirements separate rows. Consolidate references when several sources state the same requirement. See [Section 6 of the general procedure](../method/spec-to-verification-method.md#6-stage-b--extract-requirements) for how to write requirements.
 
-## 条件の展開
+## Expanding the conditions
 
-| 観点 | 値・状態・順序 | 到達させる手順・制約 | 全組合せ／選定する組・根拠 |
+| Aspect | Values, states or order | How to reach it and applicable constraints | All combinations or selected combinations and rationale |
 | --- | --- | --- | --- |
-| 正常動作・状態保持 | 未記入 | 未記入 | 未判定 |
-| 値・状態の境界 | 未記入 | 未記入 | 未判定 |
-| 異常入力・拒否・回復 | 未記入 | 未記入 | 未判定 |
-| 同時動作・優先順位 | 未記入 | 未記入 | 未判定 |
-| 前後関係・連続動作 | 未記入 | 未記入 | 未判定 |
-| リセット・解除直後・中断と復帰 | 未記入 | 未記入 | 未判定 |
+| Normal operation and state retention | To complete | To complete | Undecided |
+| Value and state boundaries | To complete | To complete | Undecided |
+| Invalid inputs, rejection and recovery | To complete | To complete | Undecided |
+| Simultaneous operations and priority | To complete | To complete | Undecided |
+| Event order and consecutive operations | To complete | To complete | Undecided |
+| Reset, behavior immediately after release, interruption and resumption | To complete | To complete | Undecided |
 
-各欄を適用・対象外・未確定に分類します。対象外には理由、組合せを減らした場合には[削減の根拠](../method/verification-reduction.md)を残します。
+Mark each field applicable, out of scope or undecided. Justify exclusions and record the [reason for reducing combinations](../method/verification-reduction.md).
 
-## 検証項目表
+## Verification items
 
-| 項目ID・要求ID | 構成・事前条件・刺激 | 期待値・観測点・観測時点 | 判定方法・到達目標 |
+| Item and requirement IDs | Configuration, preconditions and stimulus | Expected value, observation point and sampling time | Checker and reachability target |
 | --- | --- | --- | --- |
-| TI-001・REQ-001 | 未記入 | 未記入 | 未記入 |
+| TI-001 / REQ-001 | To complete | To complete | To complete |
 
-「0／1」「各モード」などの指定は、実行する組合せのIDへ展開します。値と時間の許容範囲、最後の応答・後件を確認する終了条件も記入します。担当・期限は各項目へ割り当てます。
+Expand descriptions such as “0/1” or “each mode” into IDs for the combinations that will actually run. Record value and timing tolerances, and an end condition that allows the last response or consequent to be checked. Assign an owner and deadline to each item.
 
-## 実装・実行との対応
+## Mapping to implementation and execution
 
-| 項目ID・展開した組のID | ケース・チェッカー・カバレッジID | 実行ID・ソース版・証跡 | 状態・不足・課題ID |
+| Item ID and expanded combination ID | Case, checker and coverage IDs | Run ID, source revision and evidence | Status, gaps and issue IDs |
 | --- | --- | --- | --- |
-| TI-001・未展開 | 未実装 | 未実行 | 未判定 |
+| TI-001 / awaiting expansion | Awaiting implementation | Awaiting execution | Unevaluated |
 
-検証項目の作成、刺激の生成、条件への到達、チェッカーによる判定完了を分けて管理します。要求数・項目数・展開後の組合せ数・カバー目標数は別々に集計します。必須条件に不足があれば、関連する項目を合格にしません。
+Track item creation, stimulus generation, reaching the condition and completion of the checker verdict as separate milestones. Count requirements, items, expanded combinations and cover targets separately. Keep an item open when it lacks any mandatory condition.
 
-レビューでは仕様→要求→項目の抜けと、項目→要求→出典の根拠を両方向に確認します。完了判断は[適用範囲の記録](verification-scope.md)と[サインオフ記録](signoff-record.md)へ関連付けます。
+During review, trace the specification through the requirements to the items to find omissions. Trace each item back through its requirement to its source to verify its justification. Link the closure decision to the [scope record](verification-scope.md) and the [sign-off record](signoff-record.md).

@@ -21,8 +21,8 @@ sys.path.insert(0, str(TOOLS))
 from kirimasim_results import cell  # noqa: E402
 
 ROOT = TOOLS.parent
-PLAN_URL = ("https://github.com/kurochan001/lsi-verification-method/blob/main/"
-            "docs/case-study-kirimasim/README.md#kirimasimがuvmに対応したら")
+PLAN_URL = ("https://github.com/kurochan001/lsi-verification-handbook/blob/main/"
+            "docs/case-study-kirimasim/README.ja.md#kirimasimがuvmに対応したら")
 PROBE = "module uvm_parse_probe;\n  import uvm_pkg::*;\nendmodule\n"
 LABELS = {"pass": "**通過**", "unsupported": "未対応", "crash": "**クラッシュ**",
           "timeout": "**時間切れ**", "not-run": "未実行"}

@@ -1,154 +1,156 @@
-# LR／SCとAMOを、予約の履歴とリトマス試験で検証する
+# Verifying LR/SC and AMOs with reservation history and litmus tests
 
-2つのhartが同じメモリの値を「読んで、書き換える」とき、読みと書きの間に相手の書込みが入ると、更新が失われます。RISC-Vの「A」拡張は、これを防ぐ2つの仕組みを定めています。予約つきのロード（LR）と条件つきのストア（SC）の組と、1命令で読み書きするAMOです。この教材では、どの操作がSCを失敗させるか、AMOの途中に他の操作が入らないかを確かめます。さらに、LR／SCで作ったスピンロックなどの小さなプログラムについて、起こりうる結果の集合を抽象モデルの全探索と照合します。
+[日本語](README.ja.md)
 
-[ストアバッファとFENCEの例](../local-store-buffer/README.md)と同じ手法（抽象モデルの全探索→結果集合→代表の実行列をRTLへ与える）を使います。プロセッサの検証全体での位置付けは、[プロセッサの検証手順](../../docs/method/processor-verification.md)を参照してください。
+When two harts read and write the same memory value, if the other hart's write occurs between the read and the write, the update is lost. The RISC-V "A" extension defines two mechanisms to prevent this. A pair of load-reserved (LR) and store-conditional (SC), and atomic memory operations (AMOs) that read and write in one instruction. This material verifies which operations cause SC to fail and that no other operations intervene during AMO execution. Furthermore, for small programs such as spin locks built with LR/SC, the set of possible outcomes is cross-checked against the exhaustive search of an abstract model.
 
-## 対象回路と操作
+The same method as [Store buffer and FENCE examples](../local-store-buffer/README.md) (exhaustive search of the abstract model → result set → providing representative execution traces to RTL) is used. Refer to [Processor verification workflow](../../docs/method/processor-verification.md) for the positioning within the overall processor verification.
+
+## Target circuit and operations
 
 ```mermaid
 flowchart LR
-  accTitle: 2つのhartの操作ポートと、予約つきの共有メモリ
-  accDescr: 2つのhartの操作は、hart番号を付けて1つの要求ポートから入る。LRは共有メモリを読み、そのhartの予約を作る。SCは予約が有効で番地が同じなら書き込んで0を返し、そうでなければ書かずに1を返す。相手のhartの書込みは、同じ予約集合の予約を取り消す。AMOは1サイクル目に読み、2サイクル目に書き、その間はどの要求も受け付けない。応答はhartごとに保持する。
-  H0["Hart 0の操作"] --> P["要求ポート<br/>hart・操作・番地・データ"]
-  H1["Hart 1の操作"] --> P
-  P --> M["共有メモリ<br/>4ワード"]
-  P --> R["hartごとの予約<br/>有効と番地"]
-  M -->|"相手の書込みが予約を取り消す"| R
-  R -->|"SCの成否"| M
-  P --> A["AMO<br/>読み→書き（2サイクル）"]
-  A -->|"途中は要求を受け付けない"| P
-  M --> Q0["Hart 0の応答"]
-  M --> Q1["Hart 1の応答"]
+  accTitle: Operation ports for two harts and shared memory with reservation
+  accDescr: Operations for the two harts enter from a single request port with hart numbers attached. LR reads shared memory and creates a reservation for that hart. SC writes and returns 0 if the reservation is valid and the address matches, otherwise, it does not write and returns 1. Writes from the other hart invalidate reservations in the same reservation set. AMO reads in cycle 1 and writes in cycle 2, and accepts no requests during that period. Responses are held per hart.
+  H0["Hart 0 operations"] --> P["Request port<br/>hart, operation, address, data"]
+  H1["Hart 1 operations"] --> P
+  P --> M["Shared memory<br/>4 words"]
+  P --> R["Per-hart reservation<br/>valid bit and address"]
+  M -->|&quot,A peer's write invalidates the reservation&quot,| R
+  R -->|&quot,SC success or failure&quot,| M
+  P --> A["AMO<br/>read-then-write (2 cycles)"]
+  A -->|Requests are not accepted in the middle.| P
+  M --> Q0["Response from Hart 0"]
+  M --> Q1["Response from Hart 1"]
 ```
 
-[`atomic_mem.sv`](rtl/atomic_mem.sv)は、4ワード×32ビットの共有メモリと、hartごとの予約を持ちます。入力はhart番号を持つ1つの要求ポートで、1サイクルに1操作を受け付けます。**命令を実行するプロセッサコアではありません。** LR／SCとAMOがメモリと予約へ与える効果だけを取り出した回路です。ストアバッファはなく、書込みは受け付けた次のサイクルから全hartに見えます。
+[`atomic_mem.sv`](rtl/atomic_mem.sv) has a shared memory of 4 words × 32 bits and reservations per hart. The input is a single request port with a hart number, accepting one operation per cycle. **This is not a processor core that executes instructions.** is a circuit that extracts only the effects of LR/SC and AMO on memory and reservations. There is no store buffer, and writes become visible to all harts starting from the next cycle after acceptance.
 
-| 操作 | 動作 | 応答のデータ |
+| Operation | Behavior | Response data |
 | --- | --- | --- |
-| LOAD | ワードを読む | 読んだ値 |
-| STORE | ワードを書く | 0 |
-| LR | ワードを読み、そのhartの予約をこの番地にする | 読んだ値 |
-| SC | 予約が有効で、番地がLRと同じなら書く。そのhartの予約は成否によらず消える | 成功は0、失敗は1 |
-| AMO | 1サイクル目に古い値を読み、2サイクル目に演算結果を書く | 古い値 |
+| LOAD | Read word | Read value |
+| STORE | Write word | 0 |
+| LR | Read word and set reservation for this hart at this address | Read value |
+| SC | Write if reservation is valid and address matches LR Reservation for this hart is cleared regardless of success or failure | Success is 0, failure is 1 |
+| AMO | Read the old value in cycle 1, and write the operation result in cycle 2 | Old value |
 
-AMOの演算は、32ビットのAMOSWAP・AMOADD・AMOXOR・AMOAND・AMOOR・AMOMIN・AMOMAX・AMOMINU・AMOMAXUの9種類です。64ビットの命令は扱いません。
+AMO operations consist of 9 types: 32-bit AMOSWAP, AMOADD, AMOXOR, AMOAND, AMOOR, AMOMIN, AMOMAX, AMOMINU, and AMOMAXU. 64-bit instructions are not handled.
 
-応答はhartごとに1つで、そのhartが受け取る（`resp_ready`）まで保持します。応答が残っているhartの次の要求は受け付けません。もう一方のhartの要求は受け付けます。
+There is one response per hart, which is held until that hart receives (`resp_ready`). A hart cannot submit another request while its previous response is still pending. Requests from the other hart are accepted.
 
-## 予約の規則：ISAが決めていることと、この教材の選択
+## Reservation rules: As specified by the ISA, and as selected in this material
 
-ISAは、SCがいつ失敗してよいかを広く認めています。SCは理由なく失敗してもかまいません。一方、失敗しなければならない場合は決まっています。この教材の回路は、その中で1つの決まった動作を選んでいます。テストベンチは、ISAではなく、この選択に対して合否を判定します。
+The ISA broadly permits SC to fail. The ISA permits a store-conditional to fail spuriously. In contrast, the conditions under which it must fail are specified. The circuits in this textbook select one specific behavior among them. The testbench determines pass/fail based on this selection, not the ISA.
 
-| 項目 | ISAの扱い（[12.1.2節](https://docs.riscv.org/reference/isa/v20260120/unpriv/a-st-ext.html#sec:lrsc)を自分の言葉でまとめたもの） | この教材の選択 |
+| Item | Handling of the ISA (a summary of [Section 12.1.2](https://docs.riscv.org/reference/isa/v20260120/unpriv/a-st-ext.html#sec:lrsc) in my own words) | Choices made in this tutorial |
 | --- | --- | --- |
-| 予約なしのSC | 必ず失敗 | 失敗 |
-| 相手のhartが予約集合へ書いた後のSC | 必ず失敗 | 失敗。STORE、成功したSC、AMOのどれでも同じ |
-| 自分のSC（成否によらず）の後のSC | 必ず失敗（予約は直近のLRとの組で1回だけ） | 失敗 |
-| LRと違う番地へのSC | 予約集合の外なら必ず失敗。中なら実装しだい | 番地が一致しなければ失敗 |
-| 予約集合の大きさ | 実装しだい（読んだバイトを含む範囲） | `GRAIN=0`は1ワード、`GRAIN=1`は隣り合う2ワード |
-| 自分のSTORE・AMOの後のSC | 実装しだい | 予約を保つ（成功する） |
-| 2回目のLR | 予約は新しいLRのものになる | 同じ |
-| 理由のない失敗 | 許される | 起こさない |
-| 失敗の戻り値 | 0でない値 | 1 |
-| リセット | － | 予約・応答・途中のAMOを取り消し、メモリを0にする |
+| SC without reservation | Always fails | Failures |
+| SC after the peer hart writes to the reservation set | Always fails | Fails. Same for STORE, successful SC, or AMO |
+| SC after my own SC (regardless of success or failure) | Always fails (the reservation is used only once as a pair with the most recent LR) | Failures |
+| SC to an address different from the LR | Always fails if outside the reservation set. Implementation-defined if within | Failure if addresses do not match |
+| Size of the reservation set | Implementation-defined (range including the read bytes) | `GRAIN=0` is 1 word, `GRAIN=1` is 2 adjacent words |
+| SC after its own STORE/AMO | Implementation-defined | Maintain reservation (succeed) |
+| Second LR | The reservation is updated to the new LR | Same |
+| Failure without cause | Permitted | Do not occur |
+| Failure return value | Non-zero value | 1 |
+| Reset | － | Cancel the reservation, response, and in-progress AMO, and set memory to 0 |
 
-理由のない失敗を起こさない回路なので、テストベンチは「成功するはずのSC」が失敗しても不合格にします（`ATOM_SC`）。ISAに適合する別の実装を、このテストベンチで不合格と判定しても、その実装がISAに違反しているとは限りません。
+This design never fails an SC spuriously. The testbench therefore reports `ATOM_SC` if an SC that should succeed returns failure. Even if this testbench marks another implementation compliant with the ISA as failed, that implementation does not necessarily violate the ISA.
 
-## 検証すること
+## What to verify
 
-### 期待値：操作の履歴から決める
+### Expected value: determined from the operation history
 
-[`run.py`](run.py)の`Plan`は、サイクルごとの全出力（要求の受付、2つのhartの応答、共有メモリの全ワード）を作ります。SCが成功するかどうかは、RTLの予約レジスタを写さず、リセットからの操作の記録を調べて決めます。
+The `Plan` of [`run.py`](run.py) generates all outputs per cycle (acceptance of requests, responses from the two harts, and all words of shared memory). Whether SC succeeds is determined by examining the operation record from reset, without mapping the RTL reservation register.
 
-1. そのhartの直近のLRまたはSCを探す。なければ失敗。SCなら失敗。
-2. そのLRの番地がSCの番地と違えば失敗。
-3. そのLRより後に、相手のhartの書込みが同じ予約集合にあれば失敗。
-4. どれにも当たらなければ成功。
+1. Find the most recent LR or SC of that hart. If none, fail. If SC, fail.
+2. If the LR address differs from the SC address, it fails.
+3. If a write from the peer hart to the same reservation set occurs after that LR, it fails.
+4. If none of the above conditions are met, it succeeds.
 
-AMOの結果は、各演算の定義から直接計算します（符号つきの比較は、Pythonで符号つきの整数に直して比べます）。
+Calculate the AMO result directly from the definition of each operation (for signed comparisons, convert to signed integers in Python and compare).
 
-### 固定シナリオ
+### Fixed scenario
 
-リセットの後、次の場面を順に与えます。SCごとに、シナリオが成功か失敗かを先に宣言し、`Plan`の判定と違えばエラーにします。
+After reset, apply the following scenarios in order. The scenario declares the expected success or failure of every SC in advance. A discrepancy with `Plan` is an error.
 
-- 成功するSCと、その直後の2回目のSC。予約のないSC。
-- LRとSCの間の、相手のSTORE・成功したSC・AMO。相手の失敗したSCは何も書かないので、予約は残ります。
-- LRと違う番地へのSC。LRを2回続けた後の、新しい番地へのSC（成功）と古い番地へのSC（失敗）。
-- 自分のSTORE・AMOの後のSC（成功）。
-- 隣のワードへの相手のSTORE。`GRAIN=0`では成功、`GRAIN=1`では失敗します。別の予約集合への書込みは、どちらでも成功です。
-- 9種類のAMO。MINとMAXは、符号つきと符号なしで大小が逆になる値（`0x80000000`と1など）を含みます。
-- AMOの2サイクル目に、相手のhartと同じhartの要求を出す。どちらも待たされます。
-- 2つのhartの応答が同時に待つ場面。応答が残っているhartの要求は待たされます。
-- 知らない操作番号とAMOの演算番号（受け付けない）。
-- AMOの2サイクル目、かつ予約がある状態でのリセット。リセット後のSCは失敗します。
+- An SC that succeeds, and the second SC immediately following it. An SC with no reservation.
+- Stores, successful SCs, and AMOs from the other party between LR and SC. Since the other party's failed SC writes nothing, the reservation remains.
+- SC to an address different from the LR address. After two successive LRs, SC succeeds at the newly reserved address and fails at the previous one.
+- SC (success) after own stores and AMOs.
+- Store from the other party to the adjacent word. Succeeds in `GRAIN=0` and fails in `GRAIN=1`. Writes to a different reservation set succeed in both cases.
+- 9 types of AMOs. MIN and MAX include values where the magnitude order is reversed between signed and unsigned (such as `0x80000000` and 1).
+- In the second cycle of the AMO, issue a request from the same hart as the other party's hart. Both are stalled.
+- A scenario where responses from both harts wait simultaneously. Requests from harts with remaining responses are stalled.
+- Unknown operation numbers and AMO operation codes (not accepted).
+- Reset during the second cycle of the AMO while a reservation is present. SC fails after reset.
 
-### リトマス試験
+### Litmus test
 
-[`litmus.py`](litmus.py)は、2つのhartが同じプログラムを実行するときの、すべての実行順を探索します。1つのメモリ操作を1ステップとし、どちらのhartを次に進めるかをすべて試します。共有するカウンターを両方のhartが1ずつ増やし、最後の値を結果にします。
+[`litmus.py`](litmus.py) explores all execution orders when two harts execute the same program. Treat one memory operation as one step and try all possibilities for which hart advances next. Both harts increment a shared counter by one, and the final value is the result.
 
-| プログラム | 各hartの操作 | 状態数 | 結果（カウンター、SCが失敗したhart） |
+| Program | Operations of each hart | Number of states | Results (counter, hart that failed SC) |
 | --- | --- | --- | --- |
-| `spinlock` | LRでロックを読み、0でなければやり直す。SCで1を書き、失敗ならやり直す。カウンターを読んで＋1を書く。ロックへ0を書く | 62 | 2（失敗なし）、2（hart 0が失敗）、2（hart 1が失敗） |
-| `lrsc` | LRでカウンターを読み、SCで＋1を書く。失敗ならやり直す | 17 | 同上の3通り |
-| `amoadd` | AMOADDで1を足す | 5 | 2 |
-| `plain` | LOADで読み、STOREで＋1を書く | 13 | 1、2 |
-| `taslock` | LOADでロックを読み、0でなければやり直す。STOREで1を書く。以下は`spinlock`と同じ | 64 | 1、2 |
+| `spinlock` | Read the lock with LR; if non-zero, retry. Write 1 with SC; if it fails, retry. Read the counter and write +1. Write 0 to the lock | 62 | 2 (no failures), 2 (hart 0 failed), 2 (hart 1 failed) |
+| `lrsc` | Read the counter with LR and write +1 with SC. If it fails, retry | 17 | The same three cases as above |
+| `amoadd` | Add 1 with AMOADD | 5 | 2 |
+| `plain` | Read with LOAD, write +1 with STORE | 13 | 1, 2 |
+| `taslock` | Read the lock with LOAD; if it is not zero, retry. Write 1 with STORE. Same as `spinlock` | 64 | 1, 2 |
 
-- `spinlock`では、2つのhartが同時にクリティカルセクション（カウンターを読んでからロックを放すまで）にいる状態は、62状態の中に1つもありません。
-- `taslock`は、ロックの確認と取得が別の操作なので、両方が入る状態が13あります。カウンターが1になる結果は、必ずこの重なりを通ります。
-- 両方のhartのSCが失敗する結果はありません。片方のSCが失敗するのは、相手のSCが先に成功したときだけで、成功した側はもうSCを実行しないからです。
+- In `spinlock`, none of the 62 states places both harts in the critical section at once. The critical section runs from reading the counter through releasing the lock.
+- In `taslock`, checking the lock and acquiring it are separate operations. In 13 reachable states both contenders are in the critical section. A result where the counter becomes 1 always passes through this overlap.
+- There is no result where both harts' SCs fail. One hart's SC fails only when the other hart has already succeeded. The successful hart issues no further SC.
 
-ランナーは、結果ごとに最短の実行列を1つ取り出し（全部で12本）、RTLへ与えます。そのとき、抽象モデルが予想した応答と`Plan`の期待値が、すべての操作で一致することも確かめます。2つは別々に書いたモデルです。
+The runner extracts one shortest execution trace per result (12 in total) and provides them to the RTL. At that time, it also verifies that the response predicted by the abstract model and the `Plan`'s expected values match for all operations. The two are models written separately.
 
-テストベンチは、リトマス試験の結果を**RTLの実際の応答**から求めます。
+The testbench derives the litmus-test outcomes from **The actual RTL response**.
 
-- 最後のカウンターの値を共有メモリから読み、SCが失敗したhartを応答から記録して、`COVER litmus/…`として出します。
-- `spinlock`・`lrsc`・`amoadd`でカウンターが2でなければ`ATOM_LITMUS`です。
-- `spinlock`の実行中は、ロックへのSCが成功したhartを「保持者」として覚え、保持者がロックへ0を書くまでに別のhartのSCが成功したら`ATOM_MUTEX`です。
+- Read the final counter value from shared memory, record which hart received an SC failure response, and emit `COVER litmus/…`.
+- If the counter is not 2 in `spinlock`, `lrsc`, or `amoadd`, then `ATOM_LITMUS`.
+- During `spinlock`, record the hart whose SC acquired the lock as its holder. Report `ATOM_MUTEX` if another hart's SC succeeds before the holder writes zero to release the lock.
 
-RTLの誤りは、たいてい応答やメモリの照合（`ATOM_SC`など）が先に見つけます。`ATOM_LITMUS`と`ATOM_MUTEX`は、Pythonの探索や期待値のほうが誤っていた場合に止めるための検査です。この2つが働くことは、セルフテストで確かめています。
+RTL errors are usually found first by cross-checking responses or memory (e.g., `ATOM_SC`). `ATOM_LITMUS` and `ATOM_MUTEX` are checks to stop if the Python search or expected values were incorrect. We verify that these two work using self-tests.
 
-これは、与えた実行列についての確認です。RTLのすべての実行順を探索したという意味ではありません。
+This is a confirmation for the given real matrix. This does not mean that all execution orders of the RTL were explored.
 
-### 検査ラベル
+### Check label
 
-| ラベル | 検査 |
+| Label | Checks |
 | --- | --- |
-| `ATOM_SC` | SCの応答（成功0／失敗1）が期待と違う |
-| `ATOM_DATA` | LOAD・LR・AMO・STOREの応答が期待と違う |
-| `ATOM_MEMORY` | 共有メモリの全ワードのどれかが期待と違う |
-| `ATOM_AMO` | AMOの2サイクル目に、要求を受け付けた |
-| `ATOM_FLOW` | 要求の受付、応答の有無が期待と違う |
-| `ATOM_X` | 受付・応答・メモリにXがある |
-| `ATOM_LITMUS`・`ATOM_MUTEX` | リトマス試験の結果が、そのプログラムで起こりえない |
+| `ATOM_SC` | SC response (success 0 / failure 1) differs from expectation |
+| `ATOM_DATA` | Responses of LOAD, LR, AMO, and STORE differ from expectation |
+| `ATOM_MEMORY` | One of the shared memory words differs from expectation |
+| `ATOM_AMO` | Request was accepted on the second cycle of AMO |
+| `ATOM_FLOW` | Request acceptance and presence of response differ from expectation |
+| `ATOM_X` | X is present in acceptance, response, and memory |
+| `ATOM_LITMUS` and `ATOM_MUTEX` | The litmus test result is impossible for that program |
 
-### 目標と件数
+### Target and count
 
-[要求カタログ](requirements.json)は5要求・40目標です。2つの構成のどちらでも、固定シナリオとリトマス試験（391行）だけで40目標に達します。`reason/…`の目標は、シナリオがその場面を意図して出した要求が受け付けられたことを示します。SCの成否そのものは、応答の照合で確かめます。
+[Requirements catalog](requirements.json) lists 5 requirements and 40 targets. In both configurations, the fixed scenarios and litmus tests alone (391 rows) reach all 40 targets. The targets for `reason/…` indicate that the requests issued by the scenario with intent for that scenario were accepted. The success or failure of SC is verified by matching the responses.
 
-完了件数として、行数、LOAD・STORE・LR・AMOの受付数、受け取ったSCの成功数と失敗数を、テストベンチがRTLの信号から数え、計画と照合します。
+From the RTL signals, the testbench counts completed rows, accepted LOAD, STORE, LR, and AMO operations, and successful and failed SC responses received. It compares the counts with the plan.
 
-ランダム刺激は、毎サイクル、hart・操作・番地・データ・応答の受取りを乱数で決めます。SCとLRの割合を高くし、符号の境界の値を混ぜ、まれにリセットを入れます。
+Random stimulus determines the hart, operation, address, data, and response reception each cycle using a random number. The ratio of SC and LR is increased, values at signed boundaries are mixed, and resets are occasionally injected.
 
-## 誤実装の検出
+## Detection of misimplementation
 
-| 番号 | 誤り | 検出ラベル | 見つける場面 |
+| ID | Fault | Detection label | Scenario where it is found |
 | --- | --- | --- | --- |
-| 1 | 相手のhartのSTOREで予約を取り消さない | `ATOM_SC` | LR→相手のSTORE→SC |
-| 2 | SCが番地を見ない | `ATOM_SC` | LRと違う番地へのSC |
-| 3 | 成功したSCが予約を残す | `ATOM_SC` | 2回目のSC |
-| 4 | AMOの2サイクル目にメモリを押さえない | `ATOM_AMO` | AMOの途中の相手のSTORE |
-| 5 | 失敗したSCが書き込む | `ATOM_MEMORY` | 応答は正しく1だが、メモリが変わる |
-| 6 | AMOMIN・AMOMAXを符号なしで比べる | `ATOM_MEMORY` | `0x80000000`と1の比較 |
+| 1 | Does not cancel the reservation on the peer hart's STORE | `ATOM_SC` | LR → peer's STORE → SC |
+| 2 | SC does not check the address | `ATOM_SC` | SC to an address different from the LR |
+| 3 | A successful SC leaves the reservation intact | `ATOM_SC` | Second SC |
+| 4 | Does not hold the memory during the second cycle of AMO | `ATOM_AMO` | Peer's STORE during the middle of AMO |
+| 5 | The failed SC writes | `ATOM_MEMORY` | The response is correctly 1, but the memory changes |
+| 6 | Compare AMOMIN and AMOMAX as unsigned | `ATOM_MEMORY` | Comparison of `0x80000000` and 1 |
 
-変異5は、応答だけを見るテストでは見つかりません。共有メモリの全ワードを毎サイクル照合しているので検出できます。
+Mutation 5 is not found in tests that only check the response. It can be detected because all words of shared memory are cross-checked every cycle.
 
-`--demo-bug 1..6`を指定すると、通常ケースにも変異を入れます。終了コード1が期待どおりの結果です。
+Specifying `--demo-bug 1..6` also injects mutations into normal cases. Exit code 1 is the expected result.
 
-## 実行
+## Run the example
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Run the commands from the repository root with Python 3.10 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-riscv-atomic/litmus.py
@@ -157,44 +159,44 @@ python3 examples/local-riscv-atomic/run.py --profile nightly --out artifacts/ris
 python3 -m unittest discover -s examples/local-riscv-atomic/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。構成は`word`（`GRAIN=0`）と`pair`（`GRAIN=1`）です。smokeは600サイクル×1 seed、nightlyは6,000サイクル×3 seedのランダム刺激を、固定の391行に加えます（`--iterations`の3倍がサイクル数です）。JUnitはsmoke 18件／nightly 22件です。
+Use [Shared procedure](../local-common/README.md). The configuration is `word` (`GRAIN=0`) and `pair` (`GRAIN=1`). Add random stimulus of 600 cycles × 1 seed for smoke and 6,000 cycles × 3 seeds for nightly, in addition to the fixed 391 lines (the number of cycles is 3 times the `--iterations` value). JUnit has 18 cases for smoke and 22 cases for nightly.
 
-## 証跡
+## Evidence
 
-共通手順の証跡が出力先に残ります。
+Evidence of common procedures remains in the output destination.
 
-- `manifest.json`：全ケースの入力と期待値、構成、seed、ソースと`litmus.py`のSHA-256。
-- ケースごとの`vectors.txt`・`simulation.log`・`wave.vcd`・`result.json`。
-- `coverage.json`：構成ごとの40目標と、到達したケース。
-- `summary.json`・`junit.xml`：予定数と完了数、変異の検出、総合判定。
+- `manifest.json`: inputs and expected values for every case, configuration, seed, and the SHA-256 hashes of the source and `litmus.py`.
+- Per-case `vectors.txt`, `simulation.log`, `wave.vcd`, and `result.json`.
+- `coverage.json`: 40 targets per configuration and the cases that reached them.
+- `summary.json` and `junit.xml`: Planned and completed counts, mutation detection, and overall judgment.
 
-セルフテストは13件です。共通の3件（seedの再現、全構成と6変異、`--demo-bug`）に加えて、次を確かめます。
+There are 13 self-tests. In addition to the common three (seed reproducibility, all configurations and six mutations, `--demo-bug`), verify the following.
 
-- 探索を使わずに数えた`plain`の結果集合（1と2）が、探索の結果と一致する。
-- `spinlock`と`lrsc`の結果は3通りだけで、カウンターは必ず2。`spinlock`に重なりの状態はなく、`taslock`にはある。5つのプログラムの状態数。
-- 操作の履歴からのSCの判定（予約なし、隣のワード、読出しは影響しない、相手のSCの後）。
-- AMOの演算（符号で大小が変わる値、桁あふれ、未定義の番号）。
-- 固定シナリオだけで全目標に達する。
-- どの変異も使わない検査（`ATOM_DATA`・`ATOM_FLOW`・`ATOM_X`と、常に失敗するSCに対する`ATOM_SC`）が、RTLを書き換えると働く。
-- 正しい操作と一貫した期待値でも、プログラムにありえない結果なら`ATOM_LITMUS`・`ATOM_MUTEX`で止まる。
-- `pair`用のベクトルを`GRAIN=0`の回路へ与えると、隣のワードの場面で`ATOM_SC`になる。
+- The result set of `plain` counted without exploration (1 and 2) matches the result of exploration.
+- The results of `spinlock` and `lrsc` have only three patterns, and the counter is always 2. `spinlock` has no overlapping states, while `taslock` has overlapping states. The number of states for the five programs.
+- SC determination from the operation history (no reservation, adjacent word, reads do not affect, after the other party's SC).
+- AMO operations, including operands ordered differently by signed and unsigned comparison, overflow, and undefined operation codes.
+- All targets are met using only fixed scenarios.
+- Additional edits to the RTL exercise checks that no predefined mutation triggers: `ATOM_DATA`, `ATOM_FLOW`, `ATOM_X`, and `ATOM_SC` for an SC that always fails.
+- Even with correct operations and consistent expected values, the program stops at `ATOM_LITMUS` and `ATOM_MUTEX` if the result is impossible.
+- Applying the `pair` vectors to the `GRAIN=0` circuit triggers `ATOM_SC` in the adjacent-word scenario.
 
-## 確認範囲
+## Verification scope
 
-2026-11-21に、macOS arm64のPython 3.14.7、Icarus Verilog 14.0開発版（`ca6b8d3`）で、2構成のsmoke 18件とnightly 22件、40目標、6変異の検出（2構成で12件）、セルフテスト13件が成功しました。seed 1・2・3・99の4,500サイクルも合格しています。Verilator 5.052の`--lint-only -Wall`は、`GRAIN`が0と1、変異0〜6のすべてで警告0件です。YoWASP版Yosys 0.70の`synth`で読めることも確かめました。Linuxとkirimasimでは実行していません。
+On 2026-11-21, both configurations were tested on macOS arm64 with Python 3.14.7 and the Icarus Verilog 14.0 development build (`ca6b8d3`). All 18 smoke cases, 22 nightly cases, 40 coverage goals, and 13 self-tests passed. Each configuration detected all 6 mutations, giving 12 detections in total. Seeds 1, 2, 3, and 99 also pass for 4,500 cycles. Verilator 5.052 `--lint-only -Wall` produces zero warnings for all mutations 0 through 6 with `GRAIN` at 0 and 1. We also confirmed that it can be read with the YoWASP version of Yosys 0.70 `synth`. This example has not been run on Linux or with kirimasim.
 
-この教材で確かめていないことは次のとおりです。
+The following items are outside the scope of this exercise.
 
-- **コアへの統合**：命令のデコード、パイプライン、割り込みや例外でのLR／SCの扱い（トラップで予約を消すかどうか）、文脈の切替えは扱いません。
-- **メモリモデル全体**：RVWMOの公理（とくにLR／SCの対に関するもの）との照合、ストアバッファやキャッシュがある場合の予約の実装、3つ以上のhartは対象外です。ストアの可視性の遅れは[ストアバッファの例](../local-store-buffer/README.md)で扱います。
-- **予約集合の網羅**：予約集合の大きさは2通りだけです。キャッシュラインの単位、バイト・ハーフワードのアクセス、整列していない番地、番地の一致を見ない実装（集合の中ならSCが成功する実装）は扱いません。
-- **理由のない失敗**：この回路は起こしません。ISAが許す失敗を含む実装を検証するには、SCの失敗を「常に許す」チェッカーに作り替える必要があります。
-- **前進性**：スピンロックやLR／SCのループが、いつか必ず成功することは確かめていません。ISAは、決められた形の短いループについて最終的な成功を求めています（[12.1.3節](https://docs.riscv.org/reference/isa/v20260120/unpriv/a-st-ext.html#sec:lrscseq)）が、その条件と公平性は対象外です。探索は、やり直しを含む状態が有限であることを使っているだけです。
-- **順序の指定**：AMOとLR／SCの`aq`・`rl`ビットは扱いません。この回路の操作は、すべて1つの全順序で実行されます。
-- **証明**：フォーマルの証明はありません。結果集合の確認は、抽象モデルの全探索と、その代表の実行列によるものです。
+- **Integration into the core** excludes instruction decoding, pipelining, LR/SC handling across interrupts or exceptions (including whether a trap clears a reservation), and context switches.
+- **The entire memory model** excludes checking the RVWMO axioms, particularly those for paired LR/SC operations, reservation implementation with store buffers or caches, and configurations with three or more harts. Store visibility delays are covered in [Store-buffer example](../local-store-buffer/README.md).
+- **Exhaustiveness of the reservation set**: The reservation set size has only two possibilities. Cache line granularity, byte and halfword accesses, unaligned addresses, and implementations that do not check address matches (where SC succeeds if within the set) are not covered.
+- **Failure without cause**: this circuit never produces a spurious SC failure. To check an implementation that permits spurious SC failure, the checker must allow SC to fail even when the reference model would predict success.
+- **Progress**: It is not verified that spinlocks or LR/SC loops will eventually succeed. The ISA requires eventual success for short loops of a specified form ([Section 12.1.3](https://docs.riscv.org/reference/isa/v20260120/unpriv/a-st-ext.html#sec:lrscseq)), but their conditions and fairness are out of scope. The exploration only uses the fact that states including retries are finite.
+- **Ordering specification**: `aq` and `rl` bits of AMO and LR/SC are not handled. All operations of this circuit are executed in a single total order.
+- **Proof**: No formal proof. Verification of the result set is performed by exhaustive search of the abstract model and by its representative execution traces.
 
-## 参考にした一次資料
+## Primary sources
 
-- [The RISC-V Instruction Set Manual, Volume I（v20260120）12.1節「"A" Extension for Atomic Instructions, Version 2.1」](https://docs.riscv.org/reference/isa/v20260120/unpriv/a-st-ext.html)：12.1.2節（LR／SCと予約集合、SCが失敗しなければならない場合）、12.1.3節（SCの最終的な成功）、12.1.4節（AMOの種類と意味）。本文は写さず、上の表は自分の言葉でまとめたものです。
-- [同 付録「RVWMO Explanatory Material」](https://docs.riscv.org/reference/isa/v20260120/unpriv/mm-eplan.html)：リトマス試験の考え方。
-- 番地の幅、操作ポート、応答の保持、予約集合の2通りの大きさ、AMOの2サイクルの実行は、この教材で決めた仕様です。
+- [The RISC-V Instruction Set Manual, Volume I (v20260120) Section 12.1 "A" Extension for Atomic Instructions, Version 2.1](https://docs.riscv.org/reference/isa/v20260120/unpriv/a-st-ext.html) covers LR/SC, reservation sets, and mandatory SC failures in 12.1.2, eventual success of SC in 12.1.3, and AMO operations and semantics in 12.1.4. The main text is not copied; the table above is summarized in my own words.
+- [Ibid. Appendix "RVWMO Explanatory Material"](https://docs.riscv.org/reference/isa/v20260120/unpriv/mm-eplan.html): Concept of Store buffering (SB) litmus test.
+- The address width, operation ports, response-hold behavior, two reservation-set sizes, and two-cycle AMO operation are specific to this example.

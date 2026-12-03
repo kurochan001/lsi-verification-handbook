@@ -1,70 +1,72 @@
-# 予約語の違法系テストの生成（2026-10-24）
+# Generating negative tests for reserved keywords (2026-10-24)
 
-本資料はkirimasim-testsでの適用記録です。数値・ツール版・作業状況は本文に記載した確認時点のもので、パス・コマンド・CIは特記のない限り複製元の構成を前提とします。[実行に必要なファイルと復元先](../../tools/README.md#動作確認する場所と依存ファイル)も参照してください。
+[日本語](keyword-tests-20261024.ja.md)
 
-[参照版の集計](https://github.com/kurochan001/kirimasim-tests/blob/c88b0c3/docs/behavior-coverage-summary.md) / [要求抽出と台帳見直し](requirement-extraction.md) / [シミュレータと規格の差異](simulator-differences.md)
+This case study records work performed in kirimasim-tests. Numeric values, tool versions, and work status reflect the verification point documented in the main text; paths, commands, and CI assume the source configuration unless otherwise specified. See also [Required files and restoration layout](../../tools/README.md#working-directory-and-dependencies).
 
-2026-10-24の台帳見直しで、予約語の行を「その語をエスケープしない識別子として使うと拒否される」という違法系の要求に組み替えました。
-その要求を検証するテストを、生成スクリプトで作りました。
+[Reference version tally](https://github.com/kurochan001/kirimasim-tests/blob/c88b0c3/docs/behavior-coverage-summary.md) / [Requirement extraction and ledger review](requirement-extraction.md) / [Differences between simulator behavior and the standard](simulator-differences.md)
 
-## 集計
+In the ledger review on 2026-10-24, rows for reserved words were reorganized into invalid-case requirements stating that using the word as an identifier without escaping it is rejected.
+A test to verify that requirement was created using the generation script.
 
-| 項目 | 前 | 後 |
+## Summary
+
+| Item | Before | After |
 | --- | ---: | ---: |
-| 対応済み要求（暫定設計網羅率） | 3,889（31.569121%） | **4,386（35.603539%）** |
-| 現行入力に対応する成功証跡のある要求（暫定実行確認率） | 2,396（19.449631%） | **2,893（23.484049%）** |
-| 本文（1〜40章、9,486行）の対応済み要求 | 2,779（29.30%） | 3,028（31.92%） |
-| テスト数（うち生成テスト） | 3,986（812） | 4,482（1,308） |
+| Requirements mapped to tests (provisional design coverage) | 3,889 (31.569121%) | **4,386 (35.603539%)** |
+| Requirements with passing evidence for the current inputs (provisional execution coverage) | 2,396 (19.449631%) | **2,893 (23.484049%)** |
+| Mapped requirements in the main text (Chapters 1–40, 9,486 lines) | 2,779 (29.30%) | 3,028 (31.92%) |
+| Number of tests (including generated tests) | 3,986 (812) | 4,482 (1,308) |
 
-- 附属書B 248行、22.14.2〜22.14.8の版ごとの予約行248行、22.14.2のVERSION-SET 1行を対応付けました（計497行）。
-- 22.14.2のVERSION-SET（1364-1995の全予約語）は、102本すべてが同じ実行回で成功したときだけ満たすAND集合です。
-- ほかの版のVERSION-SET行は、前の版の予約語をその版で試すテストがないため、対応付けていません。
-- 22.14.9（1800-2017と1800-2023は新しい予約語を加えない）も対象外です。
-- 確定値（設計・実行とも）は未確定のままです。
+- The 497 mapped rows comprise 248 in Annex B, 248 for keywords reserved by each language version in 22.14.2–22.14.8, and one VERSION-SET row in 22.14.2.
+- The VERSION-SET for 22.14.2 covers all reserved words from 1364-1995. This AND set is satisfied only when all 102 tests pass in the same run.
+- VERSION-SET rows for other versions were not mapped because there are no tests to try reserved words from previous versions in those versions.
+- 22.14.9 (1800-2017 and 1800-2023 do not add new reserved words) is also out of scope.
+- The determined values (both design and execution) remain undetermined.
 
-## 生成器
+## Generator
 
-`generators/keywords.py`が496本の違法系テストを`tests/gen/`へ書き出します。
+`generators/keywords.py` writes 496 illegal-case tests to `tests/gen/`.
 
-- `tests/gen/ch5/test_gen_kw_2023_<語>`（248本）：附属書Bの各予約語。
-- `tests/gen/ch22/test_gen_kw_<版>_<語>`（248本）：22.14.2〜22.14.8の各版が追加する予約語。
+- `tests/gen/ch5/test_gen_kw_2023_<word>` covers each reserved word in Annex B (248 tests).
+- `tests/gen/ch22/test_gen_kw_<version>_<word>` (248 cases): each reserved word added by each edition in 22.14.2 through 22.14.8.
 
-各テストは`begin_keywords "版"`の中で`reg <語>;`と宣言し、`:expected_stderr_regex:`でその行のエラーを求めます。
-`begin_keywords`を置くのは、それを書かないときのキーワード集合が実装依存だからです（22.14）。
+Each test declares `reg <word>;` inside `begin_keywords "version"` and uses `:expected_stderr_regex:` to require a diagnostic on that line.
+The placement of `begin_keywords` is because the set of keywords when not writing them is implementation-dependent (22.14).
 
-違法系のテストを出せるよう、`generators/common.py`も拡張しました。`should_fail_because`を持つケースは、期待出力ファイルを持ちません。エラーの行は、本文の「`// illegal`」で終わる行から求めます。
+`generators/common.py` was also extended to enable generating illegal-case tests. Cases with `should_fail_because` do not have an expected output file. Identify the expected diagnostic line by finding the source line that ends with `// illegal`.
 
-予約語の一覧は、22.14の各表から作った版ごとの追加分です。生成器は、それらを合わせると附属書Bの248語と一致することを検査します。
+The reserved-word lists are organized by the words added in each version, taken from the tables in 22.14. The generator verifies that combining them matches the 248 words in Annex B.
 
-## 確認方法
+## How to verify
 
-- 独立した検証用エージェントが、PDFの表から2通りの方法で予約語の一覧を独自に抽出しました。
-  生成器の版ごとの一覧（102、21、1、97、23、4語）と附属書Bの248語が、どちらも完全に一致しました。
-- 496本すべての本文が5行（`begin_keywords`、module、`reg <語>;`、endmodule、`end_keywords`）だけであることを確認しました。
-  エラーの原因が予約語の宣言だけであることと、`:expected_stderr_regex:`の行番号が`// illegal`の行と一致することも確認しました。
-- 照合案497件は、すべて採用です。
-  - 生成器のコメントの文言を直したため、附属書Bの190件ではエラーの行番号が変わりました。
-  - その190件は、根拠として記録した行を新しい行番号に付け直し、元の採用判定を引き継いでいます。
+- Independent verification agents independently extracted the list of reserved words from the PDF tables using two different methods.
+  The generator's version-specific list (102, 21, 1, 97, 23, 4 words) and the 248 words in Annex B both matched completely.
+- The reviewers confirmed that each of the 496 test bodies contains only five lines, in order: `begin_keywords`, module, `reg <word>;`, endmodule, and `end_keywords`.
+  It was also confirmed that the cause of the error is solely the declaration of a reserved word and that the line number of `:expected_stderr_regex:` matches the line of `// illegal`.
+- All 497 matching cases in the matching plan were adopted.
+  - Due to changes in the wording of the generator's comments, the error line numbers changed for the 190 cases in Annex B.
+  - For those 190 entries, the recorded evidence was remapped to the new line numbers. The original acceptance decisions were retained.
 
-## 実行証跡
+## Run evidence
 
-| 実行回 | 結果 |
+| Run | Result |
 | --- | --- |
-| `coverage/results/keyword-tests-20261024-icarus13.json`（Icarus Verilog 13.0、v13_0-dirty） | 496 pass |
-| `coverage/results/keyword-tests-20261024-verilator-seed1.json`（Verilator 5.052、seed 1） | 493 pass、3 known |
-| `coverage/results/keyword-tests-20261024-verilator-seed73.json`（Verilator 5.052、seed 73） | 493 pass、3 known |
+| `coverage/results/keyword-tests-20261024-icarus13.json` (Icarus Verilog 13.0, v13_0-dirty) | 496 pass |
+| `coverage/results/keyword-tests-20261024-verilator-seed1.json` (Verilator 5.052, seed 1) | 493 pass, 3 known |
+| `coverage/results/keyword-tests-20261024-verilator-seed73.json` (Verilator 5.052, seed 73) | 493 pass, 3 known |
 
-- 生成テストの決まりに従い、`:oracle:`はIcarus 13.0だけを記録しています（`spec iverilog@13.0`）。
-- Verilator 5.052は、次の3つの宣言を受理しました。
-  - `begin_keywords "1800-2023"`と`"1800-2009"`の下での`global`
-  - `begin_keywords "1364-1995"`の下での`ifnone`
-- Icarus 13.0は、`"1800-2017"`と`"1800-2023"`を知らない版として無視し、既定のキーワード集合を使います。
-  既定の集合が附属書Bと同じ語を予約しているので、附属書Bの248本は一致します。
-  ただし、Icarusの結果からは、`begin_keywords "1800-2023"`の効果そのものは確かめられていません。
-- どちらの差異も[シミュレータと規格の差異](simulator-differences.md)に記録しました。
+- Following the rules for generated tests, `:oracle:` records only Icarus 13.0 (`spec iverilog@13.0`).
+- Verilator 5.052 accepted the following three declarations.
+  - `global` under `begin_keywords "1800-2023"` and `"1800-2009"`.
+  - `ifnone` under `begin_keywords "1364-1995"`.
+- Icarus 13.0 ignores `"1800-2017"` and `"1800-2023"` as unknown versions and uses the default keyword set.
+  The default keyword set reserves the same words as Annex B, so all 248 Annex B tests match.
+  However, the Icarus results do not confirm the effect of `begin_keywords "1800-2023"` itself.
+- Recorded both differences in [Differences between simulator behavior and the standard](simulator-differences.md).
 
-## 確かめていない範囲
+## Scope not verified.
 
-- テストが確かめるのは、「指定した版でその語が予約されている」ことだけです。
-- 「指定した版がそれ以外の語を予約しない」ことや、既定の集合ではなく`begin_keywords`が効いていることは確かめていません。
-  これらは別の要求（22.14.4の除外語、22.14の各行）です。
+- The test verifies only that the keyword is reserved in the specified edition.
+- We have not verified that the specified edition does not reserve other keywords, or that `begin_keywords` is effective instead of the default set.
+  These are separate requirements: the excluded words in 22.14.4 and the individual rows in 22.14.

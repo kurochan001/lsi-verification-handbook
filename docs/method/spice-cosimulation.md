@@ -1,71 +1,73 @@
-# SPICEとRTLのコシミュレーション
+# SPICE and RTL co-simulation
 
-アナログ回路の応答とデジタル制御の関係を、互いの結果を戻しながら検証します。[RC電圧制御の実行例](../../examples/local-spice-cosim/README.md)は、ngspice共有ライブラリー、C++接続部、Verilator上のRTLを同じホストプログラムで動かします。
+[日本語](spice-cosimulation.ja.md)
 
-[ngspiceの共有ライブラリーAPI](https://ngspice.sourceforge.io/shared.html)では、呼出し元が回路を渡し、解析を制御し、結果を受け取れます。本例はその外部電圧源と解析点のコールバックを使います。回路方程式はngspiceが解き、C++のRC解析解は結果の照合に使います。
+Verify the relationship between the analog circuit response and digital control by feeding results back and forth. [Example of RC voltage control execution](../../examples/local-spice-cosim/README.md) runs the ngspice shared library, the C++ connection layer, and the RTL on Verilator within the same host program.
 
-![理想電圧源から抵抗とコンデンサーへ接続するRC回路と、ADC・RTL・DACによる制御の戻り道](../figures/spice-rc-loop.svg)
+In [ngspice shared library API](https://ngspice.sourceforge.io/shared.html), the caller can pass the circuit, control the analysis, and receive the results. This example uses callbacks for the external voltage source and analysis points. The circuit equations are solved by ngspice, and the C++ RC analytical solution is used for cross-checking the results.
 
-図の実線は回路テンプレートの接続、破線はC++を介した値の受渡しです。接地0とノード`dac`・`filtered`を対応付けてから、以下の時刻の契約を確認します。
+![An RC circuit connecting an ideal voltage source to a resistor and capacitor, and the feedback path of control by the ADC, RTL, and DAC](../figures/spice-rc-loop.svg)
 
-## 最初に境界を決める
+The solid lines in the figure represent connections in the circuit template, and the dashed lines represent value exchange via C++. Map ground 0 to nodes `dac` and `filtered`, then verify the contracts at the following times.
 
-| 境界 | 本例の契約 | 実案件で追加する観点 |
+## Define the boundary first
+
+| Boundary | Contracts in this example | Perspectives to add in actual projects |
 | --- | --- | --- |
-| 時刻 | 制御周期10µs、SPICEの採用済み解析点で境界を検出 | クロック位相、遅延、ジッター、異なるレート |
-| デジタル→アナログ | 0Vまたは指定電源電圧の理想DAC、境界直後から保持 | 出力抵抗、立上り、飽和、レベル変換 |
-| アナログ→デジタル | 3.3V基準の理想ADC、最近接丸めと範囲クランプ | サンプル窓、比較器、雑音、メタステーブル |
-| リセット | RTLの状態を消し、R・Cの状態は継続 | 電源断、放電経路、リセット伝搬 |
-| 数値誤差 | Gear・最大刻み0.5µs、絶対誤差0.2mV以内 | 収束性、刻み幅変更、PDK、PVT、AC・雑音解析 |
+| Timing | Control period 10µs, boundary detected at SPICE's adopted analysis points | Clock phase, delay, jitter, different rates |
+| Digital to analog | Ideal DAC at 0V or specified supply voltage, held from immediately after the boundary | Output resistance, rise, saturation, level conversion |
+| Analog-to-digital | Ideal ADC with 3.3V reference, nearest rounding and range clamping | Sample window, comparator, noise, metastability |
+| Reset | Clear RTL state, continue R and C states | Power-off, discharge path, reset propagation |
+| Numerical error | Gear method, maximum time step 0.5 µs, absolute error within 0.2 mV | Convergence, time step variation, PDK, PVT, AC noise analysis |
 
-デジタルのクロック境界は`ngSpice_SetBkpt`で登録します。`SendData`で採用済みの解析点だけを受け取り、`GetVSRCData`でRTL由来の駆動値を返します。Newton反復中の問合せや不採用の解析点でRTLのクロックを進めません。
+Register digital clock boundaries with `ngSpice_SetBkpt`. Use `SendData` to receive only accepted solver time points and `GetVSRCData` to return the drive values from the RTL. Do not advance the RTL clock during Newton iterations or for rejected analysis points.
 
 ```mermaid
 sequenceDiagram
-  accTitle: アナログ観測とデジタル更新の順序
-  accDescr: 境界Tまで旧駆動で過渡解析し、電圧をADC化してRTLを更新した後、次の時間区間へ新しい駆動を渡す。
+  accTitle: Order of analog observation and digital update
+  accDescr: Perform transient analysis with the old drive up to boundary T, convert the voltage to ADC, update the RTL, and then pass the new drive to the next time interval.
   participant S as ngspice
-  participant C as C++接続・検査
+  participant C as C++ connection and inspection
   participant R as RTL
-  S->>C: 境界Tの採用済み電圧
-  C->>C: RC解析解・DAC電圧を比較
-  C->>R: ADCコード・設定・クロック
-  R-->>C: 新しいdrive
-  C->>C: 制御規則・ADCコードを比較
-  S->>C: Tより後の電圧源を問合せ
-  C-->>S: 新しいdriveから変換した電圧
+  S->>C: Adopted voltage at boundary T
+  C->>C: Compare RC analytical solution and DAC voltage
+  C->>R: ADC code, settings, and clock
+  R-->>C: New drive
+  C->>C: Compare control rules and ADC code
+  S->>C: Query voltage sources after T
+  C-->>S: Voltage converted from the new drive
 ```
 
-この順序により、時刻Tの観測値から作った制御をTより後へ反映します。アナログ側の刻みは制御周期より細かく、時刻・単位・更新順序をそろえることが重要です。
+This order reflects control derived from observations at time T to after T. The analog-side time step must be finer than the control cycle; aligning time, units, and update order is important.
 
-## 期待値を接続不具合から独立させる
+## Decouple expected values from connection failures.
 
-RC回路では、入力を一定に保持する区間の終点電圧を、`Vnext = Vin + (Vprev - Vin) * exp(-dt/(R*C))`で計算できます。本例はこの解析解と、SPICEから返った全採用点を比較します。参照モデルのR・Cは仕様の設定値を使い、検査対象のネットリストから読み戻して期待値を合わせることはしません。
+In an RC circuit, the endpoint voltage of the interval where the input is held constant can be calculated with `Vnext = Vin + (Vprev - Vin) * exp(-dt/(R*C))`. This example compares the analytical solution with all accepted points returned from SPICE. Use the specification's set values for the reference model's R and C; do not read back the netlist of the design under test to align expected values.
 
-ADCの変換規則、ヒステリシス制御、DACの実電圧も別々に照合します。RTL制御の誤り、回路定数の誤り、ADC・DACの接続断を注入し、それぞれ予定した検査で失敗することを確認します。数値不一致と接続不一致、解析エンジンの起動失敗を区別します。
+Check the ADC conversion rule, hysteresis control, and actual DAC output voltage separately. Inject errors in RTL control, circuit constants, and ADC/DAC disconnections, and verify that each fails in the planned checks. Distinguish between numerical mismatches, connection mismatches, and failures to start the analysis engine.
 
-## リセットと終了条件
+## Reset and termination conditions
 
-RTLをリセットしても、コンデンサーの電荷が直ちに消えるとは限りません。本例は同じ過渡解析を続け、電圧を保持した状態から制御を再開します。アナログ回路の初期化を繰り返して、リセット時の不具合を隠さないようにします。
+Even when the RTL is reset, the capacitor charge does not necessarily disappear immediately. This example continues the same transient analysis and resumes control from a state where the voltage is maintained. Reinitializing the analog circuit at each reset could mask reset defects, so the example keeps the transient analysis running.
 
-予定した全クロック境界への到達、最後の解析時刻、アナログ解析点数、外部電圧源の問合せ数を確認します。波形の目視だけで完了にせず、許容誤差・予定件数・制御規則を自動判定へ置きます。
+Verify that all planned clock boundaries are reached, the final analysis time, the number of analog analysis points, and the number of queries to the external voltage source. Do not consider completion based solely on visual inspection of waveforms; move tolerance, planned count, and control rules to automated determination.
 
-## 適用範囲と導入
+## Scope and introduction
 
-この例は線形RC回路と理想変換器を使う教材です。トランジスターレベルの回路動作、実デバイスの非線形性やPVTまで検証した結果としては扱いません。デバイスを追加する際は、モデルの利用条件、解析の収束性、参照データ、数値誤差の許容値を見直してください。
+This example is a textbook using a linear RC circuit and an ideal converter. Do not treat this as verification results covering transistor-level circuit behavior, real-device nonlinearity, or PVT. When adding devices, review model usage conditions, simulation convergence, reference data, and acceptable numerical error margins.
 
-導入は[固定版ngspiceの手順](../../tools/ENVIRONMENT.md#ngspiceとspice協調例)、版と初期化互換修正は[パッチの説明](../../tools/patches/README.md)を参照してください。ユーザー設定を読み込まない起動方法も実際のAPIで検査しています。
+Refer to [Fixed ngspice procedure](../../tools/ENVIRONMENT.md#ngspice-and-the-spice-co-simulation-example) for introduction and [Patch notes](../../tools/patches/README.md) for version and initialization compatibility fixes. We also verify startup methods that do not load user settings using the actual API.
 
-## 2026-11-21に加えたSPICEの例
+## SPICE example added on 2026-11-21
 
-固定版のngspiceを使う例を5つ加えました。モデルカードとLibertyはどれも自作・架空で、実PDKは使っていません。
+Five examples use a pinned version of ngspice. All model cards and Liberty files are synthetic examples written for this repository. No real PDK is used.
 
-| 例 | 何を確かめるか | 判定の基準 |
+| Example | What to verify | Criteria for judgment |
 | --- | --- | --- |
-| [SAR型ADCの実数モデルの妥当性確認](../../examples/local-rnm-sar-adc/README.md) | 実数モデルをどの範囲で使ってよいか。容量の不一致による欠落コードと、速いクロックでの整定不足 | 厳密な計算・実数モデル・ngspiceのコードと電圧の一致。使ってよい周期を式で予測し、掃引で確かめる |
-| [SPICEの回帰の自動判定](../../examples/local-spice-regression/README.md) | 解析の結果を回帰として毎回判定する方法 | RCは解析値、インバーターとリングは記録した範囲と2通りの測定の一致、コーナーの順序、モンテカルロの受容域 |
-| [LibertyとSPICEの対応付け](../../examples/local-liberty-vs-spice/README.md) | STAが使う遅延・セットアップ・ホールドの数値の出所 | 二分探索の合否の基準（遅延の劣化）、遷移時間と負荷への単調性、式との照合 |
-| [電源の立上りとパワーオンリセット](../../examples/local-por-sequence/README.md) | 電源の立上り・瞬時低下・再投入と、RTLのリセットの同期解除 | 検出の遅延・リセットになる幅の境界・最短のパルス幅を解析値と照合し、検出出力のイベントをRTLへ渡す |
-| [I2Cのオープンドレインと取込みの時刻](../../examples/local-i2c-open-drain/README.md) | プルアップ抵抗とバス容量の立上りが、RTLの取込みの時刻に間に合うか | SDAの電圧を区間ごとの指数関数の式と照合し、しきい値を越える時刻をRTLへ渡して取り込んだ値を比べる |
+| [Validating a real-number model of a SAR ADC](../../examples/local-rnm-sar-adc/README.md) | To what extent the real-number model may be used. Missing output codes caused by capacitor mismatch, and insufficient settling at high clock rates | Compare the ADC output codes and voltages from the exact calculation, the real-number model, and ngspice. Predict the allowable period with an equation and verify by sweeping |
+| [Automated pass/fail checks for SPICE regressions](../../examples/local-spice-regression/README.md) | A method for evaluating analysis results as regressions each time | Compare the RC circuit with the analytical result. For the inverter and ring oscillator, check the recorded ranges and agreement between two measurements. Also check corner ordering and the Monte Carlo acceptance region. |
+| [Relating Liberty timing to SPICE](../../examples/local-liberty-vs-spice/README.md) | Source of delay, setup, and hold values used by STA | Criteria for pass/fail of binary search (delay degradation), monotonicity with respect to transition time and load, and matching with equations |
+| [Supply ramp and power-on reset](../../examples/local-por-sequence/README.md) | Supply startup, momentary voltage dips, and power cycling, together with synchronous deassertion of the RTL reset | Cross-checking detection delay, reset pulse width boundary, and minimum pulse width against analysis values, and passing detection output events to the RTL |
+| [I²C open-drain signaling and sampling time](../../examples/local-i2c-open-drain/README.md) | Does the bus voltage rise through the pull-up resistance and bus capacitance in time for RTL sampling? | Cross-check the SDA voltage against the exponential equation for each interval, pass the time it exceeds the threshold to the RTL, and compare the captured value |
 
-5例とも、解析が終わらない・収束しない・測定が成立しない・値が有限でない場合を、必ず不合格にします。ngspiceは、打ち切った過渡解析でも終了コード0を返すことがあるので、戻り値だけでは判定せず、最後の時刻とメッセージを調べます。ソルバーの設定（最大の刻み、積分法、`reltol`）を変えて解き直し、結果が許容の中に収まることも確かめます。
+All five examples fail if analysis does not finish or converge, a measurement cannot be taken, or a measured value is nonfinite. Since ngspice may return exit code 0 even for terminated transient analyses, do not judge based on the return value alone; examine the final time and messages Re-solve with different solver settings (maximum step, integration method, `reltol`) and verify that the results fall within the tolerance

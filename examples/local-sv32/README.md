@@ -1,40 +1,42 @@
-# Sv32のページテーブルウォークを検証する
+# Verifying an Sv32 page table walk
 
-仮想アドレスを物理アドレスへ変換する回路は、アドレスの計算だけでなく、PTE（ページテーブルエントリー）の妥当性・アクセス権限・例外の区別を確認する必要があります。この例は、[RISC-V特権仕様 v20260120のSv32](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html)を参照し、2段のページテーブルウォーカーを実装します。[PMP判定](../local-riscv-pmp/README.md)が扱う物理領域の保護とは別の回路です。
+[日本語](README.ja.md)
 
-## 回路と比較方法
+The circuit that translates virtual addresses to physical addresses must verify not only address calculation but also the validity, access permissions, and exception distinctions of PTEs (Page Table Entries). This example implements a two-level page-table walker based on [Sv32 of the RISC-V Privileged Specification v20260120](https://docs.riscv.org/reference/isa/v20260120/priv/supervisor.html). This is a separate circuit from the protection of the physical region handled by [PMP checks](../local-riscv-pmp/README.md).
+
+## Circuit and comparison method
 
 ```mermaid
 flowchart LR
-  accTitle: Sv32の要求からPTE読出しと変換結果を照合する
-  accDescr: Pythonモデルがページテーブルを解釈して読出し先と変換結果を求める。RTLには同じ要求とPTEを与え、待ちを含む読出し要求のアドレスと、物理アドレスまたは例外種別を比較する。
-  I["仮想アドレス・実効権限・root PPN"] --> R["RTL：上位PTE→下位PTE"]
-  I --> M["Python：ページテーブルを解釈"]
-  R --> C["PTE読出し先・物理アドレス・例外を照合"]
+  accTitle: Cross-checking PTE reads and translation results against Sv32 requests
+  accDescr: The Python model interprets the page table to determine the read destination and translation results. Provide the same request and PTE to the RTL, and compare the addresses of read requests (including waits) with the physical addresses or exception types.
+  I["Virtual address, effective permissions, and root PPN"] --> R["RTL: Upper PTE to lower PTE"]
+  I --> M["Python: Interpret page table"]
+  R --> C["Compare the PTE read address, translated physical address, and exception"]
   M --> C
 ```
 
-仮想アドレスは32ビット、物理アドレスは34ビットです。PTE読出し先にも34ビットすべてを使います。上位PTEがリーフなら4MiB、下位PTEがリーフなら4KiBのページとして変換します。Bareモードは仮想アドレスをゼロ拡張して返します。
+Virtual address is 32 bits, physical address is 34 bits. All 34 bits of the PTE read destination are used. If the upper PTE is a leaf, translate as a 4 MiB page; if the lower PTE is a leaf, translate as a 4 KiB page. Bare mode zero-extends the virtual address and returns it.
 
-確認する項目は以下です。
+The items to verify are as follows.
 
-- V=0、予約されたR=0/W=1、最下位の非リーフ、非リーフで予約されたU/A/Dを拒否すること。
-- 4MiBページの物理アドレスが4MiB境界に整列していること。ページ内オフセットと物理アドレス上位ビットを保存すること。
-- U／Sモードの権限とR/W/X。SUMが有効でも、SモードによるUページの命令実行を許可しないこと。MXRで実行専用ページを読めること。
-- Svadeの方式を選び、A=0、書込み時のD=0をページフォルトとすること。PTEは書き換えません。
-- PTE読出しの失敗を、元のアクセスに対応するアクセスフォルトとして返し、ページフォルトと区別すること。
+- V=0, reserved R=0/W=1, reject the lowest non-leaf, and reject reserved U/A/D in non-leaf entries.
+- The physical address of a 4MiB page must be aligned to a 4MiB boundary. Preserve the page offset and the upper bits of the physical address.
+- Permissions for U/S mode and R/W/X. S mode must not execute instructions from a U-mode page, even when SUM is enabled. Allow reading of execute-only pages when MXR is set.
+- Select the Svade scheme, and treat A=0 and D=0 at write time as page faults. Do not modify PTEs.
+- Return PTE read failures as access faults corresponding to the original access, distinguishing them from page faults.
 
-入力の`user_mode`は実効特権モードを表し、0がS、1がUです。`kind`は読出し0・書込み1・命令実行2です。`fault`は成功0・ページフォルト1・PTE読出しのアクセスフォルト2で、失敗時の物理アドレスは0です。
+The input `user_mode` represents the effective privilege mode, where 0 is S and 1 is U. `kind` is read 0, write 1, and instruction fetch 2. `fault` is success 0, page fault 1, and PTE read access fault 2, with the physical address being 0 on failure.
 
-要求は`req_valid && req_ready`で取り込みます。PTE読出しは`mem_valid && mem_ready`で完了し、そのサイクルの`mem_data`と`mem_error`を使います。待ち中は読出し先を保持します。結果は`resp_valid && resp_ready`まで保持し、保留中は次の要求を受けません。リセットは読出しと結果を取り消します。
+The request is captured by `req_valid && req_ready`. The PTE read completes via `mem_valid && mem_ready`, using `mem_data` and `mem_error` in that cycle. Hold the read destination while waiting. Hold the result until `resp_valid && resp_ready`, and do not accept the next request while pending. Reset cancels reads and results.
 
-成功した変換には、リーフPTEの属性`leaf_flags`、4MiBページかを表す`large_page`、経路中のGビットを引き継ぐ`global_mapping`も返します。Bare・失敗時はすべて0で、応答と一緒に保持します。これらは[TLBとの結合例](../local-tlb/README.md)が使う情報です。
+Successful translations also return the leaf PTE attributes `leaf_flags`, whether it is a 4 MiB page `large_page`, and the G bit from the path `global_mapping`. In bare failure cases, all are zero and held with the response. These are the information used by [TLB integration example](../local-tlb/README.md).
 
-Pythonの期待値は、クロック状態を持たず、辞書に置いたページテーブルからPTE読出し列と最終結果を求めます。テストベンチは結果だけでなく、各PTE読出し先も比較します。
+The Python expected values have no clock state and derive the PTE read sequence and final result from the page table stored in a dictionary. The testbench compares not only the results but also each PTE read destination.
 
-## 実行と誤実装の検出
+## Running the example and detecting implementation faults
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Run the commands from the repository root with Python 3.10 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-sv32/run.py
@@ -42,16 +44,16 @@ python3 examples/local-sv32/run.py --profile nightly
 python3 -m unittest discover -s examples/local-sv32/tests -v
 ```
 
-通常のメモリ待ちを0／2サイクルとする`wait0`・`wait2`の2構成です。どちらにも、待ち中のリセットを確認するための1サイクルの停止を加えます。固定シナリオだけで22目標に到達します。固定シナリオとランダムの両方に、受付可能なのに要求を出さない空きサイクルと、ウォーク中・応答の保持中に別の要求を出し続けるサイクルを入れています。待たせる要求は、Bareや別のページテーブルなど実行中の要求と違う内容にして、誤って取り込めば応答や読出し先が変わるようにしています。権限については、W=0のページへの書込みと、X=0のページからの命令実行を、ほかのビットがすべて許可する条件で4KiBと4MiBの両方に与えます。JUnitはsmoke 14件／nightly 18件で、判定・証跡には[共通手順](../local-common/README.md)を使います。
+There are two configurations, `wait0` and `wait2`, with normal memory waits set to 0/2 cycles. Both include a one-cycle stall to verify reset during the wait. Reaches 22 targets with fixed scenarios alone. Both fixed and random scenarios include idle cycles where a request could be accepted but is not issued, and cycles during walks or response holds where additional requests are continuously issued. Delayed requests have different contents, such as Bare or different page tables, from the currently executing request, so that incorrect capture changes the response or read destination. For permissions, writes to pages with W=0 and instruction fetches from pages with X=0 are applied to both 4KiB and 4MiB under conditions where all other bits are permitted. JUnit has 14 smoke and 18 nightly tests; judgments and evidence use [Shared procedure](../local-common/README.md).
 
-4変異は、4MiBの整列チェック漏れ、R=0/W=1の許可、SUMによるUページの命令実行の許可、Dビットのチェック漏れです。いずれも`VM_RESULT`で検出します。`--demo-bug 1..4`では通常ケースも失敗します。セルフテスト8件には、34ビットの読出し先・変換結果、権限の組合せ、両階層のPTE読出しエラー、誤った読出し先の期待値の拒否、リーフ属性・ページサイズ・非リーフからのGビットの継承を含みます。
+The four mutations are: missing alignment check for 4MiB, allowing R=0/W=1, allowing instruction execution of U pages via SUM, and missing D-bit check. All are detected using `VM_RESULT`. `--demo-bug 1..4` also fails in the normal case. The eight self-tests cover 34-bit PTE read addresses and translation results, permission combinations, PTE read errors at both levels, rejection of an incorrect expected read address, leaf attributes, page sizes, and inheritance of the G bit from a nonleaf PTE.
 
-2026-10-31に、Python 3.14.7・Icarus Verilog 14.0開発版で2構成のsmoke／nightlyと8セルフテストが成功しました。Verilator 5.052で変異0〜4をlintしています。
+On 2026-10-31, two configurations of smoke/nightly and eight self-tests succeeded with Python 3.14.7 and the Icarus Verilog 14.0 development version. Mutations 0 through 4 are linted with Verilator 5.052.
 
-2026-11-21に、レビューで見つかった試験の抜けを補いました。それまでの刺激は、要求を受付可能になった次のサイクルに1回だけ出していて、権限ビットだけで決まる書込み・実行の拒否は固定シナリオにありませんでした。目標を17から22へ増やしています（`deny/write`、`deny/execute`、`request/idle`、`request/blocked-by-walk`、`request/blocked-by-response`）。作業用の写しのRTLで、受付条件を`req_valid || req_ready`または`req_valid`だけにした誤りは`VM_HANDSHAKE`、書込みのW判定や実行のX判定を外した誤りは`VM_RESULT`で、固定シナリオが検出することを確かめました。JUnitの件数（14／18件）とセルフテストの件数（8件）は変わりません。
+On 2026-11-21, it filled in test gaps found during review. Previous stimuli were issued only once in the next cycle after the request became acceptable, and rejections of writes and executions determined solely by permission bits were not included in the fixed scenarios. The target has been increased from 17 to 22 (`deny/write`, `deny/execute`, `request/idle`, `request/blocked-by-walk`, `request/blocked-by-response`). We tested a working copy of the RTL with directed scenarios. Using only `req_valid || req_ready` or only `req_valid` as the acceptance condition triggered `VM_HANDSHAKE`. Removing the W permission check for writes or the X permission check for execution triggered `VM_RESULT`. The JUnit count (14/18) and the self-test count (8) remain unchanged.
 
-## 確認範囲
+## Verification scope
 
-単独のSv32ウォーカーであり、CPUやOSを実行する例ではありません。投機ウォーク・PTEのハードウェア更新・PMP/PMA判定回路・例外CSRへの組込み・ハイパーバイザー・シャドウスタック拡張は対象外です。PTE読出しのPMP/PMA違反は`mem_error`へ集約し、変換した先への最終的なPMP/PMA検査は呼出し側が行います。
+This is a standalone Sv32 walker and is not an example that executes a CPU or OS. Speculative walks, hardware updates of PTEs, PMP/PMA judgment circuits, integration into exception CSRs, hypervisor support, and shadow stack extensions are out of scope. PMP/PMA violations during PTE reads are aggregated to `mem_error`, and the final PMP/PMA checks to the translated address are performed by the caller.
 
-TLB・ASID・SFENCE.VMAとの接続・無効化は、[別の結合例](../local-tlb/README.md)で検証します。
+[Another binding example](../local-tlb/README.md) verifies integration and invalidation involving the TLB, ASID, and SFENCE.VMA.

@@ -1,47 +1,49 @@
-# 優先度付き割り込みのclaim・completeを検証する
+# Verifying claim and complete operations for prioritized interrupts
 
-4要因・1通知先の教材用コントローラにAPBを接続します。単なる割り込み保持に加え、優先度、threshold、処理中状態、ソフトウェアのclaim／completeを照合します。
+[日本語](README.ja.md)
 
-## 通知とclaimの選択を分ける
+Connect APB to an instructional interrupt controller with four sources and one destination. In addition to simple interrupt pending, cross-check priority, threshold, in-progress state, and software claim/complete.
 
-有効なpendingから候補を選び、IRQ通知にだけthresholdを適用します。claimは選んだ要因を処理中へ移します。
+## Separate notification and claim selection.
+
+Select candidates from valid pending and apply the threshold only to IRQ notifications. Claim moves the selected factor to in-progress.
 
 ```mermaid
 flowchart TD
-  accTitle: 通知とclaimの選択を分ける
-  accDescr: 有効なpendingから候補を選び、IRQ通知にだけthresholdを適用します。claimは選んだ要因を処理中へ移します。
-  E["要因イベント"] --> P["pendingを保持"]
-  P --> S["ENABLE・優先順位で候補を選択"]
-  S --> T{"優先順位がthreshold超？"}
-  T -- "はい" --> I["IRQ通知"]
-  S --> C["claim読出し：thresholdと独立"]
-  C --> V["pendingを除去・in_serviceへ"]
-  V --> D["complete書込みで処理中を解除"]
+  accTitle: Separate notification and claim selection.
+  accDescr: Select candidates from valid pending and apply the threshold only to IRQ notifications. Claim moves the selected factor to in-progress.
+  E["Factor event"] --> P["Retain pending"]
+  P --> S["Select candidates using ENABLE and priority."]
+  S --> T{"Does priority exceed the threshold?"}
+  T -- "Yes" --> I["IRQ notification"]
+  S --> C["claim read: independent of threshold"]
+  C --> V["Remove pending and set in_service"]
+  V --> D["Clear in-service on complete write"]
 ```
 
-選択候補がなければclaimは0です。処理中の同じ要因についての新イベントは本文の捕捉規則に従います。
+If there are no selection candidates, claim is 0. New events for the same in-service cause follow the capture rules in the text.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 同順位の候補 | 小さいIDを優先 | claim IDと状態 |
-| threshold以下の候補 | IRQは出さなくてもclaimできる | 通知と選択を別検査 |
-| 処理中のイベント | 本文のlevel／edge規則を適用 | completeとの同時成立 |
+| Candidates at the same priority level | Prioritize smaller IDs | claim ID and state |
+| candidates at or below the threshold | IRQs can be claimed without being issued | Separate notification and selection checks |
+| Events being processed | Apply the level/edge rules from the main text | Concurrent satisfaction with complete |
 
-## 教材の仕様
+## Training material specification
 
-番地は0x00 ENABLE、0x04 THRESHOLD、0x08 PENDING（RO）、0x0C IN_SERVICE（RO）、0x10 CLAIM/COMPLETE、0x20〜0x2Cの4個が各PRIORITYです。要因IDは1〜4、優先度は0〜3で、0は選択しません。同じ優先度なら小さいIDを優先します。
+The register addresses are 0x00 ENABLE, 0x04 THRESHOLD, 0x08 PENDING (RO), 0x0C IN_SERVICE (RO), and 0x10 CLAIM/COMPLETE. The four PRIORITY registers occupy 0x20 through 0x2C. Interrupt source IDs range from 1 to 4 and priorities from 0 to 3. Sources with priority 0 are never selected. If the priorities are the same, the smaller ID is prioritized.
 
-IRQは有効なpendingの最高優先度がthresholdより**大きい**ときだけ立ちます。claimは0x10の読出し完了で行い、thresholdとは独立に、有効なpendingのうち最も優先度が高い要因のIDを返します。候補がなければ0です。claimした要因をpendingから除き、処理中にします。completeは0x10へのID書込みで、実際に処理中のIDだけを解除します。不正ID、RO書込み、未定義番地はエラー・無副作用です。
+IRQ asserts only when the highest priority among enabled pending interrupts is **Large** than the threshold. On completion of a read at 0x10, claim returns the ID of the highest-priority enabled pending interrupt source, independently of the threshold. If there are no candidates, it is 0. Claiming an interrupt source removes it from the pending set and marks it in service. The complete is the write of the ID to 0x10, and only the ID that is actually being processed is cleared. Invalid IDs, RO writes, and undefined addresses result in errors with no side effects.
 
-`level`構成は入力highを捕捉し、complete後もhighなら再度pendingになります。`edge`構成は立上りを捕捉し、処理中の新しいエッジは捨てる仕様です。completeと同じエッジの新イベントも更新前の処理中状態で判定し、claimと同じ要因のイベントはclaimに含めます。マスク中のpendingは保持します。
+The `level` configuration captures an input high and becomes pending again if high after completion. The `edge` configuration captures rising edges and discards new edges that arrive during servicing. Evaluate a new event on the same edge as complete using the in-service state before the update. If it comes from the source being claimed on that edge, include it in the claim. Pending interrupts during masking are retained.
 
-この方式の参考は[OpenTitanの説明](https://opentitan.org/book/hw/top_earlgrey/ip_autogen/rv_plic/doc/theory_of_operation.html)と[RISC-Vのclaim規則](https://docs.riscv.org/reference/plic/v1.0.0/plic-claims.html)です。独自の小さいレジスタマップとイベント方針を持ち、PLIC全規格の適合性は認定しません。
+This design follows [OpenTitan description](https://opentitan.org/book/hw/top_earlgrey/ip_autogen/rv_plic/doc/theory_of_operation.html) and [RISC-V claim rules](https://docs.riscv.org/reference/plic/v1.0.0/plic-claims.html). Has its own small register map and event policy; PLIC full-standard compliance is not certified.
 
-## 検査・実行
+## Checks and execution
 
-Pythonは集合と優先度から期待値を作り、APB応答・IRQ・pending・処理中状態を毎サイクル照合します。levelはAPB待ち1、edgeは待ち2で、各12目標です。smokeは32操作、nightlyは250操作×3 seedに固定シナリオを加えます。固定シナリオとランダム操作には、ROのPENDING・IN_SERVICEへの書込みも含め、エラー応答と状態の不変を確認します。
+Python generates expected values from sets and priorities, and cross-checks APB responses, IRQs, pending states, and in-service states every cycle. Level has 1 APB wait, edge has 2 waits, with 12 targets each. Both profiles include the directed scenarios. Smoke adds 32 operations, and nightly adds 250 operations for each of three seeds. Both directed and random cases write the read-only PENDING and IN_SERVICE registers and check that the access returns an error and leaves the state unchanged.
 
-4種類の変異は同じ優先度での逆順選択、thresholdの等号誤り、処理中状態の設定漏れ、マスク中pendingの消失です。
+The four types of mutations are reverse-order selection at the same priority, threshold equality errors, failure to set the in-service state, and disappearance of pending during masking.
 
 ```sh
 python3 examples/local-priority-irq/run.py
@@ -49,4 +51,4 @@ python3 examples/local-priority-irq/run.py --profile nightly
 python3 -m unittest discover -s examples/local-priority-irq/tests -v
 ```
 
-[共通の準備・証跡・判定](../local-common/README.md)を使います。2構成のJUnitは14／18件、セルフテストは5件です。CPUの例外受付や実際のネスト処理、任意のクロック境界は対象外です。
+Use [Common preparation, evidence, and judgment](../local-common/README.md). JUnit for 2 configurations has 14/18 items, self-tests have 5 items. CPU exception acceptance, actual nesting processing, and arbitrary clock boundaries are out of scope.

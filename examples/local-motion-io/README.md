@@ -1,72 +1,74 @@
-# モーション制御I/O：相補PWMと直交エンコーダ
+# Motion control I/O with complementary PWM and a quadrature encoder
 
-相補PWMの周期境界・デッドタイムと、フィルター付き直交エンコーダの計数を検証する単体例です。[ロボティクス・モーション制御の手順](../../docs/method/robotics-verification.md)から、[固定小数点PIの閉ループ例](../local-motion-control/README.md)へ進めます。
+[日本語](README.ja.md)
 
-## 構成と確認する境界
+This is a unit test that verifies the complementary PWM period boundary and dead time, and the quadrature encoder count with filtering. Proceed from [Robotics motion control procedure](../../docs/method/robotics-verification.md) to [Fixed-point PI closed-loop example](../local-motion-control/README.md).
+
+## Configuration and boundary to verify
 
 ```mermaid
 flowchart LR
-  accTitle: PWMの出力タイミングとエンコーダ入力の単体検証
-  accDescr: PWMは設定をshadowへ保存し周期境界で反映する。相補出力の切替えにはデッドタイムを置き、stopで双方を抑止する。エンコーダはA Bを2段でサンプリングし安定性フィルターを通して方向と位置を計数する。
-  W["duty設定"] --> S["shadow設定"] --> B["周期境界で反映"] --> D["デッドタイム"] --> PWM["hi / lo"]
+  accTitle: Unit verification of PWM output timing and encoder input
+  accDescr: The PWM saves settings to the shadow register and reflects them at the period boundary. Insert dead time when switching complementary outputs, and suppress both with stop. The encoder samples A and B through two stages, filters them for stability, and uses the sequence to determine direction and update the position count.
+  W["Duty configuration"] --> S["Shadow configuration"] --> B["Takes effect at the period boundary"] --> D["Dead time"] --> PWM["hi / lo"]
   STOP["stop"] --> PWM
-  AB["A / B"] --> SYNC["2段サンプリング"] --> FILTER["安定性フィルター"] --> GRAY["Gray遷移の復号"]
-  GRAY --> POS["位置・step・wrap"]
-  GRAY --> ERR["不正遷移の通知・計数"]
+  AB["A / B"] --> SYNC["Two-stage sampling"] --> FILTER["Stability filter"] --> GRAY["Decoding of Gray-code transitions"]
+  GRAY --> POS["Position, step, wrap"]
+  GRAY --> ERR["Notification and counting of invalid transitions"]
 ```
 
-| 構成 | PWM周期 | デッドタイム | フィルターの連続サンプル数 |
+| Configuration | PWM period | Dead time | Number of consecutive filter samples |
 | --- | --- | --- | --- |
-| p16-dead2-filter2 | 16クロック | 2クロック | 2 |
-| p24-dead3-filter3 | 24クロック | 3クロック | 3 |
+| p16-dead2-filter2 | 16 clock cycles | 2 clock cycles | 2 |
+| p24-dead3-filter3 | 24 clock cycles | 3 clock cycles | 3 |
 
-本例はバイポーラPWMとして解釈し、50%を中立指令、双方0を無効出力とします。2つのRTLは独立した部品として同じTBで検証します。モーターへ結合するのは[閉ループ例](../local-motion-control/README.md)です。全レジスタは同期active-low resetで初期化します。
+This example is interpreted as bipolar PWM, with 50% as the Neutral command and both 0 as invalid output. The two RTLs are verified in the same testbench as independent components. The motor is coupled via [Closed-loop example](../local-motion-control/README.md). All registers are initialized with a synchronous active-low reset.
 
-## PWMの仕様
+## PWM specifications
 
-| 項目 | 契約 |
+| Item | Contract |
 | --- | --- |
-| 32ビットduty入力 | 0〜PERIODが有効。0はlo側、PERIODはhi側、PERIOD/2は正負同時間の指令 |
-| shadow更新 | `load`で受け付ける。範囲外は`config_error`を通知し、元の値を維持 |
-| active更新 | 開始時と周期境界だけ。境界と同時の有効loadは新しい値をその境界へ反映 |
-| 相補出力 | hi／loを同時に1にしない。ここでは正駆動／逆駆動の抽象的なブリッジ制御状態を表す |
-| デッドタイム | 開始時と極性切替えでDEADクロック以上、双方0を挟む |
-| 短いパルス | 予定された極性が空白中に変われば、空白を取り直す。狭いパルスが消える場合がある |
-| stop／disable | 双方0。stop解除後の再開も空白を置く。物理的な制動・停止を保証する信号ではない |
+| 32-bit duty input | 0 to PERIOD are valid. 0 is the low side, PERIOD is the high side, and PERIOD/2 is a command for equal positive and negative times. |
+| Shadow update | Accepted by `load`. Out-of-range values notify `config_error` and maintain the original value. |
+| Update active. | Only at the start and period boundaries. A valid load simultaneous with a boundary reflects the new value at that boundary. |
+| Complementary output. | Do not set hi and lo to 1 simultaneously. Represents an abstract bridge control state of forward drive and reverse drive here. |
+| Dead time | At startup and whenever the polarity changes, keep both outputs low for at least DEAD clock cycles. |
+| Short pulses | If the scheduled polarity changes during a blank period, re-blank. Narrow pulses may disappear. |
+| stop / disable | Both signals 0. Resumption after stop release also inserts a blank period. Not a signal that guarantees physical braking or stopping. |
 
-`stop`とresetは出力の論理ゲートにも接続しているため、クロックエッジを待たずに端子の論理値を抑止します。内部状態はエッジで初期化・停止します。RTLの論理確認から、実回路の伝搬時間、ゲートドライバーやMOSFETの同時導通まで検証したとは扱いません。
+Since `stop` and reset are also connected to the output logic gate, they suppress the terminal logic value without waiting for a clock edge. Internal states are initialized and stopped at edges. Do not treat this as verified from RTL logic checks through to actual circuit propagation delays, gate drivers, and simultaneous conduction of MOSFETs.
 
-デッドタイムは出力パルスの長さと平均駆動に影響します。公称dutyと実際のhi／loの有効時間を分けて考えます。
+Dead time affects output pulse width and average drive. Consider nominal duty and actual hi/lo active times separately.
 
-## エンコーダの仕様
+## Encoder specifications
 
-正方向を`00 → 01 → 11 → 10 → 00`、逆方向をその逆と定め、各有効遷移で1カウントします。方向の定義は配線・極性とともに対象仕様へ固定します。
+Forward follows `00 → 01 → 11 → 10 → 00` and reverse follows the opposite sequence. Each valid transition changes the count by one in the corresponding direction. Fix the direction definition to the target specification along with wiring and polarity.
 
-| 項目 | 契約 |
+| Item | Contract |
 | --- | --- |
-| 入力 | `{a,b}`を2段でサンプリングし、同じ値がFILTER回続いた後に採用 |
-| 短い変化 | 採用条件を満たさない変化は位置へ反映しない |
-| 正常遷移 | 1ビットだけが変わる隣接状態。signed 16ビットの位置を±1し、stepを通知 |
-| 不正遷移 | 2ビット同時変化。位置は変えず、invalidと累積件数を通知。観測した状態を新しい基準にする |
-| 折返し | +32767の次は−32768、−32768の前は+32767。wrappedを通知 |
-| 原点設定 | origin_enで位置をoriginへ設定し、そのエッジの計数より優先。更新後のフィルター状態を基準にする |
-| reset | パイプライン・位置・通知・件数を0にする |
+| Input | Sample `{a,b}` in two stages and adopt it after the same value continues for FILTER cycles. |
+| Short change | Changes that do not meet the adoption conditions are not reflected in the position |
+| Normal transition | Adjacent state where only 1 bit changes Change the signed 16-bit position by ±1 and notify the step |
+| Invalid transition | Simultaneous 2-bit change Keep the position unchanged and notify invalid and the cumulative count Use the observed state as the new reference |
+| Wraparound | After +32767 comes −32768; before −32768 is +32767. Notify wrapped |
+| Origin setting | Set the position to origin using origin_en, prioritizing over the count of that edge. Use the updated filter state as the reference |
+| reset | Reset pipeline, position, notification, and count to 0 |
 
-2段のサンプリングと安定性フィルターはデジタル動作のモデルです。メタスタビリティやCDCの物理評価を代用しません。入力が速過ぎる場合は遷移を取り逃すため、対応する入力間隔とクロックの要求を別に定めます。
+Two-stage sampling and stability filters are models of digital operation. They do not substitute for metastability or CDC physical evaluation. If the input is too fast, transitions may be missed; therefore, the corresponding input interval and clock requirements are defined separately.
 
-## 検証と実行
+## Verification and execution
 
-PythonのPWMモデルは切替えを許可する時刻、エンコーダモデルはGray状態の環上の距離で期待値を作ります。RTLの空白カウンターやcase表をそのまま複写しません。全サイクルで出力・設定値・内部状態・計数・通知を比較し、端子の相互排他と極性切替え間の空白も別の自動チェッカーで確認します。
+The Python PWM model generates expected values based on the switching-allowed time, and the encoder model generates expected values based on the distance on the Gray state ring. Do not directly copy the RTL blank counter or case table. Compare outputs, configuration, internal state, counts, and notifications on every cycle. An independent checker verifies mutual exclusion at the pins and the dead time between polarity changes.
 
-[要求カタログ](requirements.json)は4要求・16観測目標です。0／100%／中間duty、設定の遅延反映・境界同時反映、不正設定、stop、正逆転、短いノイズ、不正遷移、原点、採用エッジと重なる原点設定、両方向の折返し、resetを固定ケースで確保し、ランダム列を加えます。
+[Requirements catalog](requirements.json) lists 4 requirements and 16 observation targets. Fixed cases cover 0%, 100%, and intermediate duty cycles, delayed application of settings and updates coinciding with a boundary, invalid settings, stop, forward and reverse rotation, short noise pulses, invalid transitions, homing, setting the origin on an accepted edge, wraparound in both directions, and reset. Random sequences supplement them.
 
-5変異は、同時出力を`IO_OVERLAP`、方向・不正遷移通知の誤りを`IO_ENCODER`、周期途中の設定反映・空白省略を`IO_PWM`で検出します。変異ケースの観測で通常ケースの未達を埋めません。
+Of the five mutations, `IO_OVERLAP` detects simultaneous outputs, `IO_ENCODER` catches wrong direction or invalid-transition reporting, and `IO_PWM` catches configuration taking effect midperiod or missing dead time. Observation of mutation cases does not fill gaps in normal case coverage.
 
 ```sh
 python3 examples/local-motion-io/run.py --profile smoke --out artifacts/motion-io-smoke
 python3 examples/local-motion-io/run.py --profile nightly --out artifacts/motion-io-nightly
 ```
 
-Python 3・Icarus Verilog・vvpを使います。2構成でJUnitはsmoke 28件／nightly 32件です。nightlyはランダムseedを1→3、各seedの追加区間を32→96へ増やします。
+Use Python 3, Icarus Verilog, and vvp. With two configurations, JUnit has 28 smoke tests and 32 nightly tests. Nightly increases the number of random seeds from 1 to 3 and the number of additional intervals per seed from 32 to 96.
 
-生成入力と期待値のハッシュ、`vectors.txt`、`expected.hex`、VCD、ログ、行数・遷移・不正遷移・wrap・設定拒否・reset件数を保存します。符号付き値は32ビットへ符号拡張して比較し、期待値の切捨てによる見かけ一致を防ぎます。観測ログによる機能カバレッジで、ネイティブcovergroup DB・コードカバレッジ・フォーマル証明とは区別します。[追加記録](../../PROVENANCE.md#robotics-20261101)も参照してください。
+Save hashes of generated inputs and expected values, `vectors.txt`, `expected.hex`, VCD, logs, line counts, transitions, invalid transitions, wraps, rejected settings, and reset counts. Sign-extend signed values to 32 bits for comparison to prevent apparent matches due to truncation of expected values. Distinguish functional coverage from the observation log from native covergroup DB, code coverage, and formal proofs. See also [Additional records](../../PROVENANCE.md#robotics-20261101).

@@ -1,171 +1,175 @@
-# 任意の1データを追跡して、データの整合性を非有界に証明する
+# An unbounded data integrity proof by tracking an arbitrary item
 
-FIFOやストリームの回路では、「入れたデータが、欠けず、重ならず、順序と内容を変えずに出てくる」ことを確かめます。入れたデータを全部覚えておく参照キューと比べる方法は分かりやすい反面、状態が大きくなり、フォーマルでは有限の深さまでの検査（有界検査）に留まりがちです。[FIFOのフォーマル例](../local-fifo-formal/README.md)は、制御は非有界に証明していますが、データは深さ10の有界検査です。
+[日本語](README.ja.md)
 
-この教材では、データを1つだけ追う方式で、同じ性質をすべての入力列について証明します。対象は、既存の[同期FIFO](../local-fifo/README.md)と[AXI4-StreamのFIFO](../local-axis/README.md)、この教材に置いた小さな幅変換の3つです。あわせて、この方式で見つかる誤りと見つからない誤りを、誤りを入れた回路で確かめます。
+For FIFOs and streams, check that every accepted item emerges once, unchanged, and in order. The method of comparing against a reference queue that remembers all entered data is straightforward, but the state space grows large, and formal verification tends to remain bounded-depth checking (bounded verification) up to a finite depth. [FIFO formal example](../local-fifo-formal/README.md) proves control unboundedly, but data is checked with a bounded depth of 10.
 
-フォーマル検証全体の進め方は[フォーマル検証の手順](../../docs/method/formal-verification.md)にあります。
+This material proves the same property for all input sequences by tracking only one piece of data at a time. The three targets are the existing [Synchronous FIFO](../local-fifo/README.md) and [AXI4-Stream FIFO](../local-axis/README.md), plus a small width converter included in this example. Additionally, errors found and not found by this method are verified using circuits with injected errors.
 
-## 1データを追う方式
+For the overall formal verification workflow, see [Formal verification procedure](../../docs/method/formal-verification.md).
+
+## Method for tracking a single data item
 
 ```mermaid
 flowchart LR
-  T["タグ：任意の定数"] --> S{"受け付けたデータがタグと同じ値で、選ぶと決めた"}
-  S -- はい --> A["追跡を開始：前にいる個数を記録"]
-  A --> P{"データが1つ出た"}
-  P -- "前にまだいる" --> D["個数を1減らす"] --> P
-  P -- "前に0個" --> C["出たデータがタグと同じか検査"]
+  T["Tag: arbitrary constant"] --> S{"The accepted data has the same value as the tag, and is selected"}
+  S -- Yes --> A["Start tracking: record the count of items currently being tracked"]
+  A --> P{"One data item has been output"}
+  P -- "Still tracking items" --> D["Decrement the count by one"] --> P
+  P -- "Zero preceding items" --> C["Check whether the output data matches the tag"]
 ```
 
-証明用のラッパーは、次の3つだけを持ちます。
+The proof wrapper has only the following three items.
 
-- **タグ**：追うデータの値です。`anyconst`で宣言した任意の定数で、ツールがすべての値を調べます。
-- **選択**：タグと同じ値のデータが受け付けられたとき、それを追うかどうかです。`anyseq`で宣言した任意の入力で、同じ値のデータが続けて入る場合に、何番目を追うかも任意になります。
-- **位置カウンター**：追っているデータより前に受け付けられ、まだ出ていないデータの個数です。追跡の開始時に、インターフェースで数えた滞留数から決めます。
+- **Tag**: The value of the data to track. With any constant declared in `anyconst`, the tool examines all values.
+- **Selection**: Whether to track data that has been accepted when its value matches the tag. With any input declared in `anyseq`, which item to track is also arbitrary when data with the same value arrives consecutively.
+- **Position counter**: The number of data items that have been accepted before the tracked data and have not yet emerged. At the start of tracking, it is determined from the number of in-flight items counted by the interface.
 
-データが出るたびに位置カウンターを1つ減らし、0のときに出るデータがタグと同じであることを検査します。タグの値も、追う相手も、その前にいる個数も任意なので、1回の証明が「すべての値・すべての位置のデータ」を対象にします。参照キューのように全データを覚える必要はなく、ラッパーの状態は滞留数とカウンターだけです。
+Each time data emerges, the position counter is decremented by one, and when it reaches zero, the emerging data is checked to ensure it matches the tag. Since the tag value, the target to track, and the number of items preceding it are all arbitrary, a single proof covers all values and all positions of data. There is no need to remember all data as in a reference queue; the wrapper state consists only of the in-flight count and the counter.
 
-この1つの検査で、次の誤りが見つかります。
+This single check detects the following error.
 
-| 誤り | 見つかる理由 |
+| Fault | Reason for detection |
 | --- | --- |
-| 内容が変わる | 位置0で出たデータがタグと違う |
-| 前のデータが欠ける | 追っているデータが1つ早く出てしまい、位置0のときには別のデータが出る |
-| 前のデータが重複する | 位置0のときに、重複したデータが出る |
-| 順序が入れ替わる | 位置0のときに、別のデータが出る |
+| Content changes | Data at position 0 differs from the tag |
+| Previous data is missing | The tracked item emerges one position too early, so a different item is output at position zero. |
+| Previous data is duplicated | At position 0, duplicated data appears |
+| Order is swapped | At position 0, different data appears |
 
-追っているデータ自身が欠ける、または重複する誤りは、その次のデータを追う場合として見つかります。どのデータを追うかが任意だからです。
+Errors where the tracked data itself is missing or duplicated are found in the case of tracking the next data. This is because which data to track is arbitrary.
 
-位置カウンターを持つので、インターフェースで数えた滞留数についての検査も一緒に置きます。
+Since it has a position counter, checks on the number of items counted at the interface are also included.
 
-| 性質 | 内容 |
+| Properties | Description |
 | --- | --- |
-| `ap_content` | 追っているデータが出るとき、値がタグと同じ |
-| `ap_no_spurious` | 滞留数が0のときに、データは出ない |
-| `ap_no_overflow` | 容量を超えて、データを受け付けない |
-| `ap_available` | 滞留数が0でなければ、データを出力に見せている |
+| `ap_content` | When the tracked data is output, its value is the same as the tag. |
+| `ap_no_spurious` | When the number of items in the queue is zero, no data is output. |
+| `ap_no_overflow` | Data is not accepted beyond the capacity. |
+| `ap_available` | If the number of items in the queue is not zero, data is shown at the output. |
 
-`ap_available`は追跡とは別の性質です。なぜ必要かは、[見つからない誤り](#見つかる誤りと見つからない誤り)で確かめます。
+`ap_available` is a property distinct from tracking. We verify why it is necessary with [Undetected errors](#errors-found-and-errors-not-found).
 
-## 対象の回路
+## Target circuit
 
-| 対象 | RTL | 追うデータ | 位置 |
+| Target | RTL | Data to track | Location |
 | --- | --- | --- | --- |
-| 同期FIFO | 既存の[`sync_fifo.sv`](../local-fifo/rtl/sync_fifo.sv)。3段と12段、8ビット | 1ワード | 前にいるワードの数 |
-| AXI4-StreamのFIFO | 既存の[`axis_packet_fifo.sv`](../local-axis/rtl/axis_packet_fifo.sv)。2ビートと4ビート | TLAST・TKEEP・TDATAを合わせた37ビットの1ビート | 前にいるビートの数 |
-| 幅変換 | この教材の[`width_downsizer.sv`](rtl/width_downsizer.sv)。16ビットを8ビット2つへ | 16ビットの1ワード | 前にいるビートの数と、ワードの中の何番目の半分か |
+| Synchronous FIFO | Existing [`sync_fifo.sv`](../local-fifo/rtl/sync_fifo.sv). 3-stage and 12-stage, 8-bit | 1 word | Number of preceding words |
+| AXI4-Stream FIFO | Existing [`axis_packet_fifo.sv`](../local-axis/rtl/axis_packet_fifo.sv). 2-beat and 4-beat | 1-beat of 37 bits combining TLAST, TKEEP, and TDATA | Number of preceding beats |
+| Width converter | [`width_downsizer.sv`](rtl/width_downsizer.sv) of this material 16 bits to two 8-bit halves | 16-bit 1 word | Number of preceding beats and which half of the word |
 
-既存の2つのRTLは、編集せずにそのまま読み込みます。既存の[幅変換の例](../local-width-converter/README.md)はAXI4-Liteの1トランザクションを2つに分ける回路で、ストリームではないので、この教材ではストリームの幅変換を新しく置きました。
+The two existing RTLs are loaded as-is without modification. The existing [Example of width conversion](../local-width-converter/README.md) is a circuit that splits one AXI4-Lite transaction into two; since it is not a stream, this material introduces a new stream width converter.
 
-幅変換の仕様は次のとおりです。
+The width conversion specification is as follows.
 
-- 入力は16ビット、出力は8ビットで、どちらもvalidとreadyのハンドシェイクです。
-- 1ワードを、下位の半分、上位の半分の順に出します。
-- 保持できるのは1ワードです。上位の半分が出ていくサイクルに、次のワードを受け付けます。
-- 保持しているワードは、必ず出力に見せます（`m_valid`）。
+- The input is 16 bits and the output is 8 bits, both using valid/ready handshaking.
+- One word is output in the order of the lower half followed by the upper half.
+- Only one word can be held. The next word is accepted in the cycle when the upper half is output.
+- The held word is always shown on the output (`m_valid`).
 
-同期FIFOは、読出しを受け付けた次のサイクルにデータが出ます。AXI4-StreamのFIFOは、満杯でも、同じサイクルに1つ出ていくなら1つ受け付けます。どちらも、ラッパーの検査を回路の仕様に合わせています。
+A synchronous FIFO outputs data in the cycle following the accepted read. An AXI4-Stream FIFO accepts one input even when full, provided one output occurs in the same cycle. Both use wrappers whose checks are aligned with the circuit specifications.
 
-## 内部の状態へ届く方法
+## Methods to reach internal states
 
-帰納法の証明には、ラッパーの状態と回路の内部の状態の関係（補助の不変条件）が要ります。たとえば「追っているデータは、読出しポインターから位置カウンターの分だけ進んだ番地に入っている」です。これがないと、帰納法は、到達できない状態（メモリの中身がタグと違うのに追跡中、など）から始めて失敗します。
+Inductive proofs require a relationship between the wrapper state and the circuit's internal state (auxiliary invariants). For example, "the tracked data resides at the address advanced by the position counter from the read pointer." Without this, induction fails starting from unreachable states (e.g., tracking while memory contents differ from tags).
 
-SystemVerilogでは`bind`や階層参照で内部の信号を見ますが、固定版のオープンソースのYosysはどちらも読めません。そこで、ランナーがYosysのスクリプトで次の順に処理します。
+SystemVerilog allows viewing internal signals via `bind` or hierarchical references, but the fixed version of open-source Yosys cannot read either. Therefore, the runner processes them in the following order using a Yosys script.
 
-1. 設計を読み、パラメーターを設定する。
-2. 階層を平坦化し、メモリをレジスタへ展開する。
-3. ラッパーの`x_`で始まる配線を、回路の内部レジスタへ`connect`でつなぐ。
+1. Read the design and set parameters.
+2. Flatten the hierarchy and expand memories into registers.
+3. Connect the wiring starting with `x_` in the wrapper to the internal registers of the circuit using `connect`.
 
-既存のRTLに観測用のポートを足さずに済みます。つなぐ信号の名前は[`run.py`](run.py)の`REGISTERS`にあり、ラッパーの宣言と一致することをセルフテストで確かめます。
+This avoids adding observation ports to the existing RTL. The names of the signals to connect are in [`run.py`](run.py)'s `REGISTERS`, and a self-test verifies that they match the wrapper declaration.
 
-つなぎ忘れた配線は、どこからも駆動されない任意の入力になります。その場合は補助の不変条件が成り立たず、証明は失敗します。接続を外して実行し、3つの対象とも基本ケースで失敗することを確かめました（下の[確認記録](#確認記録)）。
+Wiring that is forgotten to be connected becomes an undriven arbitrary input. In that case, the auxiliary invariant does not hold, and the proof fails. With the connections removed, the base case failed for all three targets (see [Verification record](#verification-record) below).
 
-補助の不変条件は、仮定（`assume`）ではなく、すべて`assert`として証明します。仮定は「最初のサイクルはリセット」の1つだけです。
+Prove each auxiliary invariant as `assert`. None is introduced as an assumption (`assume`). The only assumption is that the first cycle is reset.
 
-| 対象 | 補助の不変条件 |
+| Target | Auxiliary invariants |
 | --- | --- |
-| 同期FIFO | `ai_count`（占有数が滞留数と同じ）、`ai_pointer`（2つのポインターと占有数の関係）、`ai_slot`（追っているデータの番地と中身） |
-| AXI4-StreamのFIFO | 同じ3つ |
-| 幅変換 | `ai_state`（保持と位相から決まる残りビート数）、`ai_slot`（追っているワードが保持されていて、位相が合っている） |
+| Synchronous FIFO | `ai_count` (occupancy equals the number of outstanding items), `ai_pointer` (relationship between the two pointers and occupancy), and `ai_slot` (address and contents of the tracked item) |
+| AXI4-Stream FIFO | The same three |
+| Width converter | `ai_state` (remaining beat count from the held state and phase) and `ai_slot` (the tracked word is held and its phase is correct) |
 
-## タスク
+## Task
 
-構成は1つで、対象・深さ・有効にする検査をタスクごとのパラメーターで切り替えます。全部で26タスクです。
+There is one configuration; targets, depth, and enabled checks are switched via task-level parameters. There are 26 tasks in total.
 
-| 種類 | タスク | 数 | 内容 |
+| Type | Task | Count | Description |
 | --- | --- | --- | --- |
-| 証明 | `fifo3`・`fifo12`・`axis2`・`axis4`・`width`の`-integrity-proof` | 5 | k帰納法（深さ4）で、4つの性質と補助の不変条件を非有界に証明 |
-| 到達 | `fifo3`・`axis4`・`width`の`-tracking-cover` | 3 | 追跡の開始、前のデータを待つ、追っているデータが出る、などの状況へ到達 |
-| 変異の検出 | `-detect-mutationN` | 14 | 誤りを入れた回路で、予定した性質の反例が出る |
-| 見つからないことの記録 | `fifo12-bound10-misses-mutation2`ほか | 4 | 誤りを入れた回路が合格してしまう条件を、合格として記録 |
+| Proof | `fifo3`, `fifo12`, `axis2`, `axis4`, and `width` `-integrity-proof` | 5 | Prove four properties and auxiliary invariants unboundedly using k-induction (depth 4) |
+| Reachability | `fifo3`, `axis4`, and `width` `-tracking-cover` | 3 | Reach situations such as starting tracking, waiting for previous data, and outputting tracked data |
+| Detection of mutations | `-detect-mutationN` | 14 | Counterexamples to expected properties appear in circuits with injected errors |
+| Record what the search did not find | `fifo12-bound10-misses-mutation2` and others | 4 | Record conditions under which a circuit with injected errors passes as passing |
 
-到達の目標は、同期FIFOとAXI4-StreamのFIFOが5つずつ、幅変換が4つです。AXI4-Streamでは、TLASTが1でTKEEPが一部だけのビートを追って出すところまで到達させます。幅変換では、前のワードの最後の半分が出るサイクルに追跡を始める場合と、上位の半分が待たされる場合を含みます。
+The synchronous FIFO and AXI4-Stream FIFO each have five cover goals, and the width converter has four. In AXI4-Stream, reach is achieved up to tracking beats where TLAST is 1 and TKEEP covers only a portion. Width conversion includes cases where tracking starts in the cycle the last half of the previous word is output, and cases where the upper half is delayed.
 
-## 見つかる誤りと見つからない誤り
+<a id="見つかる誤りと見つからない誤り"></a>
 
-変異の検出では、補助の不変条件を外し、4つの性質だけで有界検査（深さ24）を行います。表の「ステップ」は、反例の長さです。
+## Errors found and errors not found
 
-| 対象 | 変異 | 誤り | 違反する性質 | ステップ |
+For mutation detection, auxiliary invariants are removed, and bounded verification (depth 24) is performed using only four properties. The 'Step' in the table is the length of the counterexample.
+
+| Target | Mutation | Fault | Violated properties | Step |
 | --- | --- | --- | --- | --- |
-| FIFO | 1 | 読出しデータの最下位ビットが反転する | `ap_content` | 4 |
-| FIFO | 2 | 満杯でも書き込み、古いデータを上書きする | `ap_no_overflow` | 6 |
-| FIFO | 3 | 占有数が0でないと、リセットが効かない | `ap_no_spurious` | 2 |
-| AXI4-Stream | 1 | TLASTが常に0になる | `ap_content` | 3 |
-| AXI4-Stream | 2 | TKEEPが常に全ビット1になる | `ap_content` | 3 |
-| AXI4-Stream | 3 | TDATAの最下位ビットが反転する | `ap_content` | 3 |
-| AXI4-Stream | 4 | 満杯でも受け付ける | `ap_no_overflow` | 6 |
-| 幅変換 | 1 | 半分を逆の順に出す | `ap_content` | 3 |
-| 幅変換 | 2 | 上位の半分が出る前に、次のワードを受け付ける | `ap_no_overflow` | 4 |
-| 幅変換 | 3 | 次のワードが待たされていると位相を進めず、下位の半分を2回出す | `ap_content` | 4 |
-| 幅変換 | 4 | 下位の半分が全ビット1のワードだけ、上位の半分が1ビット違う | `ap_content` | 4 |
-| 幅変換 | 5 | 下位の半分が0のワードを、出力に見せない | `ap_available` | 3 |
-| 幅変換 | 6 | 送ったばかりのワードと同じ値のワードを捨てる | `ap_available` | 5 |
+| FIFO | 1 | The least significant bit of the read data is inverted | `ap_content` | 4 |
+| FIFO | 2 | Writes overwrite old data even when full | `ap_no_overflow` | 6 |
+| FIFO | 3 | Reset is ineffective if the occupancy count is not zero | `ap_no_spurious` | 2 |
+| AXI4-Stream | 1 | TLAST always becomes 0 | `ap_content` | 3 |
+| AXI4-Stream | 2 | TKEEP always becomes all bits 1 | `ap_content` | 3 |
+| AXI4-Stream | 3 | The least significant bit of TDATA is inverted | `ap_content` | 3 |
+| AXI4-Stream | 4 | Accepts data even when full | `ap_no_overflow` | 6 |
+| Width converter | 1 | Output the first half in reverse order | `ap_content` | 3 |
+| Width converter | 2 | Accept the next word before the upper half is output | `ap_no_overflow` | 4 |
+| Width converter | 3 | Do not advance the phase while the next word is waiting, and output the lower half twice | `ap_content` | 4 |
+| Width converter | 4 | Only words whose low half is all ones differ, by one bit in the high half. | `ap_content` | 4 |
+| Width converter | 5 | Do not show words where the lower half is 0 in the output | `ap_available` | 3 |
+| Width converter | 6 | Discard words with the same value as the word just sent | `ap_available` | 5 |
 
-変異4と6は、特定の値のときだけ起きる誤りです。ランダムなデータではほとんど当たりませんが、タグが任意の定数なので、短い反例がすぐに見つかります。
+Mutations 4 and 6 are errors that occur only for specific values. Random data rarely hits this condition. The formal tool can choose any constant tag, so it quickly finds a short counterexample.
 
-`ap_available`を外して実行しても、幅変換の変異1〜4と6、FIFOとAXI4-Streamの全変異は、残る3つの性質のどれかで見つかります（幅変換の変異6は`ap_no_overflow`、ステップ5）。見つからないのは幅変換の変異5だけです。
+Even with `ap_available` removed, mutations 1–4 and 6 of width conversion, and all mutations of FIFO and AXI4-Stream are found in one of the remaining three properties (mutation 6 of width conversion is `ap_no_overflow`, step 5). The only one not found is mutation 5 of width conversion.
 
-合格してしまう条件は、次の4タスクで記録しています。どれも、誤りを入れた回路が合格する実行です。
+The conditions that pass are recorded in the following four tasks. In all cases, the circuit with the error injected passes execution.
 
-| タスク | 誤り | 合格してしまう理由 | 見つける方法 |
+| Task | Fault | Reason for passing | Method for finding |
 | --- | --- | --- | --- |
-| `fifo12-bound10-misses-mutation2` | 12段のFIFOの上書き | 深さ10の有界検査では、12段を満杯にできない | 深さを十分に取る（`fifo12-detect-mutation2`、ステップ15）。誤りのない回路は、深さに依らない証明（`fifo12-integrity-proof`）で確かめる |
-| `axis4-data-only-misses-mutation1` | TLASTが常に0 | TDATAだけを比べると、非有界の証明が成立する | 追うデータにTLASTとTKEEPを含める（`axis4-detect-mutation1`） |
-| `axis4-data-only-misses-mutation2` | TKEEPが常に全ビット1 | 同上 | 同上（`axis4-detect-mutation2`） |
-| `width-tracking-only-misses-mutation5` | あるワードを出力に見せない | データが出てこなければ、「出るときは正しい」は破られない。追跡の3つの性質は非有界に証明できてしまう | 保持しているデータを見せる性質`ap_available`を足す（`width-detect-mutation5`） |
+| `fifo12-bound10-misses-mutation2` | Overwrite of the 12-stage FIFO | A bounded check of depth 10 cannot fill the 12-stage FIFO | Set the depth sufficiently (`fifo12-detect-mutation2`, step 15). Verify that a circuit without errors is independent of depth (`fifo12-integrity-proof`). |
+| `axis4-data-only-misses-mutation1` | TLAST is always 0. | When comparing only TDATA, an unbounded proof holds. | Include TLAST and TKEEP in the data to track (`axis4-detect-mutation1`). |
+| `axis4-data-only-misses-mutation2` | TKEEP is always all bits 1. | As above | Same as above (`axis4-detect-mutation2`). |
+| `width-tracking-only-misses-mutation5` | Do not output a certain word. | If no data comes out, 'data is correct when it comes out' is not violated. The three properties of the trace can be proven unboundedly. | Add the property `ap_available` that shows the held data (`width-detect-mutation5`). |
 
-まとめると、1データの追跡で分かることと分からないことは次のとおりです。
+The following table summarizes what tracking one data item can establish and what remains unverified.
 
-- **分かること**：出てくるデータの内容・順序・重複・欠落。値や位置に依る誤りも含みます。
-- **追う範囲に入れないと分からないこと**：比べていない欄（TLAST、TKEEPなど）の誤り。
-- **追跡だけでは分からないこと**：データが出てこない誤り。この教材では、保持しているデータを同じサイクルに見せる回路なので、安全性の性質`ap_available`で確かめました。待ち時間のある回路では、期限つきの性質（[完了期限の例](../local-progress/README.md)）や活性の証明（[公平性の例](../local-liveness/README.md)）が要ります。
-- **この教材の性質の対象外**：占有数やfull・emptyの出力の値、読出しのないサイクルの出力の保持、リセット直後の出力。同期FIFOについては、FIFOのフォーマル例の制御の証明が扱います。
+- **Things that can be determined**: Content, order, duplication, and omission of the data that comes out. This also includes errors depending on values or positions.
+- **Things that cannot be determined if they are not included in the scope of tracking**: Errors in fields that are not compared (TLAST, TKEEP, etc.).
+- **Things that cannot be determined by tracing alone**: Errors where data does not appear In this material, the circuit presents the held data in the same cycle, so the safety property `ap_available` was verified. Circuits that can stall need properties with a deadline ([Completion deadline example](../local-progress/README.md)) or a proof of liveness ([Example of fairness](../local-liveness/README.md)).
+- **Outside the properties checked in this example**: Values of occupancy or full/empty outputs, output hold during cycles with no reads, and outputs immediately after reset. The FIFO formal example proves the control behavior of a synchronous FIFO.
 
-### FIFOのフォーマル例との比較
+### Comparison with the FIFO formal example
 
-| | [FIFOのフォーマル例](../local-fifo-formal/README.md)のデータ検査 | この教材 |
+| | Data checking of [FIFO formal example](../local-fifo-formal/README.md) | This material |
 | --- | --- | --- |
-| 比べる相手 | 全データを覚える参照キュー | 任意の1データのタグと位置カウンター |
-| 検査の範囲 | 深さ10までの有界検査（`data-bmc`） | すべての入力列（k帰納法） |
-| 回路の深さ | 1段と3段 | 3段と12段 |
-| 内部の状態 | 見ない | メモリとポインターを、補助の不変条件で結ぶ |
-| 合格の意味 | リセットから10サイクル以内に反例がない | リセットの後のどの時点でも反例がない |
+| Comparison target | Reference queue that stores all data | Tag and position counter for any single data item |
+| Scope of checking | Bounded checking up to depth 10 (`data-bmc`) | All input sequences (k-induction) |
+| Circuit depth | 1-stage and 3-stage | 3-stage and 12-stage |
+| Internal state | Do not observe | Connect memory and pointers with auxiliary invariants |
+| Meaning of pass | No counterexample within 10 cycles from reset | No counterexample at any point after reset |
 
-有界検査は、内部の状態を見ずに書けて、反例がすぐ出る利点があります。一方、深さより長い手順が要る誤りは見つけません。12段のFIFOの上書きは、有界検査の深さ10では合格し、ステップ15で初めて反例が出ます。回路が深くなるほど必要な深さも実行時間も増えます（この反例の探索に約33秒）。1データの追跡と帰納法の証明は、12段でも数秒で終わり、深さに依りません。代わりに、内部の状態についての不変条件を書く手間がかかります。
+Bounded checking can be written without seeing the internal state and yields counterexamples quickly. On the other hand, it does not find errors that require a sequence longer than the depth. For the overwrite fault in the 12-entry FIFO, the bounded check passes at depth 10. The first counterexample occurs at step 15. As the circuit depth increases, the required depth and execution time also increase (about 33 seconds to search for this counterexample). The single-item tracking and induction proof took only seconds even at 12 stages. The proof does not depend on the pipeline depth. Instead, writing invariants about the internal state is laborious.
 
-## 独立した期待値
+## Independent expected results
 
-[`model.py`](model.py)は、幅変換と追跡の検査を、SystemVerilogを見ずに仕様の説明から書いたPythonのモデルです。半分を1ビットに縮めると、到達できる状態をすべて数え上げられます。セルフテストで、次の点が上の表と一致することを確かめます。
+[`model.py`](model.py) is a Python model written from the specification description without viewing the SystemVerilog, for width conversion and tracking checks. Halving the width to 1 bit allows enumerating all reachable states. The self-test verifies that the following points match the table above.
 
-- 誤りのない回路は、到達できるどの状態でも、どの性質も破らない。
-- 変異1〜6は、表に書いた性質を最短の手順で破る。
-- 変異5は、`ap_available`を除いた3つの性質をどの状態でも破らない。
+- A circuit without errors does not violate any property in any reachable state.
+- Mutations 1 through 6 violate the properties listed in the table in the shortest sequence.
+- Mutation 5 does not violate the three properties excluding `ap_available` in any state.
 
-同期FIFOとAXI4-StreamのFIFOには、このような独立のモデルを置いていません。この2つの期待値は、表に書いた性質の名前と、各回路の既存の例の検証結果です。
+No such independent model is placed for the synchronous FIFO and the AXI4-Stream FIFO. These two expectations are the names of the properties listed in the table and the verification results of existing examples for each circuit.
 
-## 実行
+## Run the example
 
-[共通フォーマル手順](../local-formal-common/README.md)の固定版のYosys・SBY・Z3を使います。
+Use the fixed version of [Shared formal verification procedure](../local-formal-common/README.md) with Yosys, SBY, and Z3.
 
 ```sh
 . artifacts/toolchains/formal-venv/bin/activate
@@ -175,50 +179,52 @@ python3 examples/local-formal-data-integrity/model.py
 python3 -m unittest discover -s examples/local-formal-data-integrity/tests -v
 ```
 
-`--bound`（既定24、8〜64）は、変異の検出と到達の深さです。証明の深さ（4）と、深さ10の記録用のタスクは変わりません。`--timeout`（既定300秒）は、タスクごとの上限です。`--demo-bug 1..4`は、AXI4-Streamの4ビートの証明へ変異を入れ、失敗することを確かめます。セルフテストはツールを起動せず、計画・ラッパー・接続のスクリプト・モデル・この文書の表の整合を確かめます。
+`--bound` (default 24, 8–64) is the depth for mutation detection and reachability. The proof depth (4) and the task for recording at depth 10 remain unchanged. `--timeout` (default 300 seconds) is the per-task upper limit. `--demo-bug 1..4` inserts a mutation into the proof for the four-beat AXI4-Stream FIFO and checks that the proof fails. The self-test does not launch the tool; it verifies consistency among the plan, wrapper, connection scripts, model, and the table in this document.
 
-## 証跡
+## Evidence
 
-タスクごとに、SBYの作業ディレクトリ、実際にコンパイルされた性質の一覧（`inventory`）、反例と到達例の波形とその証人ファイルを残します。全体では`manifest.json`（入力のハッシュ）、`summary.json`、`junit.xml`を残します。性質の一覧や設定されたパラメーターが計画と違えば、証明が成立しても不合格です。
+For each task, it leaves the SBY working directory, a list of actually compiled properties (`inventory`), waveforms of counterexamples and reachability examples, and their witness files. Overall, it leaves `manifest.json` (input hash), `summary.json`, and `junit.xml`. A discrepancy between the plan and the property list or parameter settings fails the run, even when the properties actually checked are proved.
 
-## 要求
+## Requirement
 
-[`requirements.json`](requirements.json)は4要求で、26タスクのそれぞれを1つの要求に対応させています。
+[`requirements.json`](requirements.json) is a requirement for 4, mapping each of the 26 tasks to one requirement.
 
-| 要求 | 内容 | タスク |
+| Requirement | Description | Task |
 | --- | --- | --- |
-| `DI-INTEGRITY` | 任意の1データが、値を変えず、1回だけ、先に受け付けたデータの後に出る。保持しているデータを見せる | 5 |
-| `DI-REACH` | 証明が対象にする状況へ到達できる | 3 |
-| `DI-DETECT` | 誤りを入れた回路で、予定した性質の反例が出る | 14 |
-| `DI-LIMITS` | 見つからない条件を、誤りを入れた回路の合格として記録する | 4 |
+| `DI-INTEGRITY` | Any accepted item emerges exactly once, unchanged, after all items accepted before it. Expose the held data. | 5 |
+| `DI-REACH` | Reachable to the situation targeted by the proof. | 3 |
+| `DI-DETECT` | Counterexamples to expected properties appear in circuits with injected errors | 14 |
+| `DI-LIMITS` | Record conditions not found as pass for the circuit with errors injected. | 4 |
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 単一クロック・2値の検証です。X、非同期のクロック、メタスタビリティは扱いません。
-- 証明した大きさは、同期FIFOの3段と12段（8ビット）、AXI4-StreamのFIFOの2ビートと4ビート、16ビットから8ビットへの幅変換です。ほかの大きさは実行していません。
-- 活性（いつか必ず出る）は証明していません。確かめたのは、保持しているデータを同じサイクルに見せることまでです。出力側のreadyが上がり続けない場合の進行は対象外です。
-- 同期FIFOの受付は、回路自身のfullとemptyの出力で判定しています。fullを出し続けて受け付けない誤りは、この教材の性質では見つかりません。
-- AXI4-Streamは、パケットの境界をTLASTの値として追うだけです。パケット単位の性質（途中で切れない、など）は扱いません。AXI4-Streamの仕様書とは照合していません。
-- 内部の状態へつなぐ方法は、平坦化した後の信号名に依ります。RTLのレジスタ名を変えると接続が外れ、証明は失敗します（合格にはなりません）。メモリをレジスタへ展開するので、大きなメモリには向きません。
-- 幅変換は教材用の小さな回路で、シミュレーションのテストベンチは置いていません。確認は、フォーマルと、1ビットに縮めたモデルの全状態探索です。
-- 変異の検出で違反する性質は、最短の反例でソルバーが示したものです。同じ長さで複数の性質が破れる変異もあります（幅変換の変異6は、`ap_available`と`ap_no_overflow`）。
+- This is single-clock, two-value verification. X, asynchronous clocks, and metastability are not handled.
+- The proven sizes are: 3-deep and 12-deep (8-bit) for the synchronous FIFO, 2-beat and 4-beat for the AXI4-Stream FIFO, and width conversion from 16-bit to 8-bit. Other sizes have not been executed.
+- Liveness (that it will eventually occur) has not been proven. Verification was limited to showing the held data in the same cycle. The proof makes no forward-progress guarantee when the output side does not continue to provide ready.
+- Acceptance for the synchronous FIFO is determined by the circuit's own full and empty output signals. These properties miss an implementation that keeps full asserted and never accepts data.
+- The AXI4-Stream checks track packet boundaries only through the value of TLAST. Packet-level properties (such as not being split mid-stream) are not handled. Not cross-checked against the AXI4-Stream specification.
+- The method to connect to internal state depends on the flattened signal names. Changing RTL register names breaks the connection, causing proof failure (not pass). Memory is expanded into registers, so it is not suitable for large memories.
+- The width conversion is a small circuit for instructional purposes; no simulation testbench is provided. Verification is performed using formal methods and exhaustive state-space exploration of a model reduced to 1 bit.
+- Properties violated during mutation detection are indicated by the solver with the shortest counterexample. There are also mutations where multiple properties are violated at the same length (width conversion mutation 6: `ap_available` and `ap_no_overflow`).
 
-## 確認記録
+<a id="確認記録"></a>
 
-2026-11-21に、macOS arm64、Python 3.14、YoWASP版Yosys 0.70とSBY、Z3 4.15.3で実行しました。
+## Verification record
 
-- 全26タスクが予定どおりの結果になりました（証明5、到達3、変異の検出14、見つからないことの記録4）。実行時間は合計で約85秒で、そのうち約33秒が`fifo12-detect-mutation2`です。
-- 補助の不変条件を外した証明は、3つの対象（`fifo3`、`axis4`、`width`）とも、帰納法の段階で失敗し、結論が出ませんでした。
-- 内部の状態への接続を外した証明は、3つの対象とも、基本ケースで補助の不変条件が破れて失敗しました。
-- `ap_available`を外した変異の検出は、上の節に書いたとおりです。
-- セルフテスト14件が成功しました。`rtl/width_downsizer.sv`は、Verilator 5.052の`-Wall`で、変異0〜6とも警告がありません。
+Executed on 2026-11-21 with macOS arm64, Python 3.14, YoWASP version of Yosys 0.70 and SBY, and Z3 4.15.3.
 
-後の3項目は、計画には入れていない追加の実行です。Linuxとkirimasimでは実行していません（フォーマルだけの例で、シミュレーターは使いません）。
+- All 26 tasks produced the expected results (5 proofs, 3 reachability, 14 mutation detections, 4 non-finding records). The total execution time was approximately 85 seconds, of which approximately 33 seconds were for `fifo12-detect-mutation2`.
+- Proofs with auxiliary invariants removed failed at the induction step for all three targets (`fifo3`, `axis4`, `width`), and no conclusion was reached.
+- Proofs with internal state connections removed failed at the base case for all three targets because auxiliary invariants were violated.
+- Mutation detection for `ap_available` is as described in the previous section.
+- All 14 self-tests succeeded. `rtl/width_downsizer.sv` with Verilator 5.052 using `-Wall` produced no warnings for mutations 0 through 6.
 
-## 参考にした一次資料
+The following three items are additional executions not included in the plan. We did not run this example on Linux or with kirimasim. It uses formal verification only and requires no simulator.
 
-- [SBYの文書（Verilogのフォーマル拡張）](https://yosyshq.readthedocs.io/projects/sby/en/latest/verilog.html)：`anyconst`と`anyseq`の意味。
-- [Yosysのコマンドの文書](https://yosyshq.readthedocs.io/projects/yosys/en/latest/cmd_ref.html)：`flatten`、`memory_map`、`connect`。
-- [フォーマル検証の手順](../../docs/method/formal-verification.md)：補助の不変条件を仮定にせず証明すること、有界検査と証明の読み分け。
+## Primary sources
 
-任意の1データを追う方式は、フォーマル検証で広く使われている書き方で、特定の文献の本文や図は引用していません。
+- [SBY documentation (Verilog formal extension)](https://yosyshq.readthedocs.io/projects/sby/en/latest/verilog.html): Meaning of `anyconst` and `anyseq`.
+- [Yosys command documentation](https://yosyshq.readthedocs.io/projects/yosys/en/latest/cmd_ref.html): `flatten`, `memory_map`, `connect`.
+- [Formal verification procedure](../../docs/method/formal-verification.md): Prove auxiliary invariants without assuming them; distinguish between bounded verification and proof.
+
+The method of tracking any single data item is a widely used approach in formal verification; no specific literature text or figures are cited.

@@ -1,111 +1,113 @@
-# 例外と割り込みを、ISSとの比較で確かめる
+# Checking exceptions and interrupts against an ISS
 
-例外は、命令を実行できないときに、処理をトラップハンドラーへ移す仕組みです。原因は、不正な命令、ECALL、境界に合わないロード・ストアなどです。割り込みは、外部の信号で同じようにハンドラーへ移ります。パイプラインでは、例外を起こした命令の前の命令はすべて完了させ、後の命令は1つも結果を残さない（精密な例外）必要があります。誤りやすいのは、保存する戻り番地（mepc）と原因（mcause）、割り込みの許可（mstatus.MIEとmie.MEIE）の扱い、CSRの値を読んだ直後に使う命令です。この例では、[ISSとの逐次比較の例](../local-riscv-iss/README.md)のRV32Iコアに機械モードのトラップを加え、ISSと退出の列を1命令ずつ比べます。
+[日本語](README.ja.md)
 
-## MEM段でトラップを確定する
+Exceptions are a mechanism that transfers processing to a trap handler when an instruction cannot be executed. Causes include illegal instructions, ECALL, misaligned loads and stores, and so on. Interrupts similarly transfer processing to a handler via external signals. For precise exceptions, every instruction older than the faulting instruction must complete, and no younger instruction may leave an architectural result. Common error sources include the saved return address (mepc), cause (mcause), interrupt enables (mstatus.MIE and mie.MEIE), and an instruction that immediately consumes a value read from a CSR. This example adds machine-mode traps to the [Example of sequential comparison with the ISS](../local-riscv-iss/README.md) RV32I core and compares the retirement sequence with the ISS one instruction at a time.
+
+## Determining the trap in the MEM stage
 
 ```mermaid
 flowchart LR
-  accTitle: パイプラインでのトラップの確定
-  accDescr: IDで不正な命令とECALLを、EXで境界に合わないロード・ストアを見つけ、原因を命令と一緒にMEMまで運ぶ。MEMで、例外か受け付けた割り込みがあれば、その命令を退出の記録として出し、後続の命令を取り消して、mepc・mcause・mtval・mstatusを更新し、mtvecへ移る。MRETは、MEMでmepcへ戻る。
-  I["ID：不正な命令・ECALL<br/>（証明済みのデコーダ）"] --> E["EX：境界に合わない<br/>ロード・ストア"]
-  E --> M["MEM：例外・割り込み・<br/>MRET・CSRの書込みを確定"]
-  M -->|トラップ| T["後続を取り消す<br/>mepc・mcause・mtvalを更新<br/>mtvecへ"]
-  M -->|MRET| R["mepcへ戻る<br/>MIEを戻す"]
-  T --> H["ハンドラー"]
+  accTitle: Trap determination in the pipeline
+  accDescr: Detect illegal instructions and ECALL in ID and misaligned loads and stores in EX. Carry the cause alongside the instruction through MEM. In MEM, an exception or accepted interrupt produces a retirement-trace record for that instruction. The core squashes younger instructions, updates mepc, mcause, mtval, and mstatus, and redirects execution to mtvec. MRET returns to the address in mepc in MEM.
+  I["ID: Illegal instructions and ECALL<br/>(formally verified decoder)"] --> E["EX: Misaligned<br/>loads and stores"]
+  E --> M["MEM: Commit exceptions, interrupts,<br/>MRET, and CSR writes"]
+  M -->|Trap| T["Squash subsequent instructions<br/>Update mepc, mcause, mtval<br/>Branch to mtvec"]
+  M -->|MRET| R["Return to mepc<br/>Restore MIE"]
+  T --> H["Handler"]
   H --> R
 ```
 
-コア[`rv32i_core.sv`](../local-riscv-iss/rtl/rv32i_core.sv)の`TRAPS`パラメーターを1にすると、トラップが加わります。原因はIDとEXで見つけて命令と一緒に運び、MEMで確定します。MEMにある命令より前の命令は、すでにメモリやCSRへの書込みを終えています。後の命令は、まだメモリにもCSRにも書いていません。そのため、MEMで後続を取り消せば精密になります。CSRの書込みとMRETも、同じ理由でMEMで行います。
+Setting the [`rv32i_core.sv`](../local-riscv-iss/rtl/rv32i_core.sv) `TRAPS` parameter to 1 enables traps. The cause is identified in the ID and EX stages and carried with the instruction, then finalized in the MEM stage. Instructions preceding the instruction in the MEM stage have already completed writes to memory and CSRs. Subsequent instructions have not yet written to memory or CSRs. Therefore, squashing subsequent instructions in the MEM stage ensures precision. CSR writes and MRET are also performed in the MEM stage for the same reason.
 
-| 原因 | mcause | mtval | 見つける段 |
+| Cause | mcause | mtval | Stage to find |
 | --- | --- | --- | --- |
-| 不正な命令 | 2 | 命令語 | ID |
+| Illegal instruction | 2 | Instruction | ID |
 | ECALL | 11 | 0 | ID |
-| 境界に合わないロード | 4 | 番地 | EX |
-| 境界に合わないストア | 6 | 番地 | EX |
-| 外部割り込み | 0x8000000b | 0 | MEM |
+| Misaligned load | 4 | Address | EX |
+| Misaligned store | 6 | Address | EX |
+| External interrupt | 0x8000000b | 0 | MEM |
 
-不正な命令の判定には、[デコーダの形式検証の例](../local-riscv-decoder/README.md)で全命令語について証明した`rv32i_decoder`を使います。これに、実装したCSRへのCSR命令とMRETを加えます。ISSも、同じ公式の命令表で判定します。EBREAKは、これまでどおり停止に使います。
+For determining invalid instructions, use `rv32i_decoder`, which was proven for all instruction words in [Example of decoder formal verification](../local-riscv-decoder/README.md). Add CSR instructions and MRET to the implemented CSRs. The ISS also determines validity using the same official instruction table. EBREAK is used for halting as before.
 
-| CSR | 実装した内容 |
+| CSR | Implemented content |
 | --- | --- |
-| `mstatus` | MIEとMPIE。MPPは常に3（機械モード）と読める |
-| `mie` | MEIE（外部割り込みの許可）だけ |
-| `mtvec` | ハンドラーの番地。直接モードだけで、下位2ビットは0 |
-| `mscratch` | 32ビットすべて |
-| `mepc`・`mcause`・`mtval` | トラップで書き込む。CSR命令でも書ける。`mepc`の下位2ビットは0 |
-| `mip` | MEIPが割り込み線を示す。書込みは無視する |
+| `mstatus` | MIE and MPIE. MPP can always be read as 3 (machine mode). |
+| `mie` | Only MEIE (external interrupt enable). |
+| `mtvec` | Handler address. Only in direct mode, with the lower two bits being 0. |
+| `mscratch` | All 32 bits. |
+| `mepc`, `mcause`, and `mtval` | Written during a trap. Can also be written via CSR instructions. The lower 2 bits of `mepc` are 0 |
+| `mip` | MEIP indicates the interrupt line. Writes are ignored. |
 
-これ以外の番地のCSR命令は、不正な命令になります。トラップでは、MIEをMPIEに移してMIEを0にします。MRETでは、MPIEをMIEに戻し、MPIEを1にします。
+CSR instructions for addresses other than this are illegal instructions. On a trap, MIE is moved to MPIE and MIE is set to 0. On MRET, MPIE is restored to MIE, and MPIE is set to 1.
 
-## 割り込みを受け付ける位置
+## Position where interrupts are accepted
 
-割り込み線は、データメモリの最後のワード（番地`0x3fc`）のビット0です。命令列がこのワードにストアすると線が変わり、ハンドラーが0を書いて下げます。ISSも同じワードを見ます。
+The interrupt line is bit 0 of the last word of the data memory (address `0x3fc`). When the instruction stream stores to this word, the line changes, and the handler writes 0 to lower it. The ISS also monitors the same word.
 
-コアは、線が立っていてMIEとMEIEが1のとき、最初にMEMへ進んだ命令の前で割り込みを受け付けます。ISSは、次に実行する命令の前で受け付けます。線を立てるストアがMEMを出た次のサイクルには、その次の命令がMEMにあるので、両者は同じ位置になります。MIEやMEIEを1にするCSR命令、MRETの直後も同じです。この規則で受け付ける位置が決まるので、退出の列をISSと1命令ずつ比べられます。
+When the line is asserted and both MIE and MEIE are 1, the core accepts the interrupt before the first instruction that advances to MEM. The ISS accepts it before the next instruction to be executed. In the cycle after the store that asserts the line exits MEM, the next instruction is in MEM, so both are at the same position. The same applies immediately after CSR instructions that set MIE or MEIE to 1, and after MRET. Since this rule determines the acceptance position, the retirement sequence can be compared with the ISS one instruction at a time.
 
-データメモリへ出したアクセスが応答を待っている間は、割り込みを受け付けず、そのアクセスが終わってから受け付けます。バスへ出たアクセスは取り下げられず、取り下げたことにすると、その応答が次のアクセスへ届くためです。この例では割り込み線がストアの完了で変わるので、待ちの途中で線が立つことはなく、上の位置は変わりません。待ちの途中で割り込みが入る場合は、[小さなネットワークSoC](../local-network-soc/README.md)と[画像SoC](../local-image-soc/README.md)で確かめます。コアの変異17は、この待ちを省きます。
+Interrupts are not accepted while accesses issued to the data memory are waiting for a response; they are accepted after the access completes. This is because accesses issued to the bus cannot be withdrawn, and if they were withdrawn, the response would arrive at the next access. In this example, the interrupt line changes upon store completion, so the line does not go high during the wait, and the acceptance position does not change. If an interrupt occurs during the wait, verify with [Small network-on-chip SoC](../local-network-soc/README.md) and [Image SoC](../local-image-soc/README.md). Core mutation 17 omits this wait.
 
-この比べ方ができるのは、割り込み線を命令列自身のストアで動かし、受け付ける位置をコアの規則で固定しているからです。外から任意の時刻に割り込みが入り、パイプラインの状態で受け付ける位置が変わるコアでは、コアが受け付けた位置をISSに伝え、ISSをそこで割り込ませて比べる方法（DUTに合わせる比較）が必要です。
+This comparison is possible because the interrupt line is driven by a store in the instruction stream itself, and the acceptance position is fixed by the core's rules. For cores where an interrupt can enter at any arbitrary time from outside and the acceptance position changes depending on the pipeline state, it is necessary to use a method (comparison aligned with the DUT) where the core reports the acceptance position to the ISS and the ISS interrupts there.
 
-## 2つの構成
+## Two configurations
 
-| 構成 | `PREDICT` | 目的 |
+| Configuration | `PREDICT` | Objective |
 | --- | --- | --- |
-| `traps` | 0 | 予測しないコアでのトラップ |
-| `traps-predict` | 2 | [分岐予測器の例](../local-branch-predictor/README.md)の動的予測と組み合わせる。予測で取り込んだ命令も、トラップで取り消されなければならない |
+| `traps` | 0 | Traps on a core without branch prediction |
+| `traps-predict` | 2 | Combine with dynamic prediction of [Branch predictor example](../local-branch-predictor/README.md). Instructions fetched by prediction must also be canceled by a trap |
 
-## 固定の命令列とランダムな命令列
+## Directed and randomized instruction sequences
 
-どちらの命令列も、番地4にハンドラーを置きます。ハンドラーの2つのMRETの3語後ろには、それぞれ予測の対象になるJALを置きます。予測器がこのJALに従っても、MRETの戻り先が優先されなければなりません。ハンドラーは、mcause・mepc・mtvalをx20〜x22に読みます。例外ならmepcに4を足し、x23を割り込み線へ書いてから、原因の命令の次へ戻ります。割り込みなら線を下げ、割り込まれた命令へ戻ります。命令列は、x23を0にして、mtvec・mie・mstatusを設定してから始めます。
+Both instruction sequences place the handler at address 4. Three words after each of the handler's two MRET instructions, place a JAL that the predictor will consider. The MRET return address must take precedence even if the predictor follows this JAL. The handler reads mcause, mepc, and mtval into x20 through x22. For an exception, the handler adds 4 to mepc, writes x23 to the interrupt line, and returns to the instruction after the one that caused the exception. If an interrupt occurs, lower the line and return to the interrupted instruction. The instruction sequence starts by setting x23 to 0, then mtvec, mie, and mstatus.
 
-固定の命令列は、次を実行します。
+The fixed instruction sequence executes the following.
 
-1. ECALLと、不正な命令語5つ（全0、全1、MUL、実装していないCSR、FENCE.I）。ECALLの直後にはJALを3つ続け、予測で取り込んだ命令がトラップで取り消されることを確かめる
-2. 境界に合わないLW・LH・SW・SH。メモリは変わらず、rdにも書かない。続けて、境界に合うLWの値をすぐ使う
-3. CSRRW・CSRRS・CSRRC・CSRRWIでmscratchを読み書きし、読んだ値をすぐ使う。直前のロードやCSRの読出しの結果を、CSR命令の書込み値にも使う
-4. ストアで割り込み線を立てる（次の命令の前で割り込む）
-5. MIEを0にしてから線を立て、2命令の後でMIEを1に戻す（0の間は受け付けず、1に戻した直後に割り込む）
-6. MIEが0の間に線を立ててmipを読む。MEIEを0にしてからMIEを1に戻す（まだ受け付けない）。MEIEを1に戻すと、その直後に割り込む
-7. 線を立てた直後の命令をECALLにする（割り込みが先で、戻ってからECALLの例外になる）
-8. MIEが0の間にECALLする（MPIEが0になり、MRETの後はMIEが0、MPIEが1）。読んだmstatusで確かめる
-9. 線を立てた直後の命令を、不正な命令語と、境界に合わないロードにする（割り込みのmtvalは0で、その命令のトラップ値ではない）
-10. mcauseとmtvalにCSR命令で書いて読む。CSRRCでMPIEだけを消して読む。mieにMEIE以外のビットをすべて書いて読む（0と読める）
-11. x23を1にしてECALLする。ハンドラーがMIEが0の間に線を立てるので、MRETの直後に割り込む
-12. mipとmcauseを読み、EBREAKで停止する
+1. ECALL and five illegal instruction encodings: all zeros, all ones, MUL, an unimplemented CSR, and FENCE.I. Immediately after ECALL, continue with three JALs to verify that prefetched instructions are canceled by the trap.
+2. Misaligned LW, LH, SW, and SH. Memory remains unchanged, and no write occurs to rd. Subsequently, immediately use the value of an aligned LW.
+3. Read and write mscratch using CSRRW, CSRRS, CSRRC, and CSRRWI, and immediately use the read value. Also use the preceding load or CSR-read result as the value written to the CSR by the next CSR instruction.
+4. Assert the interrupt line with a store (interrupt before the next instruction).
+5. Set MIE to 0, then assert the line, and restore MIE to 1 two instructions later (not accepted while 0, interrupts immediately after restoring to 1).
+6. Assert the line while MIE is 0 and read mip. Set MEIE to 0 and restore MIE to 1 (not accepted yet). When MEIE is restored to 1, interrupt immediately afterward.
+7. Make the instruction immediately after asserting the line an ECALL (interrupt occurs first, then the ECALL exception occurs after returning).
+8. Issue an ECALL while MIE is 0 (MPIE becomes 0, and after MRET, MIE is 0 and MPIE is 1). Verify by reading mstatus.
+9. In separate tests, place an illegal instruction or a misaligned load immediately after the interrupt line asserts. Interrupt mtval must be 0 rather than the trap value for the interrupted instruction.
+10. Write to and read from mcause and mtval using CSR instructions. Clear only MPIE using CSRRC and read it. Write all bits other than MEIE in mie and read it (reads as 0).
+11. Set x23 to 1 and issue an ECALL. The handler asserts the line while MIE is 0, so an interrupt occurs immediately after MRET.
+12. Read mip and mcause, and stop on EBREAK
 
-ランダムな命令列は、ISSとの比較の例の生成器（バイト・ハーフワードあり）の命令の間に、8%の確率で事象を差し込んだものです。事象は、ECALL、不正な命令語、境界に合わないロード・ストア、CSRの書込み、CSRを読んですぐ使う組、割り込み線を立てるストア、MIEを0にして線を立ててから1に戻す組です。生成器がレジスタを初期化する前と、AUIPCからJALRまでの間（番地を計算している途中）には差し込みません。
+The random program generator from the ISS comparison example supports byte and halfword accesses. Here it inserts an event between instructions with 8% probability. The events cover ECALL, an illegal instruction encoding, misaligned loads and stores, CSR writes, a CSR read immediately followed by use of its value, a store that asserts the interrupt line, and a sequence that clears MIE, asserts the line, then sets MIE again. Insertions are not performed before the generator initializes registers, nor between AUIPC and JALR (while calculating the address).
 
-退出の記録には、この例で加えた8つの印を付けます。トラップは、退出の記録の種別3（番地にmcause、データにmtval）として比べます。
+The retirement trace includes 8 markers added for this example. Traps are compared as type 3 in the retirement trace (mcause in the address field, mtval in the data field).
 
-| 目標 | 内容 |
+| Goals | Description |
 | --- | --- |
-| `trap/illegal`・`trap/ecall` | 不正な命令、ECALLの例外 |
-| `trap/misaligned-load`・`trap/misaligned-store` | 境界に合わないロード、ストアの例外 |
-| `trap/interrupt` | 外部割り込み |
-| `trap/enabled-by-csr` | MIE・MEIEを1にするCSR命令かMRETの直後で受け付けた割り込み |
-| `trap/mret` | MRETで戻る |
-| `csr/use-at-once` | CSRを読んだ直後の命令が、その値を使う |
+| `trap/illegal` and `trap/ecall` | Illegal instruction, ECALL exceptions |
+| `trap/misaligned-load` and `trap/misaligned-store` | Misaligned load, store exceptions |
+| `trap/interrupt` | External interrupt |
+| `trap/enabled-by-csr` | Interrupts accepted immediately after a CSR instruction that sets MIE or MEIE to 1, or immediately after MRET |
+| `trap/mret` | Returns via MRET |
+| `csr/use-at-once` | The instruction immediately after reading a CSR uses that value |
 
-[要求カタログ](requirements.json)は3要求・10目標で、これにISSとの比較の例のロード直後の使用と停止を加えています。どちらの構成でも、固定の命令列だけで10目標に達します。予測で取り込んだ命令の取消し、MRETと予測の重なり、割り込みのmtvalには目標を設けていませんが、固定の命令列に含めてあり、誤るとISSとの比較で不一致になります。`trap/enabled-by-csr`には、mstatusとmieへのCSR命令の直後と、MRETの直後の両方で到達します。
+[Requirements catalog](requirements.json) defines three requirements and ten goals. It also includes the immediate use of a load result and the stall checks from the ISS comparison example. In either configuration, the fixed instruction sequence reaches all 10 targets. Squashing speculatively fetched instructions, prediction coinciding with MRET, and the mtval value for interrupts have no dedicated coverage goals. The directed instruction stream exercises all three, and an incorrect result produces an ISS mismatch. The tests hit `trap/enabled-by-csr` both immediately after CSR instructions that update mstatus and mie and immediately after MRET.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-コアの変異13〜16です。`--demo-bug 1..4`は、変異13〜16を通常の実行に入れます。
+These are core mutations 13–16. `--demo-bug 1..4` injects mutations 13–16 into the normal runs.
 
-| 番号 | 誤実装 | 検出ラベル | 最初に食い違う退出 |
+| ID | Faulty implementation | Detection label | The first mismatch in retirement |
 | --- | --- | --- | --- |
-| 13 | 例外のmepcに、次の命令の番地を保存する | `ISS_DATA` | ハンドラーでmepcを読むCSRRS |
-| 14 | 割り込みの受付で、mstatus.MIEを見ない | `ISS_DATA` | ハンドラーの先頭（MIEが0なのに、もう一度割り込む） |
-| 15 | 境界に合わないロードでも、rdに書く | `ISS_DATA` | 境界に合わないLW |
-| 16 | CSRを読んだ直後の命令を待たせない | `ISS_DATA` | CSRを読んだ直後のADD |
+| 13 | Save the address of the next instruction to the exception mepc | `ISS_DATA` | Read the mepc CSRRS in the handler. |
+| 14 | Do not check mstatus.MIE when accepting interrupts | `ISS_DATA` | At the start of the handler (interrupting again despite MIE being 0). |
+| 15 | Write to rd even for misaligned loads | `ISS_DATA` | Misaligned LW. |
+| 16 | Do not stall the instruction immediately after reading a CSR | `ISS_DATA` | ADD immediately after reading the CSR. |
 
-CSRの値はMEMで読むので、直後の命令はロードの直後と同じく1サイクル待つ必要があります。変異16はこれを忘れ、EXで計算した別の値を渡します。
+Since the CSR value is read in MEM, the subsequent instruction must wait one cycle, just like after a load. Mutation 16 forgets this and passes another value computed in EX.
 
-seed 17〜19のランダムな命令列だけで実行すると、変異13〜16は、どちらの構成でも300命令ですべてのseedで検出できます。
+With random instruction streams alone, each of seeds 17–19 detects mutations 13–16 in 300 instructions in both configurations.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-riscv-traps/run.py --out artifacts/riscv-traps
@@ -113,10 +115,10 @@ python3 examples/local-riscv-traps/run.py --profile nightly --out artifacts/risc
 python3 -m unittest discover -s examples/local-riscv-traps/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使い、構成は`traps`・`traps-predict`の2つです。smokeは300命令×1 seed、nightlyは2000命令×3 seedです。JUnitは各構成7／9件、全体14／18件です。セルフテストは11件で、ISSのトラップの記録（手で計算したmcause・mepc・mtval）、CSRの実装したビット、割り込みを受け付ける位置、不正な命令語とデコーダの命令表の一致、ランダムな命令列の前提も確かめます。固定の命令列については、上の6〜10の各場面と、`trap/enabled-by-csr`の2通りの到達が、ISSの実行記録に含まれることも確かめます。
+Using [Shared procedure](../local-common/README.md), the configurations are `traps` and `traps-predict`, totaling two. smoke is 300 instructions × 1 seed, and nightly is 2000 instructions × 3 seeds. JUnit has 7/9 cases per configuration and 14/18 cases overall. The self-tests consist of 11 items, verifying ISS trap records (manually calculated mcause, mepc, mtval), implemented CSR bits, interrupt acceptance locations, consistency between illegal instruction words and the decoder's instruction table, and the premise of random instruction sequences. For fixed instruction sequences, it is also verified that the two reachability scenarios of `trap/enabled-by-csr` are included in the ISS execution records for each of the above scenes 6 through 10.
 
-## 確認範囲
+## Verification scope
 
-2026-11-07に、Python 3.14.7、Icarus Verilog 14.0開発版で、2構成のsmoke／nightly、10目標、変異13〜16の検出、セルフテスト11件が成功しました。seed 1〜12と20〜25の2000命令でも、どちらの構成も合格しています。Verilator 5.052の`--lint-only -Wall`では、`PREDICT`0〜2、`TRAPS`0〜1、変異0〜16のどの組合せでも警告はありません。トラップを加えた後も、ISSとの比較の例、分岐予測器の例、ロード・ストアの例（どれも`TRAPS=0`）の回帰とセルフテストは成功しています。
+On 2026-11-07, both configurations passed smoke and nightly with Python 3.14.7 and an Icarus Verilog 14.0 development build. The checks covered ten goals, detection of mutations 13–16, and 11 self-tests. Both configurations passed even with 2000 instructions using seeds 1 to 12 and 20 to 25. In Verilator 5.052 with `--lint-only -Wall`, there are no warnings for any combination of `PREDICT`0 to 2, `TRAPS`0 to 1, and mutations 0 to 16. After traps were added, regressions and self-tests still passed for the ISS comparison, branch predictor, and load/store examples, all with `TRAPS=0`.
 
-扱うのは、機械モードだけのコアの同期例外4種類と外部割り込み1本です。分岐・ジャンプの飛び先の境界の例外、命令フェッチやメモリのアクセス違反、EBREAKによるブレークポイント例外、タイマー・ソフトウェア割り込み、ベクターモードのmtvec、割り込みの入れ子、ユーザーモード・スーパーバイザーモード、WFIは、この例では扱いません。このうち、命令フェッチとデータのアクセスフォルト、タイマー・ソフトウェア割り込み、ベクター式のmtvec、割り込みの入れ子、ユーザーモード、WFIは、[特権モードとPMPの統合の例](../local-riscv-priv/README.md)で扱います。
+This example covers four synchronous exception types and one external interrupt line in a machine-mode-only core. This example omits misaligned branch and jump target exceptions, instruction-fetch and memory-access violations, EBREAK breakpoint exceptions, timer and software interrupts, vectored mtvec, nested interrupts, user and supervisor modes, and WFI. Among these, instruction fetch and data access faults, timer and software interrupts, vector-mode mtvec, interrupt nesting, user mode, and WFI are handled in [Example of privilege mode and PMP integration](../local-riscv-priv/README.md).

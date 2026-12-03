@@ -1,49 +1,51 @@
-# タイムアウト・遅延応答・復旧を検証する
+# Timeouts, late responses, and recovery
 
-tag付きの要求／応答ラッパーで、応答停止、タイムアウト、遅れて届く応答、その後のトランザクションを検証する教材です。AXIのトランザクション取消しや再試行を実装したものではなく、独自の下位インターフェースを使います。
+[日本語](README.ja.md)
 
-## 期限切れと古い応答の扱い
+This is a teaching material that verifies response stalling, timeouts, late-arriving responses, and subsequent transactions using tagged request/response wrappers. This example uses a custom lower-level interface. AXI transaction cancellation and retry are outside its scope.
 
-下位が受理してから期限を数え、現在のtagだけを上位へ返し、期限切れ後の古い応答を捨てます。
+## Handling of expired and stale responses
+
+Count the timeout after the lower layer accepts, return only the current tag to the upper layer, and discard stale responses after expiration.
 
 ```mermaid
 flowchart TD
-  accTitle: 期限切れと古い応答の扱い
-  accDescr: 下位が受理してから期限を数え、現在のtagだけを上位へ返し、期限切れ後の古い応答を捨てます。
-  Q["上位要求を保持"] --> A["下位で要求受理：期限計測開始"] --> W{"期限内に現在tagの応答？"}
-  W -- "はい：期限境界も優先" --> N["正常応答を上位へ保持"]
-  W -- "いいえ：期限切れ" --> E["error応答を上位へ保持"]
-  L["古いtagの遅延応答"] --> D["受理して破棄"]
-  T["tag 1〜15を使用済み"] --> Z["新規受付停止・協調リセットで再開"]
+  accTitle: Handling of expired and stale responses
+  accDescr: Count the timeout after the lower layer accepts, return only the current tag to the upper layer, and discard stale responses after expiration.
+  Q["Hold upper-layer requests"] --> A["Lower layer accepts request: Start timeout measurement"] --> W{"Response for the current tag within the timeout period?"}
+  W -- "Yes: Prioritize timeout boundary" --> N["Retain normal responses upstream"]
+  W -- "No: expired" --> E["Retain error responses upstream"]
+  L["Delayed response for old tag"] --> D["Accept and discard"]
+  T["Tags 1 through 15 are in use"] --> Z["Stop accepting new requests, resume with coordinated reset"]
 ```
 
-期限切れは下位トランザクションの取消しではありません。図は処理の分類で、上位応答の受理前に次要求を始める意味ではありません。
+Expiration does not cancel lower-layer transactions. The figure groups the processing steps. The next request cannot start until the upstream interface accepts the response.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 下位の受付前 | タイムアウトを開始しない | VALIDと要求保持 |
-| 期限と同じエッジ | 現在tagの正しい応答を優先 | 期限境界 |
-| tag枯渇 | 再利用せず停止 | 下位も含むリセット後の復帰 |
+| Before lower-priority acceptance | Do not start the timeout | VALID and request hold |
+| Same edge as the deadline | Prioritize the correct response for the current tag | Deadline boundary |
+| Tag exhaustion | Do not reuse; stop | Recovery after a reset that includes the downstream device |
 
-## タイムアウトとtagの規則
+## Timeout and tag rules
 
-上位要求を1件保持して下位へ渡し、**下位が要求を受理した後**から4／8クロックを数えます。下位が要求を受けない間のタイムアウトはありません。
+Hold one upper request and pass it to the lower, and count 4/8 clocks from **After the lower accepts the request**. There is no timeout while the downstream interface is waiting to accept the request.
 
-期限までに現在のtagの応答が届けば正常完了です。期限と同じエッジの正しい応答を優先します。期限切れは上位へerror=1・result=0を返します。その応答も上位のREADYまで保持し、次の要求は受け付けません。下位要求が無かったことにはせず、後から届いた古いtagは受理して捨てます。
+If the response for the current tag arrives by the deadline, it is a normal completion. Prioritize the correct response on the same edge as the deadline. Expired responses return error=1 and result=0 to the upper layer. The response is also held until the upper layer's READY, and new requests are not accepted. Do not treat the lower request as nonexistent; accept and discard stale tags that arrive later.
 
-16ビットのtagポートに、教材では4ビットの連番1〜15を載せます。0は使いません。**一周して古いtagを再利用せず、15に達した後は新規要求を停止**します。再開には、ラッパーと下位の未処理応答をまとめて破棄するリセットが必要です。ラッパーだけをリセットし、古い応答が残る状態で連番を戻す使い方は契約外です。
+The textbook uses a 4-bit sequence number 1–15 on the 16-bit tag port. 0 is not used. **Do not reuse old tags after one round; stop new requests after reaching 15**. Resuming requires a coordinated reset that discards outstanding responses in both the wrapper and the downstream device. Resetting only the wrapper and returning the sequence number while stale responses remain is out of contract.
 
-この例の下位はテストベンチから応答を与えるモデルです。下位を実際のAXIへ置き換える場合は、受付済みトランザクションの完了・隔離・IDの再利用を含む別の設計が必要です。
+The lower layer in this example is a model that provides responses from the testbench. When replacing the lower layer with actual AXI, a separate design is required that includes completion, isolation, and ID reuse of accepted transactions.
 
-## 検査
+## Checks
 
-Pythonは受付時刻と期限、未完了要求、上位へ保持する結果を記録し、毎クロックの出力を生成します。SVでVALID／READY、tag、データ、エラー、破棄パルスを比較します。
+Python records acceptance time, deadlines, uncompleted requests, and results to hold for the upper layer, generating outputs every clock cycle. Compare VALID/READY, tags, data, errors, and drop pulses in SV.
 
-固定ケースには正常応答、下位の受付待ち、上位の応答待ち、期限切れ、応答保持中の遅延応答、新しい要求待ち中の古い応答、期限境界の正常応答、tag枯渇と協調リセット後の復帰を含めます。ランダム検証はデータ、正常／無応答、古い応答の注入、受付・応答待ちを変更します。連番枯渇時は下位モデルも破棄し、前のepochの応答を新しいepochへ注入しません。
+Include normal responses, lower-layer acceptance waiting, upper-layer response waiting, timeouts, delayed responses during response holding, stale responses while waiting for new requests, normal responses at deadline boundaries, tag exhaustion, and recovery after cooperative reset in the fixed cases. Random verification modifies data, injection of normal/no-response and stale responses, and acceptance/response waiting. When sequence numbers are exhausted, discard the downstream model's outstanding state too. Never inject an old-epoch response into the next epoch.
 
-[要求カタログ](requirements.json)は3要求・10目標。受付、完了、タイムアウト、古い応答の破棄を照合します。4種類の変異は、古いtagの受入れ、期限の1クロックずれ、tagを常に0にする誤り、READYを待たない上位応答消失です。古い応答があるだけで成功にせず、予定チェッカーと異常終了を要求します。
+[Requirements catalog](requirements.json) has 3 requests and 10 targets. Cross-check acceptance, completion, timeout, and discard of stale responses. The four mutations accept a stale tag, shift the deadline by one clock, force the tag to zero, or lose an upstream response by failing to wait for READY. A stale response alone does not count as a detection. The run must terminate abnormally with the designated checker diagnostic.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-recovery/run.py
@@ -51,6 +53,6 @@ python3 examples/local-recovery/run.py --profile nightly
 python3 -m unittest discover -s examples/local-recovery/tests -v
 ```
 
-[共通手順](../local-common/README.md)を利用します。`timeout4`／`timeout8`の2構成、smokeは32要求×1 seed、nightlyは300×3 seedです。固定試験・連番枯渇時の協調リセットの追加クロックはiterationsとは別です。checksはクロックごとのベクトル数で、JUnitは14／18件です。
+Use [Shared procedure](../local-common/README.md). Two configurations: `timeout4` and `timeout8`; smoke is 32 requests × 1 seed; nightly is 300 × 3 seeds. The additional clock for coordinated reset during fixed tests and sequence exhaustion is separate from iterations. The checks count is the number of clock-by-clock vectors processed. JUnit reports 14 or 18 cases, depending on the profile.
 
-任意の下位装置に対する安全な取消し、リセット後も残る応答、無限時間の活性、実機の障害回復を保証する例ではありません。遅延応答・tagの寿命・再開の条件を先に仕様化する教材です。
+The example does not establish safe cancellation for arbitrary downstream devices, behavior with responses that survive reset, unbounded liveness, or recovery on physical hardware. This is a teaching material that specifies the conditions for delayed responses, tag lifetime, and resumption first.

@@ -1,36 +1,38 @@
-# Icarus共通ランナーで検証例を実行する
+# Running verification examples with the shared Icarus runner
 
-[ECC](../local-ecc/README.md)、[SPI](../local-spi/README.md)、[タイマー・ウォッチドッグ](../local-timer-watchdog/README.md)、[非同期FIFO](../local-async-fifo/README.md)、[I²C](../local-i2c/README.md)、[APB＋タイマー＋ウォッチドッグ](../local-apb-timer/README.md)、[AHB-Lite](../local-ahb/README.md)、[AXI4-Lite](../local-axi/README.md)、[AHB／AXI-Lite→APB結合](../local-bus-bridge/README.md)、[AXI4](../local-axi4/README.md)、[DMA](../local-dma/README.md)、[複数マスター接続](../local-interconnect/README.md)、[非同期APBブリッジ](../local-cdc-bridge/README.md)、[タイムアウト復旧](../local-recovery/README.md)、[低電力制御](../local-power/README.md)、[AXI4-Stream](../local-axis/README.md)、[固定小数点DSP](../local-dsp/README.md)、[同一領域の競合](../local-memory-order/README.md)、[AXI幅変換](../local-width-converter/README.md)、[アクセス保護](../local-access-control/README.md)、[ECCメモリ](../local-ecc-memory/README.md)、[クロック・リセット](../local-clock-reset/README.md)、[優先度付き割り込み](../local-priority-irq/README.md)、[リング式DMA](../local-descriptor-dma/README.md)、[クレジット通信](../local-credit-link/README.md)、[キャッシュとDMA](../local-cache-dma/README.md)、[AXI応答順序](../local-axi-reorder/README.md)、[DMA所有権](../local-dma-ownership/README.md)、[Stream DMA](../local-stream-dma/README.md)、[CRC](../local-packet-crc/README.md)、[64ビットカウンター](../local-counter-snapshot/README.md)、[MBIST](../local-mbist/README.md)、[セキュリティ・ライフサイクル](../local-secure-lifecycle/README.md)、[性能モニター](../local-performance-monitor/README.md)、[CDCハンドシェイク](../local-cdc-handshake/README.md)、[JTAG TAP](../local-jtag-tap/README.md)、[アドレスマップ](../local-address-map/README.md)、[ロックステップ監視](../local-lockstep-monitor/README.md)、[INT8シストリックアレイ](../local-systolic-array/README.md)、[再量子化](../local-requantize/README.md)、[活性化関数](../local-activation/README.md)、[畳み込みのラインバッファ](../local-conv-window/README.md)、[合成後ネットリストのシミュレーション](../local-gate-sim/README.md)、[多サイクル除算器](../local-divider/README.md)、[RISC-VコアとISSの比較](../local-riscv-iss/README.md)、[分岐予測器](../local-branch-predictor/README.md)、[ロード・ストア](../local-load-store/README.md)、[例外・割り込み](../local-riscv-traps/README.md)、[PMP判定](../local-riscv-pmp/README.md)、[キャッシュコヒーレンシ](../local-cache-coherence/README.md)、[内部スキャンとATPG](../local-scan-atpg/README.md)、[Sv32ウォーク](../local-sv32/README.md)、[TLB](../local-tlb/README.md)、[ストアバッファ](../local-store-buffer/README.md)、[再送リンク](../local-retry-link/README.md)、[DRAMコマンド制御](../local-dram/README.md)、[SHA-256](../local-sha256/README.md)、[パケットスイッチ](../local-packet-switch/README.md)、[LBIST](../local-lbist/README.md)、[PLLのロック待ち・停止検出・復帰](../local-pll-recovery/README.md)、[PLL出力の測定](../local-pll-clock-quality/README.md)、[ADCの取り込み・変換](../local-adc-conversion/README.md)、[PWMからのADC起動](../local-pwm-adc/README.md)、[遅延つきのゲートレベルシミュレーション](../local-gate-timing/README.md)、[複数電源領域](../local-power-domains/README.md)、[クロックゲーティング](../local-clock-gating/README.md)、[メモリの修復](../local-memory-repair/README.md)、[遷移故障](../local-transition-fault/README.md)、[特権モードとPMP](../local-riscv-priv/README.md)、[デバッグ](../local-riscv-debug/README.md)、[LR／SCとAMO](../local-riscv-atomic/README.md)、[リネーム・ROB](../local-rename-rob/README.md)、[浮動小数点の加算器](../local-fp-adder/README.md)、[リセット後の値の確定](../local-reset-x-formal/README.md)、[長時間カウンターの時間短縮](../local-long-counter/README.md)、[CAN](../local-can/README.md)、[8b/10b符号](../local-linecode-8b10b/README.md)、[スクランブラーとPRBS](../local-scrambler-prbs/README.md)、[AXI4の残りの機能](../local-axi4-full/README.md)、[CORDIC](../local-cordic/README.md)、[CICデシメーター](../local-cic-decimator/README.md)、[IIRフィルター](../local-iir-biquad/README.md)、[誤り訂正と誤り率](../local-fec-ber/README.md)、[I2S](../local-i2s-audio/README.md)、[固定小数点のFFT](../local-fft/README.md)、[センサーの受信パケット層](../local-sensor-packet/README.md)、[Wishbone→APBブリッジ](../local-wishbone-apb/README.md)、[故障に強い状態機械](../local-fsm-hardening/README.md)、[鍵の情報の流れ](../local-secret-flow/README.md)、[乱数源の健全性試験](../local-trng-health/README.md)、[AES-128](../local-aes/README.md)、[セキュアブート](../local-secure-boot/README.md)、[テストの意図の再利用](../local-portable-scenario/README.md)、[合成できる自己判定テストベンチ](../local-synth-testbench/README.md)、[トレースバッファ](../local-trace-buffer/README.md)、[バッファ管理](../local-buffer-manager/README.md)、[OTP](../local-otp-fuse/README.md)、[トークンバケット](../local-rate-limiter/README.md)、[縮小・拡大](../local-image-scaler/README.md)、[ΔΣ変調器とCIC](../local-sigma-delta/README.md)、[PLIC風の割り込みコントローラー](../local-plic/README.md)、[パイプライン乗算器](../local-mul-pipe/README.md)、[SBリトマスとフェンス](../local-rvwmo-litmus/README.md)、[IOMMU風の変換](../local-iommu/README.md)、[フラッシュ制御](../local-flash-ctrl/README.md)、[RTC](../local-rtc/README.md)、[クロック切替](../local-clock-switch/README.md)、[CAN FD](../local-canfd/README.md)、[USBの線路符号](../local-usb-linecode/README.md)、[2×2メッシュNoC](../local-noc-mesh/README.md)、[JTAG→APB](../local-jtag-apb/README.md)、[ハードウェアセマフォ](../local-hw-semaphore/README.md)、[mtime・mtimecmp](../local-clint/README.md)、[LIN](../local-lin/README.md)の共通ランナーです。
+[日本語](README.ja.md)
 
-## 実行から構成別判定まで
+Common runner for [ECC](../local-ecc/README.md), [SPI](../local-spi/README.md), [Timer and watchdog](../local-timer-watchdog/README.md), [Asynchronous FIFO](../local-async-fifo/README.md), [I²C](../local-i2c/README.md), [APB, timer, and watchdog](../local-apb-timer/README.md), [AHB-Lite](../local-ahb/README.md), [AXI4-Lite](../local-axi/README.md), [AHB/AXI-Lite to APB interconnect](../local-bus-bridge/README.md), [AXI4](../local-axi4/README.md), [DMA](../local-dma/README.md), [Multiple-master interconnect](../local-interconnect/README.md), [Asynchronous APB bridge](../local-cdc-bridge/README.md), [Timeout recovery](../local-recovery/README.md), [Low-power control](../local-power/README.md), [AXI4-Stream](../local-axis/README.md), [Fixed-point DSP](../local-dsp/README.md), [Conflict within the same region](../local-memory-order/README.md), [AXI width conversion](../local-width-converter/README.md), [Access control](../local-access-control/README.md), [ECC memory](../local-ecc-memory/README.md), [Clocks and resets](../local-clock-reset/README.md), [Interrupt priorities](../local-priority-irq/README.md), [Ring DMA](../local-descriptor-dma/README.md), [Credit-based communication](../local-credit-link/README.md), [Cache and DMA](../local-cache-dma/README.md), [AXI response ordering](../local-axi-reorder/README.md), [DMA ownership](../local-dma-ownership/README.md), [Stream DMA](../local-stream-dma/README.md), [CRC](../local-packet-crc/README.md), [64-bit counter](../local-counter-snapshot/README.md), [MBIST](../local-mbist/README.md), [Security lifecycle](../local-secure-lifecycle/README.md), [Performance monitor](../local-performance-monitor/README.md), [CDC handshake](../local-cdc-handshake/README.md), [JTAG TAP](../local-jtag-tap/README.md), [Address map](../local-address-map/README.md), [Lockstep monitoring](../local-lockstep-monitor/README.md), [INT8 systolic array](../local-systolic-array/README.md), [Requantization](../local-requantize/README.md), [Activation function](../local-activation/README.md), [Convolution line buffer](../local-conv-window/README.md), [Post-synthesis netlist simulation](../local-gate-sim/README.md), [Multicycle divider](../local-divider/README.md), [Comparison of the RISC-V core and the ISS](../local-riscv-iss/README.md), [Branch predictor](../local-branch-predictor/README.md), [Loads and stores](../local-load-store/README.md), [Exceptions and interrupts](../local-riscv-traps/README.md), [PMP checks](../local-riscv-pmp/README.md), [Cache coherence](../local-cache-coherence/README.md), [Internal scan and ATPG](../local-scan-atpg/README.md), [Sv32 page-table walk](../local-sv32/README.md), [TLB](../local-tlb/README.md), [Store buffer](../local-store-buffer/README.md), [Retry link](../local-retry-link/README.md), [DRAM command control](../local-dram/README.md), [SHA-256](../local-sha256/README.md), [Packet switch](../local-packet-switch/README.md), [LBIST](../local-lbist/README.md), [PLL lock wait, clock stop detection, and recovery](../local-pll-recovery/README.md), [Measurement of PLL output](../local-pll-clock-quality/README.md), [ADC capture and conversion](../local-adc-conversion/README.md), [PWM-triggered ADC conversion](../local-pwm-adc/README.md), [Gate-level simulation with delays](../local-gate-timing/README.md), [Multiple power domains](../local-power-domains/README.md), [Clock gating](../local-clock-gating/README.md), [Memory repair](../local-memory-repair/README.md), [Transition fault](../local-transition-fault/README.md), [Privilege modes and PMP](../local-riscv-priv/README.md), [Debug](../local-riscv-debug/README.md), [LR/SC and AMO](../local-riscv-atomic/README.md), [Register renaming and ROB](../local-rename-rob/README.md), [Floating-point adder](../local-fp-adder/README.md), [Prove values are defined after reset](../local-reset-x-formal/README.md), [Accelerating long-running counter tests](../local-long-counter/README.md), [CAN](../local-can/README.md), [8b/10b encoding](../local-linecode-8b10b/README.md), [Scrambler and PRBS](../local-scrambler-prbs/README.md), [Additional AXI4 features](../local-axi4-full/README.md), [CORDIC](../local-cordic/README.md), [CIC decimator](../local-cic-decimator/README.md), [IIR filter](../local-iir-biquad/README.md), [Error correction and error rate](../local-fec-ber/README.md), [I2S](../local-i2s-audio/README.md), [Fixed-point FFT](../local-fft/README.md), [Sensor packet receiver](../local-sensor-packet/README.md), [Wishbone-to-APB bridge](../local-wishbone-apb/README.md), [Fault-tolerant state machines](../local-fsm-hardening/README.md), [Trace key information flow](../local-secret-flow/README.md), [Entropy source health tests](../local-trng-health/README.md), [AES-128](../local-aes/README.md), [Secure boot](../local-secure-boot/README.md), [Reusing test intent](../local-portable-scenario/README.md), [Synthesizable self-checking testbench](../local-synth-testbench/README.md), [Trace buffer](../local-trace-buffer/README.md), [Buffer management](../local-buffer-manager/README.md), [OTP](../local-otp-fuse/README.md), [Token bucket](../local-rate-limiter/README.md), [Downscaling and upscaling](../local-image-scaler/README.md), [Delta-sigma modulator and CIC](../local-sigma-delta/README.md), [PLIC-style interrupt controller](../local-plic/README.md), [Pipelined multiplier](../local-mul-pipe/README.md), [Store-buffering litmus test and fences](../local-rvwmo-litmus/README.md), [IOMMU-like translation](../local-iommu/README.md), [Flash control](../local-flash-ctrl/README.md), [RTC](../local-rtc/README.md), [Clock switching](../local-clock-switch/README.md), [CAN FD](../local-canfd/README.md), [USB line coding](../local-usb-linecode/README.md), [2×2 mesh NoC](../local-noc-mesh/README.md), [JTAG → APB](../local-jtag-apb/README.md), [Hardware semaphore](../local-hw-semaphore/README.md), [mtime and mtimecmp](../local-clint/README.md), [LIN](../local-lin/README.md).
 
-[LBISTの例](../local-lbist/README.md)もこのランナーを使います。通常動作と縮退故障の検出を確認し、応答が異なっても署名が一致するエイリアシングは、通常カバレッジへ加算しない診断ケースとして記録します。
+## From execution to configuration-based determination
 
-入力と独立した期待値を生成し、終了状態・件数・通常実行のカバレッジを構成ごとに照合します。
+[LBIST example](../local-lbist/README.md) also uses this runner. Check normal operation and detection of stuck-at faults. Record aliasing, in which different responses produce the same signature, as a diagnostic case outside normal coverage.
+
+Generate expected values independent of inputs, and cross-check end state, count, and normal run coverage by configuration.
 
 ```mermaid
 flowchart TD
-  accTitle: 実行から構成別判定まで
-  accDescr: 入力と独立した期待値を生成し、終了状態・件数・通常実行のカバレッジを構成ごとに照合します。
-  G["各例のrun.py：刺激・期待値"] --> V["vectors.txt"] --> S["IcarusでRTL・TBを実行"]
-  S --> R["終了コード・完了数・COUNTを照合"]
-  R --> C["合格した通常ケースのCOVERを集計"]
-  C --> E["構成ごとの合否判定・JUnit・証跡"]
-  S --> N["ネガティブテスト：予定違反を別判定"]
+  accTitle: From execution to configuration-based determination
+  accDescr: Generate expected values independent of inputs, and cross-check end state, count, and normal run coverage by configuration.
+  G["run.py for each example: stimulus and expected values"] --> V["vectors.txt"] --> S["Execute RTL and TB with Icarus"]
+  S --> R["Cross-check exit code, completion count, and COUNT"]
+  R --> C["Aggregate coverage for passed normal cases"]
+  C --> E["Pass/fail determination per configuration, JUnit, and evidence"]
+  S --> N["Negative test: schedule violation as a separate determination"]
   N --> E
 ```
 
-図は実行と判定の依存関係です。ネガティブテストの到達で、通常ケースの未達を補いません。
+The figure shows the dependency between execution and determination. Negative test coverage does not compensate for uncovered normal cases.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 通常ケース | 終了・比較数・種別件数が一致 | ログ・result.json |
-| 構成ごとの合否判定 | 各構成で必須目標へ到達 | coverage.json |
-| ネガティブテスト | 予定ラベルと異常終了が一致 | 通常実行のカバレッジへ加算しない |
+| Normal cases | Match in termination, comparison count, and item count by type | Log and result.json |
+| Pass/fail determination per configuration | Reach the mandatory goal in each configuration | coverage.json |
+| Negative test | Scheduled labels match abnormal termination | Do not add to the coverage of normal runs |
 
-## 準備と実行
+## Setup and execution
 
-POSIX環境（macOS／Linux）、Python 3.10以上、PATH上のIcarus Verilog（`iverilog`と`vvp`）を使います。追加のPythonパッケージは不要です。リポジトリのルートから実行してください。
+Use a POSIX environment (macOS/Linux), Python 3.10 or later, and Icarus Verilog on the PATH (`iverilog` and `vvp`). No additional Python packages are required. Run from the repository root.
 
 ```sh
 python3 examples/local-ecc/run.py
@@ -50,47 +52,47 @@ python3 examples/local-memory-order/run.py
 python3 examples/local-gap-regression/run.py --stage core
 ```
 
-各例は、境界値の通常検証、seedを固定したランダム検証、意図的な不具合・期待値の誤りを加えた4種類のネガティブテストを実行します。ECCは保証範囲外の診断2件も別枠で実行します。カバレッジはSystemVerilogのcovergroupではなく、テストベンチが出力する`COVER`ログを集計する簡易実装です。
+Each example runs normal boundary tests, seeded random tests, and four types of negative tests with intentional defects or incorrect expected values. ECC also executes two diagnostic cases outside the scope of guarantee as a separate category. Coverage is a simple implementation that aggregates `COVER` logs output by the testbench, rather than using SystemVerilog covergroups.
 
-各例の`run.py`が刺激と期待値を作り、このディレクトリの`runner.py`が実行・集計します。[既存IRQ例](../local-irq-cdc/run.py)のプロセス起動、タイムアウト、終了判定を再利用するため、例のディレクトリだけを抜き出さず、リポジトリ全体を取得してください。
+Each example's `run.py` creates stimuli and expected values, and `runner.py` in this directory executes and aggregates them. To reuse [Existing IRQ example](../local-irq-cdc/run.py) for process launch, timeout, and termination judgment, do not extract only the example directories; obtain the entire repository.
 
-## オプションと再現
+## Options and reproducibility
 
 ```sh
 python3 examples/local-spi/run.py --configuration mode3-div4 --seed 42 --iterations 100 --out artifacts/spi-seed42
 python3 examples/local-timer-watchdog/run.py --profile nightly --out artifacts/timer-nightly
 ```
 
-- `--configuration`：既定は`all`。選択肢は各例のREADMEまたは`--help`で確認できます。
-- `--profile smoke|nightly`：既定はsmoke。nightlyは基準seed、seed+1、seed+2の3回を実行し、既定のランダム操作数も増やします。ローカルでの長めのリグレッションであり、自動スケジュールではありません。
-- `--seed`：既定は17。`--iterations`は**各seedのランダム操作数**です。ECCの全数検査や各例の固定シナリオは削減しません。
-- `--demo-bug 1..4`：通常検証側にも指定の変異を入れます。意図した不具合の検出を通常リグレッションの失敗として確認するため、終了コード1が期待結果です。固定の変異検出ケース4件も別に残ります。変異が4種類でない例は、ランナーの`MUTANTS`で数を宣言します。指定できる番号と固定の検出ケースの数は、その値になります。
-- `--timeout`：ツール版の取得、各ビルド、各シミュレーションに適用する秒数。既定は10秒で、リグレッション全体の制限時間ではありません。
-- `--iverilog`、`--vvp`：PATH上のコマンド名、または実行ファイルのパスを指定します。相対パスはCLIを起動したディレクトリを基準に解決します。自動でツールのインストールはしません。
-- `--requirements`：別の要求カタログを試す場合に指定します。未到達目標の追加などの自己確認に使えます。分母を変更した結果は標準カタログと比較せず、カタログの版とハッシュを確認してください。
-- `--out`：新規の出力先。既存ディレクトリは上書きしません。省略時は`artifacts/`以下にUTC時刻を含む名前を付けます。
+- `--configuration`: default is `all`. Options can be confirmed in each example's README or `--help`.
+- `--profile smoke|nightly`: default is smoke. nightly runs three times with the base seed, seed+1, and seed+2, and also increases the default number of random operations. Longer local regression; not automatically scheduled.
+- `--seed`: Default is 17. `--iterations` is **Random operation count per seed**. Do not reduce exhaustive checks of ECC or fixed scenarios for each example.
+- `--demo-bug 1..4`: Typically, the verification side also specifies the given mutations. To confirm detection of the intended defect as a failure of the normal regression, exit code 1 is the expected result. The four fixed mutation detection cases are also kept separately. For examples where the number of mutations is not four, declare the count in the runner's `MUTANTS`. The declared mutant count sets both the highest selectable mutant number and the number of fixed detection cases.
+- `--timeout`: The number of seconds to apply for acquiring the tool version, each build, and each simulation. The default is 10 seconds, which is not the timeout for the entire regression.
+- `--iverilog`, `--vvp`: Specify the command name on PATH, or the path to the executable. Relative paths are resolved relative to the directory from which the CLI was launched. Tool installation is not performed automatically.
+- `--requirements`: Specify this when trying a different requirements catalog. Can be used for self-verification, such as adding unmet targets. Do not compare results with modified denominators against the standard catalog; verify the catalog version and hash.
+- `--out`: New output destination. Existing directories are not overwritten. When omitted, assign a name containing the UTC timestamp under `artifacts/`.
 
-同じソース、カタログ、Python・シミュレータの版、構成、profile、seed、iterationsで再現します。生成ベクトル自体も保存するので、乱数生成の版が変わった場合の比較にも使えます。
+Reproduce using the same source, catalog, Python and simulator versions, configuration, profile, seed, and iterations. Since generated vectors are also saved, they can be used for comparison when the random number generator version changes.
 
-## 合格条件と証跡
+## Pass criteria and evidence
 
-通常検証は、終了コード0、唯一の`RESULT PASS checks=N`、予定の検査数、重複のない種別別`COUNT`がすべて一致して合格です。ネガティブテストは、予定した唯一の`CHECK_FAIL`ラベルと非ゼロ終了が必要です。無関係なクラッシュ、タイムアウト、ビルド失敗を変異検出成功には数えません。
+A normal run passes only if the exit code is 0, exactly one `RESULT PASS checks=N` record is present, the expected check count matches, and the `COUNT` records match by type without duplicates. Negative tests require the expected unique `CHECK_FAIL` label and a non-zero exit code. Irrelevant crashes, timeouts, and build failures are not counted as mutation detection successes.
 
-必須目標は**合格した通常検証だけ**から集計し、全構成がそれぞれ全目標を達成する必要があります。変異検出やECCの保証範囲外の診断で得た観測は、通常検証の不足を埋めません。予定ケースの完了、全ケースの期待結果、構成別の必須目標がそろった場合だけリグレッションの終了コードを0にします。100%は、この教材のカタログの達成を示します。
+Aggregate mandatory targets from **Only passed normal verification**, and all configurations must each achieve all targets. Observations from mutation runs and from diagnostics outside the ECC guarantee earn no credit toward normal verification targets. The runner exits with status 0 only after all planned cases finish, every case produces its expected result, and every configuration meets all mandatory targets. Here, 100% means that every goal in this example's catalog was met.
 
-出力先には次を保存します。
+Save the following to the output destination.
 
-- `manifest.json`：全ケースと入力・期待値、構成、seed、ツール引数の元になる設定、ソース・カタログのSHA-256。取り込むPython参照モデルなど、プラグインの`EXTRA_INPUTS`も記録します。
-- `tools.json`、版取得ログ、`builds.json`、構成・変異別ビルドログ。
-- ケース別`vectors.txt`、`simulation.log`、`wave.vcd`、`result.json`。
-- `requirements.json`：使用した要求カタログの写し。
-- `coverage.json`：構成別の必須数、達成数、未達、目標に対応する成功ケース。
-- `summary.json`：予定／完了数、通常成功、変異検出、診断成功、総合判定。
-- `junit.xml`：各実行と**各構成の合否判定**を別テストケースとして出力。
+- `manifest.json`: manifest.json containing all cases, inputs, expected values, configuration, seed, tool arguments, and SHA-256 of the source catalog. Also record plugin `EXTRA_INPUTS` such as the Python reference model to be incorporated.
+- `tools.json`, version acquisition log, `builds.json`, configuration- and mutation-specific build logs.
+- Per-test-case `vectors.txt`, `simulation.log`, `wave.vcd`, `result.json`.
+- `requirements.json`: copy of the requirement catalog used.
+- `coverage.json` lists each configuration’s required targets, how many were hit, which remain unhit, and which passing cases hit each target.
+- `summary.json`: planned/completed counts, normal successes, mutation detections, diagnostic successes, and overall verdict.
+- `junit.xml`: Write each run and **Pass/fail verdict for each configuration** as separate test cases.
 
-`artifacts/`はGit管理の対象外です。ビルド失敗など通常のエラー時も集計を保存しますが、強制終了・ディスク書込み失敗などで最終ファイルが完成しない場合は、残ったマニフェストとログから調べます。
+Git does not track `artifacts/`. Aggregation results are saved even during normal errors such as build failures; however, if the final file is not completed due to forced termination or disk write failures, investigate using the remaining manifest and logs.
 
-## ランナー自体の確認
+## Verification of the runner itself
 
 ```sh
 python3 -m unittest discover -s examples/local-common/tests -v
@@ -156,40 +158,40 @@ python3 -m unittest discover -s examples/local-sha256/tests -v
 python3 -m unittest discover -s examples/local-packet-switch/tests -v
 ```
 
-従来18例の内訳は、共通14、ECC 6、SPI 4、タイマー・ウォッチドッグ6、非同期FIFO 6、I²C 5、APB結合7、AHB 9、AXI 9、バスブリッジ9、AXI4 6、DMA 6、複数マスター6、非同期APBブリッジ5、復旧6、低電力5、Stream 6、DSP 6、同一領域の競合6の計127テストです。実RTLの検証に加え、ビルド失敗、タイムアウト、無関係な異常終了、完了記録不足、件数の誤り・重複、通常検証のカバー欠落、要求未達、カタログ重複、出力先保護を確認します。これらは初期の11例のランナーのセルフテスト136件や、そのJUnit件数とは別です。
+The breakdown of the conventional 18 examples consists of 127 tests in total: common 14, ECC 6, SPI 4, timer/watchdog 6, asynchronous FIFO 6, I²C 5, APB interconnect 7, AHB 9, AXI 9, bus bridge 9, AXI4 6, DMA 6, multiple masters 6, asynchronous APB bridge 5, recovery 6, low power 5, Stream 6, DSP 6, and same-region contention 6. In addition to verifying the actual RTL, check for build failures, timeouts, unrelated abnormal terminations, insufficient completion records, incorrect or duplicate counts, missing coverage in normal verification, unmet requirements, catalog duplicates, and output destination protection. These are separate from the 136 self-test cases of the initial 11 runner examples and their JUnit counts.
 
-2026-11-07時点のローカル例全体のセルフテストは909件です。このうち共通シミュレーション58例が391件、本共通ランナーが24件で、合計415件です。残る494件は、フォーマル・ホスト連携・UVM・生成・探索・集約などの確認です。FP16／MXFP8／MXFP4の有理数モデル・ランナーの19件、Top-Kの4件、AI用回路の集約手順の5件、接続性の12件、命令デコーダの9件も含みます。相対パス・空白を含むツールの起動と、仮想環境のPythonを保った起動も確認します。SystemRDLを使う6件は、[専用のPython環境](../local-register-spec/README.md#準備と実行)で実行します。初期の11例の136件を合わせると、例のセルフテストは1,044件です。`tools/tests`の218件を加えた全セルフテストは、130グループ・1,262件です。ここまでの内訳は2026-11-07時点の値です。その後に加えた例を含む2026-11-21の実行では、全セルフテストは204グループ・2,402件（`tools/tests`が224件、例が2,178件）でした。
+As of 2026-11-07, the total self-tests for all local examples amount to 909 cases. Among these, the common simulations account for 391 cases across 58 examples, and the main common runner accounts for 24 cases, totaling 415 cases. The remaining 494 items are checks for formal, host integration, UVM, generation, search, and aggregation. This includes 19 items for the rational-number model runners of FP16/MXFP8/MXFP4, 4 items for Top-K, 5 items for the aggregation procedure for AI circuits, 12 items for connectivity, and 9 items for the instruction decoder. Checks are also performed for launching tools with relative paths and spaces, and for launching with the virtual environment's Python preserved. The 6 items using SystemRDL are executed in [Dedicated Python environment](../local-register-spec/README.md#setup-and-execution). Including the 136 items from the initial 11 examples, the total number of example self-tests is 1,044. The total self-tests, including the 218 items in `tools/tests`, amount to 130 groups and 1,262 items. The breakdown up to this point is the value as of 2026-11-07. In the execution on 2026-11-21, which includes examples added thereafter, the total self-tests were 204 groups and 2,402 items (`tools/tests` had 224 items, and examples had 2,178 items).
 
-## AHB／AXIのフォーマル検証
+## AHB/AXI Formal Verification
 
-[ローカルのフォーマル例](../local-bus-formal/README.md)は別ランナーで実行します。Pythonだけでなく、専用の仮想環境へ固定版のYosys・SBY・Z3を準備します。安全性証明・データBMC・到達性・変異検出・過剰な仮定の診断を分けて判定し、シミュレーションとは別に45件のJUnitを保存します。
+[Local Formal Example](../local-bus-formal/README.md) is executed in a separate runner. In addition to Python, fixed versions of Yosys, SBY, and Z3 are prepared in a dedicated virtual environment. Safety proofs, data BMC, reachability, mutation detection, and overconstraint diagnostics are evaluated separately, and 45 JUnit tests are saved independently of simulation.
 
 ```sh
 python3 -m unittest discover -s examples/local-bus-formal/tests -v
 ```
 
-フォーマルの判定テスト12件はツールなしでも実行できます。実際の証明はリンク先の実行コマンドで確認してください。
+12 formal verdict tests can be executed without tools. Please check the actual proofs using the execution commands at the linked destination.
 
-## プロトコル・クロス・X／リセット・性能・コードカバレッジ
+## Protocol, cross, X/reset, performance, code coverage
 
-[バス検証の追加ランナー](../local-bus-validation/README.md)は、VerilatorによるネイティブSVA・line／toggle計測と、Icarusによる4値検査をまとめます。APBブリッジとAXI4を子リグレッションとして呼ぶこともできます。フォーマル45件・本共通ランナー112例の2151／2685件とは、実行内容とJUnitの階層を分けて確認してください。
+[Additional runner for bus verification](../local-bus-validation/README.md) aggregates native SVA and line/toggle measurement by Verilator with four-state checking by Icarus. The APB bridge and AXI4 can also be called child regressions. Keep the type of work and the JUnit reporting level distinct from both the 45 formal cases and the common runner's 2,151 smoke / 2,685 nightly cases across 112 examples.
 
 ```sh
 python3 examples/local-bus-validation/run.py
 python3 -m unittest discover -s examples/local-bus-validation/tests -v
 ```
 
-## システム例と追加の証明
+## System examples and additional proofs
 
-[システムリグレッション](../local-system-regression/README.md)は5つのシミュレーション例と、AXI4フォーマル・FIFO等価性を子リグレッションとして実行します。後2例は[共通フォーマルランナー](../local-formal-common/README.md)を使い、本シミュレーションランナーとは別の計画・JUnit・仮定を保存します。集約ランナーの合否判定と子の個別結果を二重計上しないでください。
+[System regression](../local-system-regression/README.md) executes five simulation examples and AXI4 formal FIFO equivalence as child regressions. The remaining two examples use [Common formal runner](../local-formal-common/README.md) and save a different plan, JUnit, and assumptions from this simulation runner. Do not double-count the pass/fail determination of the aggregate runner and the individual results of the children.
 
-## C・cocotb・差分・完了期限
+## C, cocotb, diff, completion deadline
 
-[追加検証7例](../local-advanced-regression/README.md)は、上記3例に加え、Cドライバ・cocotb・シミュレータ差分と、進行条件を置く完了期限の証明を実行します。C等の3例は[別のホストランナー](../local-host-common/README.md)、完了期限は共通フォーマルランナーを使います。追加パッケージ、チェック単位、ネガティブテストの注入先は各手順を参照してください。ネガティブテストの件数は一律のRTL変異の検出率ではありません。
+Alongside the three examples above, [Seven additional verification cases](../local-advanced-regression/README.md) runs the C driver, cocotb, and simulator-differential examples and a completion-deadline proof under explicit progress assumptions. The three examples including C use [Another host runner](../local-host-common/README.md), and the completion deadline uses a common formal runner. Refer to each procedure for additional packages, check units, and negative test injection points. The number of negative tests does not represent a uniform RTL mutation detection rate.
 
-## 失敗の縮小・カバレッジ収束・保護・UVMへの追加
+## Failure minimization, coverage closure, protection, and additions to UVM
 
-[7例のローカルリグレッション](../local-workflow-regression/README.md)には、4つの新規回路（幅変換・アクセス保護・ECCメモリ・クロック停止とリセット）と、失敗の縮小・カバレッジによる刺激調整・UVMがあります。4回路は本共通ランナーを使い、残る例は[別の証跡補助コード](../local-exploration-common/README.md)を使います。
+[Seven local regressions](../local-workflow-regression/README.md) includes four new circuits (width conversion, access protection, ECC memory, clock stop and reset), failure minimization, stimulus adjustment by coverage, and UVM. The four circuits use the common runner, and the remaining examples use [Another evidence auxiliary code](../local-exploration-common/README.md).
 
 ```sh
 python3 examples/local-width-converter/run.py
@@ -199,46 +201,46 @@ python3 examples/local-clock-reset/run.py
 python3 examples/local-workflow-regression/run.py --stage core
 ```
 
-前回追加までの計画は22例・53構成、JUnit 373／479件です。従来18例・45構成の317／407件へ、4例・8構成の56／72件を加えた値です。セルフテストは従来のシミュレーション・共通127件に4回路24件を加え151件で、探索・UVM等は別に数えます。元の18例の確認結果を、新規例の実行結果として流用しません。
+After the previous addition, the plan covered 22 examples and 53 configurations, with 373 smoke and 479 nightly JUnit cases. The previous 18 examples and 45 configurations accounted for 317 smoke and 407 nightly cases. Four more examples and eight configurations added 56 smoke and 72 nightly cases. The self-test adds 24 items for the four circuits to the conventional 127 simulation items, totaling 151 items; search and UVM are counted separately. Do not reuse the confirmation results of the original 18 examples as execution results of new examples.
 
-## 優先度付き割り込み・リング式DMA・クレジット・キャッシュ
+## Priority interrupts, ring-style DMA, credits, and cache
 
-[新しい7例の集約手順](../local-soc-regression/README.md)のうち、4回路は本共通ランナーで動きます。各2構成・4種類の変異、合計8構成のJUnitはsmoke 56件／nightly 72件です。4回路各5件のセルフテストも用意しています。
+Of [Seven new aggregation procedures](../local-soc-regression/README.md), four circuits run with this common runner. JUnit with 2 configurations each for 4 mutation types, totaling 8 configurations: 56 smoke tests / 72 nightly tests. We also prepare 5 self-tests for each of the 4 circuits.
 
 ```sh
 python3 examples/local-soc-regression/run.py --stage core
 python3 examples/local-soc-regression/run.py --stage core --profile nightly
 ```
 
-前回追加時の共通シミュレーションは26例・61構成、JUnit 429／551件です。シミュレーション・共通のセルフテストは151＋20＝171件です。今回のツール連携・反例再現・集約の確認18件は別枠です。他の集約ランナーへの追加3件も含め、その追加までのローカル確認全体の計画は275件です。今回の7例に対応する確認は38件です。従来の例の実行結果を、新規例の結果へ流用しません。
+The previous common simulation added 26 examples and 61 configurations, with 429/551 JUnit tests. The simulation and common self-tests total 151 + 20 = 171 tests. The 18 tests for this round's tool integration, counterexample reproduction, and aggregation verification are in a separate category. Including 3 additions to other aggregation runners, the overall plan for local verification up to those additions is 275 tests. The verification corresponding to these seven examples comprises 38 items. Do not reuse the execution results of the conventional examples for the new examples.
 
-## RALとRTLの接続・AXI順序・DMA・CRC・カウンター・MBIST
+## RAL and RTL connections, AXI ordering, DMA, CRC, counters, and MBIST
 
-[新しい7例](../local-extension-regression/README.md)のうち、6回路は本ランナーを使います。各2構成・4種類の変異で、12構成のJUnitは84／108件です。生成RALのfrontdoorは別のUVMランナーです。
+Of [The seven new examples](../local-extension-regression/README.md), six circuits use this runner. Each example has two configurations and four mutation types. Across all 12 configurations, JUnit reports 84 smoke and 108 nightly cases. The frontdoor of the generated RAL uses a different UVM runner.
 
 ```sh
 python3 examples/local-extension-regression/run.py --stage core
 python3 examples/local-extension-regression/run.py --stage core --profile nightly
 ```
 
-この7例を追加した時点の共通シミュレーションは32例・73構成、JUnit513／659件、シミュレーション・共通のセルフテストは206件でした。生成RAL2件・親4件も加えた新規確認はレビュー追加5件を含めて41件です。その後、下記6例が加わった時点では38例・85構成、JUnit597／767件、シミュレーション・共通のセルフテスト251件でした。現在の件数と内訳は、上記の「ランナー自体の確認」を参照してください。
+When these seven examples were added, the common simulation suite had 32 examples and 73 configurations, with 513/659 JUnit cases and 206 simulation and shared self-tests. The new checks, including 2 generated RALs and 4 parent checks, total 41 items, including 5 additional review items. After the six examples below were added, there were 38 examples, 85 configurations, 597/767 JUnit cases, and 251 simulation and shared self-tests. Refer to the above "runner self-check" for the current item count and breakdown.
 
 
-## セキュリティ・性能・CDC・JTAG・アドレスマップ・ロックステップ
+## Security, performance, CDC, JTAG, address map, lockstep
 
-[検証領域を補う6例](../local-gap-regression/README.md)も本共通ランナーを使います。各2構成・4種類の変異で、12構成のJUnitはsmoke 84件／nightly 108件です。子の通常実行のカバレッジ目標はセキュリティ15、性能13、CDC15、JTAG14、アドレスマップ13、ロックステップ12で、6例のセルフテストは45件、親の4件を加えると49件です。
+[6 examples supplementing the verification area](../local-gap-regression/README.md) also uses this common runner. With 2 configurations and 4 types of mutations each, the 12 configurations of JUnit consist of 84 smoke items and 108 nightly items. The normal child runs have these coverage targets: security 15, performance 13, CDC 15, JTAG 14, address map 13, and lockstep 12. The six examples have 45 self-tests, or 49 including the parent’s four.
 
 ```sh
 python3 examples/local-gap-regression/run.py --stage core
 python3 examples/local-gap-regression/run.py --stage core --profile nightly
 ```
 
-この6例を追加した時点の共通シミュレーションは38例・85構成、JUnit597／767件です。追加時に実行した範囲は6例のsmoke／nightlyと確認49件です。
+When these six examples were added, the common simulation suite had 38 examples, 85 configurations, and 597/767 JUnit cases. The scope executed upon addition covered smoke and nightly runs for the six examples and 49 verification cases.
 
 
-## MXFP4の4×4 GEMMと量子化
+## MXFP4 4x4 GEMM and quantization
 
-[FP16／MXFP8／MXFP4例](../local-mxfp4/README.md)は、記事と元リポジトリの仕様・RTLを固定版で取り込み、FP16／MXFP8を拡張してVerilatorで実行します。上流の検証環境に加え、独立した有理数モデルで各モードの積和・丸め・量子化中点を照合します。nightlyでは全65,536通りのE4M3要素ペアと全FP16コードの変換も実行します。本共通Icarusランナーの例数・構成数やJUnit件数には含めません。独自ランナーの26件は親子の集約判定ではなく、各検査群の合否です。
+[FP16/MXFP8/MXFP4 examples](../local-mxfp4/README.md) incorporates the article and the fixed version of the original repository's specification and RTL, extends FP16/MXFP8, and executes them with Verilator. In addition to the upstream verification environment, an independent rational-number model is used to cross-check the dot products, rounding, and quantization midpoints for each mode. Nightly runs also execute conversions for all 65,536 E4M3 element pairs and all FP16 codes. These are not included in the example count, configuration count, or JUnit case count of this common Icarus runner. The 26 cases of the custom runner are pass/fail results for each test group, not parent-child aggregation judgments.
 
 ```sh
 python3 examples/local-mxfp4/run.py
@@ -246,109 +248,108 @@ python3 examples/local-mxfp4/run.py --profile nightly
 python3 -m unittest discover -s examples/local-mxfp4/tests -v
 ```
 
-## AI用回路の4例
+## Four examples of AI circuits
 
-[AI用回路の集約手順](../local-ai-regression/README.md)のうち、シストリックアレイ・再量子化・活性化関数・ラインバッファの4例は本共通ランナーを使います。各2構成・4種類の変異で、8構成のJUnitはsmoke 60件／nightly 76件です。この件数には活性化関数の診断4件を含みます。通常実行のカバレッジ目標はシストリックアレイ18、再量子化19、活性化関数14、ラインバッファ17で、4例のセルフテストは30件です。
+Among [Aggregation procedure for AI circuits](../local-ai-regression/README.md), four examples—systolic array, requantization, activation function, and line buffer—use this common runner. With two configurations and four types of mutations each, the eight JUnit configurations have 60 smoke tests and 76 nightly tests. This count includes four activation function diagnostics. The coverage targets for Normal run are 18 for systolic array, 19 for requantization, 14 for activation function, and 17 for line buffer, and the four self-tests total 30 cases.
 
 ```sh
 python3 examples/local-ai-regression/run.py --stage simulation
 python3 examples/local-ai-regression/run.py --stage simulation --profile nightly
 ```
 
-活性化関数の例では、ベクトルに正確な関数値と許容幅を入れ、テストベンチが誤差の上限で判定します。ビット列の一致を求めるほかの例と同じランナー・証跡の形式で扱えます。AI用回路を加えた時点の共通シミュレーションは42例・93構成、JUnit657／843件でした。Top-K（フォーマル）とMXFP4（Verilator）は別のランナーで、この件数には含めません。
+In the activation function example, the vector contains exact function values and tolerances, and the testbench judges based on the error upper bound. Can be handled in the same runner/evidence format as other examples that seek bit-sequence matches. When the AI circuits were added, the common simulation suite had 42 examples, 93 configurations, and 657/843 JUnit cases. Top-K (formal) and MXFP4 (Verilator) use different runners and are not included in this count.
 
-## 検証手法を補う4例
+## Four examples that supplement the verification methodology
 
-[合成後ネットリストのシミュレーション](../local-gate-sim/README.md)、[多サイクル除算器](../local-divider/README.md)、[RISC-VコアとISSの比較](../local-riscv-iss/README.md)の3例は本共通ランナーを使います。後から加えた[遅延つきのゲートレベルシミュレーション](../local-gate-timing/README.md)も本共通ランナーを使い、`iverilog_options`フックで構成ごとのコンパイルオプション（SDFの遅延）を渡します。[接続性のフォーマル検査](../local-connectivity/README.md)は[共通フォーマル手順](../local-formal-common/README.md)を使います。
+The three examples [Post-synthesis netlist simulation](../local-gate-sim/README.md), [Multicycle divider](../local-divider/README.md), and [Comparison of the RISC-V core and the ISS](../local-riscv-iss/README.md) use this common runner. [Gate-level simulation with delays](../local-gate-timing/README.md), added later, also uses this common runner and passes compile options (SDF delays) per configuration via the `iverilog_options` hook. [Formal verification of connectivity](../local-connectivity/README.md) uses [Shared formal verification procedure](../local-formal-common/README.md).
 
-| 検証例 | 構成 | JUnit（smoke／nightly） | 目標 | セルフテスト |
+| Verification example | Configuration | JUnit (smoke / nightly) | Goals | Self-tests |
 | --- | --- | --- | --- | --- |
-| 合成後ネットリスト | `rtl`・`gate` | 14／18 | 9 | 6 |
-| 多サイクル除算器 | `w32`・`w8` | 14／18 | 16 | 8 |
-| RISC-VコアとISS | `rv32i` | 7／9 | 16 | 10 |
+| Post-synthesis netlist | `rtl` and `gate` | 14 / 18 | 9 | 6 |
+| Multicycle divider | `w32` and `w8` | 14 / 18 | 16 | 8 |
+| RISC-V core and ISS | `rv32i` | 7 / 9 | 16 | 10 |
 
-合成後ネットリストの例と、遅延つきのゲートレベルシミュレーションの例のため、プラグインに3つの任意のフックを加えました。どれも、定義しない例の動作は変わりません。
+Three optional hooks were added to the plugin for the post-synthesis netlist and gate-level timing examples. Examples that do not define these optional hooks continue to behave as before.
 
-- `build_sources(args, configuration, parameters, mutation, directory)`：構成と変異ごとに、コンパイルするソースの一覧と、その準備の実行結果を返します。合成後ネットリストの例は、ここでYosysを実行してネットリストを作ります。準備が失敗すると、そのビルドを使うケースはエラーになり、準備のログを案内します。成功した場合は、準備の結果と、実際にコンパイルした全ソースのSHA-256を`builds.json`に記録します。マニフェストは実行前に作るため、生成するファイルのハッシュはこちらに残します。
-- `add_arguments(parser)`：例ごとのオプション（`--yosys`、`--cell-library`など）を追加します。
-- `iverilog_options(parameters)`：構成ごとに、`iverilog`へ追加するオプションを返します。遅延つきのゲートレベルシミュレーションの例が、SDFつきの構成だけに`-gspecify`などを渡すために使います。
+- `build_sources(args, configuration, parameters, mutation, directory)`: For each configuration and mutation, return the list of sources to compile and the execution result of their preparation. The post-synthesis netlist example runs Yosys here to create the netlist. If preparation fails, cases using that build become errors and point to the preparation log. If successful, record the preparation result and the SHA-256 of all actually compiled sources in `builds.json`. Since the manifest is created before execution, leave the hashes of the generated files here.
+- `add_arguments(parser)`: Add per-example options (`--yosys`, `--cell-library`, etc.).
+- `iverilog_options(parameters)`: Return the options to add to `iverilog` for each configuration. An example of gate-level simulation with delays is used to pass `-gspecify`, etc., only to configurations with SDF.
 
-除算器の例は、シミュレーションの`run.py`とは別に、フォーマルの`formal.py`（4・8ビット、12件のJUnit）を持ちます。3例を加えた共通シミュレーションは45例・98構成、JUnit 692／888件です。
+The divider example has formal `formal.py` (4 and 8 bits, 12 JUnit tests) separate from the simulation `run.py`. The common simulation with three additional examples totals 45 examples, 98 configurations, and 692/888 JUnit tests.
 
-## プロセッサの例の追加
+## Addition of the processor example
 
-[分岐予測器](../local-branch-predictor/README.md)は、[RISC-VコアとISSの比較](../local-riscv-iss/README.md)のコア・テストベンチ・ISSを共有し、構成`none`・`static`・`dynamic`で予測器を切り替えます。JUnitは22／28件（`dynamic`だけ固定の命令列`counters`を追加）、目標は10、セルフテストは8件です。コアの変異5〜8を使うため、この例の`--demo-bug 1..4`は変異5〜8を選びます。予測に関わらない構成で合格すべき変異は、診断として実行します。分岐予測器を加えた時点の共通シミュレーションは46例・101構成、JUnit 713／915件でした。
+[Branch predictor](../local-branch-predictor/README.md) shares the core testbench and ISS of [Comparison of the RISC-V core and the ISS](../local-riscv-iss/README.md), and switches predictors across configurations `none`, `static`, and `dynamic`. There are 22/28 JUnit tests, 10 targets, and eight self-tests. The fixed `counters` instruction stream runs only with `dynamic`. To use core mutations 5 through 8, this example's `--demo-bug 1..4` selects mutations 5 through 8. Mutations that should pass in configurations not involving prediction are executed as diagnostics. When the branch predictor was added, the common simulation plan covered 46 examples and 101 configurations, with 713 smoke and 915 nightly JUnit cases.
 
-[ロード・ストア](../local-load-store/README.md)も同じコアとテストベンチを共有し、バイト・ハーフワードのアクセスを加えます。構成は`rv32i`の1つで、JUnitは7／9件、目標は11、セルフテストは8件です。この例の`--demo-bug 1..4`はコアの変異9〜12を選びます。ロード・ストアを加えた時点の共通シミュレーションは47例・102構成、JUnit 720／924件でした。
+[Loads and stores](../local-load-store/README.md) also shares the same core and testbench, adding byte and halfword accesses. The single configuration, `rv32i`, has 11 goals and eight self-tests. JUnit reports seven smoke cases and nine nightly cases. The `--demo-bug 1..4` for this example selects core mutations 9 through 12. When the load/store example was added, the common simulation plan covered 47 examples and 102 configurations, with 720 smoke and 924 nightly JUnit cases.
 
-[例外・割り込み](../local-riscv-traps/README.md)も同じコアとテストベンチを共有し、`TRAPS=1`で機械モードのCSR・例外・外部割り込み・MRETを加えます。構成は`traps`（予測なし）と`traps-predict`（動的予測）の2つで、JUnitは14／18件、目標は10、セルフテストは11件です。この例の`--demo-bug 1..4`はコアの変異13〜16を選びます。不正な命令の判定には、[命令デコーダ](../local-riscv-decoder/README.md)で証明した回路を使うので、コアのソースにはデコーダのRTLも含まれます。例外・割り込みを加えた時点の共通シミュレーションは48例・104構成、JUnit 734／942件です。
+[Exceptions and interrupts](../local-riscv-traps/README.md) also shares the same core and testbench, and `TRAPS=1` adds machine-mode CSRs, exceptions, external interrupts, and MRET. The two configurations are `traps` (no prediction) and `traps-predict` (dynamic prediction). JUnit reports 14 smoke and 18 nightly cases, with ten coverage goals and 11 self-tests. This example's `--demo-bug 1..4` selects core mutations 13 through 16. The core uses the circuit proved in [Instruction decoder](../local-riscv-decoder/README.md) to detect illegal instructions, so its sources also include the decoder RTL. When the exception and interrupt example was added, the common simulation plan covered 48 examples and 104 configurations, with 734 smoke and 942 nightly JUnit cases.
 
-## PMP・コヒーレンシ・内部スキャン
+## PMP, coherence, and internal scan
 
-[PMP判定](../local-riscv-pmp/README.md)、[キャッシュコヒーレンシ](../local-cache-coherence/README.md)、[内部スキャンとATPG](../local-scan-atpg/README.md)も本共通ランナーを使います。各2構成で、3例のJUnitはsmoke 42件／nightly 54件、セルフテストは順に8件・7件・7件の計22件です。通常ケースの目標は順に16・12・10個です。スキャンの例では、シリアル出力から実際に観測した検出故障数もCOUNTで照合します。この追加後の計画は51例・110構成、JUnit 776／996件です。
+[PMP checks](../local-riscv-pmp/README.md), [Cache coherence](../local-cache-coherence/README.md), and [Internal scan and ATPG](../local-scan-atpg/README.md) also use this common runner. Across the three examples, each with two configurations, JUnit reports 42 smoke cases and 54 nightly cases. Their respective self-test counts are 8, 7, and 7, for a total of 22. The targets for normal cases are 16, 12, and 10 respectively. In the scan example, the actual number of detected faults observed from the serial output is also cross-checked with COUNT. After these additions, the plan covers 51 examples and 110 configurations, with 776 smoke and 996 nightly JUnit cases.
 
-## 仮想記憶・情報の流れ・タイミング解析
+## Virtual memory, information flow, and timing analysis
 
-[Sv32ウォーク](../local-sv32/README.md)は本共通ランナーを使います。2構成・22目標で、JUnitは14／18件、セルフテストは8件です（目標は当初17個で、2026-11-21に握手と権限の拒否の5個を足しました）。Sv32を加えた段階の計画は52例・112構成、JUnit 790／1014件でした。
+[Sv32 page-table walk](../local-sv32/README.md) uses this common runner. The two configurations cover 22 goals. JUnit reports 14 smoke and 18 nightly cases, and there are eight self-tests. Five handshake and permission-denial goals were added to the original 17 on 2026-11-21. After Sv32 was added, the plan covered 52 examples and 112 configurations, with 790 smoke and 1,014 nightly JUnit cases.
 
-[定時間比較](../local-constant-time/README.md)は共通フォーマル手順で12タスク、セルフテスト6件を実行します。[OpenSTAの例](../local-sta/README.md)は専用ランナーで10解析と証跡検査のJUnit 11件、セルフテスト9件を実行します。この2例のJUnitは、共通シミュレーションの件数へ加えません。
+[Constant-time comparison](../local-constant-time/README.md) uses the common formal procedure for 12 tasks and runs 6 self-tests. [OpenSTA example](../local-sta/README.md) executes 10 analyses and 11 JUnit items for evidence inspection, plus 9 self-test items, using the dedicated runner. The JUnit results from these two examples do not contribute to the shared simulation count.
 
-## TLB・メモリ順序・再送リンク
+## TLB, memory ordering, and retransmission link
 
-[TLBとSv32の結合](../local-tlb/README.md)、[ストアバッファとFENCE](../local-store-buffer/README.md)、[CRC・ACK・再送リンク](../local-retry-link/README.md)も本共通ランナーを使います。各2構成、通常ケースの目標は順に21・18・20個です。3例のJUnitはsmoke 42件／nightly 54件、セルフテストは順に8件・7件・7件の22件です。TLBへ渡すメタデータの確認を加え、Sv32単体のセルフテストは8件になりました。この3例までを追加した時点の共通シミュレーションは55例・118構成、JUnit 832／1068件です。
+[Integration of TLB and Sv32](../local-tlb/README.md), [Store buffer and FENCE](../local-store-buffer/README.md), and [Link with CRC, acknowledgments, and retransmission](../local-retry-link/README.md) also use this common runner. For each of the two configurations, the targets for normal cases are 21, 18, and 20, respectively. The three JUnit examples account for 42 smoke tests and 54 nightly tests; self-tests total 22 (8, 7, and 7, respectively). Verification of metadata passed to the TLB was added, and the self-test count for Sv32 alone became 8. At the point these three examples were added, the common simulation comprised 55 examples and 118 configurations, with 832 and 1068 JUnit items, respectively.
 
-## DRAM・ハッシュ演算・パケットスイッチ
+## DRAM, Hash operation, and packet switch
 
-[DRAMコマンド制御](../local-dram/README.md)、[SHA-256](../local-sha256/README.md)、[パケットスイッチ](../local-packet-switch/README.md)も同じランナーで実行します。各2構成、目標は順に18・15・14個です。固定シナリオだけで各構成の全目標に到達し、各例の4変異を検出します。3例のJUnitはsmoke 42件／nightly 54件、セルフテストは各7件の計21件です。
+Run [DRAM command control](../local-dram/README.md), [SHA-256](../local-sha256/README.md), and [Packet switch](../local-packet-switch/README.md) on the same runner. Two configurations each; targets are 18, 15, and 14, respectively. Reach all targets for each configuration using only fixed scenarios, and detect all four mutations in each example. The three JUnit examples have 42 smoke and 54 nightly tests; self-tests have 7 each, totaling 21.
 
-DRAMはコマンドピンを観測する時刻モニターと外部メモリモデル、SHA-256は`hashlib`によるダイジェスト、スイッチは独立した占有モデルと入出力スコアボードで判定します。いずれも教材で定めた範囲を確認する例で、DDR製品・暗号モジュール・NoC全体の認証ではありません。
+The DRAM checks use a timing monitor on the command pins and an external memory model. The SHA-256 checks compare against a digest from `hashlib`. The switch checks use an independent model of output ownership and input/output scoreboards. Each is an example that verifies the scope defined in the instructional material, not certification of DDR products, cryptographic modules, or the entire NoC.
 
-追加した時点の共通シミュレーションの計画は58例・124構成、JUnitはsmoke 874件／nightly 1122件でした。2026-10-31に全58例のsmokeと追加3例のnightlyを再実行しました。全例のnightly 1122件をそのときすべて再実行したという意味ではありません。分岐予測器に`counters`を加えた後は、58例で875／1123件でした。
+At the time of addition, the common simulation plan was 58 examples and 124 configurations, with JUnit having 874 smoke and 1122 nightly tests. On 2026-10-31, smoke tests for all 58 examples and nightly tests for the three added examples were re-executed. It does not mean that all 1122 nightly cases of all examples were re-executed at that time. After adding `counters` to the branch predictor, it was 875 out of 1123 cases in 58 cases.
 
-## ネイティブの機能カバレッジとの併用
+## Combined use with native functional coverage
 
-[機能カバレッジの別ランナー](../local-functional-coverage/README.md)で、DRAM・SHA-256・スイッチのcoverpoint・crossと実際の`coverage.dat`を計測できます。本共通ランナーの`COVER`集計と分け、各通常実行で固定したbin集合・全ヒット・bin別の独立した期待件数を照合します。JUnitはsmoke 36件／nightly 48件、セルフテスト8件で、本共通ランナーの件数には加えません。
+With [Separate runner for functional coverage](../local-functional-coverage/README.md), you can measure the coverpoint and cross of DRAM, SHA-256, and switch, and the actual `coverage.dat`. Aggregate `COVER` of this common runner and separate them, and cross-check the fixed bin set, all hits, and independent expected counts per bin for each normal run. JUnit has 36 smoke cases and 48 nightly cases, and 8 self-test cases, which are not included in the count of this common runner.
 
-## コードカバレッジとの併用
+## Combined use with code coverage
 
-[コードカバレッジの実行例](../local-code-coverage/README.md)では、小さなコマンド実行回路の行・分岐・式・toggle・FSMをVerilatorで計測します。基礎試験の未達、追加試験、同じ構成の合格DBの統合、ソースへの注釈と対照確認を行います。smoke 23件／nightly 27件、セルフテスト10件で、本共通ランナーのJUnitとは別集計です。COVERログによる機能目標の集計とは目的・分母を区別します。
+The [Code coverage example](../local-code-coverage/README.md) uses Verilator to measure line, branch, expression, toggle, and FSM coverage on a small command-processing circuit. Identify missed targets in the baseline, run additional tests, merge databases from passing runs of the same configuration, annotate the source and check the controls. Smoke: 23 tests; nightly: 27 tests; self-test: 10 tests. These are aggregated separately from the JUnit of this common runner. The functional-goal counts derived from COVER logs have a different purpose and denominator. Report them separately.
 
-## 電源領域・クロックゲーティング・メモリの修復・遷移故障
+## Power domain, clock gating, memory repair, transition fault
 
-2026-11-20に加えた次の4例も、本共通ランナーを使います。
+The following four examples added on 2026-11-20 also use this common runner.
 
-| 検証例 | 構成 | JUnit（smoke／nightly） | 目標 | 変異 | セルフテスト |
+| Verification example | Configuration | JUnit (smoke / nightly) | Goals | Mutation | Self-tests |
 | --- | --- | --- | --- | --- | --- |
-| [複数電源領域](../local-power-domains/README.md) | `settle2`・`settle4` | 20／24 | 23 | 7 | 21 |
-| [クロックゲーティング](../local-clock-gating/README.md) | `a10-b14-div3`・`a16-b10-div5` | 16／20 | 12 | 5 | 12 |
-| [メモリの修復](../local-memory-repair/README.md) | `s1x1`・`s2x2` | 18／22 | 19 | 6 | 12 |
-| [遷移故障](../local-transition-fault/README.md) | `at-speed`・`slow` | 15／19 | 10 | 4 | 19 |
+| [Multiple power domains](../local-power-domains/README.md) | `settle2` and `settle4` | 20 / 24 | 23 | 7 | 21 |
+| [Clock gating](../local-clock-gating/README.md) | `a10-b14-div3` and `a16-b10-div5` | 16 / 20 | 12 | 5 | 12 |
+| [Memory repair](../local-memory-repair/README.md) | `s1x1` and `s2x2` | 18 / 22 | 19 | 6 | 12 |
+| [Transition fault](../local-transition-fault/README.md) | `at-speed` and `slow` | 15 / 19 | 10 | 4 | 19 |
 
-複数電源領域の例は、`build_sources`フックで、電源意図の表から生成したモジュールをビルドへ加えます。遷移故障の例は、[遅延つきのゲートレベルシミュレーション](../local-gate-timing/README.md)と同じく、合成・STA・SDFの準備を`build_sources`で行い、YosysとOpenSTAも使います。変異が4種類でない3例は`MUTANTS`で数を宣言しています。4例を加えた共通シミュレーションの計画は68例・145構成、JUnitはsmoke 1038件／nightly 1328件です。上の節に書いた件数は、それぞれの追加時点の値です。
+The multiple-power-domain example uses the `build_sources` hook to add modules generated from the power-intent table to the build. For the transition fault example, similar to [Gate-level simulation with delays](../local-gate-timing/README.md), prepare synthesis, STA, and SDF with `build_sources`, and also use Yosys and OpenSTA. Three cases where the mutation count is not four declare the count in `MUTANTS`. The common simulation plan including the four cases covers 68 cases and 145 configurations; JUnit has 1038 smoke tests and 1328 nightly tests. The counts written in the section above are the values at the time of each addition.
 
-## プロセッサの追加5例
+## Five additional processor cases
 
-2026-11-21に加えた次の5例も、本共通ランナーを使います。特権モードとデバッグの例は、[RISC-VコアとISSの比較](../local-riscv-iss/README.md)のコア・テストベンチ・ISSを共有し、`--demo-bug`はコアの変異18以降を選びます。
+The following five cases added on 2026-11-21 also use this common runner. The privileged-mode and debug examples share the core, testbench, and ISS from [Comparison of the RISC-V core and the ISS](../local-riscv-iss/README.md). `--demo-bug` selects core mutations starting at 18.
 
-| 検証例 | 構成 | JUnit（smoke／nightly） | 目標 | 変異 | セルフテスト |
+| Verification example | Configuration | JUnit (smoke / nightly) | Goals | Mutation | Self-tests |
 | --- | --- | --- | --- | --- | --- |
-| [特権モードとPMP](../local-riscv-priv/README.md) | `priv`・`priv-predict` | 18／22 | 25 | 6 | 15 |
-| [デバッグ](../local-riscv-debug/README.md) | `debug`・`debug-predict` | 18／22 | 29 | 6 | 11 |
-| [LR／SCとAMO](../local-riscv-atomic/README.md) | `word`・`pair` | 18／22 | 40 | 6 | 13 |
-| [リネーム・ROB](../local-rename-rob/README.md) | `rob4`・`free3-rob8` | 18／22 | 17 | 6 | 18 |
-| [浮動小数点の加算器](../local-fp-adder/README.md) | `small`・`binary32` | 30／34 | 25 | 7 | 15 |
+| [Privilege modes and PMP](../local-riscv-priv/README.md) | `priv` and `priv-predict` | 18 / 22 | 25 | 6 | 15 |
+| [Debug](../local-riscv-debug/README.md) | `debug` and `debug-predict` | 18 / 22 | 29 | 6 | 11 |
+| [LR/SC and AMO](../local-riscv-atomic/README.md) | `word` and `pair` | 18 / 22 | 40 | 6 | 13 |
+| [Register renaming and ROB](../local-rename-rob/README.md) | `rob4` and `free3-rob8` | 18 / 22 | 17 | 6 | 18 |
+| [Floating-point adder](../local-fp-adder/README.md) | `small` and `binary32` | 30 / 34 | 25 | 7 | 15 |
 
-リネーム・ROBと浮動小数点の加算器は、除算器と同じく、フォーマルの`formal.py`（JUnit 16件、18件）を別に持ちます。5例を加えた共通シミュレーションの計画は、その時点で73例・155構成、JUnitはsmoke 1140件／nightly 1450件でした。
+Register renaming, the ROB, and the floating-point adder, like the divider, each have their own `formal.py` (16 JUnit cases, 18 cases). With the five examples included, the common simulation plan at that point covered 73 examples and 155 configurations. JUnit listed 1,140 smoke and 1,450 nightly cases.
 
-2026-11-21には、[リセット後の値の確定](../local-reset-x-formal/README.md)（2構成、JUnit 32／36件、21目標、変異6種類、セルフテスト23件）と[長時間カウンターの時間短縮](../local-long-counter/README.md)（4構成、37／45件、17目標、変異6種類、セルフテスト14件）も本共通ランナーを使います。どちらも、変異を見逃すことを確かめる診断ケースを計画に含み、フォーマルの`formal.py`（JUnit 22件、20件）を別に持ちます。この2例を加えた共通シミュレーションの計画は、その時点で75例・161構成、JUnitはsmoke 1209件／nightly 1531件でした。
+On 2026-11-21, [Prove values are defined after reset](../local-reset-x-formal/README.md) (2 configurations, 32/36 JUnit tests, 21 targets, 6 mutation types, 23 self-tests) and [Accelerating long-running counter tests](../local-long-counter/README.md) (4 configurations, 37/45 tests, 17 targets, 6 mutation types, 14 self-tests) also use this common runner. Both plans include diagnostic cases that deliberately demonstrate missed mutations. Each also has a separate formal `formal.py` run, with 22 and 20 JUnit cases respectively. The common simulation plan including these two examples had 75 examples and 161 configurations at that time, with JUnit counts of 1209 for smoke and 1531 for nightly.
 
-同じ日に、通信・信号処理の8例（CAN、8b/10b符号、スクランブラーとPRBS、AXI4の残りの機能、CORDIC、CICデシメーター、IIRフィルター、誤り訂正と誤り率）も本共通ランナーを使います。構成は順に2・1・4・1・2・2・5・2、JUnitは順に28／32、12／14、60／68、10／12、26／30、26／30、80／90、30／36件です。IIRフィルターは、共通ランナーの結果へ周波数応答の判定5件を足します。CORDICと誤り訂正は、掃引や統計のケースが長いので、`--timeout`の既定値を例の側で60秒と30秒に変えています。8例を加えた共通シミュレーションの計画は、その時点で83例・180構成、JUnitはsmoke 1481件／nightly 1843件でした。
+On the same day, 8 examples for communication and signal processing (CAN, 8b/10b encoding, scrambler and PRBS, remaining AXI4 functions, CORDIC, CIC decimator, IIR filter, error correction and error rate) also use this common runner. The configurations are 2, 1, 4, 1, 2, 2, 5, 2 in order, and the JUnit test counts are 28/32, 12/14, 60/68, 10/12, 26/30, 26/30, 80/90, 30/36 in order. The IIR filter adds 5 frequency response judgment cases to the common runner results. For CORDIC and error correction, `--timeout` default values are changed to 60 seconds and 30 seconds on the example side because sweep and statistical cases are long. The common simulation plan, with eight examples added, had 83 examples and 180 configurations at that time, with JUnit counts of 1481 for smoke and 1843 for nightly.
 
-続けて加えた4例（I2S、固定小数点のFFT、センサーの受信パケット層、Wishbone→APBブリッジ）も本共通ランナーを使います。構成は順に2・3・2・2、JUnitは順に20／24、45／51、26／30、42／46件です。この4例を加えた共通シミュレーションの計画は、その時点で87例・189構成、JUnitはsmoke 1614件／nightly 1994件でした。
+The four subsequently added examples (I2S, fixed-point FFT, sensor receive packet layer, Wishbone-to-APB bridge) also use this common runner. The configurations are 2, 3, 2, and 2 in order, with JUnit counts of 20/24, 45/51, 26/30, and 42/46 in order. The common simulation plan, with these four examples added, had 87 examples and 189 configurations at that time, with JUnit counts of 1614 for smoke and 1994 for nightly.
 
-セキュリティ・機能安全の5例（故障に強い状態機械、鍵の情報の流れ、乱数源の健全性試験、AES-128、セキュアブート）も本共通ランナーを使います。構成は順に2・2・2・1・2、JUnitは順に28／32、18／22、26／34、13／15、64／84件です。故障に強い状態機械・鍵の情報の流れ・AES-128は、共通フォーマルランナーの`formal.py`も持ちます。5例を加えた共通シミュレーションの計画は、その時点で92例・198構成、JUnitはsmoke 1763件／nightly 2181件でした。
+The five security and functional safety examples (fault-tolerant state machine, key information flow, health tests for the random number source, AES-128, secure boot) also use this common runner. The configurations are 2, 2, 2, 1, and 2 in order, with JUnit counts of 28/32, 18/22, 26/34, 13/15, and 64/84 in order. The fault-tolerant state machine, key information flow, and AES-128 also have the common formal runner `formal.py`. The common simulation plan, with five examples added, had 92 examples and 198 configurations at that time, with JUnit counts of 1763 for smoke and 2181 for nightly.
 
-SoC・再利用・試作の7例（テストの意図の再利用、合成できる自己判定テストベンチ、トレースバッファ、バッファ管理、OTP、トークンバケット、縮小・拡大）も本共通ランナーを使います。構成はどれも2、JUnitは順に50／90、26／30、26／30、20／24、20／24、16／20、24／28件です。バッファ管理とトークンバケットは、共通フォーマルランナーの`formal.py`も持ちます。7例を加えた共通シミュレーションの計画は、その時点で99例・212構成、JUnitはsmoke 1945件／nightly 2427件でした。
+The seven examples of SoC, reuse, and prototyping (reuse of test intent, synthesizable self-checking testbench, trace buffer, buffer management, OTP, token bucket, scaling up and down) also use this common runner. The configurations are all two; JUnit counts are 50/90, 26/30, 26/30, 20/24, 20/24, 16/20, and 24/28, respectively. Buffer management and token bucket also have the common formal runner's `formal.py`. The common simulation plan with the seven examples added had 99 examples and 212 configurations at that time, with JUnit counts of 1945 for smoke and 2427 for nightly.
 
-[ΔΣ変調器とCIC](../local-sigma-delta/README.md)も本共通ランナーを使います。2構成、JUnitは38／42件で、共通ランナーの結果へSNRの判定8件を足します。この例を加えた共通シミュレーションの計画は100例・214構成、JUnitはsmoke 1983件／nightly 2469件です。
-
+[Delta-sigma modulator and CIC](../local-sigma-delta/README.md) also uses this common runner. With two configurations, JUnit counts are 38/42, adding eight SNR judgment results to the common runner's results. The common simulation plan with this example added has 100 examples and 214 configurations, with JUnit counts of 1983 for smoke and 2469 for nightly.

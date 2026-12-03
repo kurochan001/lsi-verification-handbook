@@ -1,42 +1,44 @@
-# C++参照モデルとストリーミングFIR RTLの照合
+# Comparing a streaming FIR implementation with a C++ reference model
 
-入力を受け付けたときだけ更新するC++参照モデルと、実際のFIR RTLをVerilator上で接続する例です。参照モデルはRTLのクロック・レジスター・待ちカウンターを再現せず、受理したサンプル列から結果を計算します。[検証手順](../../docs/method/cpp-reference-verification.md)、[既存の固定小数点DSP例](../local-dsp/README.md)も参照してください。
+[日本語](README.ja.md)
 
-## 構成
+This example connects a C++ reference model that updates only when input is accepted to the actual FIR RTL on Verilator. The reference model does not reproduce the RTL's clock, registers, or wait counters; it computes results from the accepted sample sequence. Also see [Verification procedure](../../docs/method/cpp-reference-verification.md) and [Existing fixed-point DSP example](../local-dsp/README.md).
+
+## Configuration
 
 ```mermaid
 flowchart LR
-  accTitle: C++参照モデルとRTLの比較
-  accDescr: 入力の受付イベントをC++参照モデルへ渡し、期待値をキューに保存してRTLの出力と比較する。
-  D["C++ドライバー"] --> R["Verilator上のFIR RTL"]
-  R -->|"入力受付"| M["独立したC++参照モデル"]
-  M --> Q["期待値・提示予定サイクルのキュー"]
-  R -->|"出力・ready/valid"| C["比較・保持・時刻・件数の検査"]
+  accTitle: Comparison between the C++ reference model and RTL
+  accDescr: Pass the input acceptance event to the C++ reference model, store expected values in a queue, and compare with the RTL output.
+  D["C++ driver"] --> R["FIR RTL on Verilator"]
+  R -->|Input reception| M["Independent C++ reference model"]
+  M --> Q["Queue of expected values and scheduled cycles"]
+  R -->|Output / ready/valid| C["Comparison, retention, timestamp, and count checks"]
   Q --> C
-  C --> E["VCD・CSV・JUnit・ハッシュ"]
+  C --> E["VCD, CSV, JUnit, Hash"]
 ```
 
-| 項目 | 仕様 |
+| Item | Specification |
 | --- | --- |
-| 演算 | 3タップFIR、`(3*x[n] - 2*x[n-1] + x[n-2])/4` |
-| 数値表現 | 符号付き8／12ビット。最近接丸め、ちょうど中間ならゼロから遠い側へ丸め、同じ幅へ飽和 |
-| 履歴 | 入力の受付時だけ進め、リセットで0へ戻す |
-| 接続 | 入出力ともready/valid。待ち中は有効信号とデータを保持 |
-| 未完了数 | 1件。出力受付と次入力受付は同時に可能 |
-| 構成 | `w8-lat1`と`w12-lat3`。LATENCY=3は単一未完了の処理待ちを持つ |
-| リセット | 未完了結果を中断し、演算履歴と出力をクリアする |
+| Arithmetic | Three-tap FIR, `(3*x[n] - 2*x[n-1] + x[n-2])/4` |
+| Numeric representation | Signed 8/12-bit. Round to nearest, ties away from zero, saturate to the same width |
+| History | Advance only upon input acceptance, reset to 0 on reset |
+| Connections | Ready/valid for both input and output. Hold valid signal and data while waiting |
+| Uncompleted count | One item. Output acceptance and next input acceptance are possible simultaneously. |
+| Configuration | `w8-lat1` and `w12-lat3`. With LATENCY=3, one operation can be outstanding while processing completes. |
+| Reset | Interrupt the unfinished result, and clear the operation history and output. |
 
-各立上り直前の観測点にサイクル番号を付けます。サイクルkで入力を受け付けると、出力の最初の有効観測点はk+LATENCYです。出力を提示してから受け付けられるまでの待ちは別に検査します。実装後の遅延や最大動作周波数を測る例ではありません。
+Assign cycle numbers to observation points immediately before each rising edge. When an input is accepted in cycle k, the first valid observation point of the output is k+LATENCY. The wait from presenting the output to it being accepted is checked separately. This is not an example of measuring post-implementation latency or maximum operating frequency.
 
-## 参照モデルの独立性
+## Independence of the reference model
 
-[`model/reference.cpp`](model/reference.cpp)は64ビット整数で積和を計算し、除算の商・余りから丸めます。RTLは符号拡張・シフト・加減算で演算します。C++モデルのAPIは`accept(sample)`と`reset()`で、DUT内部のレジスターを読みません。
+[`model/reference.cpp`](model/reference.cpp) computes dot products with 64-bit integers and rounds from the quotient and remainder of division. RTL performs operations using sign extension, shifts, and addition/subtraction. The C++ model's API consists of `accept(sample)` and `reset()`, and does not read DUT internal registers.
 
-モデル自身は、Pythonの`Fraction`による有理数計算と各幅1,000件以上の入力列で照合します。データの期待値、出力提示の予定サイクル、待ち中の保持、受付・完了・中断の件数を分けて検査します。
+The model itself cross-checks using rational number calculations with `Fraction` in Python and input sequences of 1,000 or more items per width. Checks are performed separately for expected data, scheduled output presentation cycles, held values during waiting, and counts of accepted, completed, and aborted items.
 
-## 実行
+## Run the example
 
-Python 3.10以上、Verilator 5.052、C++17コンパイラー、makeを使います。[共通環境](../../tools/ENVIRONMENT.md)のVerilator構築手順を利用できます。
+Uses Python 3.10 or later, Verilator 5.052, a C++17 compiler, and make. You can use the [Common environment](../../tools/ENVIRONMENT.md) Verilator build procedure.
 
 ```sh
 python3 examples/local-cpp-reference/run.py --profile smoke --out artifacts/cpp-reference-smoke
@@ -44,16 +46,16 @@ python3 examples/local-cpp-reference/run.py --profile nightly --out artifacts/cp
 python3 -m unittest discover -s examples/local-cpp-reference/tests -v
 ```
 
-`--cxx`・`--verilator`で実行ファイル、`--timeout`で実行、`--build-timeout`でビルドの上限を指定できます。出力先は毎回新しくします。
+`--cxx` and `--verilator` select the executables. `--timeout` sets the run timeout, and `--build-timeout` sets the build timeout. Use a new output directory for each run.
 
-## 合格条件と証跡
+## Pass criteria and evidence
 
-固定試験は基本演算・入力／出力待ち・リセットです。リセットは出力待ち中と、受付直後の2回です。受付直後は`w12-lat3`では処理待ち中に当たり、`w8-lat1`では出力の提示と重なります。固定入力列には、丸め後の値がちょうど最大値+1・最大値・最小値−1・最小値になる3入力も含みます。ランダム試験は固定入力列にsmokeで64入力×1 seed、nightlyで256入力×3 seedを加え、データとready/validの待ちを変えます。既定seedは17、nightlyは17／18／19です。
+Fixed tests are basic operations, input/output wait, and reset. Reset occurs twice: during output wait and immediately after acceptance. Immediately after acceptance, it is a processing wait in `w12-lat3`, and overlaps with output presentation in `w8-lat1`. The fixed sequence includes three-input cases whose rounded results are exactly maximum + 1, maximum, minimum − 1, or minimum. In addition to the fixed input sequence, smoke runs 64 random inputs with one seed and nightly runs 256 per seed for three seeds. These tests vary data values and ready/valid stalls. The default seed is 17; nightly uses 17/18/19.
 
-[3要求・16目標](requirements.json)を構成ごとに全達成し、全出力値・最初の提示時刻・待ち中の保持が一致することを要求します。最後に受付数=出力受付数+リセット中断数を照合し、余分な出力が無いことも確認します。`reset/history-clear`は非0の入力を受け付けた後のリセットだけを数え、起動時のリセットは数えません。
+Achieve all [3 requirements and 16 targets](requirements.json) for each configuration and require that all output values, the first presentation time, and held values during waiting match. Cross-check that the final acceptance count equals the output acceptance count plus the reset interruption count, and also confirm that there are no extra outputs. `reset/history-clear` counts only resets after accepting non-zero inputs, and does not count resets at startup.
 
-各構成でRTLの係数・負数の丸め・出力保持・リセット履歴の4種類と、C++参照モデルの係数誤りを検出します。参照モデルへの故障注入はRTL変異とは別の分類です。ビルド失敗や別のラベルでの異常終了は、予定した不具合の検出に数えません。
+For each configuration, detect four types of errors in the RTL: coefficient, negative rounding, output hold, and reset history, and detect coefficient errors in the C++ reference model. Fault injection into the reference model is a separate category from RTL mutation. Build failures or abnormal terminations under other labels are not counted as detection of the intended defects.
 
-smokeは22、nightlyは26判定です。`checks`は比較を完了した出力数で、クロック数とは別です。`COUNT`の`accepted`・`retired`・`cancelled`・`resets`はそれぞれ受付・出力受付・中断・リセット操作の件数です。
+smoke has 22, nightly has 26 judgments. `checks` is the number of outputs for which comparison is complete, and is separate from the clock count. In the `COUNT` record, `accepted`, `retired`, `cancelled`, and `resets` count accepted inputs, accepted outputs, cancelled operations, and resets, respectively.
 
-`manifest.json`、`summary.json`、`junit.xml`、`coverage.json`、`builds.json`、`executions.json`に加え、入力列`vectors/構成/試験/vectors.txt`と各試験の`trace.vcd`・`trace.csv`・ログを保存します。機能目標はC++の手続き型到達記録です。SystemVerilogの`covergroup`やRTLコードカバレッジの測定値とは区別します。
+In addition to `manifest.json`, `summary.json`, `junit.xml`, `coverage.json`, `builds.json`, and `executions.json`, save the input sequence `vectors/configuration/test/vectors.txt` and the `trace.vcd`, `trace.csv`, and logs for each test. The functional goal is the C++ procedural reachability record. Distinguish from the SystemVerilog `covergroup` and RTL code coverage measurements.

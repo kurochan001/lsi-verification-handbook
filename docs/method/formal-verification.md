@@ -1,148 +1,162 @@
-# フォーマル検証の計画・証明・完了判定
+# Planning formal verification, proving properties and assessing closure
 
-[一般化した検証手順](spec-to-verification-method.md)の9.12節を具体化した資料です。仕様をプロパティへ分け、環境の仮定、初期状態、抽象化、対象構成を明示して証明します。反例が見つからなかった範囲と、探索深さに制限を設けずに証明した範囲を区別し、証明対象から漏れた要求も管理します。
+[日本語](formal-verification.ja.md)
 
-以下は本リポジトリで定めた運用案です。割り込みのコードは説明用に作成した小さなモデルで、製品IPへの適用実績ではありません。末尾に、このコードで実施した動作確認とその限界を記録します。
+This guide expands Section 9.12 of the [General verification procedure](spec-to-verification-method.md). Break the specification into properties and prove them with explicit environmental assumptions, initial states, abstractions, and target configurations. Distinguish bounds within which no counterexample was found from properties proved without a depth limit. Track requirements left outside the proof.
 
-[商用ツールを使わないFIFOのフォーマル検証例](../../examples/local-fifo-formal/README.md)もあります。固定版のツールを一時仮想環境に準備し、制御の証明、データの有界検査、到達性、変異と過剰な仮定の確認を別タスクとして扱います。
+The following procedure was developed for this repository. The interrupt code is a small explanatory model. It provides no product IP application results. The last section records the checks run on this code and their limits.
 
-## 1. 何をフォーマル検証で確認するか
+See also [FIFO formal verification example using open tools](../../examples/local-fifo-formal/README.md). Install the pinned tools in a temporary virtual environment. Use separate tasks for control proofs, bounded data checks, reachability, and checks for mutants and overly strong assumptions.
 
-フォーマル検証では、モデルが許す入力と状態遷移について、記述した性質を調べます。証明の結論には、モデル・仮定・初期状態・構成の条件が付いています。「全入力を検証した」と報告するときも、仮定で許された入力と、証明で扱った動作の範囲を明記します。
+<a id="1-何をフォーマル検証で確認するか"></a>
 
-| 方式 | 問うこと | 記録する範囲 |
+## 1. What formal verification establishes
+
+Formal verification examines stated properties over the inputs and state transitions permitted by a model. Each conclusion is conditional on the model, assumptions, initial states, and configurations used. When reporting coverage of all inputs, state what the assumptions permit and which behavior the proof addresses.
+
+| Method | Question | Scope to record |
 | --- | --- | --- |
-| プロパティ検証（FPV） | 要求から導いたassertが成り立つか | 対象要求、性質、仮定、初期状態、モデル |
-| 到達性の確認 | 必要な状態・事象列へ至る経路があるか | coverの目標、到達トレース、探索範囲 |
-| 等価性検証 | 変更前後やRTLとネットリストが対応するか | 比較元と比較先、対応点、初期化・モード・Xの扱い |
+| Formal property verification (FPV) | Does the assertion derived from the requirement hold? | Target requirement, property, assumptions, initial state, and model |
+| Reachability checking | Is there a path to the required state or event sequence? | Cover target, witness trace, and search bounds |
+| Equivalence checking | Do the designs before and after a change agree, or do the RTL and netlist agree? | Reference and candidate designs, correspondence points, initialization, modes, and X handling |
 
-等価性の合格だけで、比較元の仕様への適合まで保証したとは扱いません。合成・ECOなどで振る舞いを維持したことと、要求自体が正しく実装されたことを分けます。[EQYの公式資料](https://yosyshq.readthedocs.io/projects/eqy/en/latest/)も等価性検証の参照先です。
+A passing equivalence check alone cannot establish whether the reference meets its specification. Distinguish preserving behavior through synthesis or an ECO from establishing that the behavior implements a requirement correctly. The [Official EQY documentation](https://yosyshq.readthedocs.io/projects/eqy/en/latest/) also covers equivalence checking.
 
-最初の対象には、レジスタの更新優先順位、FIFOの境界、アービターの排他制御、要求と応答の対応、例外・リセット復帰など、状態と期待する振る舞いを小さく定義できるものを選びます。データ幅、メモリ、長い履歴などで証明が難しくなる場合は、分割と抽象化を計画します。未完了の対象は、重要度と代替検証を記録して残します。
+Start with a small, well-defined state space and expected behavior, such as register update priority, FIFO boundaries, arbiter mutual exclusion, request/response matching, exceptions, or reset recovery. Plan partitioning and abstraction if data width, memory, or long histories make proof difficult. For open items, retain their priority and any alternative verification.
 
-UVMやランダム検証との分担は要求ごとに決めます。制御の不変条件を形式的に証明し、実際のバス・ソフトウェア・複数IPの長いシナリオをシミュレーションで確認するなど、各方式が何を担うかを要求台帳に対応付けます。フォーマル検証用のハーネスへUVMのテスト・シーケンスをそのまま入力できるとは扱いません。
+Assign formal, UVM, and randomized verification responsibilities per requirement. Map each method to the requirements register. For example, prove control invariants formally and use simulation for long scenarios involving a real bus, software, or multiple IP blocks. A UVM test or sequence cannot simply be used as direct input to a formal harness.
 
-## 2. 要求から証明計画を作る
+<a id="2-要求から証明計画を作る"></a>
 
-要求を、少なくとも次の性質へ分けます。
+## 2. Build a proof plan from requirements
 
-- **安全性（safety）**：起きてはいけないこと。排他違反、データの消失・重複、不正な状態更新など。有限の反例で違反を示せます。
-- **期限付きの応答**：受理後Nサイクル以内の完了など。期限の監視を含め、安全性として扱えます。受理条件と、リセット・取消時の扱いも仕様から決めます。
-- **活性（liveness）**：期限を置かず、いつか完了すること。有限深さの探索で違反が見つからなかったことでは証明できません。無限の待機経路、fairness、クロック・相手側の進行の前提を扱う方式が必要です。
-- **到達目標**：リセット解除、前件、境界、同時動作、異常後の復帰など。assertと組にして、検査対象の条件が実際に可能かを調べます。
+Separate the requirements into at least the following classes.
 
-「相手側がいつかreadyを返す」という環境の公平性と、「DUTがいつか応答する」という保証を区別します。後者をそのままassumeして同じ性質を証明しません。また、「いつか」と「Nサイクル以内」は別の要求なので、都合のよい期限やfairnessを追加して置き換えません。
+- **Safety** describes what must never happen. Examples include loss of mutual exclusion, lost or duplicated data, and illegal state updates. A finite counterexample can demonstrate a violation.
+- **Bounded response** requires, for example, completion within N cycles after acceptance. A monitor that checks the deadline can express this as a safety property. Derive the acceptance condition and the handling of reset or cancellation from the specification.
+- **Liveness** requires eventual completion without specifying a deadline. A bounded search that finds no violation cannot prove it. Use a method that accounts for indefinitely stalled paths, fairness, and assumptions about progress by clocks and peers.
+- **Coverage target** include reset release, assertion antecedents, boundary conditions, concurrent operations, and recovery after an error. Pair them with assertions to find out whether the conditions being checked are possible.
 
-各証明項目には、要求ID・改訂、構成・パラメータ、トップ・適用インスタンス、assert・coverのラベル、クロック、受理・完了・取消条件、assume一覧、初期状態、抽象化、使用方式、完了基準を持たせます。要求の全条件がどの項目で検査されるかをレビューします。1個の大きなassertだけにまとめず、リセット値、通常動作、競合、保持、通知などを個別に診断できるようにします。
+Separate the environmental fairness assumption that the peer eventually asserts ready from the DUT guarantee that it eventually responds. Assuming the DUT guarantee itself would make the proof circular. Eventual completion and completion within N cycles are different requirements. Preserve the specified obligation without introducing a convenient bound or fairness condition.
 
-## 3. 環境の仮定と初期状態を管理する
+For every proof item, record the requirement ID and revision, configurations and parameters, top and instances, assertion and cover labels, clock, acceptance/completion/cancellation conditions, assumptions, initial states, abstractions, method, and closure criteria. Review which proof item checks each condition in the requirement. Use properties that diagnose reset values, normal operation, races, holding, and notification separately.
 
-### 3.1 assumeには出典と満たす側を付ける
+<a id="3-環境の仮定と初期状態を管理する"></a>
 
-仮定台帳には、ID、式、対象信号、適用期間、仕様の出典、必要な理由、満たす側、統合時の確認方法、レビュー担当を記録します。たとえばバスの送信側が満たすプロトコルは、IP単体では仮定にできますが、SoCでは接続先が守ることを別に確認します。IP単体の証明が、統合時の前提確認を免除するわけではありません。
+## 3. Manage environmental assumptions and initial states
 
-次を混同しないようにします。
+### 3.1 Identify the source and owner of every assumption
 
-- 仕様上の合法入力を定める制約。
-- 証明の分割境界で、別の証明結果を使う契約。
-- ある動作モードだけを調べるための制限。この場合は残りのモードを別項目として残す。
-- 証明の計算量を減らすためだけの制約。合法な動作を除外していない根拠が必要で、根拠がなければ全体の証明に使わない。
+For each assumption, record its ID, expression, signals, interval, source requirement, rationale, owner, integration check, and reviewer. For example, an IP proof may assume its bus initiator follows the protocol. Check that the connected initiator honors that protocol at SoC integration. An IP-level proof still requires its integration assumptions to be discharged.
 
-DUTの出力を常に正しい値に固定する、競合入力を禁止する、FIFOが満杯にならないと仮定する、といった指定で必要な検証条件を除外しないようにします。入力違反に対するエラー応答も要求なら、違反を避ける環境だけでは不足です。違反を含む別の計画を用意します。
+Distinguish the following uses of constraints.
 
-### 3.2 リセットと履歴を明示する
+- A constraint defining inputs legal under the specification.
+- A contract at a proof partition boundary that relies on the result of another proof.
+- A restriction to one operating mode. In this case, keep the other modes as separate items.
+- A constraint introduced solely to reduce computational complexity. Show that it preserves all legal behavior before using it to support a conclusion for the whole design.
 
-電源投入時の状態、リセットがかかる前の状態、リセット後に到達できる状態は区別します。未初期化レジスタを、証明の都合で0に初期化しません。リセット後だけを保証する場合は、リセットを成立させる環境条件と、保証の開始点を明記します。
+Check that forcing DUT outputs correct, prohibiting concurrent inputs, or assuming a FIFO never fills does not exclude the conditions under test. An environment that excludes input violations cannot check a required error response to them. Plan separate checks that permit those violations.
 
-同期／非同期、極性、幅、解除条件、再アサート、部分・ウォームリセットを対象構成に対応付けます。初回のリセットを仮定しても、それ以降のリセットを自動で禁止しません。リセット中にassertを無効にする場合は、リセット値と解除後の振る舞いを別に検査します。
+### 3.2 Specify reset and history
 
-`$past`を使うときは、必要な履歴が存在することを管理します。最初のサイクルの履歴値を有効な観測として使いません。[YosysHQのフォーマル検証構文](https://yosyshq.readthedocs.io/projects/sby/en/stable/verilog.html)では、assume・assert・coverと履歴関数の扱いを確認できます。
+Distinguish power-on states, states before reset, and states reachable after reset. Leave uninitialized registers unconstrained unless the design specifies a value. If the guarantee begins only after reset, state what the environment must do to establish reset and where the guarantee starts.
 
-### 3.3 vacuous passと過剰な制約を調べる
+Map synchronous and asynchronous resets, polarity, width, release, reassertion, partial reset, and warm reset to the target configurations. An initial-reset assumption does not automatically prohibit later resets. If assertions are disabled during reset, check reset values and post-release behavior separately.
 
-同じ構成・仮定・初期状態で、リセット解除、assertの前件、必要な完了経路、境界・競合へのcoverを実行します。制約の矛盾、常時リセット、前件を禁止する仮定、結線ミスで条件が固定されていないかを調べます。仮定を段階的に外す比較も診断に使えます。
+When using `$past`, establish that the required history exists. History from before the first cycle is unavailable as a valid observation. The [YosysHQ formal verification syntax](https://yosyshq.readthedocs.io/projects/sby/en/stable/verilog.html) describes assume, assert, cover, and the history functions.
 
-一部のcoverが到達するだけで、仮定が妥当とは判断しません。仮定ごとの出典と、合法な入力の種類・時間関係を除外していないかもレビューします。coverが指定深さで未到達だった場合も、その結果だけで仕様上の到達不能とは判断しません。
+### 3.3 Check for vacuous passes and overconstraint
 
-## 4. モデル、抽象化、証明の分割
+Under the same configuration, assumptions, and initial states, run covers for reset release, assertion antecedents, required completion paths, boundaries, and races. Look for contradictory constraints, permanent reset, assumptions that prohibit an antecedent, or connections that fix a condition to a constant. Progressively removing assumptions can help diagnose overconstraint.
 
-### 4.1 モデルの読み込みを検査する
+Reaching some covers alone cannot validate the assumptions. Review each assumption's source and check whether it excludes legal input classes or timing relationships. Failure to reach a cover at the chosen depth alone cannot establish that it is unreachable under the specification.
 
-対象ソース・include・マクロ・パラメータ・トップ・ブラックボックス・クロックを保存し、エラボレーション後の階層とプロパティ一覧を確認します。チェッカーの適用漏れ、未駆動入力、定数化、assertの削除・無効化を検査します。プロパティ数が0の実行を成功として集計しません。SVAやbindの対応範囲は、使用するフロントエンドで確認します。
+<a id="4-モデル抽象化証明の分割"></a>
 
-単一クロックの同期モデルを、非同期リセットや異なるクロックの任意の関係を扱う証明へ読み替えません。複数クロックでは位相・周波数・停止・再開とモデル上の時間ステップの対応を定めます。2値のモデルで証明した結果と、X/Z・X伝搬を扱う検査も分けます。CDC/RDCの構造・プロトコル、メタスタビリティの物理評価は、一般化手順の14.2節と併せて計画します。
+## 4. Models, abstraction, and proof partitioning
 
-### 4.2 抽象化の向きと根拠を残す
+### 4.1 Check model elaboration
 
-安全性の証明には、実装の許される振る舞いをすべて含む抽象モデルを使う考え方があります。振る舞いを増やしたモデルでも性質が成立し、実装からの対応関係が確認できれば、結論を実装へつなげられます。一方、到達した抽象トレースは実装で再現できないことがあります。活性では、余分な待機経路やfairnessも含めて、性質を保存する根拠が必要です。
+Save source files, includes, macros, parameters, top, black boxes, and clocks. Inspect the elaborated hierarchy and property list. Check for missing checkers, undriven inputs, constant propagation, and assertions removed or disabled. A run with zero properties cannot count as a successful proof. Check the selected front end's support for SVA and bind.
 
-メモリを小さくする、カウンタ幅を減らす、データ経路を置き換える、といった変更は自動で妥当とは扱いません。たとえば任意のsymbolic addressでメモリを代表させるなら、読書きの対応、同一アドレスの競合、データ整合性を保つ仕組みと一般化の根拠を記録します。
+A single-clock synchronous model cannot establish results for arbitrary cross-clock relationships or asynchronous reset. For multiple clocks, specify how model time steps represent phase, frequency, clock stops, and restarts. Distinguish a proof in a two-state model from checks of X/Z and X propagation. Plan structural and protocol checks of CDC/RDC and physical assessment of metastability alongside Section 14.2 of the general method.
 
-ブラックボックスの出力を任意値にする場合も、独立性や時間的な関係の扱いを確認します。固定値に置き換えて振る舞いを減らした結果は、その限定範囲の結果として扱います。抽象モデルで未到達でも、モデルが実装の必要な振る舞いを含むと確認できなければ、実装の到達不能の根拠にはできません。
+### 4.2 Document the direction and justification of an abstraction
 
-### 4.3 assume-guaranteeの仮定と保証の依存関係を確認する
+One approach to safety proof uses an abstract model containing all behavior that the implementation permits. If the property holds even with the additional behavior and the implementation-to-model correspondence is established, the result can carry over to the implementation. A trace reached in the abstract model can nevertheless be impossible to reproduce in the implementation. For a liveness property, explain why the transformation preserves it, accounting for additional waiting paths and fairness conditions.
 
-分割点（cutpoint）で内部信号を任意入力に変えると、実装では到達しない組み合わせも生まれます。そこで必要な関係を仮定する場合は、その関係を元の実装で証明する別項目を登録します。補助不変条件（invariant）も、初期状態で成立し、遷移で保存される根拠を持たせます。
+Reducing memory size or counter width, or replacing a datapath, requires justification. For example, when an arbitrary symbolic address represents a memory, document how read/write relationships, same-address conflicts, and data consistency are preserved and why the result generalizes.
 
-各分割には、仮定A、保証G、Aを満たす証明のID・版、統合先を記録します。「Aの証明にGを仮定し、Gの証明にAを仮定する」という循環依存だけを根拠に、証明が完了したとは判断しません。依存する証明が未完了・古い版なら、上位の結果も未完了として扱います。SBYで複数taskを記述しただけでは、こうした証明依存関係の完了は管理されません。台帳やランナー側で照合します。
+When black-box outputs take arbitrary values, check how the model handles their independence and temporal relationships. Replacing signals with constants reduces behavior. Limit conclusions to the restricted scope. Unreachability in an abstract model supports unreachability in the implementation only if the model includes the relevant implementation behaviors.
 
-[仮定・保証の実行例](../../examples/local-compositional-formal/README.md)では、送信側の保持保証を仮定して配線だけを証明し、その保証を仮定して受信側を証明します。仮定と保証は同じ文の役割を入れ替えて作り、台帳で対応を照合します。各証明と同じ構成・仮定でcoverを実行し、仮定を外した反例と変異を確認し、依存台帳の欠落・版・循環・未解消の仮定も判定します。結合実装の直接証明は他の証明から導いたものではなく、独立した検算です。任意の契約の自動導出や分割による高速化を保証するものではありません。
+<a id="43-assume-guaranteeの仮定と保証の依存関係を確認する"></a>
 
-## 5. 実行方式と結果を読み分ける
+### 4.3 Check dependencies between assumptions and guarantees
 
-| 結果・方式 | 判断できること | 追加で確認すること |
+Replacing an internal signal with an arbitrary input at a cutpoint can create combinations unreachable in the implementation. If a relationship must be assumed at the cutpoint, register a separate proof of that relationship in the original implementation. For each auxiliary invariant, show that it holds in the initial states and that transitions preserve it.
+
+For each partition, record its assumption A, guarantee G, the ID and revision of the proof that discharges A, and the integration context. A circular dependency in which A's proof assumes G and G's proof assumes A is insufficient to close either obligation. If a dependency is incomplete or obsolete, keep the higher-level result open. Defining several SBY tasks alone does not track whether these proof dependencies are complete. Reconcile dependencies in the proof register or runner.
+
+The [Assume–guarantee example](../../examples/local-compositional-formal/README.md) assumes the sender's hold guarantee to prove the interconnect alone, then uses the resulting guarantee as an assumption when proving the receiver. Form each assumption/guarantee pair by changing the role of the same statement, and check the pairing in the register. Run covers under the same configuration and assumptions as each proof, inspect counterexamples with assumptions removed and results with mutations, and check the dependency register for missing entries, version mismatches, cycles, and undischarged assumptions. A direct proof of the combined implementation provides an independent cross-check alongside the component proofs. The example establishes neither automatic derivation of arbitrary contracts nor a general speedup from partitioning.
+
+<a id="5-実行方式と結果を読み分ける"></a>
+
+## 5. Interpret results by proof method
+
+| Result or method | What it establishes | Further checks |
 | --- | --- | --- |
-| BMCで反例なし | 初期条件から指定した有限深さまで違反が見つからない | 深さより先の安全性は未証明 |
-| k-inductionの証明完了 | ベースケースと帰納段階が成立した性質 | 帰納法の深さ、補助不変条件、仮定の有効範囲 |
-| PDR/IC3などによる証明完了 | モデル・仮定の下で対象の安全性が成立する | エンジンの最終判定、対象プロパティ、証明範囲 |
-| cover到達 | 目標へ至る具体的な経路がある | 実装との対応、目標の意味、assertの結果 |
-| cover未到達 | その実行では経路を得ていない | 有限探索の未達か、到達不能を証明したか |
-| 反例・FAIL | 対象モデルに違反の候補がある | 到達可能な実装反例か、抽象化・帰納段階の候補か |
-| unknown・タイムアウト・error・中断 | 証明が完了していない | 理由、探索済みの範囲、次の対応 |
+| No counterexample in BMC | No violation was found from the initial conditions through the specified finite depth | Safety beyond that depth remains unproven |
+| Completed k-induction proof | The property holds by its base case and induction step | Induction depth, auxiliary invariants, and scope of assumptions |
+| Completed proof with PDR/IC3 or a similar engine | The target safety property holds under the model and assumptions | Final engine verdict, target properties, and scope of proof |
+| Cover reached | A concrete path reaches the target | Correspondence to the implementation, meaning of the cover target, and assertion results |
+| Cover unreached | This run produced no path to the target | Whether a finite search missed the target or unreachability was proved |
+| Counterexample or FAIL | The target model has a candidate violation | Whether it is a reachable implementation counterexample or a candidate produced by abstraction or the induction step |
+| Unknown, timeout, error, or interruption | The proof is incomplete | Cause, extent of the search, and next action |
 
-帰納段階だけの失敗は、リセットから到達しない状態を起点にしている場合があります。ベースケースの反例と区別し、不変条件の不足や分割の境界を調べます。不具合が発生する到達可能な条件をassumeで除外し、証明を成立させることはしません。
+A failed induction step can start from a state unreachable from reset. Distinguish it from a base-case counterexample and investigate missing invariants or partition boundaries. Preserve reachable conditions that expose defects instead of assuming them away to make the proof pass.
 
-SBYの`bmc`・`prove`・`cover`では、同じPASSでも意味が異なります。`prove`でk-inductionが完了した場合、`depth`は証明探索の設定であり、「その深さまでだけの保証」ではありません。逆に、`bmc`の深さを大きくしただけで非有界の証明にはなりません。[SBYの設定形式](https://yosyshq.readthedocs.io/projects/sby/en/stable/reference.html)
+A PASS has a different meaning in SBY's `bmc`, `prove`, and `cover` modes. When k-induction completes in `prove`, `depth` configures the proof search. The conclusion extends beyond that depth. Increasing the depth of `bmc` alone always leaves a bounded result. [SBY configuration format](https://yosyshq.readthedocs.io/projects/sby/en/stable/reference.html)
 
-ランナーではtask・モード・個々のプロパティの最終状態を確認します。期待結果をFAILなどに変えられるツールでは、プロセス終了コード0だけで証明済みにしません。複数エンジンや部分実行の結果も、対象・入力・前提を照合してから採用します。
+Have the runner inspect the task, mode, and final result for each property. When a tool accepts FAIL or another status as the expected result, process exit code 0 alone cannot establish that a property was proved. Before accepting results from multiple engines or partial runs, reconcile the targets, inputs, and assumptions.
 
-### PASSの意味を方式と範囲へ戻す
+### Interpret PASS by method and scope
 
-同じPASS表示でも、証明・有界検査・到達性では得られた根拠が異なります。
+A passing proof, bounded check, and cover search provide different evidence.
 
 ```mermaid
 flowchart TD
-  accTitle: PASSの意味を方式と範囲へ戻す
-  accDescr: 同じPASS表示でも、証明・有界検査・到達性では得られた根拠が異なります。
-  R["タスク結果とエンジン完了を確認"] --> P["prove：帰納法等の証明完了"]
-  R --> B["BMC：指定深さまで反例なし"]
-  R --> C["cover：指定目標への経路あり"]
-  P --> S["構成・仮定・初期状態・抽象化と結び付けて報告"]
+  accTitle: Interpret PASS by method and scope
+  accDescr: A passing proof, bounded check, and cover search provide different evidence.
+  R["Check the task result and engine completion"] --> P["prove completes an inductive or other proof"]
+  R --> B["BMC finds no counterexample through the chosen depth"]
+  R --> C["cover finds a path to the target"]
+  P --> S["Report the configuration, assumptions, initial state, and abstraction"]
   B --> S
   C --> S
-  U["UNKNOWN・TIMEOUT・未完了"] --> N["成功とは別の状態で保存"]
+  U["UNKNOWN, TIMEOUT, or incomplete"] --> N["Retain a distinct status for each incomplete result"]
 ```
 
-proveの完了だけで仕様全体を証明したとは報告しません。対象プロパティと仮定を確認し、到達性も別に検査します。
+Report only the properties actually proved. A completed prove task alone does not cover the entire specification. Review the target properties and assumptions and check reachability separately.
 
 
-## 6. 反例を解析して検証資産へ戻す
+## 6. Analyze counterexamples and feed them back into verification
 
-1. 最初に失敗するラベル、時刻、前件、直前状態、入力、リセットを確認する。サンプリングや履歴の1サイクルのずれも調べる。
-2. RTLの不具合、プロパティの誤り、環境の仮定の不足・誤り、抽象化による偽反例、設定・ツールの問題に分類する。仕様が決めていない場合は課題票へ戻す。
-3. 初期状態からの到達経路を確認する。抽象化・帰納段階の候補は、そのまま製品の不具合と断定せず、具体化や追加探索で調べる。
-4. 実装で合法な反例は入力と初期化手順を保存し、必要に応じてディレクテッドテストへ変換してシミュレーションでも再現する。仕様の期待値を独立に確認する。
-5. 修正後は元の証明、関係するcover、依存する証明、シミュレーションリグレッションを再実行する。反例の再現ケースだけの合格で対応を完了しない。
+1. Inspect the first failing label, time, antecedent, preceding state, inputs, and reset. Check for a one-cycle error in sampling or history.
+2. Classify the cause as an RTL defect, property error, missing or incorrect environmental assumption, spurious counterexample from abstraction, or configuration/tool issue. Open a specification issue if the required behavior is undecided.
+3. Check for a path from an initial state. Concretize the trace or search further to determine whether a candidate from abstraction or induction corresponds to a product defect.
+4. For a counterexample legal in the implementation, retain the inputs and initialization. When appropriate, turn it into a directed simulation test to reproduce it. Check the expected result independently against the specification.
+5. After a fix, rerun the original proof, related covers, dependent proofs, and simulation regression. Passing only the counterexample replay leaves the broader checks open.
 
-仮定の修正には仕様上の根拠を付け、除外される動作と別の検証項目への影響をレビューします。反例・到達トレースは、RTL・ハーネス・仮定・ツールの版と一緒に保存します。
+Justify assumption changes against the specification and review the behavior they exclude and their effect on other verification items. Retain counterexample and cover traces with the RTL, harness, assumptions, and tool revisions.
 
-## 7. 割り込みの例：競合の証明と到達
+## 7. Interrupt example: proving and covering concurrent operations
 
-[クロス検証](feature-interaction-verification.md)と[SVA](sva-verification.md)の説明に合わせ、次を仮の仕様とします。イベントでPENDをセット、W1Cクリアでクリアし、同時受理ではセットを優先します。操作がなければ保持し、IRQはPENDとIRQ_ENの論理積です。セット優先はこの例の仕様で、W1C一般の規則ではありません。
+Use the following example specification, consistent with the [Cross coverage](feature-interaction-verification.md) and [SVA](sva-verification.md) guides. An event sets PEND, a W1C operation clears it, and set takes priority if both are accepted together. PEND holds when neither operation occurs. IRQ is the logical AND of PEND and IRQ_EN. Set priority is specific to this example. W1C by itself does not prescribe it.
 
-この例は**単一クロック・同期リセット・2値のモデル**です。最初の立ち上がりでリセットを仮定し、それ以降の入力とリセットは自由にします。PEND自体には初期値を与えず、`past_valid`だけを履歴管理のために初期化します。リセット前の出力保証、非同期リセット、バスによる受理、実際のCSR実装は範囲外です。
+This example uses a **single-clock, synchronous-reset, two-state model**. Assume reset on the first rising edge and leave subsequent inputs and resets free. PEND has no initial value. Only `past_valid` is initialized for history tracking. Pre-reset output guarantees, asynchronous reset, bus acceptance, and a production CSR implementation are outside the scope.
 
-次を`irq_formal.sv`として保存します。説明を小さくするためRTLと検査を同じmoduleに置いていますが、製品への適用では対象RTLへ接続したハーネスを用意し、仕様から導いたプロパティを独立にレビューします。
+Save the following as `irq_formal.sv`. For brevity, the RTL and checks share a module. For a product, connect a harness to the actual RTL and independently review the specification-derived properties.
 
 ```systemverilog
 module irq_formal (
@@ -181,9 +195,9 @@ module irq_formal (
 endmodule
 ```
 
-立ち上がりで観測したPENDを、前の立ち上がりで受理した操作と比較します。現在リセットが有効でも、直前の操作結果は検査し、リセットによる更新は次の観測で`ap_reset`が検査します。すべての検査をリセット中に無効にする方式とは区別します。`ap_irq`はこの小さなモデルでは配線式の照合であり、製品の通知経路まで確認した証跡にはなりません。
+Compare PEND sampled at each rising edge with operations accepted at the previous rising edge. Even if reset is active now, check the preceding operation's result. `ap_reset` checks the reset update at the next observation. This also covers checks that disabling all assertions during reset would suppress. In this small model, `ap_irq` checks only a wiring expression. A product's notification path needs separate evidence.
 
-同じディレクトリへ次を`irq.sby`として保存します。SBY・Yosys・yosys-smtbmc・Z3が利用可能な環境では、`sby irq.sby bmc`、`sby irq.sby prove`、`sby irq.sby cover`で別々に実行します。
+Save the following as `irq.sby` in the same directory. With SBY, Yosys, yosys-smtbmc, and Z3 available, run `sby irq.sby bmc`, `sby irq.sby prove`, and `sby irq.sby cover` separately.
 
 ```ini
 [tasks]
@@ -208,37 +222,37 @@ prep -top irq_formal
 irq_formal.sv
 ```
 
-この例はYosysのフォーマル検証用immediate assertionと`$past`を使います。[SVAのチェッカー](sva-verification.md#5-例イベントとw1cの優先順位)のconcurrent assertionを、そのまま全フロントエンドで読めるとする例ではありません。
+This example uses Yosys formal immediate assertions and `$past`. Check front-end support before using the concurrent assertions from the [SVA checker](sva-verification.md#5-example-of-event-and-w1c-priority) unchanged.
 
-この3個のcoverはリセット解除・競合・結果への到達確認です。[クロス検証の12目標](feature-interaction-verification.md)や[covergroupの16目標](functional-coverage.md)を列挙して検査したものではありません。これらの目標をフォーマル検証で確認するなら、各目標の初期PEND、IRQ_EN、前後の受理順序を表す履歴・coverを追加し、対応するassertの証明範囲と同じ仮定で確認します。
+These three covers check reachability of reset release, the concurrent event, and its result. The covers do not enumerate the [12 cross-verification targets](feature-interaction-verification.md) or the [16 covergroup targets](functional-coverage.md). To check those targets formally, add history and covers for each target's initial PEND, IRQ_EN, and acceptance order. Use the same assumptions as the corresponding assertions.
 
-**同じモデルでも、taskごとに問う内容が異なる**
+**Each task asks a different question about the same model**
 
 ```mermaid
 flowchart TD
-  accTitle: 割り込みの形式モデルを三つの方式で確認する
-  accDescr: bmcは深さ8までの違反を探し、proveは帰納法による証明を試み、coverは三つの到達目標への経路を探す。
-  M["irq_formal：RTL・assert・assume・cover"] --> B["bmc：深さ8までの反例探索"]
-  M --> P["prove：安全性の非有界証明を試行"]
-  M --> C["cover：3目標への経路を探索"]
-  B --> BR["PASS：指定深さまで反例なし"]
-  P --> PR["PASS：ベースケースと帰納段階が成立"]
-  C --> CR["PASS：3目標すべてに到達"]
+  accTitle: Three checks of the formal interrupt model
+  accDescr: bmc searches for violations through depth 8, prove attempts an induction proof, and cover seeks paths to three reachability targets.
+  M["irq_formal contains RTL, assert, assume, and cover"] --> B["bmc searches for counterexamples through depth 8"]
+  M --> P["prove attempts an unbounded safety proof"]
+  M --> C["cover searches for paths to three targets"]
+  B --> BR["PASS means no counterexample through the specified depth"]
+  P --> PR["PASS means both the base case and induction step hold"]
+  C --> CR["PASS means all three targets were reached"]
 ```
 
-図は7節のSBY設定と、その各taskがPASSした場合の意味です。FAIL・unknown・タイムアウトも5節の分類で記録します。探索深さやモデルを変えた結果は、別の実行条件として保存します。
+The figure shows the SBY configuration from Section 7 and the meaning of PASS for each task. Record FAIL, unknown, and timeout using the classifications in Section 5. Save results obtained with a different search depth or model as separate run configurations.
 
-### 動作確認の範囲
+### Scope of the recorded run
 
-2026-10-25に上記2個のコードブロックを一時ディレクトリへ保存し、YoWASP版Yosys 0.70（`28ba3cb92`、パッケージ`yowasp-yosys==0.70.0.0.post1259`）と同梱SBY・smtbmc、Z3 5.3.1で実行しました。このZ3は、その日の一時環境が取得した当時の新しい版です。検証例が固定している版（4.15.3）とは別です。SBYの版表示は`unknown SBY version`だったため、使用パッケージの版を記録しています。通常例では次を確認しました。
+On 2026-10-25, the two code blocks above were saved in a temporary directory and run with YoWASP Yosys 0.70 (`28ba3cb92`, package `yowasp-yosys==0.70.0.0.post1259`), its bundled SBY and smtbmc, and Z3 5.3.1. The temporary environment obtained the then-current Z3 version on that date. The runnable verification example pins a different version, 4.15.3. SBY reported `unknown SBY version`, so the package version is recorded instead. The normal model produced the following results.
 
-- `bmc`：深さ8で反例なし。
-- `prove`：ベースケースと帰納段階が成立し、6個のassertを含むモデルの非有界の証明がPASS。
-- `cover`：3個の目標に到達し、トレースを生成。
+- `bmc` found no counterexample through depth 8.
+- `prove` passed an unbounded proof of the model's six assertions after both the base case and induction step succeeded.
+- `cover` reached all three targets and generated traces.
 
-さらに一時コピーで、クリアを優先する誤実装、競合を禁止する仮定、常時リセットの仮定を試しました。結果は後述の点検に使います。製品IP、複数クロック、X/Z、活性、抽象化・分割の妥当性を実証したものではありません。
+Temporary copies also exercised a faulty clear-priority implementation, an assumption prohibiting the conflict, and an assumption holding reset active permanently. The checks below use those results. These runs provide no evidence for product IP, multiple clocks, X/Z, liveness, or validity of abstraction and partitioning.
 
-YoWASPを使う場合の同等の実行コマンドは次です。通常のネイティブ版ツールでの動作確認は行っていません。
+The equivalent commands using YoWASP follow. The native versions of these tools were not tested for this run.
 
 ```sh
 uv tool run --from yowasp-yosys==0.70.0.0.post1259 yowasp-sby \
@@ -246,23 +260,25 @@ uv tool run --from yowasp-yosys==0.70.0.0.post1259 yowasp-sby \
   --witness yowasp-yosys-witness --sequential irq.sby
 ```
 
-## 8. 証明対象の漏れと不具合の検出力を確認する
+<a id="8-証明対象の漏れと不具合の検出力を確認する"></a>
 
-プロパティを全部証明しても、記述していない要求の正しさまでは保証しません。要求との双方向の対応、状態・データ・通知の観測点、各構成の適用をレビューします。ツールが提供するcone of influenceや証明カバレッジも診断に使えますが、ツール独自の率を仕様の要求網羅率へ読み替えません。
+## 8. Check for missing proof obligations and assess defect detection
 
-小さな故障注入で、証明が意図した不具合に反応するかも確認します。上記の例では次の結果でした。
+Proving every written property leaves unspecified or unrepresented requirements unverified. Review traceability in both directions, observation points for state, data, and notifications, and applicability by configuration. Tool-provided cones of influence and proof coverage can aid diagnosis. Keep tool-specific percentages distinct from specification requirement coverage.
 
-- **クリア優先へ変更**：BMCで`ap_set_wins`の反例を得て、`prove`もFAIL。競合の誤りを検出した。
-- **その誤実装に、同時イベントとクリアを禁止するassumeを追加**：BMCと`prove`はPASSになったが、競合と結果のcoverは深さ8で未到達となり、`cover` taskはFAIL。これは合格すべきモデルではなく、必要な競合条件を仮定で除外した例。
-- **正しいモデルを常時リセットに制限**：`prove`はPASSだが、3個のcoverがすべて深さ8で未到達となり、`cover` taskはFAIL。リセット解除後の要求を検査した証跡にはしない。
+Inject small faults to check whether the proof detects the intended defects. The interrupt example produced the following results.
 
-いずれも、coverの有限深さでの未達を、ツールが非有界に到達不能を証明したという報告にはしていません。これらの例では追加した仮定の式から除外の理由を確認できます。実際の検証では、未到達を理由に目標を削除せず、仮定・モデル・目標のどこに原因があるかを調べます。
+- **Change to clear priority**. BMC produced a counterexample for `ap_set_wins`, and `prove` also failed. The checks detected the precedence error.
+- **Add an assumption to the faulty design prohibiting a simultaneous event and clear**. BMC and `prove` passed, but the conflict and result covers remained unreached at depth 8, and the `cover` task failed. The assumption excluded a required conflict. The model must remain open.
+- **Hold the correct model in permanent reset**. `prove` passed, but all three covers remained unreached at depth 8 and the `cover` task failed. This result provides no evidence that requirements were checked after reset was deasserted.
 
-機能カバレッジの未達項目をフォーマル検証で調べる場合は、元のbin・cross・サンプリング条件を到達目標へ対応付けます。到達トレースはディレクテッドテストやランダムの誘導に使えますが、トレースが得られただけで、別のシミュレーションのcovergroup DBを合格扱いにはしません。到達不能として除外するには、使用したモデルと前提が実際の適用範囲を含む根拠とレビューが必要です。
+In each case, the cover search reported an unreached target at finite depth. It produced no unbounded proof of unreachability. For these examples, the added assumption explicitly shows why the behavior was excluded. For an unreached target, examine assumptions, model, and target before deciding its disposition.
 
-## 9. 要求台帳と証跡へ接続する
+When investigating functional coverage gaps formally, map the original bin, cross, and sampling conditions to a reachability target. Use a cover trace to guide directed or random tests. A separate simulation covergroup database requires its own sampled evidence. Excluding an item as unreachable requires justification and review that the model and assumptions cover the intended implementation scope.
 
-次は製品IPへ適用する場合の**未実施の計画例**です。7節の動作確認の実行記録ではなく、現行の照合キットへ投入できる形式でもありません。
+## 9. Connect proofs to the requirements register and evidence
+
+The following is an **example plan awaiting execution** for a product IP. It records neither the run from Section 7 nor a format directly accepted by the current matching kit.
 
 ```json
 {
@@ -285,52 +301,52 @@ uv tool run --from yowasp-yosys==0.70.0.0.post1259 yowasp-sby \
 }
 ```
 
-実行時は、入力マニフェスト・ハッシュ、ソースとハーネス、仮定台帳、構成、プロパティの適用先、ツール・ソルバーの版、コマンド、モード、深さ、時間・メモリ制限、最終判定、ログ、反例・到達トレースを保存します。証明分割では依存関係の結果も紐づけます。要求やRTLだけでなく、仮定・リセット・抽象化・ツールの変更でも影響を再評価します。
+For each run, save the input manifest and hashes, sources and harness, assumption register, configuration, property bindings, tool and solver versions, commands, mode, depth, time and memory limits, final verdict, logs, counterexamples, and cover traces. For partitioned proofs, also link results for dependencies. Reassess the impact of changes to assumptions, resets, abstractions, and tools as well as to requirements or RTL.
 
-## 10. 完了判定
+## 10. Closure criteria
 
-要求・構成ごとに、少なくとも次を確認します。
+For each requirement and configuration, check at least the following.
 
-1. 必要な性質と到達目標が要求の全条件に対応し、チェッカーの適用・有効化が確認されている。
-2. 仮定、初期状態、クロック・リセット、モデル、抽象化と分割の根拠がレビューされ、統合先が満たす前提の確認方法もある。
-3. 計画した方式で必要な証明が完了している。非有界の証明が必要な項目をBMCで反例が見つからなかった結果で代用していない。
-4. 必須の前件・経路・境界が同じ前提で到達するか、未達・到達不能・対象外の根拠が個別に確認されている。
-5. 補助不変条件と依存する証明が同じ適用範囲で有効であり、循環・未完了・古い結果が残っていない。
-6. 反例、unknown、タイムアウト、error、未実行を合格へ足していない。未完了は残リスク、代替検証、担当・期限へつながっている。
-7. 最終版の証跡があり、必要なシミュレーションや他の解析との分担も満たしている。
+1. Required properties and cover targets address every condition in the requirement, and the relevant checkers are confirmed to be bound and enabled.
+2. Assumptions, initial states, clocks and resets, model, abstraction, and partition justifications have been reviewed, and there is a way to verify assumptions at integration.
+3. The required proofs completed using the planned methods. Every item requiring an unbounded proof has one. A BMC run with no counterexample leaves this obligation open.
+4. Mandatory antecedents, paths, and boundaries are reached under the same assumptions, or the reason for an unreached, unreachable, or inapplicable item is individually justified.
+5. Auxiliary invariants and proof dependencies are valid for the same scope, with no unresolved cycles, incomplete results, or obsolete results.
+6. Counterexamples, unknowns, timeouts, errors, and unexecuted tasks stay out of the pass count. Each incomplete item identifies the remaining risk, alternative verification, owner, and deadline.
+7. Evidence exists for the final revision, and the required contributions from simulation and other analyses are complete.
 
-報告は「証明済みの件数」だけでなく、対象要求・構成、証明方式、仮定・境界、有限探索のみ、失敗、未実行、判定不能の内訳を示します。プロパティ数の割合と、要求の合格率は別に集計します。例外承認は技術的な証明完了と分け、[サインオフ記録](../templates/signoff-record.md)へつなぎます。
+Report target requirements and configurations, proof methods, assumptions and bounds, finite-search-only results, failures, unexecuted items, and inconclusive results alongside the count of completed proofs. Compute the proportion of properties proved separately from the requirement pass rate. Record accepted exceptions separately from completed technical proofs and link them to the [Sign-off record](../templates/signoff-record.md).
 
-## 11. 参考にした一次資料
+## 11. Primary sources
 
-- [YosysHQ SBYの設定形式](https://yosyshq.readthedocs.io/projects/sby/en/stable/reference.html)：モード、depth、エンジンと期待結果、taskの設定を確認しました。
-- [YosysHQのフォーマル検証用Verilog構文](https://yosyshq.readthedocs.io/projects/sby/en/stable/verilog.html)：immediate assert・assume・cover、初期状態と履歴関数の確認先です。
-- [YosysHQのSVAフロントエンド説明](https://yosyshq.readthedocs.io/projects/sby/en/stable/verific.html)：フロントエンドによる対応範囲の確認先です。
-- [YosysHQ EQY](https://yosyshq.readthedocs.io/projects/eqy/en/latest/)：等価性検証の参照先です。
-- [YoWASP](https://yowasp.org/)：今回の動作確認に使ったツールの配布元です。
+- [YosysHQ SBY configuration format](https://yosyshq.readthedocs.io/projects/sby/en/stable/reference.html) was used to check modes, depth, engines, expected results, and task configuration.
+- [YosysHQ Verilog syntax for formal verification](https://yosyshq.readthedocs.io/projects/sby/en/stable/verilog.html) documents immediate assert, assume, and cover statements, initial state, and history functions.
+- [YosysHQ SVA front-end documentation](https://yosyshq.readthedocs.io/projects/sby/en/stable/verific.html) describes supported features by front end.
+- [YosysHQ EQY](https://yosyshq.readthedocs.io/projects/eqy/en/latest/) documents equivalence checking.
+- [YoWASP](https://yowasp.org/) distributes the tools used in the recorded run.
 
-証明項目・仮定の台帳、運用手順、割り込みのコードと故障注入は、本リポジトリで作成したものです。
+The proof and assumption registers, procedure, interrupt code, and fault-injection cases were developed for this repository.
 
-## ローカルで実行するAHB／AXIの例
+## AHB and AXI examples to run locally
 
-[AHB-Lite／AXI4-Liteのフォーマル例](../../examples/local-bus-formal/README.md)では、実際のRTLを使い、受付・応答・保持などの安全性証明と、既定深さ12のデータBMC、通常の到達性、4種類の変異の反例、過剰な常時リセット仮定の診断を実行します。帰納法の補助不変条件はassumeで置かず、assertとして証明します。任意の定数で追跡ワードを選び、全レジスタへのデータ検査を表現しますが、データ値の結果は有限深さに限ります。
+The [AHB-Lite and AXI4-Lite formal examples](../../examples/local-bus-formal/README.md) use actual RTL for safety proofs of acceptance, response, and hold behavior, data BMC at default depth 12, normal reachability, counterexamples for four mutations, and diagnosis of an overconstraining permanent-reset assumption. The auxiliary induction invariants are themselves asserted and proved. An arbitrary constant selects the tracked word to express a data check over all registers. The data-value result remains limited to the finite depth.
 
-AHB 3構成・AXI 2構成で各9タスクです。フォーマルの到達目標とシミュレーションのカバレッジは別集計とし、単一クロック・2値・エッジで観測するリセットという範囲も明記しています。手元の一時仮想環境で実行できます。
+Each of three AHB configurations and two AXI configurations runs nine tasks. Formal targets and simulation coverage are reported separately. The formal scope is single-clock, two-state, with reset observed at clock edges. Run the examples in a temporary local virtual environment.
 
-[追加のAPBブリッジ](../../examples/local-bus-bridge/README.md)と[AXI4バースト・IDの例](../../examples/local-axi4/README.md)は上記45タスクとは別のRTLです。その証明・BMCを、それらの回路にも適用した結果として引用しないでください。X・非同期短パルス・性能は[別ランナー](../../examples/local-bus-validation/README.md)で確認します。
+The [Additional APB bridge](../../examples/local-bus-bridge/README.md) and the [AXI4 burst and ID example](../../examples/local-axi4/README.md) use different RTL from the 45 tasks above. Limit the cited proofs and BMC results to the circuits actually checked. A [Separate runner](../../examples/local-bus-validation/README.md) checks X behavior, short asynchronous pulses, and performance.
 
-[新しいAXI4のフォーマル例](../../examples/local-axi4-formal/README.md)は別計画の18タスクです。制御証明は読出しデータを過大近似し、データBMCでは実メモリと直列入力を使います。深さ12のデータ比較と、並行受付の到達経路を、任意の並行データ列の非有界証明として扱いません。
+The [New AXI4 formal example](../../examples/local-axi4-formal/README.md) runs 18 tasks under a separate plan. The control proof overapproximates read data. The data BMC uses the actual memory and serialized inputs. The depth-12 data comparison and a witness for concurrent acceptance leave arbitrary concurrent data sequences without an unbounded proof.
 
-[FIFOの等価性例](../../examples/local-equivalence/README.md)では、同じ入力を与えるSBY miterで2つのRTLのサイクル契約を比較し、補助不変条件もassertとして証明します。等価性は仕様への適合とは別の性質です。参考側も誤っていれば一致し得るため、機能検証と併用します。
+The [FIFO equivalence example](../../examples/local-equivalence/README.md) compares the cycle-level contracts of two RTL designs in an SBY miter with common inputs. It also proves the auxiliary invariants as assertions. Equivalence and conformance to a specification are distinct properties. Two implementations can agree when the reference is wrong. Combine equivalence checking with functional verification.
 
-[完了期限の実行例](../../examples/local-progress/README.md)では、受信側READYが一定回数以内に上がる条件を仮定し、要求の受付・完了期限を安全性として非有界に証明します。READYの期限条件を外した安全性証明と、READY停止時の期限違反も別タスクです。一般のLTL活性や、環境条件を置かない最終完了の証明として扱いません。
+The [Completion deadline example](../../examples/local-progress/README.md) assumes the receiver raises READY within a specified bound, then proves request-acceptance and completion deadlines as unbounded safety properties. Separate tasks prove safety without the READY deadline assumption and demonstrate a deadline violation when READY stalls. This leaves general LTL liveness and unconditional eventual completion outside the proof.
 
-[反例のシミュレーション再現例](../../examples/local-formal-replay/README.md)は、FIFOの4種類の変異×深さ2／4で新しく生成したYosys witnessを使います。初期リセット・クロック・入力幅を検査し、トップ入力だけを駆動して内部状態は強制しません。独立キューと参照RTLも照合し、変異ありで同じ違反、正常RTLで合格することを要求します。再現はシミュレーションとの対応確認であり、証明範囲を広げるものではありません。
+The [Counterexample replay in simulation](../../examples/local-formal-replay/README.md) uses newly generated Yosys witnesses for four FIFO mutations at depths 2 and 4. It checks initial reset, clocks, and input widths, drives only top-level inputs, and leaves internal state unforced. It also compares an independent queue and reference RTL. The mutant must reproduce the same violation and the correct RTL must pass. Replay checks correspondence to simulation within the existing proof scope.
 
-その後に加えたフォーマルの例には、[命令デコーダ](../../examples/local-riscv-decoder/README.md)、[除算器](../../examples/local-divider/README.md)、[Top-K選択](../../examples/local-topk/README.md)、[接続性](../../examples/local-connectivity/README.md)、[定時間比較](../../examples/local-constant-time/README.md)、[未達カバレッジの到達不能証明](../../examples/local-coverage-unreachable/README.md)、[RTLとネットリストの等価性](../../examples/local-lec-netlist/README.md)、[コアの退出のフォーマル検査](../../examples/local-riscv-formal/README.md)、[リネーム・フリーリスト・ROB](../../examples/local-rename-rob/README.md)、[浮動小数点の加算器](../../examples/local-fp-adder/README.md)、[1データ追跡によるデータの完全性](../../examples/local-formal-data-integrity/README.md)、[レジスタの性質の生成と証明](../../examples/local-register-formal/README.md)、[リセット後の値の確定](../../examples/local-reset-x-formal/README.md)、[長時間カウンター](../../examples/local-long-counter/README.md)があります。有界か非有界か、縮めた構成かどうかは例ごとに違うので、証明の範囲は各READMEで確かめます。
+Later formal examples include [Instruction decoder](../../examples/local-riscv-decoder/README.md), [Divider](../../examples/local-divider/README.md), [Top-K selection](../../examples/local-topk/README.md), [Connectivity](../../examples/local-connectivity/README.md), [Constant-time comparison](../../examples/local-constant-time/README.md), [Proving unreachability for coverage gaps](../../examples/local-coverage-unreachable/README.md), [RTL-to-netlist equivalence](../../examples/local-lec-netlist/README.md), [Formal checks of instruction retirement](../../examples/local-riscv-formal/README.md), [Register renaming, free list, and ROB](../../examples/local-rename-rob/README.md), [Floating-point adder](../../examples/local-fp-adder/README.md), [Checking data integrity by tracking a single item](../../examples/local-formal-data-integrity/README.md), [Generating and proving register properties](../../examples/local-register-formal/README.md), [Prove values are defined after reset](../../examples/local-reset-x-formal/README.md), and [Long-running counter](../../examples/local-long-counter/README.md). Check each README for its proof scope, including bounded versus unbounded results and any reduced configuration.
 
-## 公平性を前提とする期限なしの進行を実行する
+## Verify eventual progress under fairness without a fixed deadline
 
-[2要求者の仲裁例](../../examples/local-liveness/README.md)は、enableの停止長に上限を置かず、無限にenableの機会がある環境で要求1が最終的に完了することを扱います。全状態のsnapshotと公平な未完了閉路を調べるliveness-to-safety変換を用い、ABC PDRで非有界に証明します。独立した有限グラフの検査も行います。
+The [Two-requester arbitration example](../../examples/local-liveness/README.md) checks that request 1 eventually completes in an environment that offers infinitely many enable opportunities, with no limit on the length of an enable stall. It uses a liveness-to-safety transformation that snapshots the entire state and checks for a fair cycle without completion. ABC PDR proves the resulting property without a depth bound. The example also checks an independent finite graph.
 
-公平性なしの無限停止、固定優先による飢餓、要求消失の3反例を実際の入力から再生します。初期reset・2値・単一クロック・固定構成の証明であり、一般のLTL変換器ではありません。16サイクル待機のcoverは別の有限到達検査です。証明と到達の深さ・方式を混同しない読み方も試せます。
+It replays three counterexamples from actual inputs: permanent stall without fairness, starvation under fixed priority, and request loss. The proof assumes initial reset, two-state operation, a single clock, and a fixed configuration. The transformation is specific to this property. A cover observing a 16-cycle wait is a separate finite reachability check. Use the example to distinguish the methods and depth guarantees of proof and reachability.

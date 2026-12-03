@@ -1,27 +1,29 @@
-# CAN FDの送信ビット列を検証する
+# Checking the CAN FD transmit bitstream
 
-11ビット識別子のデータフレームを1台の送信器で組み立て、送信ピンの各ビットと保持クロック数をPythonの期待列と照合します。対象はClassical CANとISO CAN FDです。フレーム形式、長さ、CRC、スタッフ、速度切替を個別に観察できます。[RTL](rtl/canfd_tx.sv) ／ [期待値モデル](run.py) ／ [テストベンチ](tb/canfd_tb.sv)
+[日本語](README.ja.md)
 
-## 入力と時間
+A single transmitter constructs data frames with 11-bit identifiers. Python supplies the expected bit sequence and checks each transmit pin value and its duration in clocks. The model covers Classical CAN and ISO CAN FD. Frame format, length, CRC, bit stuffing, and bit-rate switching can be observed independently. [RTL](rtl/canfd_tx.sv)  /  [Expected-value model](run.py)  /  [Testbench](tb/canfd_tb.sv)
 
-アイドル中の `start` で `identifier`、`fd`、`brs`、4ビットの `dlc`、512ビットの `payload` を取り込みます。最初のバイトは `payload[511:504]` です。FDのDLCが0～8なら同じバイト数、9～15なら順に12、16、20、24、32、48、64バイトを送ります。Classical CANではDLCが8を超えてもデータ長は8バイトです。
+## Inputs and timing
 
-`bit_valid` は各ビットの開始を表し、`stuffed` は挿入ビットを示します。通常速度は `x3` で3クロック、`x5` で5クロック、データ速度はどちらも1クロックです。BRS付きではBRSビットの次からCRC列の末尾までを高速とし、CRCデリミタから通常速度に戻します。BRSビット・CRCデリミタ内のサンプル点での切替を整数クロックの境界で近似しています。ACKスロットの送信ピンはリセッシブです。仲裁・ACK観測・再送・物理層の遅延は扱う範囲の外です。[BoschのCAN FD解説](https://www.bosch-semiconductors.com/products/ip-modules/can-protocols/can-fd/)
+On `start` while idle, latch `identifier`, `fd`, `brs`, the four-bit `dlc`, and the 512-bit `payload`. `payload[511:504]` holds the first byte. For FD, DLC values 0–8 represent that many bytes. DLC values 9–15 represent 12, 16, 20, 24, 32, 48, and 64 bytes, respectively. For Classical CAN, the data length stays at eight bytes when DLC exceeds eight.
 
-## 期待値と検出条件
+`bit_valid` marks the start of each bit and `stuffed` identifies inserted bits. At the nominal rate, a bit lasts three clocks in `x3` and five in `x5`. At the data rate it lasts one clock in both configurations. With BRS enabled, the fast phase begins after the BRS bit and continues through the end of the CRC sequence. The CRC delimiter returns to the nominal rate. The integer clock boundaries approximate switching at the sample points within the BRS bit and CRC delimiter. The transmitter drives a recessive bit during the ACK slot. Arbitration, ACK observation, retransmission, and physical-layer delay are outside scope. [Bosch introduction to CAN FD](https://www.bosch-semiconductors.com/products/ip-modules/can-protocols/can-fd/)
 
-Pythonは論理フィールドを送信順に並べ、二進多項式の割り算でCRCを求めます。RTLは順次回路でビットを生成し、1ビットずつCRCレジスタを更新します。Classical CANのCRC15にはスタッフを含めず、SOFからCRC列末まで動的スタッフィングを適用します。FDのCRC17は16バイトまで、CRC21は20～64バイトで使います。FDではデータ部までの動的スタッフと、3ビットのGray符号によるスタッフ数および偶数パリティをCRCに含めます。CRCフィールドの先頭と論理4ビットごとに直前の反転ビットを挿入します。[BoschのCAN FD誤り検出に関する論文](https://www.bosch-semiconductors.com/media/ip_modules/pdf_2/papers/icc_2015_mutter_1.pdf) ／ [CiAによるCRCの解説](https://www.can-cia.org/can-knowledge/cyclic-redundancy-check-crc-in-can-frames)
+## Expected results and fault detection
 
-固定ケースには空フレーム、16／20バイトのCRC境界、64バイト、BRSの両値、送信中のリセットと復帰を含めました。テストベンチは低速ビットの保持中も `tx` と `bit_valid` を監視します。検査を通ったフレーム末尾で[10個の目標](requirements.json)の該当項目を記録します。単体テストでは全16通りのFD DLC、固定スタッフ数の6／7ビット、CRC15の既知値、期待列に誤りを入れたときの不合格も確認します。
+Python constructs logical fields in transmission order and computes the CRC by binary polynomial division. The RTL generates the bitstream sequentially and updates the CRC register one bit at a time. Classical CAN CRC15 excludes stuff bits. Dynamic bit stuffing applies from SOF through the end of the CRC sequence. FD uses CRC17 for payloads up to 16 bytes and CRC21 for 20–64 bytes. The FD CRC includes dynamic stuff bits through the data field, the three-bit Gray-coded stuff count, and its even parity. Insert the complement of the preceding bit at the start of the CRC field and after each group of four logical bits. [Bosch paper on CAN FD error detection](https://www.bosch-semiconductors.com/media/ip_modules/pdf_2/papers/icc_2015_mutter_1.pdf)  /  [CiA explanation of the CRC](https://www.can-cia.org/can-knowledge/cyclic-redundancy-check-crc-in-can-frames)
 
-| 変異 | 最初の検出 |
+Directed cases include an empty frame, the 16/20-byte CRC boundary, a 64-byte frame, both BRS values, and reset and recovery during transmission. The testbench monitors `tx` and `bit_valid` throughout each nominal-rate bit's hold time. At the end of a frame that passed checking, record the applicable [Ten goals](requirements.json) items. Unit tests also cover all 16 FD DLC values, the six or seven fixed stuff bits, a known CRC15 value, and rejection of an intentionally incorrect expected bitstream.
+
+| Mutation | First detected failure |
 | --- | --- |
-| 動的スタッフを6連続まで遅らせる | CANFD_STUFF |
-| 20バイト以上でもCRC17を選ぶ | CANFD_CRC |
-| BRSでデータ速度へ切り替えない | CANFD_STREAM |
-| FDのFDFをドミナントで送る | CANFD_STREAM |
+| Delay dynamic stuffing until six identical bits occur | CANFD_STUFF |
+| Select CRC17 even for payloads of 20 bytes or longer | CANFD_CRC |
+| Keep the nominal rate when BRS requests the data rate | CANFD_STREAM |
+| Transmit the FD format bit FDF as dominant | CANFD_STREAM |
 
-## 実行と確認結果
+## Execution and verified results
 
 ```sh
 python3 examples/local-canfd/run.py --out artifacts/canfd-smoke
@@ -29,4 +31,4 @@ python3 examples/local-canfd/run.py --profile nightly --out artifacts/canfd-nigh
 python3 -m unittest discover -s examples/local-canfd/tests -v
 ```
 
-2026-11-23に両構成でsmoke計12実行、nightly計16実行が合格しました。各構成のカバレッジは10/10、変異は両構成で計8/8を検出。単体テストは6件合格。smokeは固定列に4個のランダムフレームを加え、nightlyは12フレームずつ3 seedで確認します。
+On 2026-11-23, both configurations passed 12 smoke runs and 16 nightly runs in total. Each configuration reached 10/10 coverage goals. Across both configurations the checks detected 8/8 mutants. All six unit tests passed. Smoke adds four random frames to the fixed sequence. Nightly runs 12 random frames for each of three seeds.

@@ -1,64 +1,66 @@
-# 遅延つきのゲートレベルシミュレーションで、STAが見逃す誤りを見つける
+# Finding faults missed by STA using gate-level timing simulation
 
-静的タイミング解析（STA）は、与えた制約が正しいことを前提にします。マルチサイクルパスやフォルスパスの指定が回路の実際の動きと合っていなければ、STAは違反を報告しません。クロックを理想として扱えば、クロックの遅れも見ません。この教材では、同じテストベンチを、RTL、遅延なしのネットリスト、SDFの遅延を付けたネットリストの3つで実行します。STAは合格し、遅延なしの2つも合格し、SDFを付けたときだけ失敗する誤りを3種類確かめます。
+[日本語](README.ja.md)
 
-論理の食い違いを遅延なしで見つける例は、[合成後ネットリストのシミュレーション](../local-gate-sim/README.md)です。STAそのものの読み方は、[OpenSTAの実行例](../local-sta/README.md)で扱います。
+Static timing analysis (STA) assumes that the given constraints are correct. If the specification of multi-cycle paths or false paths does not match the actual behavior of the circuit, STA will not report violations. An ideal clock model also omits clock propagation delay. In this material, the same testbench is executed with three targets: RTL, a netlist without delays, and a netlist with SDF delays. Exercise three kinds of faults for which STA and both zero-delay runs pass, but the run with SDF fails.
 
-## 3つの見方と、その間をつなぐファイル
+An example of detecting a logic mismatch without delays is [Post-synthesis netlist simulation](../local-gate-sim/README.md). The pronunciation of STA is handled in [OpenSTA example](../local-sta/README.md).
+
+## The three perspectives and the files connecting them
 
 ```mermaid
 flowchart LR
-  accTitle: RTL・遅延なしのネットリスト・SDFつきのネットリストを同じテストベンチで実行する
-  accDescr: RTLをYosysで教材用のセルへ合成する。OpenSTAはネットリストと制約を読み、周期を決める材料の測定、タイミング解析、SDFファイルの出力を行う。Icarus Verilogは同じテストベンチで、RTL、遅延なしのネットリスト、SDFの遅延と検査の限界値を付けたネットリストを実行する。
-  R["mc_scale.sv"] --> Y["Yosysで合成<br/>教材用のセルへ割り当て"]
+  accTitle: Run the same testbench with the RTL, the netlist without delays, and the netlist with SDF.
+  accDescr: Synthesize the RTL into textbook cells using Yosys. OpenSTA reads the netlist and constraints, measures the parameters that determine the period, performs timing analysis, and outputs the SDF file. Icarus Verilog runs the same testbench with the RTL, the netlist without delays, and the netlist with SDF delays and check limits.
+  R["mc_scale.sv"] --> Y["Synthesize with Yosys<br/>Map to the example’s cells"]
   L["teaching.lib"] --> Y
   Y --> N["netlist.v"]
-  N --> S["OpenSTA<br/>制約どおりに解析"]
+  N --> S["OpenSTA<br/>Analyze timing under the specified constraints"]
   C["constraints.tcl"] --> S
-  S --> D["design.sdf<br/>遅延と検査の限界値"]
-  R --> A["RTLの実行"]
-  N --> G["遅延なしの実行"]
-  N --> T["SDFつきの実行"]
+  S --> D["design.sdf<br/>Delays and timing-check limits"]
+  R --> A["RTL execution"]
+  N --> G["Execution without delay"]
+  N --> T["Execution with SDF"]
   D --> T
-  A --> J["同じ検査ラベルで判定"]
+  A --> J["Judgment with the same test label"]
   G --> J
   T --> J
 ```
 
-| 見方 | 構成名 | 見えるもの |
+| Viewpoint | Configuration name | Visibility |
 | --- | --- | --- |
-| RTL | `rtl` | 仕様どおりの論理 |
-| 遅延なしのネットリスト | `gate` | 合成後の論理。遅延とタイミング検査はなし |
-| SDFつきのネットリスト | `sdf` | セルの遅延、セットアップとホールドの検査 |
+| RTL | `rtl` | Logic as specified |
+| Delay-free netlist | `gate` | Post-synthesis logic. No delay and no timing check |
+| Netlist with SDF | `sdf` | Cell delay, setup and hold checks |
 
-テストベンチ[`mc_tb.sv`](tb/mc_tb.sv)は1つで、`GATE`パラメーターで切り替えます。サイクル数は数えません。演算を始め、`done`が来たときに結果を照合します。このため、結果が出るまでのサイクル数が変わる誤りは、遅延なしでは見えません。
+There is one testbench [`mc_tb.sv`](tb/mc_tb.sv), switched by the `GATE` parameter. Cycle count is not tracked. Start the operation and cross-check the result when `done` arrives. Without delay, the test cannot detect an error that changes how many cycles elapse before the result is available.
 
-## 対象回路
+## Circuit under test
 
-[`mc_scale.sv`](rtl/mc_scale.sv)は、6ビットの2つの値を掛け、`cfg`が1なら積を2倍にします。掛け算の論理は1周期に収まらないので、結果のレジスタは、入力のレジスタの2つ後のエッジで取り込みます。これがマルチサイクルパスです。
+[`mc_scale.sv`](rtl/mc_scale.sv) multiplies two 6-bit values, and if `cfg` is 1, doubles the product. Since the multiplication logic does not fit in one cycle, the result register captures on the edge two cycles after the input register. This is a multi-cycle path.
 
-| エッジ | 0 | 1 | 2 | 3 |
+| Edge | 0 | 1 | 2 | 3 |
 | --- | --- | --- | --- | --- |
-| 動作 | `start`を受け付け、`a`・`b`・`cfg`を取り込む | 待つ | 結果を取り込む | `done`を1サイクル出す |
+| Behavior | Accepts `start` and captures `a`, `b`, and `cfg` | Wait | Capture the result | Assert `done` for one cycle |
 
-制御のレジスタは同期リセットで0に戻します。データのレジスタはリセットせず、最初の取り込みまでXです。
+The control register resets to 0 with a synchronous reset. The data register is not reset and remains X until the first capture.
 
-## 合成とセルライブラリ
+## Synthesis and Cell Library
 
-[`teaching.lib`](cells/teaching.lib)は教材用の架空のライブラリです。遅延はセルごとに1つの定数で、入力の傾きにも負荷にも依存しません。実際の製造プロセスの値ではありません。
+[`teaching.lib`](cells/teaching.lib) is a fictional library for teaching purposes. Delay is a single constant per cell and does not depend on input slew or load. These are not values from an actual manufacturing process.
 
-| セル | 遅延など（ns） |
+| Cell | Delay, etc. (ns) |
 | --- | --- |
-| `INV`・`NAND2`・`NOR2`・`XOR2`・`BUF` | 0.08・0.10・0.12・0.18・0.10 |
-| `DFF`・`DFFE`（イネーブル付き） | クロックから出力0.30、セットアップ0.20、ホールド0.10 |
-| `CKDLY` | 0.25。合成では使わず、変異3がクロックに入れます |
+| `INV`, `NAND2`, `NOR2`, `XOR2`, `BUF` | 0.08, 0.10, 0.12, 0.18, 0.10 |
+| `DFF` and `DFFE` (with enable) | Clock-to-output delay 0.30, setup time 0.20, hold time 0.10 |
+| `CKDLY` | 0.25. Not used in synthesis; mutation 3 drives the clock |
 
-[`run.py`](run.py)は、変異ごとに次のYosysのスクリプトで合成します。
+[`run.py`](run.py) is synthesized using the following Yosys scripts for each mutation.
 
 ```text
 read_liberty -lib cells.lib
 read_verilog -sv mc_scale.sv
-chparam -set MUTATION <番号> mc_scale
+chparam -set MUTATION <number> mc_scale
 synth -top mc_scale -flatten
 dfflegalize -cell $_DFF_P_ x -cell $_DFFE_PP_ x
 dfflibmap -liberty cells.lib
@@ -68,59 +70,59 @@ stat
 write_verilog -noattr -noexpr mapped.v
 ```
 
-変異0のネットリストは325セルで、フリップフロップは30個（うちイネーブル付き26個）です。ランナーは、各フリップフロップを出力のネット名で呼び直します（`a_q[3]`を出すものは`a_q_3_reg`）。制約とSDFでレジスタを名前で指せるようにするためです。
+The netlist for mutation 0 has 325 cells, including 30 flip-flops (26 of which have enables). The runner renames each flip-flop by its output net name (`a_q[3]` outputs as `a_q_3_reg`). This allows registers to be referenced by name in constraints and SDF.
 
-結果のレジスタにイネーブル付きのフリップフロップを使うのは、掛け算の出力がエッジ1の前後でも動いているからです。イネーブルが0の間、データ入力の変化は取り込まれません。
+The result register uses flip-flops with enables because the multiplier output can change on either side of edge 1. While the enable is 0, changes at the data input are not captured.
 
-## STAと周期の決め方
+## How to Determine STA and Period
 
-合成結果の遅延は、Yosysの版で変わりえます。そこで周期を固定せず、OpenSTAの測定から決めます。[`probe.tcl`](sta/probe.tcl)が、経路の種類ごとに「遅延＋セットアップ時間」を測ります。
+The delay in synthesis results may vary depending on the Yosys version. Therefore, the period is not fixed but determined from OpenSTA measurements. [`probe.tcl`](sta/probe.tcl) measures "delay + setup time" for each path type.
 
-| 種類 | 手元の値（ns） | 周期への条件 |
+| Type | Local values (ns) | Conditions for the period |
 | --- | --- | --- |
-| 入力レジスタから結果レジスタ（マルチサイクル） | 3.28 | 2周期に収まる |
-| そのほかのレジスタ間・出力 | 0.90 | 1周期に収まる |
-| 入力ポートから | 0.52 | 半周期に収まる（入力は立ち下がりで変える） |
+| From input register to result register (multi-cycle) | 3.28 | Fits within 2 cycles |
+| Other inter-register and output | 0.90 | Fits within one cycle |
+| From the input port | 0.52 | Fits within half a cycle (input changes on the falling edge) |
 
-ランナーは、3つの条件を0.1 nsの余裕つきで満たす最短の周期を、0.05 ns刻みで選びます。手元では1.75 nsです。掛け算が1周期に収まるようになった場合は、この教材の前提が崩れるので、エラーにします。
+The runner selects the shortest period that satisfies the three conditions with a 0.1 ns margin, in 0.05 ns increments. It is 1.75 ns here. If the multiplication fits within one cycle, the premise of this material is violated, so it becomes an error.
 
-[`constraints.tcl`](sta/constraints.tcl)が制約です。入力レジスタから結果レジスタへ、セットアップ2・ホールド1のマルチサイクルパスを指定します。クロックは理想として扱います。[`check.tcl`](sta/check.tcl)は、最悪のセットアップとホールドのスラックを出し、SDFファイルを書きます。
+[`constraints.tcl`](sta/constraints.tcl) is a constraint. Specify a multi-cycle path from the input register to the result register with setup 2 and hold 1. Treat the clock as ideal. [`check.tcl`](sta/check.tcl) outputs the worst-case setup and hold slack and writes the SDF file.
 
-## Icarus Verilogでのタイミング検査
+## Timing check with Icarus Verilog
 
-Icarus Verilog 14は、SDFの経路遅延（`IOPATH`）を`specify`の経路へ反映します。コンパイルには`-gspecify -ginterconnect -Tmax`が要ります。`-Tmax`がないと、最小値と最大値の組だけを持つSDFからは、何も反映されません。
+Icarus Verilog 14 reflects the SDF path delay (`IOPATH`) to the `specify` path. Compilation requires `-gspecify -ginterconnect -Tmax`. Without `-Tmax`, Icarus applies no delays from an SDF that specifies only minimum and maximum values.
 
-一方、`$setup`や`$hold`などのタイミング検査には対応していません。SDFの`TIMINGCHECK`も読み飛ばし、警告を出します。そこで、[セルモデル](cells/cells.v)のフリップフロップが、自分のデータ入力を検査します。
+On the other hand, it does not support timing checks such as `$setup` and `$hold`. It skips SDF `TIMINGCHECK` entries and issues a warning. The flip-flops in [Cell model](cells/cells.v) therefore check their own data inputs.
 
-- データの変化がクロックのエッジの`TSETUP`より近い手前、または`THOLD`より近い後ろなら、出力をXにし、`TIMING`の行を表示します。ライブラリのモデルのノーティファイアと同じ考え方です。
-- `TSETUP`と`THOLD`の値は、ランナーがSDFの`TIMINGCHECK`から読み取り、生成するモジュール`mc_timing`の`defparam`で各フリップフロップへ設定します。SDFがすべてのフリップフロップを網羅していなければ、エラーにします。
-- イネーブル付きのフリップフロップは、イネーブルが1のときだけデータ入力を検査します。実際のライブラリの条件付き検査に当たります。
+- If the data transition is closer than `TSETUP` before the clock edge, or closer than `THOLD` after it, the output is set to X and a `TIMING` row is displayed. This follows the same concept as library model notifys.
+- The `TSETUP` and `THOLD` values are read by the runner from the SDF `TIMINGCHECK` and set for each flip-flop via the `defparam` of the `mc_timing` module. If the SDF does not cover all flip-flops, it is treated as an error.
+- Flip-flops with an enable check their data input only when the enable is 1. Performs conditional checks against actual library conditions.
 
-`mc_timing`は、周期と、`cfg`を変える時刻も持ちます。`rtl`と`gate`では周期10 nsで、遅延と限界値はありません。
+`mc_timing` has both a period and a time at which `cfg` changes. `rtl` and `gate` have a period of 10 ns, with no delay and no limits.
 
-## STAは合格し、SDFつきでだけ失敗する3つの誤り
+## Three errors that pass STA but fail only with SDF
 
-| 番号 | 誤り | STAが合格する理由 | SDFつきでの検出 | 正しい制約でのSTA | 事前の手がかり |
+| ID | Fault | Reasons why STA passes | Detection with SDF | STA with correct constraints | Prior clues |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 結果をエッジ1で取り込むようにRTLを変えたが、マルチサイクルパスの指定を残した | 指定どおり2周期で解析する | `MC_DATA`（結果レジスタの違反、誤った積） | セットアップ違反（スラック−1.55 ns） | 例外の指定とRTLのイネーブルの突き合わせ |
-| 2 | `cfg`の到着が遅いのに、「固定の設定入力」としてフォルスパスにした | `cfg`からの経路を解析しない | `MC_DATA`（`cfg_q_reg`のセットアップ違反、結果がX） | セットアップ違反（−0.10 ns） | `check_setup`の「制約のない終点が1つ」 |
-| 3 | `done`のフリップフロップのクロックに遅延セルが入ったのに、クロックを理想のまま解析した | クロックの経路の遅延を見ない | `MC_X`（`done_reg`のホールド違反） | ホールド違反（−0.05 ns） | `set_propagated_clock`での解析 |
+| 1 | RTL was changed to capture results at edge 1, but the multi-cycle path specification was left in place | Analyze over two cycles as specified | `MC_DATA` (result register violation, incorrect product) | Setup violation (slack -1.55 ns) | Match exception specification with RTL enable |
+| 2 | Declared a false path by treating `cfg` as a static configuration input despite its late arrival | Do not analyze the path from `cfg` | `MC_DATA` (`cfg_q_reg` setup violation, result is X) | Setup violation (-0.10 ns) | One endpoint without constraints in `check_setup` |
+| 3 | The clock of the flip-flop in `done` had a delay cell inserted, but the clock was analyzed as ideal | Ignoring the delay of the clock path | `MC_X` (hold violation of `done_reg`) | Hold violation (-0.05 ns) | Analysis in `set_propagated_clock` |
 
-- **変異1**は、RTLの変更です。サイクル数を数えないテストベンチでは、結果が1サイクル早く出ても合格します。SDFつきでは、掛け算が終わる前に取り込むので、ほとんどの演算で結果が誤るかXになります。
-- **変異2**は、RTLを変えません。変えるのは、`cfg`の到着時刻と制約です。テストベンチは`cfg`を、開始サイクルのエッジの0.1 ns前にフリップフロップへ届く時刻に変えます。遅延なしではエッジの前なので正しく取り込めます。
-- **変異3**は、クロックの遅延セルです。前段の`fire`の変化が、遅れたクロックのエッジの0.05 ns後に届きます。経路の遅延だけでは結果は変わらず、ホールドの検査があって初めて見つかります。セルフテストで、限界値を設定しないと変異3が合格してしまうことを確かめています。
+- **Mutation 1** is an RTL mutation. In testbenches that do not count cycles, the test passes even if the result appears one cycle early. With SDF, the result is incorrect or X for most operations because the value is captured before the multiplication completes.
+- **Mutation 2** does not modify the RTL. What changes are the arrival time and constraints of `cfg`. The testbench changes `cfg` to arrive at the flip-flop 0.1 ns before the start cycle edge. Without delay, it arrives before the edge and is captured correctly.
+- **Mutation 3** is a clock delay cell. The change in `fire` arrives 0.05 ns after the delayed clock edge. The path delay alone does not change the result; the hold check is required to detect it. The self-test verifies that mutation 3 passes if the limit value is not set.
 
-ランナーは、変異ごとに2回STAを実行します。与えた制約では合格すること、変異を正しく表す制約では表の違反が出ることの両方を要求します。
+The runner executes STA twice for each mutation. It requires both passing under the given constraints and detecting table violations under constraints that correctly represent the mutation.
 
-## 固定シナリオと目標
+## Directed scenarios and goals
 
-固定シナリオは、リセットの後に13回の演算を始めます（1回はリセットで中断します）。0や1を含む値、最大値どうし、開始サイクルでの`cfg`の変更、待機中の`cfg`の変更、連続した開始、演算の途中のリセットを含みます。ランダム刺激は、値・`cfg`・間隔を変え、まれにリセットを入れます。
+The fixed scenario starts 13 operations after reset (one is aborted by reset). It includes values containing 0 or 1, maximum values, changes to `cfg` in the start cycle, changes to `cfg` during wait, consecutive starts, and resets during operations. The random stimulus varies values, `cfg`, and intervals, and occasionally applies reset.
 
-[要求カタログ](requirements.json)は4要求・10目標です。3つの構成のどれでも、固定シナリオだけで10目標に達します。SDFつきの通常実行では、タイミング違反が0件であることも数えます（`COUNT timing_violations=0`）。
+[Requirements catalog](requirements.json) lists 4 requirements and 10 targets. Any of the three configurations reaches 10 goals with fixed scenarios alone. In a normal run with SDF, having zero timing violations is also counted (`COUNT timing_violations=0`).
 
-## 実行
+## Run the example
 
-YosysとOpenSTAが要ります。Yosysは[共通フォーマル手順](../local-formal-common/README.md)の固定版、OpenSTAは[STAの例](../local-sta/README.md)と同じものです。`--yosys`と`--sta`で場所を指定できます。
+Yosys and OpenSTA are required. Yosys is the fixed version of [Shared formal verification procedure](../local-formal-common/README.md), and OpenSTA is the same as [STA example](../local-sta/README.md). `--yosys` and `--sta` can specify locations.
 
 ```sh
 . artifacts/toolchains/formal-venv/bin/activate
@@ -129,16 +131,16 @@ python3 examples/local-gate-timing/run.py --profile nightly --out artifacts/gate
 python3 -m unittest discover -s examples/local-gate-timing/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使い、構成は`rtl`・`gate`・`sdf`です。`build_sources`フックでネットリスト・SDF・`mc_timing`を作り、`iverilog_options`フックで`sdf`だけに遅延のオプションを渡します。各`sdf-m<番号>`には、合成ログ、ネットリスト、STAのスクリプトとログ、`design.sdf`、測定と周期を記録した`timing.json`を残します。`builds.json`にも同じ測定を記録します。JUnitはsmoke 18件／nightly 24件、セルフテストは18件です。
+Use [Shared procedure](../local-common/README.md), with configurations `rtl`, `gate`, and `sdf`. The `build_sources` hook generates the netlist, SDF, and `mc_timing`. The `iverilog_options` hook passes delay options only to `sdf`. For each `sdf-m<number>`, leave the synthesis log, netlist, STA script and log, `design.sdf`, and `timing.json` recording measurements and periods. Record the same measurements in `builds.json` as well. JUnit reports 18 smoke cases and 24 nightly cases. There are 18 self-tests.
 
-## 確認範囲
+## Verification scope
 
-2026-11-20に、macOS arm64のPython 3.14、Icarus Verilog 14.0開発版、YoWASP版Yosys 0.70、OpenSTA 3.1.0で、3構成のsmoke／nightly、10目標、遅延なしでの3変異の合格とSDFつきでの3変異の検出、セルフテスト18件が成功しました。Linuxでは実行していません。
+On 2026-11-20, with Python 3.14 on macOS arm64, Icarus Verilog 14.0 development version, YoWASP version Yosys 0.70, and OpenSTA 3.1.0, 3 configurations of smoke/nightly, 10 targets, passing 3 mutations without delays, detecting 3 mutations with SDF, and 18 self-tests succeeded. This example has not been run on Linux.
 
-この教材で確かめていないことは次のとおりです。
+The following items are outside the scope of this exercise.
 
-- 遅延は架空のライブラリの定数です。配線の遅延は0で、配置配線の結果も、実際のセルライブラリも使いません。
-- コーナーは1つです。最小と最大の遅延を分けたホールドの確認はしていません。
-- タイミング検査は、この例のセルモデルが行います。シミュレーターの`$setup`・`$hold`やノーティファイアを使う実際のライブラリのモデルとは、作りが違います。違反の後の値は、実機では0か1のどちらかで、Xは「分からない」ことの表示です。
-- 遅延つきのシミュレーションは、与えた刺激が通った経路しか見ません。STAの代わりにはなりません。例外の指定を網羅的に確かめるには、指定の前提（イネーブルの間隔など）をアサーションや形式検証で確かめる方法があります。
-- スキャン挿入後のネットリスト、電源制御、複数クロックは扱いません。
+- Delays are constants of a fictional library. Wire delays are 0, and neither placement and routing results nor actual cell libraries are used.
+- There is one corner. Hold checks separating minimum and maximum delays are not performed.
+- Timing checks are performed by the cell models in this example. Actual library models use simulator timing checks such as `$setup` and `$hold`, or timing notifiers. This example uses a different implementation. Values after violations are either 0 or 1 in actual hardware; X indicates 'unknown'.
+- Delay-aware simulation only observes paths through which the given stimulus passed. It does not replace STA. To thoroughly verify exception specifications, one can use assertions or formal verification to check specification prerequisites (such as enable intervals).
+- It does not handle scan-inserted netlists, power control, or multiple clocks.

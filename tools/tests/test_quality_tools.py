@@ -134,9 +134,13 @@ class DocumentTests(unittest.TestCase):
         self.base=Path(self.temp.name);self.root=self.base/'repo';self.root.mkdir()
         subprocess.run(['git','init','-q',str(self.root)],check=True)
         (self.root/'docs').mkdir()
-        (self.root/'docs/glossary.md').write_text('| 用語 | 意味 |\n| --- | --- |\n| DUT | 対象 |\n')
-        (self.root/'docs/faq.md').write_text('# Q1. 質問\n回答\n')
-        (self.root/'README.md').write_text('# Main\n[FAQ](docs/faq.md#q1-質問)\n[Documents](docs/)\n\n```mermaid\nflowchart LR\n A-->B\n```\n')
+        (self.root/'docs/glossary.md').write_text('[日本語](glossary.ja.md)\n\n| Term | Meaning |\n| --- | --- |\n| DUT | Device under test |\n')
+        (self.root/'docs/glossary.ja.md').write_text('[English](glossary.md)\n\n| 用語 | 意味 |\n| --- | --- |\n| DUT | 対象 |\n')
+        (self.root/'docs/faq.md').write_text('# Q1. Question\n[日本語](faq.ja.md)\n')
+        (self.root/'docs/faq.ja.md').write_text('# Q1. 質問\n[English](faq.md)\n')
+        (self.root/'README.md').write_text('# Main\n[日本語](README.ja.md)\n[FAQ](docs/faq.md#q1-question)\n[Glossary](docs/glossary.md)\n[Documents](docs/)\n\n```mermaid\nflowchart LR\n A-->B\n```\n')
+        (self.root/'README.ja.md').write_text('# 入口\n[English](README.md)\n[FAQ](docs/faq.ja.md)\n[用語](docs/glossary.ja.md)\n')
+        subprocess.run(['git','-C',str(self.root),'add','.'], check=True)
     def run_docs(self,node='node'):
         a=argparse.Namespace(root=self.root,node=Q.executable(node),timeout=30,out=self.base/'out')
         with redirect_stdout(io.StringIO()):rc=D.run(a)
@@ -144,6 +148,49 @@ class DocumentTests(unittest.TestCase):
     def test_good_repository_uses_real_mermaid_parser(self):
         rc,result=self.run_docs();self.assertEqual(rc,0);self.assertTrue(result['complete'])
         self.assertTrue(any(r['id'].startswith('diagram/') for r in result['results']))
+    def test_published_page_requires_both_language_links(self):
+        (self.root/'docs/faq.ja.md').write_text('# Q1. 質問\n')
+        rc,report=self.run_docs(); self.assertEqual(rc,1)
+        details=next(r['detail'] for r in report['results'] if r['id']=='translations')
+        self.assertEqual(details,[dict(file='docs/faq.ja.md',missing='docs/faq.md',error='missing language link')])
+    def test_published_page_and_figure_require_translations(self):
+        paths=['docs/new.md','docs/figures/diagram.ja.svg']
+        for name in paths:
+            path=self.root/name;path.parent.mkdir(exist_ok=True);path.write_text('example')
+        subprocess.run(['git','-C',str(self.root),'add',*paths],check=True)
+        rc,report=self.run_docs(); self.assertEqual(rc,1)
+        details=next(r['detail'] for r in report['results'] if r['id']=='translations')
+        self.assertEqual({r['missing'] for r in details},{'docs/new.ja.md','docs/figures/diagram.svg'})
+    def test_all_public_markdown_requires_a_same_language_path_from_the_readme(self):
+        relative = Path('examples/local-trace')
+        folder = self.root / relative
+        folder.mkdir(parents=True)
+        (folder / 'README.md').write_text('[日本語](README.ja.md)\n[Spec](spec.md)')
+        (folder / 'README.ja.md').write_text('[English](README.md)\n[仕様](spec.ja.md)')
+        (folder / 'spec.md').write_text('[日本語](spec.ja.md)')
+        (folder / 'spec.ja.md').write_text('[English](spec.md)')
+        (self.root / 'PROVENANCE.md').write_text('[日本語](PROVENANCE.ja.md)')
+        (self.root / 'PROVENANCE.ja.md').write_text('[English](PROVENANCE.md)')
+        subprocess.run(['git', '-C', str(self.root), 'add', '.'], check=True)
+        with (self.root / 'docs/faq.md').open('a') as f:
+            f.write('\n[Example](../examples/local-trace/)\n[Sources](../PROVENANCE.md)\n')
+        # A private working note contains the link missing from the Japanese FAQ.
+        (self.root / 'docs/note.ja.md').write_text('[実行例](../examples/local-trace/README.ja.md)')
+        with (self.root / 'docs/faq.ja.md').open('a') as f:
+            f.write('\n[英語版の例](../examples/local-trace/README.md)\n[作業メモ](note.ja.md)\n')
+        rc, report = self.run_docs()
+        self.assertEqual(rc, 1)
+        failed = [row for row in report['results'] if row['status'] == 'fail']
+        self.assertEqual([row['id'] for row in failed], ['handbook-navigation'])
+        self.assertEqual(failed[0]['detail']['en']['unreachable'], [])
+        self.assertEqual(failed[0]['detail']['ja']['unreachable'],
+                         ['PROVENANCE.ja.md', 'examples/local-trace/README.ja.md', 'examples/local-trace/spec.ja.md'])
+
+    def test_glossary_and_faq_counts_match_across_languages(self):
+        with (self.root/'docs/faq.ja.md').open('a') as f:f.write('\n## Q2. 質問\n')
+        with (self.root/'docs/glossary.md').open('a') as f:f.write('| IP | Intellectual property |\n')
+        rc,report=self.run_docs(); self.assertEqual(rc,1)
+        self.assertEqual({r['id'] for r in report['results'] if r['status']=='fail'},{'glossary','faq'})
     def test_edit_after_read_before_manifest_capture_invalidates_documents(self):
         import markdown
         source=self.root/'README.md';original=Q.digest(source);render=markdown.markdown
@@ -414,7 +461,7 @@ class WorkflowTests(unittest.TestCase):
             env=dict(os.environ,KIRIMASIM_COMMIT='a'*40,GITHUB_STEP_SUMMARY=str(page),GITHUB_SERVER_URL='https://github.example',GITHUB_REPOSITORY='o/r',GITHUB_SHA='f'*40,PYTHONDONTWRITEBYTECODE='1',PATH=str(root/'bin')+os.pathsep+os.environ['PATH'])
             r=subprocess.run(['bash','-e','-c',step['run']],cwd=root,env=env,capture_output=True,text=True);self.assertEqual(r.returncode,0,r.stderr)
             text=page.read_text();self.assertEqual(text,r.stdout);self.assertEqual(text,(out/'results.md').read_text())
-            self.assertIn('**0／1 FAIL**',text);self.assertIn('crashed（異常終了1回）',text);self.assertIn('(https://github.example/o/r/tree/'+'f'*40+'/examples/fifo/README.md)',text)
+            self.assertIn('**0／1 FAIL**',text);self.assertIn('crashed（異常終了1回）',text);self.assertIn('(https://github.example/o/r/tree/'+'f'*40+'/examples/fifo/README.ja.md)',text)
     def test_kirimasim_uvm_check_reports_without_deciding_the_run(self):
         import yaml
         workflow=yaml.load((ROOT/'.github/workflows/kirimasim.yml').read_text(),Loader=yaml.BaseLoader)

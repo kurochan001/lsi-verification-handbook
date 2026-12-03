@@ -1,94 +1,96 @@
-# ロックステップ比較・故障注入・安全状態からの復帰を検証する
+# Verifying lockstep comparison, fault injection, and recovery from a safe state
 
-同じ操作を受ける2つの小さな演算コアを比較し、不一致を検出して安全状態へ移る教材です。1ビットの故障注入、比較結果の保持、出力の固定、復帰時の再同期、不正命令の検出を分けて確認します。
+[日本語](README.ja.md)
 
-## 不一致の検出と安全状態への移行
+This is a teaching example that compares two small arithmetic cores receiving the same operations, detects mismatches, and transitions to a safe state. It separately verifies 1-bit fault injection, retention of comparison results, output locking, resynchronization upon recovery, and detection of illegal instructions.
+
+## Detection of mismatches and transition to a safe state
 
 ```mermaid
 flowchart LR
-  accTitle: ロックステップ比較と復帰
-  accDescr: 同じ操作を2コアへ与え、結果を比較する。不一致なら安全状態へ移り、recoverで再同期する。
-  O["op・operand"] --> C0["コア0"]
-  O --> C1["コア1"]
-  F["fault_inject<br/>1ビット反転"] --> C1
-  C0 --> M{"比較"}
+  accTitle: Lockstep comparison and recovery
+  accDescr: Apply the same operation to both cores and compare the results. If a mismatch occurs, transition to a safe state and resynchronize via recover.
+  O["op, operand"] --> C0["Core 0"]
+  O --> C1["Core 1"]
+  F["fault_inject<br/>Flip one bit"] --> C1
+  C0 --> M{"Comparison"}
   C1 --> M
-  M -->|一致| R["result・done"]
-  M -->|不一致| S["safe・error_code=1<br/>result=0"]
-  I["不正命令"] --> E["error_code=2"]
+  M -->|Match| R["result, done"]
+  M -->|Mismatch| S["safe and error_code=1<br/>result=0"]
+  I["Illegal instruction"] --> E["error_code=2"]
   S --> V["recover"]
   E --> V
   V --> C1
 ```
 
-図は教材の監視と復帰の関係です。実CPUのロックステップや安全認証を再現したものではありません。
+The figure illustrates the relationship between monitoring and recovery in the teaching material. This does not reproduce lockstep operation or safety certification of a real CPU.
 
-## 仕様
+## Specification
 
-| 操作 | `op` | 動作 |
+| Operation | `op` | Behavior |
 | --- | --- | --- |
 | ADD | 00 | `acc + operand` |
 | XOR | 01 | `acc ^ operand` |
 | LOAD | 10 | `operand` |
-| ILLEGAL | 11 | 不正命令として安全状態へ |
+| ILLEGAL | 11 | Transition to a safe state as an illegal instruction |
 
-- 2つのコアは同じ`op`と`operand`を受け、8ビットのアキュムレータを持ちます。
-- `fault_inject=1`のとき、コア1の次値の`FAULT_BIT`を反転します。比較で不一致なら`error=1`、`safe=1`、`error_code=1`、`result=0`にします。
-- `safe=1`の間は新しい操作を受け付けません。`done`は操作を受理したエッジ直後の1サイクルだけ1です。
-- `recover=1`かつ`error=1`なら、コア1をコア0へ再同期し、`error`・`safe`・`error_code`をクリアします。同じサイクルに操作があっても復帰を優先します。
-- 不正命令は比較前の監視で検出し、`error_code=2`にします。コアの状態は更新しません。
-- `FAULT_BIT`は構成パラメーターで、0と7を切り替えます。
+- The two cores receive the same `op` and `operand` and have an 8-bit accumulator.
+- When `fault_inject=1`, invert the next-state `FAULT_BIT` of core 1. If the comparison results in a mismatch, set `error=1`, `safe=1`, `error_code=1`, and `result=0`.
+- Do not accept new operations while `safe=1`. `done` is 1 for only one cycle immediately after the edge that accepted the operation.
+- If `recover=1` and `error=1`, resynchronize core 1 to core 0 and clear `error`, `safe`, and `error_code`. Even if an operation occurs in the same cycle, prioritize recovery.
+- Detect illegal instructions via monitoring before comparison and set `error_code=2`. Do not update the core state.
+- `FAULT_BIT` is a configuration parameter that switches between 0 and 7.
 
-## 不一致をコミットせず、最後の正常値から復帰する
+## Do not commit mismatches; revert to the last valid value.
 
-不一致が出た演算の次値は、両コアともアキュムレータへ反映しません。最後の正常値を維持し、復帰時にコア1をコア0へ合わせます。
+If the cores disagree on an operation, neither core commits its proposed next accumulator value. Maintain the last valid value and align core 1 to core 0 upon recovery.
 
 ```mermaid
 stateDiagram-v2
-  accTitle: ロックステップの正常動作・安全状態・復帰
-  accDescr: 不一致または不正命令で出力を0へ固定し、復帰エッジでは操作を実行せず最後の正常値へ戻す。
+  accTitle: Lockstep normal operation, safe state, and recovery.
+  accDescr: Fix the output to 0 on a mismatch or illegal instruction, and do not execute operations on the recovery edge, return to the last valid value.
   direction LR
-  [*] --> Normal: リセット
-  state "正常状態" as Normal
-  state "安全状態：result=0" as Safe
-  Normal --> Normal: 一致
-  Normal --> Safe: 異常検出
-  Safe --> Safe: 操作を無視
+  [*] --> Normal: Reset
+  state "Normal state." as Normal
+  state "Safe state: result=0" as Safe
+  Normal --> Normal: Match
+  Normal --> Safe: Error detection
+  Safe --> Safe: Ignore operation
   Safe --> Normal: recover
 ```
 
-| 入力・時点 | 保持するアキュムレータ | result | error／safe／code | done |
+| Input, time point | Accumulator to hold | result | error / safe / code | done |
 | --- | --- | --- | --- | --- |
-| 正常値0xAAから、ADD 1へ故障注入 | 0xAAを維持 | 0 | 1／1／1 | 1 |
-| 安全状態でLOADを提示 | 0xAAを維持 | 0 | 1／1／1 | 0 |
-| recoverと操作を同時に提示 | 0xAAへ再同期し、操作は未実行 | 0xAA | 0／0／0 | 0 |
-| その後の正常なADD 1 | 0xABへ更新 | 0xAB | 0／0／0 | 1 |
+| Fault injection from normal value 0xAA to ADD 1 | Maintain 0xAA | 0 | 1 / 1 / 1 | 1 |
+| Present LOAD in safe state | Maintain 0xAA | 0 | 1 / 1 / 1 | 0 |
+| Present recover and operation simultaneously | Resynchronize to 0xAA, operation not executed | 0xAA | 0 / 0 / 0 | 0 |
+| Subsequent normal ADD 1 | Update to 0xAB | 0xAB | 0 / 0 / 0 | 1 |
 
-表は各エッジ後の値です。error_codeを全サイクルで照合し、recoverの提示ではなく復帰後の状態を確認して目標を加算します。最終操作後にも観測サイクルを置き、最後の結果・done・エラーを比較します。
+The table shows values after each edge. Compare error_code on every cycle. Credit the coverage goal only after observing the recovered state. Asserting recover alone does not count. Place observation cycles even after the final operation, and compare the last result, done, and error.
 
-## 独立した期待値と構成
+## Independent expected results and testbench structure
 
-Pythonは2つのアキュムレータ、故障のビット反転、比較、安全状態、復帰をRTLと別に実装します。各サイクルの`result`・`error`・`safe`・`error_code`・`done`を比較します。
+Python implements two accumulators, bit-flip faults, comparison, safe state, and recovery separately from the RTL. Compare `result`, `error`, `safe`, `error_code`, and `done` each cycle.
 
-| 構成 | 故障注入ビット |
+| Configuration | Fault injection bit |
 | --- | --- |
-| `bit0` | ビット0 |
-| `bit7` | ビット7 |
+| `bit0` | Bit 0 |
+| `bit7` | Bit 7 |
 
-[要求カタログ](requirements.json)は3要求・12目標です。固定シナリオはADD・XOR・LOAD、故障検出、安全状態での操作無視、復帰後の正常動作、故障が続く場合の再検出、不正命令、リセット復帰を含みます。
+[Requirements catalog](requirements.json) lists 3 requirements and 12 targets. The fixed scenario includes ADD, XOR, LOAD, fault detection, ignoring operations in the safe state, normal operation after recovery, re-detection if the fault persists, illegal instructions, and reset recovery.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | 比較で`FAULT_BIT`を無視する | LOCKSTEP_COMPARE |
-| 2 | 不一致でも`safe`を立てず出力を固定しない | LOCKSTEP_CONTAIN |
-| 3 | 復帰時の結果を誤る | LOCKSTEP_RESULT |
-| 4 | 不正命令を通常命令として扱う | LOCKSTEP_ILLEGAL |
+| 1 | Ignore `FAULT_BIT` in comparison | LOCKSTEP_COMPARE |
+| 2 | Do not raise `safe` or fix the output even on mismatch | LOCKSTEP_CONTAIN |
+| 3 | Produces the wrong result on recovery | LOCKSTEP_RESULT |
+| 4 | Treats an illegal instruction as a normal instruction | LOCKSTEP_ILLEGAL |
 
-変異1は故障注入した操作の`error`、変異2は`safe`、変異3は復帰サイクルの`result`、変異4は不正命令後の`error_code`で検出します。ネガティブテストの観測は通常の12目標へ加算しません。
+Mutation 1 is detected by `error` on the fault-injected operation, mutation 2 by `safe`, mutation 3 by `result` on the recovery cycle, and mutation 4 by `error_code` after an illegal instruction. Negative test observations do not add to the 12 normal targets.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-lockstep-monitor/run.py --out artifacts/lockstep-monitor
@@ -96,12 +98,12 @@ python3 examples/local-lockstep-monitor/run.py --profile nightly --out artifacts
 python3 -m unittest discover -s examples/local-lockstep-monitor/tests -v
 ```
 
-smokeは120操作×1 seed、nightlyは600操作×3 seedを固定シナリオへ加えます。各構成7／9件、全体14／18件のJUnitで、セルフテストは7件です。
+Smoke adds 120 operations × 1 seed, and nightly adds 600 operations × 3 seed to the fixed scenario. JUnit reports seven smoke and nine nightly cases per configuration, for totals of 14 and 18. There are seven self-tests.
 
-## 確認範囲
+## Verification scope
 
-2026-10-28にPython 3.14.7、Icarus Verilog 14.0開発版で両構成のsmoke／nightly、12目標、4種類の変異、確認5件が成功しました。
+On 2026-10-28, with Python 3.14.7 and Icarus Verilog 14.0 development version, smoke/nightly for both configurations, 12 targets, 4 types of mutations, and 5 confirmed items succeeded.
 
-2026-10-29のレビュー修正後も両構成のsmoke／nightlyが成功し、セルフテストは7件です。再発防止ケースと図表を追加し、実行したソースハッシュを現行ファイルと照合しています。
+After the review fix on 2026-10-29, smoke/nightly for both configurations succeeded, and the self-test consists of 7 items. Added recurrence-prevention cases and figures, and cross-checked the executed source hash against the current file.
 
-この教材は8ビットの演算コアと1ビットの故障注入によるデジタルな監視動作です。実CPUのロックステップ、遅延・クロック・電源の故障、共通原因故障、故障注入の物理的な実現、安全度水準、診断網羅率、ISO 26262などの認証を保証しません。`recover`は教材の再同期操作で、製品の安全復帰手順そのものではありません。
+This material demonstrates digital monitoring behavior with an 8-bit arithmetic core and 1-bit fault injection. The example does not establish lockstep behavior on a physical CPU or address delay, clock, power, or common-cause faults or the physical implementation of fault injection. It provides no guarantee of a safety integrity level, diagnostic coverage, or certification such as ISO 26262. `recover` is a resynchronization operation for the material, not the product's safety recovery procedure itself.

@@ -1,175 +1,177 @@
-# Cの参照モデルをDPI-Cでテストベンチへつなぎ、ファイル経由の方式と比べる
+# Comparing DPI-C and file interfaces to a C reference model
 
-参照モデルをCで書くと、ソフトウェアやアルゴリズムの検討で使ったコードを、そのままRTLの期待値に使えます。SystemVerilogのテストベンチからCの関数を呼ぶ標準の方法がDPI-C（Direct Programming Interface）です。この教材では、小さなチェックサム回路を題材に、次の3点を実行して確かめます。
+[日本語](README.ja.md)
 
-- **つなぎ方**：`pure`と`context`のimport、export、オープン配列、ハンドルによる複数インスタンス、2値と4値の型の対応。
-- **DPIが使えないシミュレーターでの代替**：同じCモデルを先に実行して期待値をファイルへ書き、Icarus Verilogのテストベンチで照合する方式。2方式が同じ結果になることを確かめます。
-- **Cモデル自体の誤り**：シミュレーションだけでは、モデルの誤りと回路の誤りを区別できません。独立に書いたPythonのモデルと、公開されている検査値で、Cモデルを別に確かめます。
+Writing the reference model in C allows using the code employed for software and algorithm evaluation directly as the RTL expected value. DPI-C (Direct Programming Interface) is the standard method for calling C functions from a SystemVerilog testbench. This tutorial uses a small checksum circuit as a subject to verify the following three points.
 
-HWとソフトウェアの統合の中での位置付けは[HW／SW統合の検証手順](../../docs/method/hw-sw-integration-verification.md)にあります。C++の参照モデルをVerilatorのC++ハーネスから直接呼ぶ方式は、[C++参照モデルの例](../local-cpp-reference/README.md)で扱っています。この教材との違いは、テストベンチがSystemVerilogで、Cとの境界がDPIである点です。
+- **Connection method**: Mapping between `pure` and `context`, import, export, open arrays, multiple instances via handles, and correspondence between 2-state and 4-state types.
+- **Alternatives for simulators that do not support DPI**: A method that executes the same C model first to write expected values to a file, then performs cross-checking in an Icarus Verilog testbench. Verify that both methods produce the same results.
+- **Errors in the C model itself**: Simulation alone cannot distinguish between model errors and circuit errors. The C model is independently verified using a separately written Python model and publicly available check values.
 
-## 題材の回路
+Its position within HW and software integration is addressed in [HW/SW integrated verification procedure](../../docs/method/hw-sw-integration-verification.md). The approach of calling the C++ reference model directly from the Verilator C++ harness is handled in [C++ reference model example](../local-cpp-reference/README.md). The difference from this material is that the testbench is in SystemVerilog and the boundary with C is DPI.
 
-[`packet_sum.sv`](rtl/packet_sum.sv)は、バイト列のCRC-16とバイト数を求めます。
+## The circuit subject
 
-| 信号 | 向き | 意味 |
+[`packet_sum.sv`](rtl/packet_sum.sv) computes the CRC-16 and byte count of the byte sequence.
+
+| Signal | Direction | Meaning |
 | --- | --- | --- |
-| `valid`、`data[7:0]`、`last` | 入力 | `valid`が1のクロックで1バイトを受け取る。`last`が1なら、そのバイトでパケットが終わる |
-| `done` | 出力 | パケットの最後のバイトを受け取った次のクロックで、1クロックだけ1になる |
-| `crc[15:0]`、`length[7:0]` | 出力 | 直前に終わったパケットのCRCとバイト数。次のパケットが終わるまで保持する |
+| `valid`, `data[7:0]`, `last` | Input | `valid` receives one byte in one clock cycle. If `last` is 1, the packet ends with that byte. |
+| `done` | Output | It goes high for one clock cycle on the clock edge following the receipt of the last byte of the packet. |
+| `crc[15:0]`, `length[7:0]` | Output | The CRC and byte count of the immediately preceding completed packet. It holds the value until the next packet ends. |
 
-- CRCの多項式は0x1021で、上位ビットから処理します。ビットの反転と最後のXORはありません。開始値はパラメーター`INIT`で、0xFFFFと0x0000の2構成を実行します。
-- バイト数は255で飽和します。
-- リセットは同期・Low有効です。途中のパケットを捨て、出力を0に戻します。
-- `valid`が0の間の`data`と`last`は、結果に影響しません。
+- The CRC polynomial is 0x1021, and processing proceeds from the most significant bit. The CRC uses neither bit reflection nor a final XOR. Run two configurations with the initial-value parameter `INIT` set to 0xFFFF and 0x0000.
+- The byte count saturates at 255.
+- The reset is synchronous and active-low. Discard packets in transit and reset the output to 0.
+- While `valid` is 0, `data` and `last` do not affect the result.
 
-## 3つの実装と、その独立性
+## Three implementations and their independence
 
-| 実装 | ファイル | CRCの計算方法 |
+| Implementation | File | CRC calculation method |
 | --- | --- | --- |
-| RTL | [`rtl/packet_sum.sv`](rtl/packet_sum.sv) | 1バイトを8回のシフトで処理する組合せ回路 |
-| Cの参照モデル | [`model/packet_model.c`](model/packet_model.c) | 256要素の表を引く方式（1バイトにつき1回） |
-| Pythonのモデル | [`model.py`](model.py) | 1ビットずつ処理する。パケットのバイト列を貯めてから、まとめて計算する |
+| RTL | [`rtl/packet_sum.sv`](rtl/packet_sum.sv) | Combinational circuit that processes 1 byte in 8 shifts |
+| C reference model | [`model/packet_model.c`](model/packet_model.c) | Method that indexes a 256-element table (once per byte) |
+| Python model | [`model.py`](model.py) | Processes 1 bit at a time. Buffers the packet byte sequence and computes all at once |
 
-Cモデルは、クロックごとに`pm_cycle`を1回呼ぶ形で、出力ポートの値（保持とリセットを含む）まで計算します。状態は`packet_model`構造体に入っていて、インスタンスごとに`pm_new`で作ります。パケット全体を配列で受け取る`pm_block`もあります。
+The C model calls `pm_cycle` once per clock cycle, computing the output port values (including hold and reset). The state is in the `packet_model` structure, and `pm_new` is used per instance. There are also implementations that receive the entire packet as an array of `pm_block`.
 
-3つとも同じ人が同じ仕様を読んで書いたものです。計算方法と状態の持ち方は変えてありますが、仕様の読み違いは共有し得ます。そこで、多項式については、数字9文字「123456789」に対する公開の検査値（開始値0xFFFFで0x29B1、0x0000で0x31C3）を外部の基準にしています。
+All three were written by the same person reading the same specification. Although the calculation method and state management have been changed, misinterpretations of the specification may be shared. For the nine-character string “123456789,” the published CRC check values are 0x29B1 with an initial value of 0xFFFF and 0x31C3 with an initial value of 0x0000. These values supply an external check on the polynomial.
 
-## DPIの接続
+## DPI connection
 
-[`tb/dpi_tb.sv`](tb/dpi_tb.sv)と[`model/packet_dpi.c`](model/packet_dpi.c)が使う機能は次のとおりです。
+The functions used by [`tb/dpi_tb.sv`](tb/dpi_tb.sv) and [`model/packet_dpi.c`](model/packet_dpi.c) are as follows.
 
-| 機能 | この教材での使い方 | 確かめ方 |
+| Function | How to use this material | Verification method |
 | --- | --- | --- |
-| `pure`のimport | `dpi_crc_step`：引数だけで結果が決まる1バイト分の計算。テストベンチ側で畳み込み、モデルの結果と比べる | `SUM_PURE` |
-| ハンドル（`chandle`） | `dpi_new`が返すポインターを、DUTのインスタンスごとに持つ | 2チャネルで長さの違うパケットを重ねる |
-| `context`のimportとexport | `dpi_cycle`がパケットの終わりごとに、テストベンチの`dpi_note_packet`を呼び返す | 呼ばれた回数とバイト数の合計（`SUM_EXPORT`） |
-| オープン配列 | `dpi_block`が、300要素の配列と9要素の配列を同じ関数で受け取る | パケットごとの再計算（`SUM_BLOCK`）と検査値（`SUM_KNOWN`） |
-| 4値の引数 | `data`を`logic [7:0]`で渡し、C側で不定のビット数を数える | 下の「不定値の扱い」 |
-| 2値の出力引数 | `done`、`crc`、`length`を`bit`と`byte unsigned`で受け取る | クロックごとの比較 |
+| Import of `pure` | `dpi_crc_step`: One-byte calculation whose result is determined solely by the arguments. Perform convolution on the testbench side and compare with the model's result. | `SUM_PURE` |
+| Handle (`chandle`) | Hold the pointer returned by `dpi_new` for each DUT instance. | Overlap packets of different lengths across two channels. |
+| Import and export of `context` | `dpi_cycle` calls back `dpi_note_packet` in the testbench at the end of each packet. | Total number of calls and byte count (`SUM_EXPORT`) |
+| Open array | `dpi_block` receives a 300-element array and a 9-element array with the same function | Per-packet recalculation (`SUM_BLOCK`) and expected value (`SUM_KNOWN`) |
+| 4-value argument | Pass `data` as `logic [7:0]` and count the number of indeterminate bits on the C side | Handling of indeterminate values below |
+| 2-value output argument | Receive `done`, `crc`, and `length` as `bit` and `byte unsigned` | Comparison per clock |
 
-exportした関数を呼べるのは、`context`を付けたimportの中だけです。`pure`のimportは、同じ引数なら呼出しを省いたりまとめたりしてよい、という約束なので、状態を読み書きする関数には付けません。
+Exported functions can only be called within imports marked with `context`. `pure` imports are bound by the rule that calls with identical arguments may be omitted or combined; therefore, they are not applied to functions that read or write state.
 
-[`tb/dpi_probe_tb.sv`](tb/dpi_probe_tb.sv)は、型がC側でどう見えるかを1つずつ確かめる小さなテストベンチです。期待値は[`run.py`](run.py)の`PROBE`に固定してあります。
+[`tb/dpi_probe_tb.sv`](tb/dpi_probe_tb.sv) is a small testbench that verifies how types appear on the C side one by one. Expected values are fixed in the `PROBE` of [`run.py`](run.py).
 
-| SystemVerilogの型 | C側の型 | 確かめる内容 |
+| SystemVerilog types | C-side types | Items to verify |
 | --- | --- | --- |
-| `byte`、`shortint unsigned`、`int`、`longint`、`real` | `signed char`、`unsigned short`、`int`、`long long`、`double` | 符号と桁あふれ（-128から1を引くと127、0xFFFFに1を足すと0） |
-| `bit [7:0]`、`bit [39:0]` | `svBitVecVal`の配列（32ビットごとに1語） | 40ビットの値が2語に分かれて届き、戻ること |
-| `logic [7:0]` | `svLogicVecVal`（`aval`と`bval`の組） | 不定のビットの数、Cが返す不定値 |
-| `string`、`chandle` | `const char *`、`void *` | 長さ、ポインターの往復 |
-| `byte unsigned a []`（オープン配列） | `svOpenArrayHandle` | `[4]`と`[7:2]`の2つの宣言で、要素数と添字の範囲 |
-| exportした関数とタスク | `extern`の関数 | `context`のimportからの呼び返し、呼出し元のスコープ名 |
+| `byte`, `shortint unsigned`, `int`, `longint`, `real` | `signed char`, `unsigned short`, `int`, `long long`, `double` | Sign and overflow (subtracting 1 from -128 yields 127, adding 1 to 0xFFFF yields 0) |
+| `bit [7:0]`, `bit [39:0]` | Array of `svBitVecVal` (one word every 32 bits) | A 40-bit value arrives and returns split across two words |
+| `logic [7:0]` | `svLogicVecVal` (a pair of `aval` and `bval`) | Number of indeterminate bits, indeterminate values returned by C |
+| `string`, `chandle` | `const char *`, `void *` | Length, pointer round-trip |
+| `byte unsigned a []` (open array) | `svOpenArrayHandle` | Two declarations of `[4]` and `[7:2]`, element count and index range |
+| Exported functions and tasks | `extern` functions | Calls back from `context` imports, caller scope name |
 
-### 不定値の扱い
+### Handling of unknown values
 
-DPIの4値の型は、XやZをC側へ伝える手段です。ただし、伝わるのはシミュレーターがXを持っている場合だけです。Verilatorは2値のシミュレーターなので、次の結果になりました（Verilator 5.052）。
+DPI's 4-value types are a means to pass X and Z to the C side. However, this only works if the simulator has X. Verilator is a 2-value simulator, so the following result occurred (Verilator 5.052).
 
-- `8'bxxzz_1010`を`logic [7:0]`の引数で渡すと、C側の`bval`は0で、不定のビットは0個に見えます。
-- C側が`bval`を立てて返した値は、SystemVerilog側では`bval`が捨てられ、`aval`の値だけが残ります。
+- Passing `8'bxxzz_1010` as an argument of `logic [7:0]` makes the C-side `bval` 0, and the number of unknown bits appears to be 0.
+- The value returned by the C side with `bval` set is such that `bval` is discarded on the SystemVerilog side, leaving only the `aval` value.
 
-この結果は、型の確認の`logic_in_unknown=0`と`logic_out=00001111`として固定しています。DPIの規格の誤りでもVerilatorのバグでもなく、Xを持たないシミュレーターでは境界の前後でXが消える、という性質です。
+This result is fixed as `logic_in_unknown=0` and `logic_out=00001111` for type checking. This is not an error in the DPI standard nor a bug in Verilator; it is a property where X disappears before and after the boundary in simulators that do not support X.
 
-そこで、この教材の入力の決まり「`valid`が1のとき`data`に不定値があってはならない」は、次のように確かめます。
+Therefore, the input rule of this material, "when `valid` is 1, `data` must not have an indeterminate value," is verified as follows.
 
-| 刺激 | Icarus（ファイル方式） | Verilator（DPI方式） |
+| Stimulus | Icarus (file method) | Verilator (DPI method) |
 | --- | --- | --- |
-| `valid`が0の間の`data`がX | 合格。結果に影響しないことを確認できる | 合格。ただしXは0として読まれるので、「Xでも影響しない」ことの確認にはならない |
-| `valid`が1のときの`data`にX | `SUM_X_INPUT`で不合格（検出） | 合格してしまう。C側に不定のビットが届かない |
+| `data` is X while `valid` is 0 | Pass. It can be confirmed that it does not affect the result. | Pass. However, since X is read as 0, this does not confirm that 'X also has no effect'. |
+| When `valid` is 1, `data` is X | Fail (detected) with `SUM_X_INPUT` | It passes. Indeterminate bits do not reach the C side. |
 
-右下の「合格してしまう」ことも、`dpi-x-blind`という検査で毎回確かめています。将来Verilatorの動作が変わってこの検査が不合格になったら、不定値の方針を見直す合図です。不定値に関わる確認は、4値のシミュレーターで行う必要があります。
+The 'it passes' case in the bottom right is also verified every time with the `dpi-x-blind` check. If Verilator's behavior changes in the future and this check fails, it is a signal to review the indeterminate value policy. Checks involving unknown values must be performed using a four-value simulator.
 
-## ファイル経由の方式
+## Method via file
 
-Icarus Verilog 14.0はDPIを実装していません。そこで、同じCモデルを先に単独のプログラムとして実行します。
+Icarus Verilog 14.0 does not implement DPI. Therefore, the same C model is first executed as a standalone program.
 
 ```mermaid
 flowchart LR
-  V["刺激<br/>vectors.txt"] --> D["Verilator<br/>dpi_tb＋Cモデル（DPI）"]
-  V --> C["packet_cli<br/>（同じCモデル）"]
-  C --> X["期待値<br/>expected.txt"]
+  V["Stimulus<br/>vectors.txt"] --> D["Verilator<br/>dpi_tb and C model (DPI)"]
+  V --> C["packet_cli<br/>(same C model)"]
+  C --> X["Expected values<br/>expected.txt"]
   V --> I["Icarus<br/>file_tb"]
   X --> I
-  D --> OD["観測値"]
-  I --> OI["観測値"]
-  OD --> A{"一致？"}
+  D --> OD["Observation values"]
+  I --> OI["Observation values"]
+  OD --> A{"Match?"}
   OI --> A
-  V --> P["Pythonのモデル"]
-  X --> Q{"一致？"}
+  V --> P["Python model"]
+  X --> Q{"Match?"}
   P --> Q
 ```
 
-- [`model/packet_cli.c`](model/packet_cli.c)は、刺激のファイルを読み、クロックごとの期待値と、パケットごとの`pm_block`の結果、件数を書き出します。
-- [`tb/file_tb.sv`](tb/file_tb.sv)は、刺激と期待値を1行ずつ読み、DPI方式と同じ時刻に同じラベルで比較します。
-- 2つのテストベンチは、クロックごとの観測値（`done`、`crc`、`length`）をファイルへ書きます。ランナーは、2方式の観測値が全行で一致することと、5種類の誤実装を同じラベルで検出することを確かめます。
+- [`model/packet_cli.c`](model/packet_cli.c) reads the stimulus file and writes out the per-clock expected values, the per-packet `pm_block` results, and the counts.
+- [`tb/file_tb.sv`](tb/file_tb.sv) reads stimulus and expected values one row at a time and compares them at the same times and with the same labels as the DPI implementation.
+- The two testbenches write the per-clock observations (`done`, `crc`, `length`) to a file. The runner verifies that the observations from both methods match on all lines and that the five types of erroneous implementations are detected with the same label.
 
-2方式の違いは次のとおりです。
+The differences between the two methods are as follows.
 
-| 観点 | DPI方式 | ファイル方式 |
+| Aspect | DPI method | File-based method |
 | --- | --- | --- |
-| モデルを呼ぶ時点 | シミュレーション中。DUTの出力を見てから次の入力を決める刺激にも使える | シミュレーションの前。刺激がDUTの応答に依存しない場合に限る |
-| 不定値 | シミュレーターが2値なら見えない | 4値のシミュレーターでそのまま確認できる |
-| 必要なもの | DPIを実装したシミュレーターと、Cのコンパイルとリンク | ファイルの入出力だけ。どのシミュレーターでも使える |
-| モデルの状態 | シミュレーターのプロセスの中にある。リセットや複数インスタンスの扱いを自分で決める | 実行のたびに新しいプロセス |
-| 食い違いの調査 | 波形の時刻でCの関数を止めて調べられる | 期待値のファイルと観測値のファイルを行で比べる |
+| When to call the model | During simulation. Can also be used for stimuli that determine the next input after observing the DUT output | Before simulation. Only when stimuli do not depend on the DUT response |
+| Unknown values | A two-state simulator cannot expose this | Can be verified directly with a 4-value simulator |
+| Required items | A simulator with DPI implementation, and C compilation and linking | Only file input and output. Usable with any simulator |
+| Model state | Located within the simulator process. You decide how to handle resets and multiple instances | A new process for each execution |
+| Investigation of discrepancies | The C function can be stopped and inspected at waveform times | Compare the expected-value file and the observed-value file line by line |
 
-この回路の刺激はDUTの応答に依存しないので、どちらの方式でも同じ検査ができます。
+Since the stimulus for this circuit does not depend on the DUT response, the same checks can be performed with either method.
 
-## Cモデルの誤りを見つける
+## Finding errors in the C model
 
-Cモデルには、試験用の誤りを5種類入れられます（`pm_set_fault`）。Pythonのモデルとの比較が、それぞれを予定した種類の食い違いとして報告することを確かめます。
+Up to five types of test errors can be injected into the C model (`pm_set_fault`). Verifies that the comparison with the Python model reports each as a discrepancy of the intended type.
 
-| 誤り | 内容 | Pythonとの比較の報告 |
+| Fault | Description | Report on comparison with Python |
 | --- | --- | --- |
-| 1 | 表を作る多項式が違う（0x8005） | `MODEL_CRC`、`MODEL_BLOCK` |
-| 2 | 状態を、インスタンスごとではなく1つの静的な変数に持つ | `MODEL_DONE`、`MODEL_LEN`、`MODEL_CRC`、`MODEL_COUNT` |
-| 3 | リセットでバイト数を消さない | `MODEL_LEN` |
-| 4 | `pm_block`が最後の1バイトを落とす | `MODEL_BLOCK` |
-| 5 | `valid`が0のクロックでもバイト数を進める | `MODEL_LEN` |
+| 1 | Different polynomial used for the table (0x8005) | `MODEL_CRC`, `MODEL_BLOCK` |
+| 2 | Maintain state in a single static variable rather than per-instance | `MODEL_DONE`, `MODEL_LEN`, `MODEL_CRC`, `MODEL_COUNT` |
+| 3 | Does not clear the byte count on reset | `MODEL_LEN` |
+| 4 | `pm_block` drops the final byte | `MODEL_BLOCK` |
+| 5 | `valid` advances the byte count even on zero clocks | `MODEL_LEN` |
 
-シミュレーションだけでは分からないことも、3つ実行して示します。
+Demonstrate three cases that cannot be determined by simulation alone
 
-| 検査 | 内容 | 結果 |
+| Checks | Description | Result |
 | --- | --- | --- |
-| `model-fault-1-dpi-known-answer` | 誤り1のモデルと正しいRTLでシミュレーションする | 開始直後に`SUM_KNOWN`で止まる。公開の検査値をシミュレーションの中でも確かめているため |
-| `model-fault-3-dpi-ambiguous` | 誤り3のモデルと正しいRTL | `SUM_LEN`で不合格。RTLの誤実装3と同じラベルで、どちらが誤りかは区別できない |
-| `model-fault-2-single-channel-miss` | 誤り2のモデルを、1インスタンスだけ作って比べる | 食い違いなし。2インスタンスにすると報告される |
-| `model-fault-5-common-mode-miss` | 誤り5のモデルと、同じ誤りを持つRTL（誤実装3） | シミュレーションは合格する。Pythonとの比較だけが`MODEL_LEN`を報告する |
+| `model-fault-1-dpi-known-answer` | Simulate the model with Error 1 and the correct RTL | Stops at `SUM_KNOWN` immediately after start. Because the public check values are verified within the simulation as well |
+| `model-fault-3-dpi-ambiguous` | Model with error 3 and correct RTL | Fails at `SUM_LEN`. Same label as RTL implementation error 3; it is impossible to distinguish which one is in error |
+| `model-fault-2-single-channel-miss` | Create only one instance of the model with error 2 and compare | No discrepancies. When using two instances, it is reported |
+| `model-fault-5-common-mode-miss` | Model with Error 5 and RTL with the same error (Implementation Error 3) | The simulation passes. Only the comparison with Python reports `MODEL_LEN` |
 
-最後の行が、参照モデルを別の実装で確かめる理由です。モデルと回路が同じ誤りを持つと、両者の比較は何も報告しません。
+The last line explains why the reference model is verified with a different implementation. If the model and circuit have the same error, their comparison reports nothing.
 
-## 検証すること
+## What to verify
 
-要求は[`requirements.json`](requirements.json)の6件、目標は30個です。
+There are 6 [`requirements.json`](requirements.json) requirements, and the target is 30.
 
-| 要求 | 内容 | 目標 |
+| Requirement | Description | Goals |
 | --- | --- | --- |
-| `DPI-STREAM` | 毎クロック、`done`・`crc`・`length`がDPI経由のCモデルと一致する | 1バイトのパケット、検査値のパケット、連続するパケット、パケットの途中の空き、255バイトを超えるパケット、パケットの途中と合間のリセット |
-| `DPI-INSTANCE` | DUTのインスタンスごとに、モデルの状態が独立している | 片方だけが動く区間、長さの違うパケットが重なる区間、ハンドル |
-| `DPI-BINDING` | `pure`・`context`のimport、export、オープン配列、型の対応 | 接続の3機能と、型の確認の5項目 |
-| `DPI-UNKNOWN` | 不定値の扱い | `valid`が0の間のX、ファイル方式での検出、DPI方式では見えないことの記録 |
-| `DPI-ROUTES` | 2方式が同じ観測値と同じ検出結果になる | 観測値の一致、誤実装の検出の一致 |
-| `DPI-MODEL` | Cモデル自体を確かめる | Pythonとの比較、検査値（単独とシミュレーションの中）、5種類の誤りの検出、上の表の3つの診断 |
+| `DPI-STREAM` | Each clock, `done`, `crc`, and `length` match the C model via DPI | 1-byte packets, checksum packets, consecutive packets, gaps in the middle of packets, packets exceeding 255 bytes, resets in the middle of and between packets |
+| `DPI-INSTANCE` | For each DUT instance, the model state is independent | Intervals where only one operates, intervals where packets of different lengths overlap, Handle |
+| `DPI-BINDING` | Import, export, open arrays, and type correspondence for `pure` and `context` | Three functions of the connection and five items for type verification |
+| `DPI-UNKNOWN` | Handling of unknown values | Recording of X while `valid` is 0, detection in file mode, and the fact that it is invisible in DPI mode |
+| `DPI-ROUTES` | Both methods yield the same observations and the same detection results | Consistency of observations and consistency of error implementation detection |
+| `DPI-MODEL` | Verify the C model itself | Comparison with Python, inspection values (standalone and within simulation), detection of five types of errors, and the three diagnostics in the table above |
 
-刺激は、固定の列（296クロック）とランダムな列（smokeは1 seed、nightlyは3 seed）です。目標は、刺激の列から[`run.py`](run.py)の`goals`が求め、その列でCとPythonの比較・2方式の実行・観測値の一致がすべて成功したときだけ達成とします。
+Stimuli consist of a fixed sequence (296 clocks) and random sequences (smoke uses 1 seed, nightly uses 3 seeds). `goals` in [`run.py`](run.py) derives the targets from the stimulus sequence. A target counts as reached only when the C/Python comparison passes, both implementations run successfully, and their observed values agree for that sequence.
 
-### 意図した誤実装
+### Intentional misimplementation
 
-RTLの`MUTATION`パラメーターで選びます。DPI方式とファイル方式の両方で、同じラベルで検出することを確かめます。
+Selected using the RTL `MUTATION` parameter. Verify that detection occurs with the same label in both DPI and file methods.
 
-| 変異 | 内容 | 検出するラベル |
+| Mutation | Description | Detection label |
 | --- | --- | --- |
-| 1 | 多項式の最下位ビットが欠ける（0x1020） | `SUM_CRC` |
-| 2 | パケットが終わってもCRCを開始値へ戻さない | `SUM_CRC` |
-| 3 | `valid`が0のクロックでもバイト数を数える | `SUM_LEN` |
-| 4 | パケットの途中のリセットで、計算中のCRCが残る | `SUM_CRC` |
-| 5 | 4バイト目で、`last`がなくても`done`を出す | `SUM_DONE` |
+| 1 | The least significant bit of the polynomial is missing (0x1020) | `SUM_CRC` |
+| 2 | CRC is not reset to the initial value even after the packet ends | `SUM_CRC` |
+| 3 | Byte count is incremented even in clocks where `valid` is 0 | `SUM_LEN` |
+| 4 | With a reset mid-packet, the CRC in progress remains | `SUM_CRC` |
+| 5 | At the 4th byte, output `done` even without `last` | `SUM_DONE` |
 
-DPI方式のテストベンチは、6種類（正常と変異1〜5）のDUTをすべてインスタンスにして、`+MUTATION`で比較する組を選びます。Verilatorのビルドを構成ごとに1回で済ませるためです。ファイル方式は、変異ごとにIcarusでビルドします。
+The DPI-style testbench instantiates all six DUTs (normal and mutations 1–5) and selects the group to compare using `+MUTATION` This allows completing the Verilator build once per configuration The file-based approach builds with Icarus for each mutation
 
-## 実行
+## Run the example
 
-Python 3.10以上、Verilator 5.052、C++コンパイラーとmake、Cコンパイラー（`cc`）、Icarus Verilog 14.0を用意し、リポジトリのルートで実行します。準備は[実行環境](../../tools/ENVIRONMENT.md)にあります。
+Prepare Python 3.10 or later, Verilator 5.052, a C++ compiler and make, a C compiler (`cc`), and Icarus Verilog 14.0, then run from the repository root Preparation is in [Execution environment](../../tools/ENVIRONMENT.md)
 
 ```sh
 python3 examples/local-dpi-model/run.py --out artifacts/dpi-model-demo
@@ -177,52 +179,52 @@ python3 examples/local-dpi-model/run.py --profile nightly --out artifacts/dpi-mo
 python3 -m unittest discover -s examples/local-dpi-model/tests -v
 ```
 
-`--configuration init-ffff|init-0000|all`、`--seed`、`--verilator`、`--cc`、`--iverilog`、`--vvp`、`--jobs`、`--timeout`、`--build-timeout`、`--out`を指定できます。既存の出力先は上書きしません。
+`--configuration init-ffff|init-0000|all`, `--seed`, `--verilator`, `--cc`, `--iverilog`, `--vvp`, `--jobs`, `--timeout`, `--build-timeout`, and `--out` can be specified The tool preserves existing output.
 
-JUnitは、smokeが58件、nightlyが74件です。内訳は次のとおりです。
+JUnit reports 58 smoke cases and 74 nightly cases. The breakdown is as follows.
 
-| 区分 | 件数 | 内容 |
+| Category | Count | Description |
 | --- | --- | --- |
-| 共通 | 4 | Cモデルのプログラムのビルド、型の確認のビルドと実行、検査値 |
-| 構成ごと（2構成） | 22／30 | 2方式のビルド2、刺激の列ごとに4（CとPythonの比較、DPI方式、ファイル方式、観測値の一致）、誤実装5種類×2方式、不定値の2件 |
-| モデルの誤り | 9 | 5種類の検出と、4つの診断 |
-| 判定 | 1 | 要求と目標 |
+| Common | 4 | Building the C-model program, building and running type checks, and inspection values |
+| Per configuration (2 configurations) | 22 / 30 | 2 build methods, 4 per stimulus column (C and Python comparison, DPI method, file method, observation match), 5 types of misimplementation × 2 methods, 2 cases of undefined values |
+| Model errors | 9 | 5 types of detection and 4 diagnostics |
+| Verdict | 1 | Requirements and goals |
 
-セルフテストは18件です。Pythonのモデル、刺激と目標の求め方、比較のラベル、Cモデルのプログラム（`cc`でビルドして実行）、ファイル方式のテストベンチ（Icarusで実行）、Verilatorがない場合に不合格で終わることを確かめます。セルフテストはVerilatorを使いません。
+There are 18 self-tests. The checks cover the Python model, derivation of stimulus and targets, comparison labels, the C model built and run with `cc`, and the file-based testbench run with Icarus. They also check that missing Verilator causes a failure. Self-tests do not use Verilator.
 
-## 証跡
+## Evidence
 
-出力先には、マニフェスト（入力のハッシュ）、ツールの版、ビルドのログ、刺激の列ごとの`vectors.txt`・`expected.txt`・`model-summary.txt`・2方式の観測値・ログ・波形、検査ごとの結果（`executions.json`）、達成した目標（`coverage.json`）、`summary.json`、`junit.xml`を保存します。
+The output directory saves the manifest (input hash), tool version, build log, per-stimulus-column `vectors.txt`, `expected.txt`, `model-summary.txt`, two-method observations, logs, waveforms, per-check results (`executions.json`), achieved targets (`coverage.json`), `summary.json`, and `junit.xml`.
 
-## Verilator 5.052で動かなかった機能
+## Features that did not run with Verilator 5.052
 
-接続を決める前に小さく試し、次の3つは使わない形にしました。どれもビルドの段階で分かります。
+We tested small before deciding on connections, and adopted a form that does not use the following three. All are identifiable at the build stage.
 
-| 試した記述 | 結果 | この教材での代替 |
+| Descriptions attempted | Result | Alternatives in this material |
 | --- | --- | --- |
-| 動的配列（`byte unsigned d []`を`new`で確保）をオープン配列の引数に渡す | 「Passing dynamic array or queue as actual argument to DPI open array is not yet supported」という内部エラー | 固定長の配列と、使う要素数の引数 |
-| exportしたタスクの中の時間待ち（`#`） | 「Unsupported: Timing controls inside DPI-exported tasks」 | exportするのは時間を消費しない関数とタスクだけにする。時間を進める処理はSystemVerilog側に置く |
-| `$fscanf`の読込み先に、ベクターのビット選択（`v[0]`）を書く | 生成されたC++がコンパイルできない | スカラーの変数へ読んでから組み立てる |
+| Passing a dynamic array (allocated with `new` for `byte unsigned d []`) as an argument to an open array | Internal error: "Passing dynamic array or queue as actual argument to DPI open array is not yet supported" | Fixed-length array and an argument for the number of elements to use |
+| Time delay (`#`) within an exported task | 「Unsupported: Timing controls inside DPI-exported tasks」 | Limit exports to functions and tasks that do not consume time. Place time-advancing processing on the SystemVerilog side |
+| Write a vector bit-select (`v[0]`) to the read destination of `$fscanf` | The generated C++ code cannot be compiled | Read into scalar variables and then assemble |
 
-このほか、Verilatorが生成するヘッダーでは、exportしたタスクの戻り値の型が`void`でした。規格ではimport・exportしたタスクは`int`を返す形なので、ほかのシミュレーターへ持っていくときはC側の宣言を確かめます。Verilatorは`.c`のファイルもC++としてコンパイルするので、この教材のCは、C++としても通る書き方（`malloc`の戻り値のキャスト、`extern "C"`）にしています。
+Additionally, in the header generated by Verilator, the return type of exported tasks was `void`. Since the standard specifies that imported/exported tasks return `int`, verify the C-side declarations when porting to other simulators. Verilator compiles `.c` files as C++, so the C code in this material is written to also compile as C++ (casting the return value of `malloc`, `extern "C"`).
 
-## 適用範囲と対象外
+## Scope and exclusions
 
-- DPIを実行したのはVerilator 5.052だけです。4値のシミュレーターでのDPI（`svLogicVecVal`で実際にXが届く動作）は実行していません。上の「不定値の扱い」の右列は、2値のシミュレーターでの結果です。
-- 型の対応は、表に挙げたものだけです。構造体、パックした配列の配列、多次元のオープン配列、`time`、`shortreal`、出力・入出力の文字列、`svGetArrayPtr`による一括の受渡しは扱っていません。
-- exportしたタスクが時間を消費する使い方（Cの中からシミュレーションの時間を進める）は、上のとおり動かず、扱っていません。
-- 複数インスタンスは、ハンドルを使う方法だけです。`svGetScope`と`svPutUserData`で、スコープごとにCの状態を持たせる方法は扱っていません。型の確認は、スコープの名前を取得するところまでです。
-- スレッドや、複数のシミュレーションのプロセスからCモデルを共有する場合の排他は扱っていません。
-- ファイル方式は、刺激がDUTの応答に依存しない場合に限ります。応答に応じて刺激を変える検証（再送や逆圧への反応など）は、この方式では書けません。
-- Pythonのモデルは、同じ人が同じ仕様から書いています。外部の基準は、多項式についての検査値2つだけです。バイト数の飽和や、リセットと`done`の関係は、3つの実装が同じ読み方をしています。
-- Cのコンパイルは、手元のmacOS（Apple clang）で確かめました。GCCでの警告の有無は、手元では確かめていません。
+- Only Verilator 5.052 executed the DPI. We did not run DPI on a four-state simulator to exercise an actual X reaching `svLogicVecVal`. The right column of the above "Handling of Unknown Values" shows results from a 2-value simulator.
+- Type mappings are limited to those listed in the table. This example excludes structures, packed arrays of arrays, multidimensional open arrays, `time`, `shortreal`, output and inout strings, and bulk transfers using `svGetArrayPtr`.
+- Exported tasks used in a time-consuming manner (advancing simulation time from C) do not operate as described above and are not handled.
+- Multiple instances are supported only via the Handle method. Maintaining C state per scope using `svGetScope` and `svPutUserData` is not handled. Type checking is limited to obtaining the scope name.
+- This example does not cover mutual exclusion when multiple threads or simulation processes share the C model.
+- The file method is limited to cases where stimulus does not depend on the DUT response. This approach cannot express stimulus that reacts to a DUT response, such as retransmission or a reaction to backpressure.
+- The Python model was written by the same person from the same specification. The external reference contains only two check values for the polynomial. The three implementations interpret byte-count saturation and the relationship with `done` in the same way.
+- C compilation was verified on the local macOS (Apple clang). The presence or absence of warnings with GCC was not verified locally.
 
-## 参考にした一次資料
+## Primary sources
 
-- IEEE Std 1800-2017の35章（Direct programming interface）と、附属書H（DPIのC層）・附属書I（`svdpi.h`）。細かい節番号は、文書と突き合わせていません（未照合）。規格の本文は転載していません。
-- [VerilatorのDPIの説明](https://verilator.org/guide/latest/connecting.html)。対応していない機能は、上の表のとおり手元の5.052で確かめた結果です。
-- CRCの検査値は、広く公開されているCRCのパラメーター一覧にある「CRC-16/IBM-3740」（開始値0xFFFF、検査値0x29B1）と「CRC-16/XMODEM」（開始値0x0000、検査値0x31C3）の値です。
+- IEEE Std 1800-2017, Chapter 35 (Direct Programming Interface), Annex H (DPI C Layer), and Annex I (`svdpi.h`). The detailed subclause numbers have not been verified against the referenced document. The body of the standard is not reproduced.
+- [Verilator DPI explanation](https://verilator.org/guide/latest/connecting.html). The unsupported features listed in the table above were verified with the local 5.052 build.
+- The CRC check values are from the widely published CRC parameter list: "CRC-16/IBM-3740" (initial value 0xFFFF, check value 0x29B1) and "CRC-16/XMODEM" (initial value 0x0000, check value 0x31C3).
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13、Verilator 5.052、Icarus Verilog 14.0開発版、Apple clangで、smoke（58件）とnightly（74件）、単一構成の実行（36件）、セルフテスト18件が成功しました。RTLは、`INIT`の2値と`MUTATION`の0〜5の全12構成で、Verilatorの`--lint-only -Wall`の警告が0件です。Linuxでは実行していません。
+On 2026-11-21, smoke (58 tests), nightly (74 tests), single configuration runs (36 tests), and self-tests (18 tests) succeeded on macOS arm64 with Python 3.13, Verilator 5.052, Icarus Verilog 14.0 development version, and Apple clang. For the RTL, all 12 configurations of `INIT` two-state and `MUTATION` 0–5 resulted in zero warnings from Verilator's `--lint-only -Wall`. This example has not been run on Linux.

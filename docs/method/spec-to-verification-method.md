@@ -1,591 +1,629 @@
-# デジタルLSIの仕様書から検証パターンを作る手順
+# Deriving verification scenarios from a digital LSI specification
 
-この文書は、[IEEE 1800-2023のPDFから要求を抽出し、テストで検証する手順](../case-study-ieee1800/requirements-to-tests-method.md)を、デジタルLSIの仕様書（製品仕様、IP仕様、レジスタマップ、プロトコル仕様）から検証パターンを作る方法として一般化したものです。
-半導体検証に関する一般的な情報をまとめ、仕様から検証パターンを作る流れを整理しています。元の手順を規格のテストスイートで実際に使った結果（要求の全抽出、照合、新規テスト、独立検証、計測）も参考にしています。
-このリポジトリで、製品開発の確認項目と計測・判定の規則を追記しています。派生元と追記の範囲は[由来](../../PROVENANCE.md)に記録しています。
+[日本語](spec-to-verification-method.ja.md)
 
-仕様書を作成する段階は、[LSI仕様書の書き方](lsi-specification-writing.md)と[記入用テンプレート](../templates/lsi-specification.md)から始めます。設計意図・規定・前提、章立て、境界・競合・観測時点をそろえてから、本資料の要求抽出へ進みます。実装を始める場合は、[合成向けRTLのルール](synthesizable-rtl-guidelines.md)も参照してください。
+This guide adapts [Extracting requirements from the IEEE 1800-2023 PDF and verifying them with tests](../case-study-ieee1800/requirements-to-tests-method.md) to digital LSI product specifications, IP specifications, register maps, and protocol specifications.
+It brings together established semiconductor verification practices into a workflow for deriving tests from a specification. It also draws on practical experience applying the original method to a standards test suite, including full requirements extraction, matching, new test development, independent verification, and measurement.
+This repository adds product-development checks and rules for measurement and evaluation. [Provenance and revision history](../../PROVENANCE.md) records the sources and identifies material added here.
 
-この手順の適用範囲：
+If you are writing the specification, start with [Writing an LSI specification](lsi-specification-writing.md) and [Fill-in template](../templates/lsi-specification.md). Document design intent, binding requirements, assumptions, the section structure, boundaries, competing operations, and observation times before extracting requirements with this guide. Before implementing the design, also consult [Synthesizable RTL guidelines](synthesizable-rtl-guidelines.md).
 
-- **対象**：論理機能の検証です。プレシリコンのRTL検証と、ポストシリコン検証のうち機能を確かめる部分を含みます。指定した負荷・構成での応答サイクル数やタイムアウトも対象です。
-- **対象外**：電気的特性（AC/DC、セットアップ・ホールド、電圧・電力の定量評価）。これらはSTA、特性評価、ATEの領域です。量産テストのATPGパターン（ネットリストの故障モデルから作る）も、この手順の要求カバレッジの対象ではありません。ただし、製品開発ではこれらを省略せず、14節の項目として別に管理します。
+Scope of this procedure
 
-## 1. 原則
+- **Target** covers verification of logical functionality. This includes pre-silicon RTL verification and functional aspects of post-silicon validation. It also includes response latency in cycles and timeouts under specified loads and configurations.
+- **Out of scope** includes electrical characteristics such as AC/DC behavior, setup and hold timing, and quantitative voltage or power measurements. Use STA, characterization, and automated test equipment for those measurements. ATPG patterns for production test are generated from netlist fault models. They are outside the requirements coverage measured by this workflow. Product teams should track these activities separately under Section 14.
 
-- **期待値は仕様から先に決める。** RTLやシミュレータの出力を期待値に写しません。期待値は、仕様から作った参照モデルか、仕様から直接導いた値です。
-- **観測できる形で要求を書く。** 1つの要求には、それが正しいかを判定できる観測点（ポート、レジスタ、割り込み、トランザクション、内部信号へのアサーション）を必ず決めます。
-- **実装の不具合を検出できる検査を証跡とする。** 「その動作を誤って実装したら、どの観測がどう変わるか」に具体的に答えられない検査は、要求の証拠にしません。
-- **作成者とレビュー担当者を分ける。** 検証パターンと要求との対応は、作成者とは別の検証者が誤りや検証漏れがないか確認し、合格したものだけを台帳に取り込みます。不確かなものは却下します。
-- **証跡には対象のバージョンを記録する。** 合格の記録には、要求の改訂、設計と検証環境の入力、構成、ツールの版、実行条件を記録します。どの条件で得た結果かを追跡でき、評価対象と整合する証跡だけを使います（9.6）。
-- **仕様の本文を複製しない。** 台帳やテストには要求を自分の言葉で書き、仕様の版と段落を引用します。仕様が機密の場合、AIを使える環境と範囲を最初に決めます。
-- **数値を守るより正しい集計を優先する。** 誤りが分かった対応は取り下げ、理由を残します。
+## 1. Principles
 
-## 2. 元の手順との対応
+- **Derive expected results from the specification before running the test.** Copying the result of the RTL or simulator into the expected output would defeat the comparison. Use a reference model built from the specification or calculate the expected value directly from the specification.
+- **Write requirements in observable terms.** Give every requirement an observation point that can establish whether it holds, such as a port, register, interrupt, transaction, or assertion on an internal signal.
+- **Use checks that can detect an implementation fault as evidence.** For each check, identify the observation that would change if the behavior were implemented incorrectly and state how it would change.
+- **Assign independent reviewers.** A verifier other than the author reviews how each test maps to its requirement, checking for errors and omissions. Enter only approved mappings in the register. Reject uncertain mappings.
+- **Record the revision covered by each piece of evidence.** For each passing result, retain the requirement revision, design and verification inputs, configuration, tool versions, and run conditions. Use only evidence whose conditions can be traced and match the configuration being evaluated (Section 9.6).
+- **Keep the original specification text in its source document.** Restate requirements in the register and tests in your own words, citing the specification revision and paragraph. For confidential specifications, first establish the permitted AI environment and scope of use.
+- **Prioritize accurate counts, even if a previously reported figure must change.** Withdraw incorrect mappings and record the reason.
 
-| 元の手順（IEEE 1800-2023） | 一般化した手順 |
+## 2. How the original procedure maps to this workflow
+
+| Original procedure (IEEE 1800-2023) | Generalized procedure |
 | --- | --- |
-| 規格のPDFと出典ブロック | 仕様書の版と段落ID（図表・タイミング図・レジスタ表を含む） |
-| 要求台帳（`behaviors.json`） | 要求台帳（JSON／YAML／要求管理ツール） |
-| `kind`：正常系／違法系／境界 | 機能、違法入力、境界、リセット・初期化、構成、タイミング、性能 |
-| テストの`:lrm:`による節の引用 | テストやチェッカー、カバレッジ項目に付けた要求ID |
-| 期待出力ファイル | 参照モデル、スコアボード、アサーション |
-| Icarus 13.0とVerilator 5.052の照合（`:oracle:`） | 参照モデル、複数のシミュレータ、フォーマル検証、FPGAプロトタイプの突き合わせ |
-| ヘッダ定数・予約語の生成テスト | レジスタマップ、オペコード表、ピン多重化表、エラーコード表からの生成テスト |
-| 解釈保留 | 仕様の曖昧さ・矛盾の課題票。作成者に確認できる |
-| 入力ハッシュとランナーのハッシュ | テストの入力、RTLのコミット、ツールの版、seed |
-| 暫定設計網羅率・実行確認率 | 要求カバレッジ（対応率・合格率）。構成・重要度・種別ごとにも分ける |
+| Standard in PDF and source blocks | Specification revision and paragraph IDs, including figures, tables, timing diagrams, and register tables |
+| Requirements register (`behaviors.json`) | Requirements register in JSON, YAML, or a requirements management tool |
+| `kind` classifications for legal, illegal, and boundary cases | Functionality, illegal inputs, boundaries, reset and initialization, configurations, timing, and performance |
+| Test references to standard sections using `:lrm:` | Requirement IDs attached to tests, checkers, and coverage items |
+| Expected output files | Reference models, scoreboards, and assertions |
+| Cross-check between Icarus 13.0 and Verilator 5.052 (`:oracle:`) | Cross-check results against reference models, multiple simulators, formal verification, and FPGA prototypes |
+| Generated tests for header constants and reserved words | Tests generated from register maps, opcode tables, pin multiplexing tables, and error code tables |
+| Interpretation pending | Issue reports for specification ambiguities and contradictions. Ask the author for clarification |
+| Input and runner hashes | Test inputs, RTL revision, tool versions, and seed |
+| Provisional design coverage and execution-confirmed coverage | Requirements coverage, including mapping and pass rates. Break results down by configuration, criticality, and type |
 
-## 3. 全体の流れ
+## 3. Workflow overview
 
 ```mermaid
 flowchart TD
-  accTitle: 検証手順の段階と差し戻し先
-  accDescr: 仕様の取り込みから要求抽出、仕様課題の解消、既存資産の照合または新規作成、独立検証、統合へ進む。
-  S["仕様書"] --> A["A 取り込み：版・段落ID・ハッシュ"]
-  A --> B["B 要求の抽出：観測点と合格基準"]
-  B -- "不明確・矛盾" --> C["C 仕様課題を記録"]
-  C --> O["仕様の作成者へ確認"]
-  O -- "根拠を記録して再抽出" --> B
-  B -- "解釈が確定した要求" --> D["D 既存資産との照合"]
-  B -- "資産を新しく用意" --> E["E 検証パターンの作成"]
-  D --> F["F 別の検証者による検出力のレビュー"]
+  accTitle: Verification stages and paths for rework
+  accDescr: Import the specification, extract its requirements, resolve ambiguities, map existing assets or create new ones, then use independent review before integration.
+  S["Specification"] --> A["A. Import revision, paragraph IDs, and hash"]
+  A --> B["B. Extract requirements, observation points, and pass criteria"]
+  B -- "Unclear or contradictory" --> C["C. Record a specification issue"]
+  C --> O["Ask the specification author"]
+  O -- "Record the rationale and extract again" --> B
+  B -- "Requirement with an agreed interpretation" --> D["D. Match against existing assets"]
+  B -- "Develop a new asset" --> E["E. Create verification patterns"]
+  D --> F["F. Have an independent verifier review fault detection"]
   E --> F
-  F -- "対応付けの修正" --> D
-  F -- "刺激・判定の修正" --> E
-  F -- "承認済みの対応" --> G["G 統合・リグレッション・計測"]
-  G -- "未達・変更の影響" --> B
+  F -- "Revise the mapping" --> D
+  F -- "Revise stimulus or checks" --> E
+  F -- "Approved mapping" --> G["G. Integrate, run regressions, and measure results"]
+  G -- "Unmet goals or impact of a change" --> B
 ```
 
-| 段階 | 主に残すもの | 次へ進むための確認 |
+| Stage | Main records to retain | Criteria for moving on |
 | --- | --- | --- |
-| A 取り込み | 仕様の版、段落・図表ID、ハッシュ | 読む資料と範囲が固定されている |
-| B 抽出 | 要求ID、前提、観測点、合格基準 | 原文からの漏れと重複をレビューする |
-| C 曖昧さの管理 | 課題、解消の根拠、適用する版 | 未解決の要求を対応承認へ進めない |
-| D 照合 | 既存資産の刺激・判定位置と要求の対応 | 名前や引用だけで対応を推定しない |
-| E 作成 | 刺激、期待値、チェッカー、到達目標 | 誤実装を区別できるようにする |
-| F 独立した検証 | 独立レビューの結果、採否、対象入力の版 | 作成者とは別に根拠と検出力を確認する |
-| G 統合・リグレッション・計測 | 実行ID、結果、網羅率、未達・残リスク | 必須範囲と有効な証跡を照合する |
+| A. Import | Specification revision, paragraph and figure/table IDs, and hash | The documents and scope to review are fixed |
+| B. Extract | Requirement ID, assumptions, observation points, and pass criteria | Review against the source for omissions and duplication |
+| C. Manage ambiguity | Issue, rationale for resolution, and applicable revision | Resolve open requirements before approving a mapping |
+| D. Match | Map the stimulus and check locations in existing assets to the requirements | Inspect the implementation of the test and checker; a name or citation alone is insufficient |
+| E. Create | Stimulus, expected results, checkers, and coverage goals | Demonstrate that the test distinguishes correct and faulty implementations |
+| F. Verify independently | Independent review results, acceptance decisions, and revisions of the inputs reviewed | An independent verifier checks the rationale and fault detection |
+| G. Integrate, run regressions, and measure results | Run ID, results, coverage, unmet goals, and residual risks | Check each mandatory item against valid evidence |
 
-## 4. 準備
+<a id="4-準備"></a>
 
-### 4.1 入力物
+## 4. Preparation
 
-| 入力 | 扱い |
+### 4.1 Inputs
+
+| Input | Treatment |
 | --- | --- |
-| 製品仕様・IP仕様 | 版と改訂履歴を固定する。段落に安定したIDを振る |
-| レジスタマップ | 機械可読な原本（IP-XACT、SystemRDL、表計算）を優先する。PDFの表より誤読が少ない |
-| プロトコル仕様（標準・社内） | 版を固定する。コンプライアンス要求と任意機能を区別する |
-| タイミング図・状態遷移図 | 図ごとにIDを振り、テキスト化した要点と対応させる |
-| エラッタ・設計判断の記録 | 仕様と同じく出典として扱う |
-| RTL、テストベンチ、既存のテスト・アサーション・カバレッジ | 照合の対象。コミットを固定する |
+| Product and IP specifications | Pin the revision and its change history. Assign stable paragraph IDs |
+| Register map | Prefer the machine-readable source, such as IP-XACT, SystemRDL, or a spreadsheet. It is less prone to misreading than a table extracted from a PDF |
+| Protocol specification (standard or internal) | Pin the revision. Distinguish conformance requirements from optional features |
+| Timing diagrams and state diagrams | Give each figure an ID and link it to a textual description of the relevant behavior |
+| Errata and design decision records | Treat these as sources alongside the specification |
+| RTL, testbench, and existing tests, assertions, and coverage | These are the assets to match. Pin the commit |
 
-### 4.2 道具
+### 4.2 Tools
 
-- 2つ以上の独立した確認先：参照モデル（C、Python、SystemC）、複数のシミュレータ、フォーマル検証ツールなど。
-- 要求台帳と照合案を検査する仕組み：元の手順の[照合キット](../../tools/matching_kit/README.md)と同じ役割で、要求ID、観測点、証跡の実在を機械的に検査します。
-- リグレッションの結果を、RTLのコミット、テストの入力のハッシュ、ツールの版、seedとともに保存する仕組み。
+- Use at least two independent sources of verification, such as a reference model in C, Python, or SystemC, multiple simulators, or formal tools.
+- Provide a checker for the requirements register and proposed mappings. Like [Matching kit](../../tools/matching_kit/README.md) in the original workflow, it should automatically verify that requirement IDs, observation points, and evidence actually exist.
+- Store regression results with the RTL commit, test input hashes, tool versions, and seeds.
 
-### 4.3 要求台帳の形式
+### 4.3 Requirements register format
 
-1行の要求に、少なくとも次の項目を持たせます（付録Aに例があります）。
+Include at least the following fields in each requirement row. See Appendix A for an example.
 
-| 項目 | 内容 |
+| Item | Description |
 | --- | --- |
-| `id` / `revision` | 安定したIDと要求の改訂。合格基準を変えたら改訂を進め、分割・統合は旧IDとの関係を残す |
-| `source` | 仕様の名前・版・節・段落（図表ID） |
-| `kind` | 機能／違法入力／境界／リセット・初期化／構成／タイミング／性能 |
-| `priority` | 開発上の優先度。安全上の分類がある場合は別項目で管理し、数値の重みに読み替えない |
-| `behavior` / `acceptance` | 要求と、観測可能な合格基準 |
-| `observation_point` | どこで何を観測するか |
-| `configuration` | 前提とする構成・パラメータ・製品バリアント |
-| `issue` | 未解決の曖昧さ（あれば対応承認を禁止する） |
-| `checks` | 対応する検証資産と証跡（空なら未対応） |
+| `id` / `revision` | Stable ID and requirement revision. Increment the revision when pass criteria change. For splits or merges, retain links to the old IDs |
+| `source` | Specification name, revision, section, and paragraph or figure/table ID |
+| `kind` | Function, illegal input, boundary, reset and initialization, configuration, timing, or performance |
+| `priority` | Development priority. Track any safety classification in a separate field. A safety class should not be converted into a numerical weight |
+| `behavior` / `acceptance` | Requirement and observable pass criteria |
+| `observation_point` | What to observe and where |
+| `configuration` | Applicable configuration, parameters, and product variants |
+| `issue` | Open ambiguities, which must be resolved before a mapping is approved |
+| `checks` | Mapped verification assets and evidence. An empty field means there is no mapping |
 
-### 4.4 検証計画と完了条件
+<a id="44-検証計画と完了条件"></a>
 
-作成を始める前に、対象の仕様・設計の版、必須の構成と動作モード、要求ごとの検証方式、担当者、結果の承認者を決めます。要求の対応率・合格率と、コード・機能カバレッジの目標は、対象と除外規則を含めて固定します。必須要求の未達を、多数の軽微な要求の合格で埋め合わせません。
+### 4.4 Verification plan and completion criteria
 
-完了には、必須の入力条件・シナリオの実行、チェッカーによる判定、必要な構成での合格証跡をそろえます。未解決の不具合・仕様課題・未実行項目と、承認済みの例外を分けて残します。14節の製品開発上の判定とも関連付けます。[サインオフ記録の雛形](../templates/signoff-record.md)を使って、開始時点から記録できます。
+Before creating tests, agree on specification and design revisions, required configurations and modes, verification method for each requirement, owners, and who approves the results. Define the targets and exclusion rules for requirement mapping and pass rates, code coverage, and functional coverage. Passing many low-priority requirements cannot compensate for an unmet mandatory requirement.
 
-検証方式の選定に加え、静的検査、リセット・X伝搬、CDC/RDC、転送、異常・復帰、性能、低電力、セキュリティ、実装・統合などの領域が計画から漏れていないかを確認します。[領域別の点検手順](verification-gap-review.md)と[適用範囲の記録](../templates/verification-scope.md)を使い、必須構成ごとの適用・対象外・未確定、担当、必要な段階、証跡を対応付けます。
+For closure, show execution of mandatory inputs and scenarios, checker verdicts, and evidence of a pass in the required configurations. Record open defects, specification issues, and unexecuted items separately from approved exceptions. Link these records to the product development decisions in Section 14. Use [Sign-off record template](../templates/signoff-record.md) to start recording decisions at the beginning of the project.
 
-検証規模を抑えるときは、値・組み合わせ・構成・テスト・seed・状態空間の何を減らすかを区別します。[削減の手順](verification-reduction.md)に従い、代表化の根拠と、省略する対象を支える検査・証明、残る範囲を記録します。予算上の打ち切りや優先順位付けを、必須目標の確認完了に読み替えません。
+As well as selecting verification methods, review the plan for gaps in static checks, reset and X propagation, CDC/RDC, transfers, error handling and recovery, performance, low power, security, implementation, and integration. Use [Verification scope review by domain](verification-gap-review.md) and [Scope record](../templates/verification-scope.md) to record applicability, exclusions, unresolved scope, owners, required stages, and evidence for each mandatory configuration.
 
-## 5. 段階A：仕様の取り込み
+When reducing the verification workload, identify whether you are removing values, combinations, configurations, tests, seeds, or states. Follow [Reduction workflow](verification-reduction.md) to justify representative cases, record checks and proofs supporting the omissions, and identify residual scope. A budget cutoff or prioritization decision leaves any unverified mandatory goals open.
 
-1. 仕様書の版を固定し、ファイルのハッシュを記録します。
-2. 節・段落・図表に安定したIDを振り、各段落のハッシュを記録します。本文は台帳に入れません。
-3. 全段落を、「要求」「説明」「例」「参照」「見出し」のどれかに分類します。「要求」の段落は、どの要求行に対応するかを記録し、要求行の側からも段落を指します。この双方向の対応で、未分類の段落や対応先のない要求を機械的に検出します。分類自体の誤りや、一段落から一部だけを抽出した漏れは、原文とのレビューで確かめます。
-4. 仕様が改訂されたら、追加・削除・ハッシュの変わった段落を起点に、参照先・参照元、共通の定義、図表、レジスタ別名などへ影響をたどります。本文が変わらない要求でも、参照する定義が変われば再確認します。要求・チェック・期待値・構成・証跡の再評価範囲を記録し、影響を受けた古い承認と成功証跡を有効な集計から外します。
+## 5. Stage A — Import the specification
 
-仕様の種類ごとの注意：
+1. Pin the specification revision and record the file hash.
+2. Assign stable IDs to sections, paragraphs, figures, and tables. Record the hash of each paragraph. Keep the original text in the specification.
+3. Classify every paragraph as a requirement, explanation, example, reference, or heading. Link each requirement paragraph to its requirement rows and link those rows back to the paragraph. These two-way links allow automatic detection of unclassified paragraphs and requirements without a source. Review against the source to catch wrong classifications or requirements omitted when only part of a paragraph was extracted.
+4. After a specification change, start with added, deleted, or changed paragraph hashes. Follow incoming and outgoing references, shared definitions, figures and tables, and register aliases to assess the impact. Recheck a requirement with unchanged wording if a definition it relies on changed. Record which requirements, checks, expected results, configurations, and evidence need reevaluation. Remove superseded approvals and passing evidence from the current totals.
 
-- **レジスタマップ**：フィールド（オフセット、幅、リセット値、アクセス種別、予約ビットの扱い）を1行ずつ要求にします。機械可読な原本から抽出し、PDFとの食い違いは課題にします。
-- **プロトコル仕様**：トランザクションの種類、ハンドシェイクの規則、順序の規則、エラー応答、タイムアウトを分けます。「してもよい」（任意機能）と「しなければならない」を区別します。
-- **社内IP仕様**：マイクロアーキテクチャの記述（実装の説明）と、外から観測できる振る舞いの要求を分けます。前者は検証の対象にしないか、内部アサーションの対象として別に扱います。
+What to check for each kind of specification
 
-## 6. 段階B：要求の抽出
+- **Register map**. Create a requirement row for each field, covering its offset, width, reset value, access type, and reserved-bit behavior. Extract from the machine-readable source and raise an issue for discrepancies with the PDF.
+- **Protocol specifications**. Separate transaction types, handshake rules, ordering rules, error responses, and timeouts. Distinguish optional features (“may”) from mandatory behavior (“shall”).
+- **Internal IP specifications**. Distinguish descriptions of the internal microarchitecture from requirements for externally observable behavior. Exclude internal implementation descriptions from functional requirements, or track them separately as targets for internal assertions.
 
-### 6.1 単位
+<a id="6-段階b要求の抽出"></a>
 
-要求台帳の1行には、「前提条件、発生させる事象、観測可能な合格基準」がそろった1つの要求を記載します。独立に合否を判定できる要求は分けます。条件と結果の関係が失われるほど細かくは分けません。
+## 6. Stage B — Extract requirements
 
-### 6.2 書き方の規則
+### 6.1 Granularity
 
-元の手順で、台帳を見直したときに分かったことを一般化した規則です。
+Each register row describes one requirement, including its preconditions, the triggering event, and observable pass criteria. Separate requirements whose pass/fail outcomes can be evaluated independently. Keep each condition together with the outcome it governs.
 
-- **観測できる形で書く。** 例：仕様が予約ビットを「書き込み無視・読み出し0」と定めるなら、書き込み後の読み出し0と、他フィールドへの影響がないことをそれぞれ確かめます。予約ビットの値や応答を、仕様に根拠なく決めません。
-- **正常系と違法系を1行に混ぜない。** 「Xは受理され、Yはエラー応答になる」は2行に分けます。
-- **仕様が許す幅を明記する。** レイテンシの範囲、応答の順序の自由、アービトレーションの方式などです。単一の値を期待値にしてよいのは、仕様が決めている場合だけです。
-- **構成・実装依存の前提を合格基準で固定する。** 例：「FIFOの深さ=Nの構成で」「バースト長の上限が設定されている場合」。
-- **使い方の規則（ソフトウェアやシステム側が守る条件）と、デバイスの振る舞いを分ける。** 例：「ソフトウェアは初期化完了まで書いてはならない」は、デバイスの要求ではありません。
-- **既存の要求と意味が重なる行を増やさない。** 同じ要求が複数の節に現れる場合は、1行にまとめて出典を複数持たせます。
-- **リセット直後と初期化の要求を忘れない。** リセット値、リセット中の出力、リセット解除後の最初の動作です。
-- **機能同士の関係も要求にする。** 共有状態・資源、優先順位、同時動作、順序、中断・復帰を洗い出します。関係する単体要求と出典を結び付け、組み合わせた場合の規則が未定義なら仕様課題にします（9.8）。
+### 6.2 Writing requirements
 
-### 6.3 仕様の一段落から検証項目を作る実例
+These rules draw on the review of the original requirements register.
 
-[割り込み回路での完成例](spec-to-test-items-walkthrough.md)では、短い仕様の不明点を確認し、出典付きの要求6件から、条件表と検証項目8件へ展開します。通常動作16組、リセット、マスク変更、連続操作を洗い出し、刺激・期待値・観測時点・チェッカー・到達目標を対応付けます。既存のSVA例の12カバーで確認する範囲と、追加の計測が必要な範囲も示しています。[記入用シート](../templates/spec-to-test-items.md)をコピーして、自分の仕様へ適用できます。
+- **Express the requirement in observable terms.** For example, if writes to a reserved bit must be ignored and reads must return zero, check both the zero readback after a write and the absence of changes to other fields. Derive the expected value and response for reserved bits from the specification.
+- **Put valid and illegal behavior in separate rows.** Split “X is accepted and Y receives an error response” into two rows.
+- **State the range of behaviors the specification permits.** Examples include permitted latency ranges, flexible response ordering, and arbitration policies. Require a single expected value only where the specification fixes that value.
+- **Make configuration and implementation assumptions explicit in the pass criteria.** Examples include “for a FIFO configured with depth N” and “when a maximum burst length is configured.”
+- **Distinguish usage rules for software or the system from behavior the device must implement.** For instance, “software must wait for initialization to complete before writing” specifies a software obligation.
+- **Avoid duplicate requirements with the same meaning.** If several sections specify the same requirement, use a single row and cite all relevant sources.
+- **Include the requirements for reset and initialization.** Cover reset values, outputs during reset, and the first operation after reset release.
+- **Capture interactions between features as requirements.** Identify shared state and resources, priorities, simultaneous operations, ordering, interruption, and recovery. Link relevant component requirements to their sources. If the specification leaves combined behavior undefined, open a specification issue (Section 9.8).
 
-項目を実装した後の対応・版の点検は、[検証項目表と実行証跡の自動照合](verification-plan-automation.md)で具体化しています。出典、項目、構成、比較・checker・目標と元の証跡を結び付け、未対応・未実行・古い版を拒否します。要求の抽出と対応の意味は独立レビューへ残します。
+### 6.3 Derive verification items from one specification paragraph
 
-## 7. 段階C：曖昧さの管理
+The [Worked interrupt controller example](spec-to-test-items-walkthrough.md) shows how to clarify a short specification and turn six source-linked requirements into a conditions table and eight verification items. It identifies 16 normal-operation combinations as well as reset, mask changes, and back-to-back operations. Each is tied to stimulus, expected results, observation times, checkers, and coverage goals. The example also distinguishes what the 12 existing SVA covers establish from what needs additional measurement. Copy [Worksheet](../templates/spec-to-test-items.md) and apply it to your own specification.
 
-- 仕様の中で整合しない記述、未定義の場合、図と文章の食い違いは課題票にし、該当する要求行に`issue`を付けます。課題が解消するまで、その行に検証資産を対応付けません。
-- 解消の根拠は次のいずれかにします。
-  - 仕様の作成者の回答
-  - 設計判断の記録
-  - 仕様の内部にある決定的な根拠（機械可読なレジスタ定義、構文・表の定義など）
-- 根拠が推測にとどまるものは解消扱いにしません。
-- 解消したら、要求文を採用した解釈で書き直し、根拠を記録します。仕様の改訂やエラッタに反映されたかも追います。
-- 社内仕様では、作成者への確認と、回答を仕様・エラッタへ反映する経路を設けます。回答の適用範囲と版を記録し、口頭の回答だけで関係する要求を一律に確定しません。課題票を、仕様の品質の指標としても使えます。
+[Automatically matching verification items with run evidence](verification-plan-automation.md) shows how to check the mappings and revisions once the verification items have been implemented. Link each source, item, configuration, comparison, checker, and goal to original run evidence. Reject missing mappings, missing runs, and stale revisions. An independent reviewer assesses whether requirements were extracted correctly and whether each mapping is meaningful.
 
-## 8. 段階D：既存の検証資産との照合
+## 7. Stage C — Manage ambiguity
 
-### 8.1 照合の対象
+- Open an issue for contradictory statements, unspecified cases, or conflicts between diagrams and text. Mark each affected requirement row with `issue`. Keep the row open for mapping until the issue is resolved.
+- Use one of the following sources to justify a resolution.
+  - An answer from the specification author
+  - A documented design decision
+  - Decisive evidence within the specification, such as a machine-readable register definition, grammar rule, or table
+- Keep an issue open when its proposed resolution rests on guesswork.
+- Once the issue is resolved, rewrite the requirement to express the agreed interpretation and record the rationale. Track whether a specification revision or erratum incorporates the resolution.
+- For internal specifications, establish a route to the author and a process for carrying the answer into a revision or erratum. Record the revision and the scope covered by the answer. Confirm applicability before extending a verbal answer to related requirements. The issue register can also help assess specification quality.
 
-既存のテスト、チェッカー（スコアボード）、アサーション、機能カバレッジ項目、フォーマル検証のプロパティを、要求に対応付けます。
+<a id="8-段階d既存の検証資産との照合"></a>
 
-### 8.2 基準
+## 8. Stage D — Match existing verification assets
 
-1. 要求の`behavior`・`acceptance`と、仕様の該当段落・図表を読む。
-2. 検証資産の刺激、チェッカーの比較内容、アサーションの式、カバレッジの定義まで読む。
-3. 次の場合だけ対応を登録する。
-   - 要求の全条件を、その資産が実際に起こし、観測している。
-   - 要求に反する実装なら、比較・アサーションなどの合否が変わる。どの誤りをどの判定が捉えるかを説明できる。
-4. 次のものは証拠にしません。
-   - テスト名や説明文だけ
-   - 信号が動いたことだけ
-   - 常に成立するアサーション、前件が成立しないままパスするアサーション（前提が一度も成立しない含意など）
-   - 真になる入力しかない比較
-   - 個数だけを見て、対象の同一性を見ない検査
-   - 仕様が順序を決めないことに依存する比較
-5. 1つの資産が条件の一部しか見ない場合は、全条件を複数の資産で分担できるならAND集合にします。そうでなければ保留として理由を記録します。
-6. 証跡には、刺激の位置（テスト・シーケンスの該当箇所）と、判定の位置（チェッカーの比較、アサーション名、カバレッジ項目名）を、文字列や識別子で残します。
+### 8.1 Assets to match
 
-機能カバレッジや`cover`は、必要な事象を観測した証拠です。それだけで応答の正しさを合格にしません。チェッカーまたはアサーションと関連付け、両方の結果を確かめます。カバレッジはドライバーの送信予定ではなく、モニターが観測した転送・状態を基に収集します（付録CのUVM資料）。
+Map requirements to existing tests, checkers and scoreboards, assertions, functional coverage items, and formal properties.
 
-### 8.3 実績からの目安
+### 8.2 Matching criteria
 
-元の手順では、既存テストの照合で採用されたのは、未対応の要求の約6〜15%でした。主な理由は、要求の条件を刺激する既存テストがそもそも無いことです。
-まず既存テストとの対応を短期間で確認し、未対応の要求には新しい検証パターンを作成する計画にします。
+1. Read the requirement's `behavior` and `acceptance` and the corresponding specification paragraphs, figures, and tables.
+2. Inspect the stimulus, checker comparisons, assertion expressions, and coverage definitions in each asset.
+3. Register the mapping only when all the following hold.
+   - The asset actually triggers and observes every condition in the requirement.
+   - An implementation that violates the requirement changes the outcome of a comparison, assertion, or other pass/fail check. The reviewer can explain which check catches which fault.
+4. The following are insufficient evidence.
+   - A test name or description alone
+   - Signal activity alone
+   - Assertions that are tautologies or pass vacuously because their antecedents never hold
+   - A comparison exercised only with inputs that make it true
+   - Checking counts without verifying the identity of the items counted
+   - A comparison that relies on an ordering the specification leaves open
+5. When an asset covers only some conditions, register an AND set if several assets together cover every condition. Otherwise defer the mapping and record why.
+6. Identify both the stimulus location (test or sequence) and the check location (checker comparison, assertion name, or coverage item) in the evidence using stable text or identifiers.
 
-## 9. 段階E：検証パターンの作成
+Functional coverage and `cover` show that the required event was observed. A hit alone cannot establish that the response was correct. Associate each hit with a checker or assertion and inspect both results. Collect coverage from transfers and states the monitor observed, rather than transfers the driver intended to send (see the UVM references in Appendix C).
 
-### 9.1 方式の選び方
+### 8.3 Experience from the original case study
 
-| 要求の性質 | 方式 |
+In the original workflow, review accepted mappings to existing tests for approximately 6–15% of previously unmapped requirements. The main reason is that no existing test exercises the required conditions.
+Time-box the initial search for matches in existing tests and plan new verification patterns for the remaining requirements.
+
+## 9. Stage E — Design verification patterns
+
+### 9.1 Selecting a method
+
+| Type of requirement | Method |
 | --- | --- |
-| 表で列挙される値（レジスタのリセット値・アクセス種別、オペコード、エラーコード、ピン多重化） | 生成器で網羅する（9.4） |
-| 特定の手順で起きる動作（初期化手順、特定のシーケンス、エラー回復） | ディレクテッドテスト |
-| 組み合わせが多い動作（データ幅、バースト、並行トランザクション） | 制約付きランダムと、要求IDに結びつけた機能カバレッジ |
-| 常に成り立つ性質（ハンドシェイクの規則、排他、FIFOのオーバーフローなし） | SVAアサーション。可能ならフォーマル検証で証明する |
-| 違法入力への応答（不正アドレス、プロトコル違反、予約値の書き込み） | ディレクテッドテストと、応答を確かめるチェッカー |
-| タイミング（サイクル数、タイムアウト） | 許容範囲を持つチェッカーとアサーション |
-| リセット・初期化、Xの流出、異常・復帰 | 動作中の状態を狙う直接・ランダム試験、必要な4値／X伝搬検査、故障注入と復帰の判定（9.13） |
-| クロック・リセット・電源の境界 | CDC/RDC・電源構造の解析と、停止・解除・復帰時の機能検証。必要なpower-awareモデルを使う（9.13） |
-| 帯域・遅延・仲裁・進行性 | 負荷条件と測定区間を固定した試験。必要に応じてフォーマル検証で進行性を確認する（9.12〜9.13） |
+| Values enumerated in tables, such as register reset values and access types, opcodes, error codes, and pin multiplexing | Generate tests for every entry (Section 9.4) |
+| Behavior triggered by a particular sequence, such as initialization, a command sequence, or error recovery | Directed tests |
+| Behavior with many possible combinations, such as data widths, bursts, and concurrent transactions | Use constrained-random stimulus and functional coverage linked to requirement IDs |
+| Invariants such as handshake rules, mutual exclusion, and FIFO overflow prevention | Use SVA assertions. Where possible, prove them formally |
+| Responses to illegal inputs, such as invalid addresses, protocol violations, or writes of reserved values | Use directed tests with checkers for the response |
+| Timing, including cycle counts and timeouts | Use checkers and assertions that allow the specified range |
+| Reset and initialization, X propagation to outputs, faults, and recovery | Use directed and random tests targeting active states, four-state or X-propagation checks where needed, and explicit verdicts for fault injection and recovery (Section 9.13) |
+| Clock, reset, and power domain boundaries | Analyze CDC/RDC and power structures. Verify functional behavior during shutdown, release, and recovery. Use power-aware models where needed (Section 9.13) |
+| Bandwidth, latency, arbitration, and forward progress | Control the load and define the measurement interval. Use formal verification to check progress where needed (Sections 9.12–9.13) |
 
-### 9.2 参照モデル
+### 9.2 Reference models
 
-- 仕様だけから作り、RTLを見て作らないようにします。参照モデルの作成者と、RTLの作成者を分けます。
-- 参照モデル自体もレビューの対象です。仕様の段落への追跡を持たせます。
-- サイクル精度が要らない要求は、トランザクションレベルで抽象化します。
-- 複数の参照実装やシミュレータの一致を裏付けとして数えるときは、構成要素（フロントエンド、ライブラリ、生成元のモデル）を共有していないかを確かめます。共有していれば、その部分についての一致は独立した裏付けになりません。元の手順では、比較に加えた2つのシミュレータが同じフロントエンドを使っており、演算子の優先順位などで同じ誤りをしていました。
+- Develop the reference model from the specification, independently of the RTL. Assign different authors to the reference model and RTL.
+- Review the reference model itself. Trace its behavior to specification paragraphs.
+- Use transaction-level abstraction when the requirement does not need cycle accuracy.
+- Before treating agreement between reference implementations or simulators as corroboration, check whether they share a frontend, library, or source model. Agreement on shared components does not supply independent evidence about those components. In the original case study, two additional simulators shared a frontend and produced the same errors, including incorrect operator precedence.
 
-### 9.3 チェッカーと期待値
+### 9.3 Checkers and expected results
 
-- 仕様が許す幅（レイテンシ、順序）を受け入れます。
-- X（論理不定値）、リセット中、構成による違いの扱いを明示します。4値動作を判定する要求は、2値シミュレーションだけでは合格にしません。論理不定値と、仕様が動作を規定しない場合を区別します。
-- テスト終了時には、比較が実際に行われた件数、未応答の要求、スコアボードに残った未照合項目も確認します。チェッカーの無効化、早期終了、タイムアウトを合格として扱いません。
-- 期待値を先に書き、シミュレーションで確かめます。食い違いは、まず仕様と期待値を確かめ直し、それでもRTL側の誤りならバグとして記録します。期待値をRTLの出力に合わせて直すことはしません。
+- Accept the latency ranges and ordering flexibility allowed by the specification.
+- Define how to handle X (an unknown logic value), behavior during reset, and configuration differences. Use a four-state-capable method for requirements concerning four-state behavior. A two-state simulation alone is insufficient. Distinguish an unknown logic value from behavior the specification leaves unspecified.
+- At end of test, check the number of comparisons actually performed, outstanding requests, and unmatched scoreboard entries. Treat disabled checkers, early termination, and timeouts as incomplete or failing runs, as appropriate.
+- Write the expected results before running the simulation. If the results disagree, recheck the specification and expectations first. If the RTL is wrong, record a defect. Change an expected result only when the specification justifies it.
 
-違法入力のテストは、仕様がデバイスに要求するエラー応答・無視・復帰などを判定します。仕様が入力を禁じるだけで結果を定めていない場合、任意のエラー応答を期待しません。その入力を避けることは、システム側の前提として記録します。コンパイル時の診断を検証する元のケーススタディと、動作中のデバイス応答を検証する手順を区別します。
+For illegal inputs, check the device behavior required by the specification, such as returning an error, ignoring the input, or recovering. If the specification prohibits an input without defining the outcome, do not invent an expected error response. Record avoidance of that input as an assumption on the system. The original case study checked compile-time diagnostics. Device tests require separate checks of run-time responses.
 
-### 9.4 表形式の仕様は生成器で作る
+### 9.4 Generate tests for tabular specifications
 
-元の手順で、ヘッダの定数や予約語を検証した方法の一般化です。
+This generalizes the method used to check header constants and reserved words in the original case study.
 
-- 生成器の参照モデルは、仕様の表（機械可読な原本があればそれ）から作ります。表どうしの一致を、生成器の中で検査します（例：フィールド幅の合計がレジスタ幅と一致する、オフセットが重ならない、版ごとの追加分の和が全体と一致する）。
-- レジスタでは、次を網羅します。
-  - リセット値
-  - アクセス種別ごとの書き込みと読み戻し（RW、RO、WO、W1C、W1S、RC）
-  - 予約ビットの扱い
-  - 未定義アドレスへのアクセスに対する応答
-  - バイトイネーブル
-- 違法系のケースも生成します（書き込み禁止のフィールドへの書き込み、範囲外のアドレス）。期待する応答（エラー応答、無視、割り込み）は仕様から決めます。
-- 生成物の判定基準（期待値、エラー応答の位置）は、生成器が自動で決めます。手で直さないでください。
-- RTLとチェッカーを同じレジスタ定義から生成する場合、両方が一致していても原本の誤りは検出できません。原本と仕様の照合を別担当で行い、アクセス副作用、同時アクセス、リセットとの競合は表の値の照合とは別に検証します。
+- Construct the generator's reference model from the specification tables, using the machine-readable source where available. Check consistency between tables in the generator. For example, ensure field widths sum to register width, offsets do not overlap, and additions across revisions reconcile with the overall total.
+- For registers, cover the following properties.
+  - Reset values
+  - Write and readback behavior for each access type (RW, RO, WO, W1C, W1S, RC)
+  - Handling of reserved bits
+  - Response to accesses at undefined addresses
+  - Byte enables
+- Also generate illegal cases, such as writes to read-only fields and accesses outside the valid address range. Derive the expected error response, ignored access, or interrupt from the specification.
+- Have the generator determine expected results and the location of error responses automatically. Make corrections in the source or generator, keeping generated outputs reproducible.
+- If the RTL and checker use the same register definition, agreement between them will miss errors in the common source. Have an independent reviewer check the source against the specification. Test side effects, concurrent accesses, and reset conflicts separately from table values.
 
-### 9.5 構成とバリアント
+<a id="95-構成とバリアント"></a>
 
-- 要求と必須構成・動作モードの適用表を作り、構成ごとにリグレッションを実行します。代表構成で代用する場合は、その範囲に同じ判定を適用できる根拠と承認を残します。
-- 全要求の台帳は保持し、構成ごとに「適用」「対象外」「適用判断が未確定」を区別します。対象外は根拠と承認を残し、構成別の分母から除いた件数も表示します。未実装、未対応、未実行、解釈保留、適用判断が未確定の行を、対象外として除きません。
-- 製品全体の要求を合格にするには、適用される必須構成のすべてで条件を満たす必要があります。たとえばFIFO深さ4と16が必須なら、深さ4だけの合格は製品全体の合格ではありません。構成を増やしたら分母と完了判定を再評価します。
+### 9.5 Configurations and variants
 
-### 9.6 再現性
+- Map requirements to mandatory configurations and modes. Run regressions for each configuration. When using a representative configuration, record why its verdict applies to the others and who approved the substitution.
+- Retain all requirements in the register. For each configuration, mark applicability as applicable, out of scope, or unresolved. Document the rationale and approval for exclusions and report the number removed from each configuration's denominator. Keep unimplemented, unmapped, unexecuted, and unresolved requirements in the denominator unless there is an approved basis for exclusion.
+- A product-level requirement passes only when all mandatory configurations to which it applies satisfy the criteria. For example, if FIFO depths 4 and 16 are mandatory, a pass at depth 4 covers only that configuration. Reevaluate the denominator and completion decision when adding a configuration.
 
-要求の改訂、仕様・RTL・検証環境の版、入力ハッシュ、トップ、パラメータ、マクロ、参照モデル、チェッカー、制約、ランナー、ツールとライブラリの版を、実行IDに紐づけて記録します。シミュレーションにはseedと実行コマンド、実行時間・資源制限、終了理由を残します。seedが異なる実行も、条件を明示した別の証跡として保存します。
+### 9.6 Reproducibility
 
-フォーマル検証では、対象プロパティ、仮定、初期状態・リセット、抽象化、証明の境界、探索深さ、エンジン、結果を記録します。有限の深さまで反例がない結果と、仮定の下で全到達状態に成り立つことを示す非有界の証明を区別し、`cover`の到達を証明済みに読み替えません。過剰な仮定で必要な事象を除外していないかも確認します。`unknown`、タイムアウト、エラーは未完了です（付録CのSBY資料）。
+Link each run ID to the requirement revision, specification, RTL and testbench versions, input hashes, top module, parameters, macros, reference model, checker, constraints, runner, and tool and library versions. For simulation, record the seed, command, time and resource limits, and reason for termination. Save each seed as a separate run with its conditions clearly identified.
 
-### 9.7 UVMでの実装
+For a formal run, record the property, assumptions, initial state and reset, abstraction, proof boundary, search depth, engine, and result. A bounded search with no counterexample differs from an unbounded proof over all reachable states under the assumptions. Reaching `cover` supplies a witness. Check whether overly restrictive assumptions exclude required events. `unknown`, timeouts, and errors are incomplete results (see the SBY references in Appendix C).
 
-UVM（Universal Verification Methodology）を使う場合は、要求の刺激をテスト・シーケンスに、観測をモニターに、正しさの判定をスコアボード・アサーションに、到達の確認を機能カバレッジに対応付けます。シーケンスを実行したことやbinの到達だけでは、要求の合格にはしません。
+<a id="97-uvmでの実装"></a>
 
-レジスタにはRALを使い、バス経由の検証、モデルの予測、実データとの比較を区別します。採用するUVMライブラリとVIPの版、構成・factory override、チェッカーの有効化設定も実行証跡に含めます。
+### 9.7 UVM implementation
 
-構成、要求IDとの対応付け、RAL、UARTの適用例、テストの終了・リグレッションの合格条件は、[UVMで要求と検証資産を結び付ける](uvm-verification.md)にまとめています。本文のUART記録例と製品への適用は運用案です。一方、[APBとRAL](../../examples/local-uvm/README.md)、[子環境と上位RAL](../../examples/local-uvm-hierarchy/README.md)、[複数クロックと個別reset](../../examples/local-uvm-multiclock/README.md)は実行例を用意し、各READMEへ確認範囲を記録しています。現行の照合キットが、UVM環境の構築や結果の取り込みを自動化するものではありません。
+In UVM (Universal Verification Methodology), map requirement stimulus to tests and sequences, observations to monitors, correctness checks to scoreboards and assertions, and reachability to functional coverage. Executing a sequence or hitting a bin alone cannot establish that a requirement passed.
 
-既存環境を移す場合は、[段階的な移行ガイド](uvm-migration-guide.md)に従い、旧要求・テスト・参照モデル・判定・カバレッジを対応付けます。旧新の独立実行がともに成功することと、同じ必須条件・検出力を維持した移行の完了を分け、差分と不足を[移行計画](../templates/uvm-migration-plan.md)へ記録します。
+Use RAL for registers. Distinguish accesses over the bus, register model prediction, and comparison with actual data. Include UVM library and VIP versions, configuration, factory overrides, and checker enable settings in the run evidence.
 
-### 9.8 機能間の相互作用とクロス検証
+See [Connecting requirements to verification assets in UVM](uvm-verification.md) for architecture, requirement ID mapping, RAL, a UART example, test termination, and regression pass criteria. The UART records and product-level application in the text illustrate proposed workflows. [APB and RAL](../../examples/local-uvm/README.md), [Child environments and top-level RAL](../../examples/local-uvm-hierarchy/README.md), and [Multiple clocks and independent resets](../../examples/local-uvm-multiclock/README.md) provide runnable examples. Each README records what was verified. The current matching kit requires a separately built UVM environment and a separate process to import its results.
 
-機能間の依存関係を表にし、共有する状態・資源、制御・データの依存、リセットや電源による中断から、必須の相互作用を選びます。機能Aと機能Bの単体合格だけで、同時動作や競合も確認済みにはしません。
+When migrating an existing environment, follow [Step-by-step migration guide](uvm-migration-guide.md) to map the original requirements, tests, reference models, checks, and coverage. Running both old and new environments successfully is an initial check. Verify that the migration preserves mandatory conditions and fault detection, and record differences and gaps in [Migration plan](../templates/uvm-migration-plan.md).
 
-各相互作用について、事前状態、実際の受理条件、順序・時間差・重なり、期待する状態・データ・通知、復帰条件を決めます。クロスの到達と、結果の正しさの判定を同じシナリオに結び付けます。重要な境界は直接狙い、必要に応じて3機能以上の組も確認します。pairwiseや瞬時のcovergroupのcrossだけでは、順序・中断や高次の相互作用の確認は完了しません。
+### 9.8 Feature interactions and cross coverage
 
-依存関係のある領域を因子・水準・制約のモデルへ分け、通常範囲の2因子、重点範囲の高次クロス、時間関係を選びます。必要な次数は仕様とリスクから決め、既存の必須目標を保持します。既存テストの観測と判定を対応付け、未達へ刺激を追加します。計画上の充足率、観測した到達率、判定付きの合格率は別に表示します。
+Tabulate dependencies and identify required interactions arising from shared state or resources, control or data dependencies, and interruptions caused by reset or power changes. Passing individual tests for features A and B leaves concurrent operation and conflicts to be checked separately.
 
-洗い出し、モデルと次数の選定、既存テストの再利用、時間関係の観測、イベントとW1Cの競合を使った12目標の例、完了判定は、[機能間の相互作用とクロス検証](feature-interaction-verification.md)にまとめています。モデル・証跡・実測コストは[クロスモデルと検証結果の記録](../templates/interaction-coverage-plan.md)へ残します。
+For each interaction, specify the starting state, actual acceptance conditions, order, timing differences or overlap, expected state, data and notifications, and recovery conditions. Tie coverage of the cross and checking of the result to the same scenario. Target critical boundaries directly and test combinations of three or more features where needed. Pairwise coverage and instantaneous covergroup crosses leave ordering, interruption, and higher-order interactions to be tested.
 
-条件が増えすぎて選べない場合は、[クロス検証の選定実例](cross-test-selection-walkthrough.md)に従い、必須の高次条件・時間関係・保持テストを先に固定し、通常範囲の代表化と、未達を埋める追加ケースの選択を分けます。選ばない合法な条件と残リスクも記録します。
+Model related domains in terms of factors, levels, and constraints. Select ordinary pairwise crosses, higher-order crosses for priority areas, and temporal relationships. Derive the required interaction strength from the specification and risks, while retaining all existing mandatory goals. Map the observations and checks in existing tests, then add stimulus for unmet goals. Report planned coverage, observed hits, and checked pass rates separately.
 
-### 9.9 制約付きランダム検証
+[Verifying feature interactions with cross coverage](feature-interaction-verification.md) explains how to identify interactions, choose a model and interaction strength, reuse tests, observe timing, and assess completion. It includes 12 goals for an event coincident with W1C. Record the model, evidence, and measured cost in [Cross-coverage model and results record](../templates/interaction-coverage-plan.md).
 
-ランダム検証は、仕様上の合法な入力・操作条件の下で、値・順序・タイミング・負荷を変えて探索する方式です。仕様の制約と、特定の状態を多く選ぶための探索方針を分け、生成しにくい合法入力を制約で除外しないようにレビューします。生成に成功した数だけでなく、DUTの実際の受理と、結果の比較まで確認します。
+When there are too many conditions to exercise, follow [Worked example of selecting cross-coverage conditions](cross-test-selection-walkthrough.md). First preserve mandatory higher-order interactions, timing relationships, and retained tests. Then choose representative ordinary cases and add tests to close observed gaps. Record omitted legal combinations and the residual risks.
 
-テスト・シナリオ・構成・seed・制約の版を持つリグレッション計画を作り、失敗を再現できる環境と刺激を保存します。カバレッジの未達から制約・重み・シナリオを見直し、重要な境界や低頻度の競合はディレクテッドテストで補います。seed数や、長時間の実行で不具合が検出されなかったことだけでは完了としません。
+### 9.9 Constrained-random verification
 
-制約の層分け、生成失敗、seedと再現性、リグレッションの運用、失敗の縮小、割り込みの9実行の計画例は、[制約付きランダム検証の計画・実行・完了判定](constrained-random-verification.md)にまとめています。
+Randomized verification explores values, ordering, timing, and load within the legal input and operation conditions defined by the specification. Distinguish specification constraints from search policies that favor particular states. Review constraints to make sure they still permit hard-to-generate legal inputs. Check what the DUT actually accepts and whether the result is compared. Count more than successful stimulus generation.
 
-### 9.10 SVAのアサーションとカバー
+Build a regression plan that records the test, scenario, configuration, seed, and constraint revision. Preserve the environment and stimulus needed to reproduce a failure. Use coverage gaps to revise constraints, weights, and scenarios. Add directed tests for important boundaries and rare conflicts. The number of seeds and prolonged execution without a failure do not establish closure by themselves.
 
-要求を、サンプリングするクロック、前件、期待する後件と期限、リセットなどの無効化条件として記述します。assertで正しさを判定し、前件と必要な完了経路へのcoverで、意図した条件を検査できたかも確認します。assumeは環境の前提として管理し、DUTの保証事項を仮定へ移して検査を成立させません。
+[Planning, running and closing constrained-random verification](constrained-random-verification.md) covers constraint layers, generation failures, seeds and reproducibility, regression operation, shrinking failures, and a nine-run interrupt verification plan.
 
-サンプリングとNBA更新、vacuous pass、リセットによる中断、履歴不足、終了時の未完了、ツールの対応と有効化をレビューします。シミュレーションでのアサーション違反なし、フォーマル検証の有界検査・非有界の証明、coverの到達は、範囲と意味を分けて記録します。
+### 9.10 SVA assertions and cover properties
 
-具体的なassert・coverのチェッカー例と、UVM・クロス・ランダム検証への接続、完了条件は、[SVAのアサーションとカバーによる検証](sva-verification.md)にまとめています。
+Express the requirement in terms of its sampling clock, antecedent, expected consequent and deadline, and disabling conditions such as reset. Use assertions to check correctness. Cover the antecedent and required completion paths to verify that the intended conditions were exercised. Manage assumptions as environment obligations. Keep DUT guarantees in the properties being checked.
 
-目視で行っていた合否判断も、要求と観測時点を定めてアサーションへ移し、回帰試験へ残せます。[移行と継続実行の手順](assertion-based-regression.md)では、元の目視条件の記録、正常・違反・未到達・無効化の対照確認、終了コード・JUnitとの接続を扱います。
+Review sampling and NBA updates, vacuous passes, reset interruptions, insufficient history, unfinished attempts at the end of a test, and tool support and enable settings. Record simulation with no assertion violations, bounded formal checks, unbounded proofs, and cover hits separately, with their scope and meaning.
 
-### 9.11 covergroupによる機能網羅
+[Verification with SVA assertions and cover properties](sva-verification.md) provides assert and cover checker examples, integration with UVM, cross coverage and random tests, and completion criteria.
 
-機能カバレッジ（functional coverage）は、仕様から計画した条件への到達を確認します。コードカバレッジは実装の行・分岐などの実行状況、スコアボード・アサーションは期待結果や性質の正しさを確認するため、各結果を対応付けて使います。
+Turn a visual pass/fail decision into an assertion by specifying the requirement and observation time, then retain it in regression. [Moving checks into continuous regression](assertion-based-regression.md) covers recording the original visual criterion, checking correct behavior, violations, unreached conditions and disabled checks, and reporting results through exit codes and JUnit.
 
-要求と機能一覧を、操作、状態、値と境界、遷移、応答、異常・復帰、構成ごとの観測目標へ展開します。coverpoint・bin・crossに要求IDとチェッカーを結び付け、各要求がどの目標で観測されるかと、モデルに抜けがないかを双方向にレビューします。
+### 9.11 Functional coverage with covergroups
 
-実際に受理・完了した同じケースの情報を収集し、到達と結果の合格を対応付けます。個々のcoverpointの100%とcrossの網羅、型全体とインスタンスごとの網羅を分けて確認します。binの粒度、除外、必要ヒット数、重み、mergeで分母や意味が変わっていないかも管理します。
+Functional coverage records whether tests reached conditions derived from the specification. Code coverage records execution of implementation elements such as lines and branches. Scoreboards and assertions check results and properties. Link these complementary results.
 
-機能モデルの作り方、SVAのcoverとの分担、基本動作の16目標を分類するコレクター例、集計と完了条件は、[covergroupで機能を体系的に網羅する](functional-coverage.md)にまとめています。
+Turn the requirements and feature list into observation goals for operations, states, values and boundaries, transitions, responses, faults and recovery, and configurations. Connect coverpoints, bins, and crosses to requirement IDs and checkers. Review in both directions to verify that each requirement has a goal and that the model has no omissions.
 
-[DRAM・SHA-256・スイッチの実行例](../../examples/local-functional-coverage/README.md)では、Verilatorでネイティブcovergroup DBを生成し、bin集合・全ヒット・bin別の期待件数と、機能比較の成功を確認できます。刺激不足・サンプリング無効化を拒否する対照確認も行います。Icarus例の`COVER`集計を使う場合も、同様に観測条件・必須目標・未達判定を明記します。
+Collect data from the same accepted and completed case so a coverage hit can be linked to its check result. Check cross coverage in addition to individual coverpoint coverage, even if each coverpoint reaches 100%. Report type and instance coverage separately. Track bin granularity, exclusions, required hit counts, weights, and merging so that changes to the denominator or meaning are visible.
 
-### 9.12 フォーマル検証
+[Organizing functional coverage with covergroups](functional-coverage.md) covers functional model design, the role of SVA cover, a collector classifying 16 basic-operation goals, aggregation, and closure criteria.
 
-要求を安全性、期限付きの応答、活性、到達目標へ分け、対象構成・クロック・初期状態と証明方式を決めます。環境の仮定には出典と満たす側を記録し、必要な競合や異常を禁止して必要な検証条件を除外していないかを、レビューと同じ前提でのcoverで確認します。IP単体の仮定を、SoC統合時に満たすことの確認も計画します。
+[DRAM, SHA-256, and switch examples](../../examples/local-functional-coverage/README.md) generates a native covergroup database with Verilator and checks the bin set, total hits, expected hits per bin, and functional comparison results. It also checks that insufficient stimulus and disabled sampling are rejected. When aggregating `COVER` in the Icarus examples, likewise specify sampling conditions, mandatory goals, and how to detect missing hits.
 
-抽象化が保存する性質と適用範囲を明示し、分割した証明の仮定・保証・補助不変条件の依存関係を管理します。有界検査で反例が見つからなかった結果、非有界の証明、cover到達、帰納段階の候補反例、unknown・タイムアウトなどを分けて報告します。等価性の合格を、比較元の仕様適合の証明へ読み替えません。
+### 9.12 Formal verification
 
-仮定・初期状態の点検、モデル・抽象化、assume-guarantee、反例解析、割り込みの証明例と完了判定は、[フォーマル検証の計画・証明・完了判定](formal-verification.md)にまとめています。
+Classify requirements as safety properties, bounded responses, liveness properties, or reachability goals. Define the configuration, clocks, initial states, and proof method. Document the source of each environment assumption and the component responsible for satisfying it. Review assumptions and run covers under the same assumptions to ensure required conflicts or faults remain reachable. Plan how to check block-level assumptions after SoC integration.
 
-### 9.13 検証領域の抜けを試験へ展開する
+State which properties the abstraction preserves and where it applies. Track dependencies among assumptions, guarantees, and auxiliary invariants in decomposed proofs. Report bounded checks with no counterexample, unbounded proofs, cover hits, candidate counterexamples from induction, unknown results, and timeouts separately. An equivalence result establishes agreement with the reference implementation. Specification conformance of that reference requires separate evidence.
 
-通常機能の合格に加え、初期化・中断・復帰、転送内容と順序、待ち・飽和・進行性、故障・権限違反、クロック・電源境界を確認します。領域ごとに、刺激・事前状態・受理と完了・観測点・チェッカー・期限や閾値を仕様から決め、静的解析・シミュレーション・フォーマル検証・実測の分担を付けます。
+[Planning formal verification, proving properties and assessing closure](formal-verification.md) covers assumptions and initial states, modeling and abstraction, assume–guarantee reasoning, counterexample analysis, an interrupt proof, and closure criteria.
 
-機能目標からの点検と、コードカバレッジの未達からの点検を併用します。未達を刺激不足・モデル不足・RTLの問題・根拠付きの対象外や到達不能へ分類し、除外で必要な異常・保護経路を隠さないようにします。構成・接続・ソフトウェアや実装変更後の等価性と統合試験にもつなぎます。
+### 9.13 Turn verification gaps into tests
 
-領域別の具体的な試験・合格条件と、割り込みの追加試験案は、[検証計画の抜けを点検し、試験へ展開する](verification-gap-review.md)にまとめています。[適用範囲の雛形](../templates/verification-scope.md)から要求・計画・証跡へ追跡します。製品の専門解析と判定段階は14節に従います。
+Alongside normal operation, check initialization, interruption and recovery, transfer contents and ordering, stalls, saturation and progress, faults and privilege violations, and clock and power boundaries. For each domain, use the specification to define stimulus, initial state, acceptance and completion, observation points, checkers, deadlines, and thresholds. Assign checks to static analysis, simulation, formal methods, or measurement.
 
-指標の違い、計測漏れと未到達の区別、除外前後の分母、合格DBの統合、機能比較と併せた完了判断は、[コードカバレッジの手順](code-coverage.md)を参照してください。[コマンド実行回路の例](../../examples/local-code-coverage/README.md)で、実測・追加試験・統合・ソース注釈を確認できます。
+Review functional goals alongside uncovered code. Classify gaps as missing stimulus, model omissions, RTL issues, justified exclusions, or unreachable behavior. Check that exclusions do not obscure required error handling or protection paths. Carry these checks into configuration and connectivity review, equivalence after software or implementation changes, and integration testing.
 
-### 9.14 検証規模の削減
+[Finding gaps in a verification plan and turning them into tests](verification-gap-review.md) provides domain-specific tests and pass criteria, with proposed additional interrupt tests. Use [Verification scope template](../templates/verification-scope.md) to trace scope to requirements, plans, and evidence. Follow Section 14 for product-specific analyses and sign-off stages.
 
-同値分割・境界値で入力を整理し、依存関係に応じたt-wayと重要領域の全組を組み合わせます。対称性・代表構成は性質を保存する根拠を確認し、接続・非対称部分・境界は別に検査します。事象の値だけでなく、順序・履歴・負荷を保つことも確認します。
+See [Code coverage workflow](code-coverage.md) for differences among metrics, missing measurements versus unreached cases, denominators before and after exclusions, merging passing coverage databases, and using functional comparisons in closure. [Command execution circuit example](../../examples/local-code-coverage/README.md) demonstrates measurement, additional tests, merging, and source annotation.
 
-リグレッション・seedの縮約は、要求・目標・チェッカー・既知バグ・変異の検出力へ対応付けて選びます。変更影響で選ぶ小さいリグレッションと、定期・サインオフ前の広いリグレッションを区別します。フォーマル検証の抽象化や故障・変異の代表化も、元の対象との対応と証明範囲を残します。
+### 9.14 Reducing the verification workload
 
-具体例、適用条件、削減後の検査と記録方法は、[検証の組み合わせ・構成・実行数を削減する](verification-reduction.md)にまとめています。必須構成・要求の台帳を保持し、未確認を削減済みとして合格へ移しません。
+Partition inputs into equivalence classes and boundary values. Combine t-way testing for dependent factors with exhaustive combinations in critical areas. Justify why symmetry or representative configurations preserve the property. Check connections, asymmetric behavior, and boundaries separately. Confirm that reductions preserve ordering, history, and load as well as event values.
 
-## 10. 段階F：独立した検証
+Select a smaller regression or seed set by tracing its ability to exercise requirements, goals, checkers, known bugs, and mutants. Use a targeted regression for a change and broader regressions periodically and before sign-off. For formal abstractions and representative faults or mutants, retain the mapping to the original targets and the scope of the proof.
 
-- **パターンの判定**：検証者は、期待値（参照モデルの出力、チェッカーの判定基準）を仕様から自分で導いて照合します。合法な刺激か（仕様が禁じる使い方をしていないか）、決定性があるか、構成の前提が正しいかも確かめます。期待値が仕様から導けないパターンは欠陥です。
-- **照合の判定**：刺激が要求の全条件を起こし、判定が誤実装と区別できる場合だけ採用します。不確かなら却下します。
-- **フォーマル検証の判定**：プロパティが要求を表すか、仮定が合法な動作を検証対象から除外していないか、初期状態・抽象化・分割の根拠と依存する証明が有効かを確認します。到達可能な反例と帰納段階・抽象化の候補を区別し、有限深さで反例が見つからなかった結果やcover到達を非有界の証明へ読み替えません。
-- **ミューテーション検証（意図的な誤実装の注入）**：元の設計が合格することを確認してから、RTLの演算子・定数・条件を1か所ずつ誤らせ、意図したチェッカーやアサーションが検出するかを確かめます。未検出、根拠付きの等価変異、適用外、コンパイル不能、タイムアウト・実行エラーを区別します。未検出を直ちに等価と扱わず、刺激不足、到達性、仮定、判定の弱さを調べます。検出率には集計対象と各分類の件数を添えます。安全機構自体の検出・復帰を評価する故障注入とは目的・分母・合格条件を分けます。具体的な手順は[ミューテーション検証](mutation-verification.md)にまとめています。
-- **大量の機械的な案**：独立に抽出した値（例：レジスタマップの機械可読な原本と、PDFの表を別の方法で読んだもの）との照合結果に基づいて、まとめて判定してよいことにします。
-- **横展開**：検証者がある種類の欠陥を見つけたら、採用済みの全件を同じ観点で点検します。元の手順では、ある宣言の誤りで欠陥とされた3本をもとに点検し、採用済みの1本と既存の7本に同じ誤りが見つかりました。
+[Reducing verification combinations, configurations and runs](verification-reduction.md) gives examples, applicability criteria, and ways to verify and document a reduction. Retain the register of mandatory configurations and requirements. An item omitted by reduction still needs evidence before it can pass.
 
-元の手順の実績では、独立検証で新規テスト624本のうち30本（約5%）が欠陥、照合案2,215件のうち166件（約7%）が却下でした。
-欠陥のうち、期待値そのものの誤りは4本だけでした。多くは、仕様が決めない値を期待値に含めたもの、刺激の合法性、違反を検出する位置、メタデータの誤りです。
-検証担当には、期待値の再計算だけでなく、これらを確かめさせます。
+<a id="10-段階f独立した検証"></a>
 
-ここでのRTL変異の検出率は、検証資産のバグ検出力を評価する指標です。物理故障モデルによるATPGの故障網羅率や、安全機構の診断網羅率へそのまま読み替えません。
+## 10. Stage F — Independent verification
 
-元の手順で見つかった検証漏れやチェッカーの不備を基にしたチェックリストです。
+- **Review the test pattern**. Have the reviewer derive the expected output and checker criteria independently from the specification and compare them with the proposed test. Check that the stimulus is legal, the result is deterministic where required, and the assumed configuration is correct. A pattern with expected results that cannot be derived from the specification is defective.
+- **Review the mapping**. Accept a mapping only when the stimulus exercises every condition and the checks distinguish a faulty implementation. Reject a mapping if the evidence is inconclusive.
+- **Review the formal result**. Check that the property expresses the requirement, the assumptions retain legal behavior, and the initial states, abstractions, proof decomposition, and dependencies are justified and current. Distinguish reachable counterexamples from candidates produced by induction or abstraction. A bounded search with no counterexample and a cover hit both have narrower meanings than an unbounded proof.
+- **Mutation testing with deliberate implementation faults**. First establish that the original design passes. Then introduce one incorrect RTL operator, constant, or condition at a time and check whether the intended checker or assertion detects it. Distinguish undetected mutants, justified equivalent mutants, inapplicable cases, compilation failures, timeouts, and execution errors. Investigate stimulus, reachability, assumptions, and weak checks before classifying an undetected mutant as equivalent. Report the population counted and the count in each category alongside the detection rate. Keep mutation testing separate from fault injection that evaluates detection and recovery by a safety mechanism. Each needs its own purpose, denominator, and pass criteria. [Mutation testing](mutation-verification.md) describes the full procedure.
+- **Large batches of generated proposals**. Batch approval may be based on comparison with independently extracted values, for example a machine-readable register map and a separate reading of the PDF table.
+- **Check for the same issue across accepted items**. When a reviewer finds a class of defect, inspect all previously accepted items for the same problem. In the original workflow, three tests rejected for a declaration error prompted a broader review. The same error appeared in one previously accepted test and seven existing tests.
 
-| 検証漏れ・不備 | 対策 |
+In that study, independent review found defects in 30 of 624 new tests (about 5%) and rejected 166 of 2,215 proposed mappings (about 7%).
+Only four defective tests had an incorrect expected value itself. Most defects concerned expectations for unspecified values, illegal stimulus, where a violation was detected, or incorrect metadata.
+Ask reviewers to check these issues in addition to independently recalculating expected results.
+
+The RTL mutation detection rate measures how well the verification assets detect bugs. It cannot be substituted directly for ATPG fault coverage under physical fault models or for diagnostic coverage of a safety mechanism.
+
+The following checklist reflects missed checks and checker weaknesses found in the original case study.
+
+| Verification gap or flaw | Corrective action |
 | --- | --- |
-| 型やビット幅の情報を失う比較（切り詰め、符号の見落とし）で誤りが隠れる | 全幅で比較し、範囲外の値は検出する |
-| 条件の片側だけを刺激している（真だけ、増える場合だけ、片方の向きだけ） | 対照のケースを足す |
-| 個数だけを比べ、どの要素かを確かめていない | 対象の識別子・値で照合する |
-| 未定義の名前や値が既定値として扱われ、検査が素通りする | 定義されていることも確かめる |
-| 規格・仕様が決めないもの（順序、処理系依存の幅、名前の付け方）に依存している | 許容範囲で判定するか、観測しない |
-| 違反を検出するパターンで、診断の位置や理由が違反と一致するかを見ていない（別の理由による拒否も合格になる） | 診断の位置と理由を照合し、別の理由による拒否は証跡に数えない |
-| 違反を入れたパターンに、意図しない別の違反が重なる | 違反は1つにし、それを除いた入力が合法であることを確かめる |
-| パターンに付けた注記（コメント、目印）が、それ自体で仕様違反になる | 注記を置ける場所を仕様で確かめる |
-| 言語や仕様の暗黙の既定（宣言の種類、リセット値、予約フィールドの扱い）のせいで、刺激そのものが不正になる | 既定に頼らず明示する |
-| メタデータ（4値への依存、非決定性、対象の構成）が実態と食い違い、実行環境や判定方法の選択を誤る | メタデータを実態から機械的に検査する |
-| 前件が成立しないままパスするアサーション | 前提が成立したことをカバレッジで確かめる |
-| 未定義動作・処理系依存に頼る検査 | 対応付けを見送る |
-| 構造（共用体、ガード、レジスタの重なり）を見ていない | 構造そのものを観測する検査を足す |
+| A comparison masks errors by discarding type or width information, such as truncation or ignoring signedness | Compare full-width values and detect out-of-range results |
+| The stimulus exercises only one side of a condition, such as true only, increasing values only, or one direction | Add a contrasting case |
+| The check compares counts without identifying which items were observed | Match the identity and value of each item |
+| An undefined name or value silently resolves to a default, allowing a check to pass | Check that the name or value is defined |
+| A test relies on unspecified behavior such as ordering, implementation-dependent widths, or naming conventions | Accept the specified range or leave the unspecified behavior unobserved |
+| A negative test accepts any rejection without matching the diagnostic location and reason to the intended violation | Match both diagnostic location and reason. Ignore rejections from unrelated errors when counting evidence |
+| A negative case unintentionally introduces a second violation | Introduce one violation and verify that removing it leaves a legal input |
+| A test annotation, comment, or marker itself violates the specification | Check where the specification allows annotations |
+| An implicit language or specification default makes the stimulus illegal, for example declaration types, reset values, or reserved fields | Specify the intended behavior explicitly |
+| Metadata about four-state dependencies, nondeterminism, or configuration is inaccurate and leads to the wrong runtime or checking method | Check metadata against actual behavior automatically |
+| An assertion passes vacuously because its antecedent never holds | Use coverage to confirm the antecedent occurred |
+| A test depends on undefined or implementation-specific behavior | Defer the mapping |
+| The check overlooks structures such as unions, guards, or overlapping registers | Add a check that observes the structure directly |
 
-## 11. 段階G：統合・リグレッション・計測
+## 11. Stage G — Integrate, run regressions, and measure
 
-1. 欠陥ありのパターンと、判定のないパターンを取り除きます。
-2. 採用された対応を台帳に統合します。要求の改訂、検証資産の版、観測点、レビューの判定を残し、実行証跡を9.6の入力一式に紐づけます。
-3. リグレッションを実行し、結果を版ごとに保存します。部分実行の結果は、全体の結果と合成しません。AND集合は、同じ実行回でメンバー全員が合格した場合だけ合格とします。
-   リグレッションでは、パターンごとに資源（メモリ、時間）を制限します。違反を入れたパターンが検証ツールを暴走させ、リグレッション全体を止めることがあります。元の手順では、違法な設計の1本でシミュレータが再帰を止めず、実行環境のメモリ（16GB）を使い切って、その夜のリグレッションが止まりました。
-4. 計測して報告します。
+1. Remove defective patterns and patterns without a verdict.
+2. Integrate accepted mappings into the register. Retain the requirement revision, asset version, observation point, and review decision. Link run evidence to the full inputs listed in Section 9.6.
+3. Run regressions and save results by revision. Keep partial-run results separate from full-run totals. An AND set passes only when every member passes in the same run.
+   Set per-pattern memory and time limits in regression. A deliberately invalid pattern can cause a verification tool to exhaust resources and stop the entire regression. In the original case study, a simulator recursed indefinitely on one illegal design, exhausted the host's 16 GB of memory, and halted that night's regression.
+4. Measure and report the following.
 
-| 指標 | 意味 |
+| Metric | Meaning |
 | --- | --- |
-| 要求の対応率 | 構成別の対象要求のうち、全条件を判定する検証資産が対応付いた要求の割合（設計側） |
-| 要求の合格率 | 同じ対象要求のうち、必要な実行条件を満たす有効な合格証跡がある要求の割合（実行側） |
-| 機能間クロスの到達率・合格率 | 承認した必須目標のうち、同じシナリオで相互作用を観測できた数／結果の判定も合格した数を、それぞれ分母に対して示す |
-| ランダムリグレッションの実行状況 | 計画の版・シナリオ・構成ごとの予定、合格、失敗、未実行、判定不能と、生成・受理・比較の件数を示す |
-| SVAの評価・到達・証明状況 | 要求・構成・適用先ごとに、assertの失敗、前件・完了経路のcover、中断・未完了、仮定と証明範囲を示す |
-| covergroupの機能網羅 | 機能・要求・構成・適用先ごとに、必須bin・crossの到達状況と、チェッカー合格ケースのカバレッジの内訳、必要ヒット数、未達・除外を示す |
-| フォーマル検証の完了状況 | 要求・構成ごとに、非有界の証明、有限深さのみ、反例、未実行、判定不能を示す。仮定・証明境界、依存する証明、必須coverの結果を添える |
-| 検証領域別の状況 | 領域・構成・段階ごとの適用未確定、必須検査、未達・失敗・未実行・判定不能、静的指摘と例外を示す |
-| コードカバレッジの未達 | 指標・階層・構成ごとの分子／分母、未達の原因、追加試験・RTL修正・除外の根拠と元の実行IDを示す |
-| 性能・進行性の結果 | 構成・負荷・クロック・測定区間と閾値を添え、完了した帯域・遅延、要求元別の待ちと未解決数を示す |
-| 重要度別の内訳 | 安全度・重要度ごとの対応率・合格率 |
-| 未解決の課題 | 曖昧さの件数、解消までの日数 |
-| ミューテーションの検出率 | 判定済みの非等価変異のうち検出できた割合。未完了を含む対象全体の検出済み割合と、等価・適用外・無効・未完了の件数・根拠も示す（[分類・集計](mutation-verification.md#5-検出率と未完了を集計する)） |
+| Requirements mapping rate | For each configuration, the fraction of applicable requirements mapped to verification assets that check all their conditions (design-side measure) |
+| Requirements pass rate | Within the same applicable requirements, the fraction with valid passing evidence under all required run conditions (execution-side measure) |
+| Hit and pass rates for feature interactions | Using all approved mandatory goals as the denominator, report the number of interactions observed in the same scenario and the number whose result also passed its check |
+| Random regression progress | For each plan revision, scenario, and configuration, report planned, passed, failed, unexecuted, and inconclusive cases along with counts of generated, accepted, and compared inputs |
+| SVA evaluation, coverage, and proof status | For each requirement, configuration, and binding, report assertion failures, coverage of antecedents and completion paths, aborted and unfinished attempts, assumptions, and proof scope |
+| Functional coverage from covergroups | For each feature, requirement, configuration, and instance, report hits on required bins and crosses, coverage from cases that passed their checkers, required hit counts, gaps, and exclusions |
+| Formal verification completion | For each requirement and configuration, distinguish unbounded proofs, bounded-only results, counterexamples, unexecuted checks, and inconclusive results. Attach assumptions, proof boundaries, proof dependencies, and required cover results |
+| Status by verification domain | For each domain, configuration, and stage, report unresolved applicability, mandatory checks, unmet goals, failures, missing runs, inconclusive results, static findings, and exceptions |
+| Code coverage gaps | By metric, hierarchy, and configuration, report numerator and denominator, reasons for gaps, additional tests, RTL changes, exclusion rationale, and original run IDs |
+| Performance and forward progress results | Include configuration, load, clock, measurement interval, and thresholds. Report throughput and latency of completed operations, wait times by requester, and outstanding counts |
+| Breakdown by criticality | Requirements mapping and pass rates by safety classification and criticality |
+| Open issues | Number of ambiguities and days to resolution |
+| Mutation detection rate | The fraction of evaluated, non-equivalent mutants detected. Also give the fraction detected across the entire target population, including incomplete cases, with counts and reasons for equivalent, inapplicable, invalid, and incomplete cases ([Classification and reporting](mutation-verification.md#5-aggregate-detection-rates-and-incomplete-results)) |
 
-- 分母は、固定した台帳と9.5の適用表から求めます。分子・分母の実数、対象外と適用未確定の件数を併記し、分母0は「対象なし」と表示します。未対応・失敗・未実行・判定不能・古い証跡・解釈保留は成功に数えません。例外承認があっても、未達要求の状態を合格に変更しません。
-- 全要求を同じ重みで数えると、表から機械的に生成した多数の行で値が大きく動きます。構成・重要度・種類別の内訳を併記します。重み付きの値を補助的に使う場合も、重みと理由を固定し、必須要求の未達を隠しません。安全上の分類を数値化して足し合わせることはしません。
-- 要求カバレッジは、コードカバレッジ・機能カバレッジの代わりではなく、補うものです。3つを並べてサインオフの判断に使います。
-- 機能間クロスは9.8の必須目標・構成ごとに実数と未達を表示します。相互作用の要求は、必須目標のすべてに有効な合格証跡がある場合に合格とします。到達しただけの目標や、対象外・到達不能の承認を、合格数へ足しません。
-- 適用する規格や契約で必要な追跡表は、要求と検証の双方向の対応から出力できるようにします。追跡表があることだけで、それらの適合性を判断しません。
+- Derive denominators from the fixed requirements register and the applicability matrix in Section 9.5. Report actual numerators and denominators together with counts of exclusions and unresolved applicability. Display a zero denominator as “no applicable items.” Exclude unmapped, failed, unexecuted, inconclusive, stale, and interpretation-pending results from the success count. An approved exception leaves the unmet requirement's pass status unchanged.
+- When all requirements have equal weight, large numbers of rows generated from a table can disproportionately affect the overall percentage. Also give the breakdown by configuration, criticality, and type. If using weighted metrics as supplemental information, fix the weights and their rationale and keep unmet mandatory requirements visible. Keep safety classifications distinct rather than summing them as numeric weights.
+- Requirements coverage complements code and functional coverage. Use all three together when reviewing sign-off.
+- For feature crosses, show actual counts and gaps for each required goal and configuration from Section 9.8. An interaction requirement passes only when every mandatory goal has valid passing evidence. Keep reachability-only hits and approved exclusions or unreachability findings out of the pass count.
+- Generate traceability matrices required by applicable standards or contracts from the bidirectional mapping between requirements and verification. A traceability matrix alone cannot establish compliance.
 
-### 11.1 継続的リグレッション
+### 11.1 Continuous regression
 
-変更時の短いリグレッション、mainの統合リグレッション、定期的な探索・構成の展開、サインオフ前の必須リグレッションを計画します。各リグレッションの入力と予定ケースをマニフェストへ固定し、分散実行の結果、未起動・欠落、再実行を同じリグレッションキャンペーンの計画と照合します。CIの成功だけでなく、チェッカーの結果・比較件数・カバレッジ・未完了・証跡を確認します。
+Plan short per-change runs, main-branch integration, periodic exploration across configurations, and mandatory sign-off regressions. Pin the inputs and planned cases in a manifest. Reconcile distributed results, unstarted or missing cases, and reruns against the plan for that same regression campaign. In addition to CI status, inspect checker verdicts, comparison counts, coverage, incomplete cases, and evidence.
 
-Cadence vManager／Verisium Managerなどの専用検証管理と、GitHub ActionsやGitLab CIなどのCIによる起動・実行・表示は、役割を分けて選択・併用できます。コストには契約だけでなく、EDAライセンス、計算資源、保存領域、判定・カバレッジ管理の実装と運用工数を含めます。
+Dedicated verification management tools such as Cadence vManager or Verisium Manager can work alongside GitHub Actions or GitLab CI. Choose which handles verification management and which schedules, runs, and presents jobs. Estimate the cost of contracts, EDA licenses, compute, storage, and engineering effort to implement and operate verdict and coverage management.
 
-段階別の運用、分散・資源制御、CIへ失敗を返す判定、再現・再実行、カバレッジ・長期証跡は、[継続的リグレッションの計画・実行・結果管理](continuous-regression.md)にまとめています。元の失敗や部分実行を保持し、古い版や別リグレッションの合格で置き換えません。
+[Planning and running continuous regression and managing the results](continuous-regression.md) covers staged operation, distribution, resource control, reporting failures to CI, reproduction and reruns, coverage, and long-term evidence. Preserve original failures and partial results. A passing result from a different revision or regression belongs in its own record.
 
-### 変更時に再評価するつながり
+### Dependencies to reassess after a change
 
-要求・構成・検証資産の変更は、対応関係と証跡の有効性をたどって再評価します。
+When a requirement, configuration, or verification asset changes, follow its mappings to reevaluate the validity of the evidence.
 
 ```mermaid
 flowchart TD
-  accTitle: 変更時に再評価するつながり
-  accDescr: 要求・構成・検証資産の変更は、対応関係と証跡の有効性をたどって再評価します。
-  C["仕様・RTL・構成・検証環境の変更"] --> I["影響する要求と前提を特定"]
-  I --> T["刺激・比較・カバレッジを見直す"] --> R["対象版で必要な検証を再実行"]
-  I --> O["影響を受ける旧証跡を識別"]
-  R --> E["版と構成をそろえて完了を再判定"]
+  accTitle: Dependencies to reassess after a change
+  accDescr: When a requirement, configuration, or verification asset changes, follow its mappings to reevaluate the validity of the evidence.
+  C["Changes to specification, RTL, configuration, or verification environment"] --> I["Identify affected requirements and assumptions"]
+  I --> T["Review stimulus, comparisons, and coverage"] --> R["Rerun required verification on the target revision"]
+  I --> O["Identify affected evidence from earlier revisions"]
+  R --> E["Reassess closure using consistent revisions and configurations"]
   O --> E
 ```
 
-新しい版の合格を過去の成功表示だけから作りません。影響しない証跡を再利用する場合も、再利用可能とする根拠を記録します。
+A new revision requires evidence beyond the previous run's pass indicator. When reusing unaffected evidence, document why it remains applicable.
 
 
-## 12. 並列化とAIの使い方
+<a id="12-並列化とaiの使い方"></a>
 
-AIは、仕様から検証へ落とし込む作業を補助するために使います。入力する仕様の版・対象範囲と、求める成果物を先に決め、提案を要求ID・出典・検証資産・実行証跡へ対応付けます。
+## 12. Parallel work and AI assistance
 
-| 作業 | AIに提案させるもの | レビュー・実行で確認すること |
+Use AI to assist the engineering work that turns specifications into verification assets. Define the input specification revision, scope, and expected deliverable first. Trace proposals to requirement IDs, sources, verification assets, and run evidence.
+
+| Task | Proposals AI can help prepare | What to check in review and execution |
 | --- | --- | --- |
-| 要求の抽出・既存テストとの照合 | 条件・期待結果・観測点、既存の刺激と判定の対応案 | 出典との整合、適用構成、抽出漏れ・重複、実際にその要求を判定できるか |
-| テスト・参照モデル・アサーションの作成 | 境界・同時動作・異常系の刺激、期待値、時間関係の検査案 | 期待値の仕様上の根拠、受理・観測時点、リセット・終了の扱い、誤実装への検出力 |
-| 未達・失敗の分析 | 原因の候補、追加する刺激、修正の候補 | 同じ版の入力・ログ・波形・カバレッジと照合し、再現と再実行で確かめる |
-| 結果の整理 | 要求ごとの確認状況、未達・例外・残リスクの整理案 | 予定と完了の一致、構成と入力の版、元の証跡へ追跡できること |
+| Extract requirements and match them to existing tests | Candidate conditions, expected results, observation points, and mappings to existing stimulus and checks | Alignment with the source, applicable configurations, omissions and duplicates, and whether the asset can actually check the requirement |
+| Create tests, reference models, and assertions | Proposed stimulus, expected values, and timing checks for boundaries, simultaneous operations, and errors | Specification basis for expected values, acceptance and observation times, reset and termination behavior, and fault detection |
+| Analyze coverage gaps and failures | Possible causes, additional stimulus, and candidate fixes | Compare against input, logs, waveforms, and coverage from the same revision. Reproduce and rerun the case. |
+| Organize results | Proposed summaries of verification status by requirement, unmet goals, exceptions, and residual risks | Reconcile planned and completed runs, configuration and input revisions, and traceability to original evidence |
 
-作成とレビューの担当を分け、レビュー担当は仕様と検証資産を直接確認します。AIを複数使う場合も、結論の一致だけで採用せず、期待値を仕様から導き、意図的な誤実装や計測の無効化を検出できることを実行で確認します。提案の採否、残リスクの受容、検証完了は、人の担当者・承認者が根拠と証跡を確認して判断し、記録します。
+Assign different people to creation and review. The reviewer should directly inspect the specification and verification assets. Even with multiple AI systems, independently derive expectations from the specification and run tests that detect deliberate faults and disabled measurements. Agreement between proposals alone is insufficient. Human owners and approvers review the rationale and evidence, decide which proposals to accept and which risks to carry, and record the verification closure decision.
 
-### 小さな実行例で試す
+### Try a small example
 
-[AI提案のレビュー手順](ai-verification-review.md)と[依頼・採否の雛形](../templates/ai-verification-request.md)を用意しています。[保存済みの悪い提案を使う演習](../../examples/local-ai-review/README.md)では、要求抜け、誤った`$past`、前件未到達、DUTと期待値の相関した誤りを、外部APIなしで実行して確認します。[失敗解析の実習](../../examples/local-failure-triage/README.md)では、同じ比較エラーでも、RTLと参照モデルをそれぞれ仕様から別に求めた値へ照合して切り分けます。
+Start with [Reviewing AI-generated verification proposals](ai-verification-review.md) and [Request and decision template](../templates/ai-verification-request.md). [An exercise with saved flawed proposals](../../examples/local-ai-review/README.md) exercises missing requirements, incorrect `$past`, an unreachable antecedent, and correlated DUT and expected-value errors without an external API. [Failure analysis exercise](../../examples/local-failure-triage/README.md) distinguishes RTL and reference-model faults causing the same comparison error by checking each against an independently derived result from the specification.
 
-[同期FIFOの仕様](../../examples/local-fifo/README.md#1-fifoの仕様)から、空・満杯・同時要求・リセットについて、条件・期待結果・観測点・刺激の案をAIに作らせる練習ができます。次に作成担当とは別の担当が仕様と照合し、[既存の検証環境](../../examples/local-fifo/README.md#2-スコアボードとカバレッジ)と比較します。実行結果では、値・順序の比較、構成別の必須目標、誤実装の検出を確認します。
+Use [Synchronous FIFO specification](../../examples/local-fifo/README.md#1-fifo-specification) to practice asking AI for conditions, expected results, observation points, and stimulus for empty, full, simultaneous requests, and reset. Have a different reviewer check the proposal against the specification and compare it with [Existing verification environment](../../examples/local-fifo/README.md#2-scoreboard-and-coverage). In the run results, check data value and order comparisons, mandatory goals by configuration, and detection of implementation faults.
 
-アサーション案を扱う場合は、[目視確認から自動判定へ移す手順](assertion-based-regression.md)と[割り込みのSVA例](../../examples/local-sva/README.md)へ進めます。プロンプトや提案の記録だけでなく、採用・修正した内容と仕様の根拠、レビュー結果、実行IDを残します。
+For assertion proposals, continue with [Migrating from visual checks to automated verdicts](assertion-based-regression.md) and [Interrupt SVA example](../../examples/local-sva/README.md). Alongside the prompts and proposals, record what was accepted or revised, its specification basis, the review outcome, and the run ID.
 
-### ケーススタディでの並列化
+### Parallel work in the case study
 
-元の手順では、AIエージェントを作成担当と検証担当に分けて、区間ごとに並列に動かしました。
+The original workflow assigned separate AI agents to create and review assets, working on several ranges in parallel.
 
-- 要求を、仕様の節の順に、節を分けない単位（数百要求程度）で担当範囲に分けます。
-- 区間ごとに「作成担当（照合、パターン作成）」と「検証担当」を組にします。レビュー担当者は作成者の説明だけに依存せず、仕様と検証資産を直接確認します。
-- 照合案・判定・作ったパターンの一覧は、追記型のファイルに残します。途中で止めても再開できます。
-- 消費の目安（元の手順の実績）：作成担当と検証担当の1組で約50万〜65万トークン、検証担当1体で約15万〜40万トークンでした。検証だけを13区間で行った回は約560万トークン（1区間あたり約43万）でした。並列にすると短時間で消費するので、区間数を絞って始めます。
-- 機密の仕様書を扱う場合は、AIを使える環境（社内、データの保存・学習の扱い）を事前に確認します。
+- Divide the specification into consecutive ranges of roughly a few hundred requirements, keeping each section intact.
+- For each range, pair a creator responsible for matching and pattern development with a reviewer. Reviewers should directly inspect the specification and verification assets as well as the creator's explanation.
+- Keep proposed mappings, decisions, and lists of new patterns in append-only files. This allows interrupted work to resume.
+- In the original case study, a creator–reviewer pair used about 500,000–650,000 tokens, and an individual reviewer used about 150,000–400,000. One review-only pass over 13 ranges used approximately 5.6 million tokens, or about 430,000 per range. Start with a small number of ranges, since parallel execution concentrates usage into a shorter time.
+- For confidential specifications, confirm the approved AI environment in advance, including internal hosting, data retention, and training policies.
 
-## 13. 導入の進め方
+## 13. Introducing the workflow
 
-1. **パイロット**：1つのIPで検証手順を一通り実施します。たとえば、レジスタブロックと1つのバスインターフェースを持つ小さなIPです。要求の抽出、既存資産の照合、生成テスト、独立検証、計測の順に進めます。
-2. **評価**：次の点を確かめます。
-   - 要求の抽出漏れ（段落の分類で検出できたか）
-   - 照合の採用率
-   - 新規パターンで見つかったバグ・仕様の課題の数
-   - ミューテーションの検出率と未検出・未完了の内訳
-   - 人手とAIの工数
-3. **展開**：台帳の形式、チェックリスト、生成器を共通化し、ほかのIPへ広げます。
-4. **仕様へのフィードバック**：課題票と「観測できない要求」の一覧を、仕様の書き方の改善に使います。
+1. **Pilot**. Run the complete workflow on one IP block. A small IP block with a register block and one bus interface is a suitable starting point. Extract requirements, match existing assets, generate tests, review independently, then measure results.
+2. **Evaluation**. Check the following measures.
+   - Missed requirements and whether paragraph classification detected them
+   - Acceptance rate for proposed mappings
+   - Number of defects and specification issues found by new patterns
+   - Mutation detection rate and breakdown of undetected and incomplete cases
+   - Human effort and AI workload
+3. **Rollout**. Standardize the register format, checklists, and generators, then extend the workflow to other IP.
+4. **Feedback into the specification**. Use issue reports and the list of unobservable requirements to improve specification writing.
 
-## 14. 実際の半導体設計で併せて必要な項目
+<a id="14-実際の半導体設計で併せて必要な項目"></a>
 
-この節は、ケーススタディからの抽出ではなく、実際の製品開発で必要となる設計・検証・製造上の確認項目をまとめたものです。前節までの要求カバレッジだけでは、テープアウトや量産の可否を判断できません。適用する項目を製品ごとに決め、対象外とする場合も理由と承認者を記録します。
+## 14. Additional checks for semiconductor product development
 
-各項目には、少なくとも「判定する開発段階」「対象構成・モード・コーナー」「目標値・判定基準」「入力データの版」「実行結果」「未解決事項・例外承認」「担当者・承認者」を持たせます。ツールを最後まで実行したことと、判定基準を満たしたことは区別します。ここでいう例外承認（waiver）は、未達事項の影響と残リスクを権限のある担当者が受け入れる記録であり、技術的に合格した記録とは分けます。
+This section brings together design, verification, and manufacturing checks needed in product development beyond the original case study. Requirements coverage alone cannot establish readiness for tape-out or volume production. Determine applicability for each product. Record the rationale and approver for every exclusion.
 
-機能検証と専門解析の境界にある具体的な試験と引継ぎは、[領域別の点検手順](verification-gap-review.md)を使って計画します。担当が異なる項目も、[適用範囲の記録](../templates/verification-scope.md)から対応するサインオフ項目へ追跡します。
+For each item, record the decision stage, target configuration, mode and corner, targets and acceptance criteria, input data revision, results, open issues and approved exceptions, owner, and approver. Record tool completion and satisfaction of the acceptance criteria separately. A waiver documents an authorized person's acceptance of the impact and residual risk of an unmet criterion. Keep it distinct from a technical pass.
 
-### 14.1 製品要求・アーキテクチャ
+Use [Verification scope review by domain](verification-gap-review.md) to plan tests and handoffs between functional verification and specialized analyses. Trace even items owned by another team from [Scope record](../templates/verification-scope.md) to the associated sign-off item.
 
-- ユースケース、動作モード、外部インターフェース、ブート・初期化、割り込み、デバッグ、エラー処理を仕様化します。
-- プロセス、電圧、温度、周波数、スループット、レイテンシ、消費電力、面積、コストの目標と測定条件を決めます。
-- 製品バリアント、パラメータ、機能の有効／無効、製造後の設定を整理し、構成ごとの適用要求と検証範囲を決めます。
-- 外部IPについて、版、設定、統合条件、既知問題、検証済み範囲、ライセンスを確認します。IP単体の検証結果をSoC統合後の証跡にそのまま流用しません。
-- 仕様、アーキテクチャ、マイクロアーキテクチャ、検証計画の相互追跡を持ち、設計判断とその根拠を記録します。
+### 14.1 Product requirements and architecture
 
-### 14.2 クロック・リセット・非同期境界
+- Specify use cases, operating modes, external interfaces, boot and initialization, interrupts, debug, and error handling.
+- Define targets and measurement conditions for process, voltage, temperature, frequency, throughput, latency, power consumption, area, and cost.
+- Catalog product variants, parameters, feature enables, and post-manufacturing configuration. Identify applicable requirements and verification scope for each.
+- For external IP, review the revision, configuration, integration requirements, known issues, verified scope, and license. Reassess block-level verification evidence in the context of SoC integration.
+- Trace the specification, architecture, microarchitecture, and verification plan to each other. Record design decisions and their rationale.
 
-分野別の項目と既存例の対応は、[非同期検証：CDC・RDC・リコンバージェンス・非同期FIFO](asynchronous-verification.md)を参照してください。
+<a id="142-クロックリセット非同期境界"></a>
 
-- クロック源、分周・逓倍、ゲーティング、周波数切替、クロック停止、生成クロックを一覧化します。
-- リセットの種類、非同期／同期、極性、解除順序、最小幅、ウォームリセット、部分リセット、リセット中の入出力を定義します。
-- クロックドメイン交差（CDC）とリセットドメイン交差（RDC）を構造検査し、同期器、ハンドシェイク、FIFOなどの方式を個別に確認します。
-- データの保持、再収束、グリッチ、リセット解除とクロック停止の組み合わせを検証します。構造検査の合格だけでプロトコルの正しさを保証したことにはしません。
-- 同期化後の観測レイテンシをランダムに変えるDynamic CDC／メタスタビリティ影響注入も使い、経路間の相対遅延や再収束への耐性を確認します。基準から−1／0／＋1受信サイクルなどのモデルは、捕捉条件・因果関係・同期方式に応じて範囲を定めます。クロックのジッター、実行ごとのFF段数変更、遷移ごとの注入は確認範囲を分け、物理的なMTBF評価とは区別します（[具体的な手順](verification-gap-review.md#42-同期化遅延のランダム化とメタスタビリティ影響注入)）。
-- メタスタビリティの物理的な収束や故障確率を、通常のRTLシミュレーションだけで確認したとは扱いません。同期器の構造・配置・制約と、対象セルやデバイスの特性に基づくMTBFなどの評価を行い、プロトコルの検証と併せて判断します（付録CのCDC資料）。
-- クロック・リセット制御自体の故障、ソフトウェアによる切替、割り込みとの競合も確認します。
+### 14.2 Clocks, resets, and asynchronous boundaries
 
-### 14.3 低電力設計と電源
+See [Asynchronous verification: CDC, RDC, reconvergence and asynchronous FIFOs](asynchronous-verification.md) for a mapping from domain-specific checks to existing examples.
 
-- 電源ドメイン、電圧ドメイン、電源状態、状態遷移、起動・停止順序を定義します。
-- アイソレーション、リテンション、レベルシフタ、電源スイッチの制御と配置を、電源意図記述と実装の両方で確認します。
-- 電源喪失、部分電源オフ、保持・復帰、電源投入中の出力、ソフトウェアからの遷移要求を検証します。
-- 動的・静止消費電力を動作モードとPVT条件ごとに見積もり、目標との差を追跡します。
-- IRドロップ、電源ノイズ、エレクトロマイグレーション（EM）、起動時の突入電流、熱分布を評価します。機能シミュレーションの結果で代替しません。
+- Inventory clock sources, dividers and multipliers, gating, frequency switching, clock stops, and generated clocks.
+- Define reset types, synchronous or asynchronous behavior, polarity, release sequence, minimum width, warm and partial resets, and I/O behavior during reset.
+- Perform structural checks for clock domain crossings (CDC) and reset domain crossings (RDC). Review each synchronizer, handshake, FIFO, and other crossing mechanism.
+- Check data stability, reconvergence, glitches, and the interaction between reset release and clock stopping. Structural checks still require functional verification of the crossing protocol.
+- Use dynamic CDC or metastability-effect injection to vary observation latency after synchronization and check tolerance to relative delays and reconvergence. For a model with delays such as −1, 0, or +1 destination cycles from nominal, choose the allowable range based on capture conditions, causality, and the synchronization scheme. Record the distinct scope of clock jitter, changing the number of synchronizer stages per run, and per-transition injection. Assess physical MTBF separately ([Detailed procedure](verification-gap-review.md#42-randomizing-synchronization-latency-and-injecting-metastability-effects)).
+- Ordinary RTL simulation cannot measure physical metastability resolution or failure probability. Evaluate synchronizer structure, placement, constraints, and MTBF using cell or device characteristics. Combine this with protocol verification (see the CDC references in Appendix C).
+- Also check clock and reset controller faults, software-controlled switching, and interactions with interrupts.
 
-### 14.4 タイミング設計と制約
+<a id="143-低電力設計と電源"></a>
 
-- 入出力遅延、クロック定義、生成クロック、クロック間の関係をSDCなどの制約として設計と同期して管理します。
-- 製品とファウンドリの条件から、必要な動作モード・PVTコーナー・RCコーナーの組み合わせを定めてSTAを行い、セットアップ・ホールド、リカバリ・リムーバル、最小パルス幅、クロックゲーティングなどを確認します。解析しない組み合わせには根拠を残します。
-- 未制約パス、制約の適用漏れ、例外の対象となる始点・終点を検査します。False PathやMulticycle Pathには設計上の根拠と独立したレビューを必須にし、例外で隠した転送の正しさをCDC解析や機能検証で確認します。
-- クロストーク、シグナルインテグリティ、オンチップばらつき、クロックの不確かさを、対象プロセスに応じた解析に反映します。
-- RTL、論理合成後、配置配線後の制約と解析条件を比較し、タイミングECO後は影響範囲を再検証します。
+### 14.3 Low-power design and power integrity
 
-### 14.5 DFT・量産テスト
+- Define power and voltage domains, power states and transitions, and power-up and shutdown sequencing.
+- Check control and placement of isolation cells, retention elements, level shifters, and power switches against both power intent and implementation.
+- Verify loss of power, partial shutdown, retention and restoration, outputs during power-up, and software-initiated transitions.
+- Estimate dynamic and static power by operating mode and PVT condition, and track deviations from targets.
+- Evaluate IR drop, supply noise, electromigration (EM), inrush current, and thermal distribution. These checks require dedicated analyses in addition to functional simulation.
 
-[DFTの具体的な検証手順](dft-verification.md)と、[LBIST](../../examples/local-lbist/README.md)・[スキャンとATPG](../../examples/local-scan-atpg/README.md)・[MBIST](../../examples/local-mbist/README.md)・[JTAG](../../examples/local-jtag-tap/README.md)の実行例から、デジタルな検証条件へ展開できます。
+<a id="144-タイミング設計と制約"></a>
 
-- テストモード、テストアクセス、ピン共有、クロック・リセット制御を通常機能と競合しない形で設計します。
-- スキャン挿入後の接続、テスト制約、ATPGの故障網羅率と未検出故障の分類を確認します。対象は製品の要求に応じてStuck-at、Transitionなどを選びます。
-- 故障モデル、全故障数、検出済み・未検出・検出不能などの分類と計測式を保存します。制約や対象外故障を変えて率が上がった場合は、その理由と承認を示します。
-- メモリBIST、必要に応じた修復、ロジックBIST、Boundary Scan、テスト圧縮を確認します。
-- DFT挿入前後の機能等価性、タイミング、低電力構造を再確認します。
-- ATEのピン、速度、メモリ、電源精度、テスト時間を考慮し、パターン変換後の整合とシリコン上での動作を確認します。
-- ウェハテスト、最終テスト、必要に応じたバーンインについて、測定項目、ガードバンド、合否限界、Bin定義、歩留まり解析の方法を決めます。
+### 14.4 Timing design and constraints
 
-### 14.6 論理実装・物理設計・製造適合性
+- Maintain constraints such as I/O delays, clocks, generated clocks, and clock relationships in SDC or an equivalent format alongside the design.
+- Choose the operating modes, PVT corners, and RC corners required by the product and foundry. Run STA for setup and hold, recovery and removal, minimum pulse width, clock gating, and other applicable checks. Document the rationale for every omitted combination.
+- Check for unconstrained paths, missing constraint coverage, and the startpoints and endpoints of exceptions. Require design justification and independent review for false and multicycle paths. Check the functional correctness of transfers removed from timing analysis using CDC analysis or functional verification.
+- Include crosstalk, signal integrity, on-chip variation, and clock uncertainty in analyses appropriate to the target process.
+- Compare constraints and analysis conditions at RTL, after synthesis, and after place and route. Reverify affected areas after a timing ECO.
 
-- 合成時の不要なラッチ、複数ドライバー、未接続、最適化による意図しない削除を検査します。
-- RTLと合成後ネットリスト、配置配線後ネットリストの等価性を確認します。低電力要素やDFTを追加した後も実施します。
-- フロアプラン、配線混雑、クロックツリー、タイミング、電力、面積を反復して収束させます。
-- LVS、DRC、アンテナ、密度などの物理検証を、対象プロセスの指定したフローとデッキで完了します。
-- 信号・電源のEM、ESD、ラッチアップ、電圧・温度による信頼性を評価します。
-- DFM、リソグラフィ、製造ばらつき、歩留まりへの影響をファウンドリの要求に従って確認します。
-- 設計データ、標準セル・メモリ・IP、PDK、ツール、スクリプトの版を固定し、最終ネットリストとGDSIIなどの出荷データを同一の版に紐づけます。
+<a id="145-dft量産テスト"></a>
 
-### 14.7 アナログ・ミックスドシグナル・I/O・パッケージ
+### 14.5 DFT and production testing
 
-- アナログ回路について、PVT、ミスマッチ、ノイズ、線形性、起動時間など、回路種別に応じた特性を仕様化して検証します。
-- デジタルとの境界では、電圧レベル、変換精度、タイミング、電源状態、モデルの適用範囲を確認します。
-- パッド、ESD保護、プルアップ・プルダウン、駆動能力、スルーレート、シュミットトリガ、入力許容電圧を確認します。
-- ピン配置、パッケージ、ボンディング、ボード逃がし、同時スイッチングノイズ、電源・グランド構成をチップ側と併せて評価します。
-- 高速I/Oでは、必要に応じてチャネル、ジッタ、等化、シグナル・パワーインテグリティを評価します。
+Use [DFT verification workflow](dft-verification.md) and the [LBIST](../../examples/local-lbist/README.md), [Scan and ATPG](../../examples/local-scan-atpg/README.md), [MBIST](../../examples/local-mbist/README.md), and [JTAG](../../examples/local-jtag-tap/README.md) examples to derive digital verification conditions.
 
-### 14.8 機能安全・セキュリティ
+- Design test modes, test access, shared pins, and clock and reset control to coexist with normal operation.
+- Check post-scan connectivity, test constraints, ATPG fault coverage, and the classification of undetected faults. Select fault models such as stuck-at or transition according to product requirements.
+- Retain the fault model, total fault count, classifications such as detected, undetected, or untestable, and the calculation formula. If coverage rises after changing constraints or fault exclusions, document the reason and approval.
+- Check memory BIST, repair where needed, logic BIST, boundary scan, and test compression.
+- Recheck functional equivalence, timing, and low-power structures before and after DFT insertion.
+- Consider ATE pin availability, speed, memory, power supply accuracy, and test time. Verify pattern conversion and operation on silicon.
+- For wafer test, final test, and burn-in where required, define measurements, guard bands, acceptance limits, bin definitions, and the yield analysis method.
 
-- 対象製品では、危害分析、安全目標、安全機構、診断網羅、故障反応時間、独立監視を計画し、適用規格のワークプロダクトと整合させます。
-- 永久故障だけでなく、一時故障、共通原因故障、潜伏故障、安全機構自体の故障を検討します。
-- セキュリティでは、資産と脅威を定義し、Secure Boot、鍵・秘密情報、デバッグアクセス、テストモード、権限分離、改ざん検出を確認します。
-- 製造・開発・出荷後のライフサイクル状態を区別し、鍵の設定・失効、更新とロールバックの方針、スキャンやデバッグからの情報漏えいとアクセス制限を確認します。
-- 故障注入や不正入力で安全・セキュリティ機構が実際に働くことを検証し、例外承認した残リスクを記録します。
+<a id="146-論理実装物理設計製造適合性"></a>
 
-### 14.9 ソフトウェア・システム統合・ポストシリコン
+### 14.6 Logic implementation, physical design, and manufacturability
 
-- レジスタ仕様、ヘッダ、ドライバー、ファームウェア、診断ソフトウェアの版をRTLと整合させます。
-- ブート、例外、割り込み、DMA、低電力遷移、デバッグ、実際のソフトウェアワークロードをシステム環境で確認します。
-- 性能・帯域・レイテンシについて、競合やバックプレッシャのある条件も評価します。必要に応じてエミュレーションやFPGAプロトタイプを使います。
-- シリコン評価では、サンプル、プロセスロット、電圧、温度、周波数を記録し、特性評価、Shmoo、Errata、再現手順を管理します。
-- ポストシリコンで見つかった問題を仕様・RTL・検証環境のどの層の問題か切り分け、リグレッションテストと要求台帳へ還元します。
-- 量産後の故障解析、RMA、歩留まり、フィールド障害を設計とテストへフィードバックします。
+- During synthesis, check for unintended latches, multiple drivers, disconnected signals, and unintended removal by optimization.
+- Verify equivalence across the RTL, synthesized netlist, and routed netlist. Repeat the check after adding low-power elements or DFT.
+- Iterate the floorplan, congestion, clock tree, timing, power, and area until the design meets its targets.
+- Complete LVS, DRC, antenna, density, and other physical checks with the flows and decks required for the target process.
+- Evaluate signal and power electromigration, ESD, latch-up, and reliability across voltage and temperature.
+- Check DFM, lithography, manufacturing variation, and yield impacts against foundry requirements.
+- Pin revisions of design data, standard cells, memory, IP, PDK, tools, and scripts. Link the final netlist and release data such as GDSII to the same revision.
 
-### 14.10 サインオフと変更管理
+<a id="147-アナログミックスドシグナルioパッケージ"></a>
 
-機能、タイミング、物理、DFT、信頼性などの結果を1つのサインオフ台帳で一覧化し、判定する開発段階を分けます。シリコンでしか得られない結果は、テープアウト前には評価計画・準備状況を確認し、実測の合否は後の段階で判定します。
+### 14.7 Analog, mixed-signal, I/O, and package verification
 
-| 判定する段階 | 主に確認するもの |
+- Specify and verify characteristics relevant to each analog circuit, including PVT, mismatch, noise, linearity, and startup time.
+- At digital interfaces, check voltage levels, conversion accuracy, timing, power states, and model applicability.
+- Check pads, ESD protection, pull-ups and pull-downs, drive strength, slew rate, Schmitt triggers, and input voltage tolerance.
+- Evaluate pinout, package, bonding, board escape routing, simultaneous switching noise, and power and ground configuration together with the chip design.
+- For high-speed I/O, evaluate the channel, jitter, equalization, and signal and power integrity as needed.
+
+<a id="148-機能安全セキュリティ"></a>
+
+### 14.8 Functional safety and security
+
+- For applicable products, plan hazard analysis, safety goals, safety mechanisms, diagnostic coverage, fault reaction time, and independent monitoring. Align the resulting work products with applicable standards.
+- Consider permanent, transient, common-cause, and latent faults, and faults in the safety mechanisms themselves.
+- Identify assets and threats. Check secure boot, keys and secrets, debug access, test modes, privilege separation, and tamper detection.
+- Distinguish manufacturing, development, and deployed lifecycle states. Check key provisioning and revocation, update and rollback policies, and leakage and access restrictions at scan and debug interfaces.
+- Use fault injection and invalid inputs to verify that safety and security mechanisms work. Record residual risks accepted through waivers.
+
+<a id="149-ソフトウェアシステム統合ポストシリコン"></a>
+
+### 14.9 Software and system integration and post-silicon validation
+
+- Align the revisions of register specifications, headers, drivers, firmware, and diagnostic software with the RTL.
+- In a system environment, check boot, exceptions, interrupts, DMA, low-power transitions, debug, and real software workloads.
+- Assess performance, bandwidth, and latency under contention and backpressure. Use emulation or an FPGA prototype where needed.
+- For silicon measurements, record sample, process lot, voltage, temperature, and frequency. Track characterization, shmoo plots, errata, and reproduction procedures.
+- Trace post-silicon issues to the specification, RTL, or verification environment and feed them back into regression and the requirements register.
+- Feed production failure analysis, RMAs, yield, and field failures back into design and test.
+
+<a id="1410-サインオフと変更管理"></a>
+
+### 14.10 Sign-off and change control
+
+Collect functional, timing, physical, DFT, reliability, and other results in a single sign-off register, distinguishing the decision stage for each. For results available only on silicon, check evaluation plans and readiness before tape-out. Judge the measured results at the appropriate later stage.
+
+| Decision stage | Main checks |
 | --- | --- |
-| テープアウト可否 | 最終設計の機能検証、等価性、CDC/RDC、STA、電源・物理検証、DFT、適用する信頼性解析。シリコン評価・ATE立上げの計画と準備 |
-| 初回シリコンの評価完了 | ブリングアップ、機能・特性の実測、プレシリコンとの相関、不具合とエラッタ、ATEパターン・合否限界の確認 |
-| 量産・出荷可否 | 製品で必要な認定・信頼性評価、量産テストの妥当性、歩留まり、未解決不具合と出荷条件の承認 |
+| Tape-out decision | Functional verification of the final design, equivalence, CDC/RDC, STA, power and physical verification, DFT, and applicable reliability analyses. Plans and readiness for silicon evaluation and ATE bring-up |
+| Completion of first-silicon evaluation | Bring-up, functional and characterization measurements, correlation with pre-silicon results, defects and errata, and validation of ATE patterns and test limits |
+| Production and shipment decision | Product qualification and reliability evaluation, production test validity, yield, and approval of open defects and shipping conditions |
 
-製品ごとに各段階の必須項目を決めます。少なくとも、その段階について次を満たしてから判断します。
+Define mandatory items at each stage for each product. At minimum, verify the following conditions before making the decision for that stage.
 
-1. 各項目が合格、またはその段階で許容される例外承認になっている。対象外は根拠付きで承認され、未判定や将来実施予定と混同されていない。
-2. 結果が、その段階の対象となるRTL、制約、ネットリスト、レイアウト、IP、PDK、ツールの版、またはシリコン個体・ロット・評価条件に紐づいている。
-3. 一部の構成やコーナーだけの結果を、全体の合格とみなしていない。
-4. 最終変更後に必要な機能リグレッション、等価性、STA、物理検証、DFT検査が再実行されている。
-5. 未解決の仕様課題、設計課題、製造上の制約が、残リスクとして明示されている。
+1. Each item has passed or has a waiver acceptable at that stage. Exclusions have approved justifications and are distinguished from pending decisions or future work.
+2. Each result is tied to the applicable RTL, constraints, netlist, layout, IP, PDK, and tool revisions, or to the silicon unit, lot, and evaluation conditions for that stage.
+3. The stated conclusion covers only the configurations and corners actually evaluated.
+4. Required functional regressions, equivalence, STA, physical verification, and DFT checks were rerun after the final change.
+5. Open specification and design issues and manufacturing constraints are explicitly listed as residual risks.
 
-例外承認には、対象の要求・構成・コーナー・版、理由、影響、代替策、残リスク、承認者、期限または失効条件を残します。設計や適用条件が変わったら再承認し、古い承認を自動で引き継ぎません。承認の証拠がないものは未承認です。記録には[雛形](../templates/signoff-record.md)を使えます。
+For each waiver, record the requirement, configuration, corner, revision, rationale, impact, alternative measures, residual risk, approver, and expiration date or invalidation condition. Seek renewed approval when the design or applicable conditions change. An approval requires documented evidence. Use [Template](../templates/signoff-record.md) to record these decisions.
 
-変更管理では、差分から要求、チェック、制約、構成、物理データへの影響をたどり、再実行項目と、そのまま利用する結果の根拠を記録します。最終版に対して必要な検査がそろうまで、影響を受けた項目の承認を再開しません。
+For change control, trace the diff to affected requirements, checks, constraints, configurations, and physical data. Record required reruns and the rationale for reusing other results. Hold approval of affected items until all required checks are available for the final revision.
 
-要求カバレッジ、コードカバレッジ、故障網羅率、STA、DRC/LVSなどは、それぞれ別のリスクを見る指標です。いずれか1つの100%で他の項目を免除せず、サインオフでは全項目を併せて判断します。
+Requirements coverage, code coverage, fault coverage, STA, DRC/LVS, and related metrics each address different risks. Review them together at sign-off. Reaching 100% on one metric leaves the other checks in force.
 
-## 15. 限界
+## 15. Limitations
 
-- 電気的特性、実周波数での性能保証、消費電力、アナログ特性は、この手順の機能検証だけでは判定できません。サイクル単位の要求の検証に加え、14節に挙げた専門の設計・解析・評価が必要です。
-- 状態空間が大きい設計では、フォーマル検証が状態爆発で終わらないことがあります。9.12節の抽象化・分割を検討し、未証明の範囲と代替検証を残します。制約付きランダムとカバレッジで補った結果を、非有界の証明完了には数えません。
-- 参照モデル自体が誤っていると、RTLと同じ誤りを見逃します。参照モデルの独立したレビューと、仕様への追跡が必要です。
-- AIのレビューは、人の承認ではありません。台帳と報告に、担当者と方法を明記します。
-- 要求の対応率が100%でも、仕様の全動作を網羅したという証明にはなりません。機能間の関係は9.8で定めた目標と機能カバレッジ・フォーマル検証で評価します。目標自体の抜けは、相互作用表と仕様のレビューで確認します。
+- Functional verification alone cannot establish electrical characteristics, guaranteed performance at operating frequency, power consumption, or analog behavior. Alongside cycle-level verification, perform the specialized design, analysis, and evaluation activities listed in Section 14.
+- State-space explosion can prevent formal verification from completing on large designs. Consider the abstraction and decomposition techniques in Section 9.12. Document the unproven scope and alternative verification. Constrained-random testing and coverage provide supplemental evidence while the unbounded proof remains open.
+- An erroneous reference model can miss an error shared by the RTL. Review the reference model independently and trace it to the specification.
+- Human approval is required after AI review. Record the responsible reviewer and method in the register and report.
+- A requirements mapping rate of 100% cannot establish that all specified behavior has been covered. Assess feature interactions using the goals defined in Section 9.8 together with functional coverage and formal verification. Review the interaction table and specification for omissions in the goals themselves.
 
-## 付録A：記録の例
+## Appendix A — Example records
 
-要求行（YAML）：
+Requirement row in YAML
 
 ```yaml
 id: UART-REG-LCR-WLS-RESET
@@ -601,42 +639,44 @@ issue: null
 checks: []
 ```
 
-構成IDは、パラメータ・モード・前提条件を固定した適用表を参照します。この例では両構成で合格が必要です。他フィールドのリセット値は、それぞれの要求で判定します。
+Each configuration ID refers to an applicability matrix that fixes parameters, modes, and assumptions. This example requires a pass for both configurations. Reset values for other fields are checked under their respective requirements.
 
-照合案（JSON、元の手順の`propose.py add`の記録形式を参考にした例）：
+Proposed mapping in JSON, based on the original `propose.py add` record format
 
-以下は汎用化後の記録の案です。現行の照合キットはIEEE 1800の要求ID・節・テスト配置を前提にするため、このUARTの例をそのまま投入することはできません。
+The following illustrates a proposed generalized record. The current matching kit assumes IEEE 1800 requirement IDs, sections, and test layout. The UART record needs adaptation before it can be used with that kit.
 
 ```json
 {"requirement_id": "UART-REG-LCR-WLS-RESET",
  "requirement_revision": 1,
  "configurations": ["uart-apb-base", "uart-apb-lowpower"],
  "test": "tb/tests/reg_reset_values_test.sv",
- "observation": "リセット解除後、LCRへの書き込みより前の最初のAPB読み出し完了時に、WLS=2'b11をスコアボードで比較する。",
- "rationale": "WLSのリセット値を2'b00にした誤実装では比較が失敗し、REG_RESET_MISMATCHが報告される。",
+ "observation": "At the first completed APB read after reset release and before any write to LCR, the scoreboard checks that WLS=2'b11.",
+ "rationale": "If a faulty implementation resets WLS to 2'b00, the comparison fails with REG_RESET_MISMATCH.",
  "evidence": [{"file": "tb/tests/reg_reset_values_test.sv", "contains": "read_reg(LCR, data);"},
               {"file": "tb/env/reg_scoreboard.sv", "contains": "REG_RESET_MISMATCH"}]}
 ```
 
-## 付録B：元の手順で使った道具との対応
+<a id="付録b元の手順で使った道具との対応"></a>
 
-| 元の道具 | 一般化したときの役割 |
+## Appendix B — Tools from the original procedure
+
+| Original tool | Role in the generalized workflow |
 | --- | --- |
-| `tools/requirement_source.py` | 仕様書の段落を、IDとハッシュつきで読む |
-| `coverage/requirement-audit.json` | 全段落の分類と、要求との双方向の対応 |
-| `tools/matching_kit/propose.py` | 照合案の受付と即時検査（要求IDの引用、観測点、証跡の実在、既存の保留） |
-| `tools/matching_kit/merge.py` | 採用された対応だけを台帳へ統合 |
-| `tools/matching_kit/runsim.py` | 複数の確認先（シミュレータ、参照モデル）での実行と一致の表示 |
-| `generators/` | 表形式の仕様からの生成テスト |
-| `tools/behavior_coverage.py` | 台帳の検査、計測、基準値（後退の検出）、履歴 |
+| `tools/requirement_source.py` | Read specification paragraphs with IDs and hashes |
+| `coverage/requirement-audit.json` | Classify all paragraphs and map them bidirectionally to requirements |
+| `tools/matching_kit/propose.py` | Accept and check proposed mappings immediately, checking cited requirement IDs, observation points, evidence, and existing holds |
+| `tools/matching_kit/merge.py` | Integrate only accepted mappings into the register |
+| `tools/matching_kit/runsim.py` | Run against multiple simulators or reference models and report agreement |
+| `generators/` | Generate tests from tabular specifications |
+| `tools/behavior_coverage.py` | Check the register, measure results, retain baselines for detecting regressions, and track history |
 
-## 付録C：確認に使った一次資料
+## Appendix C — Primary sources consulted
 
-次は、検証方式の意味を確認するための資料です。この文書の完了条件と記録形式は、これらを踏まえて定めた運用案です。製品ごとの承認済みフローや、適用規格の要求に置き換わるものではありません。
+The following sources explain the verification methods used in this guide. The completion criteria and record formats in this guide are proposed working practices informed by these sources. Use the approved product-specific flow and requirements of applicable standards for actual sign-off.
 
-- [Accellera UVM 1.2 User's Guide](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf)：1.1.4、1.1.9、4.9〜4.10。スコアボードの比較、モニターでの観測、チェックと機能カバレッジの役割を確認しました。
-- [AccelleraのUVM配布情報](https://www.accellera.org/downloads/standards/uvm)と[IEEE 1800.2対応の公式参照実装](https://github.com/accellera-official/uvm-core/blob/main/README.md)：規格と実装の版・互換性の確認先です。9.7節の詳細資料では、RALやフェーズの公式コードも参照しています。
-- [NISTの組み合わせ試験](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software)と[事象列の試験](https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/combinatorial-methods-in-testing/event-sequence-testing)：9.8節の、値の組み合わせと時間・順序を含む目標の選び方を検討する際に参照しました。
-- [YosysHQ SBYの設定形式](https://yosyshq.readthedocs.io/projects/sby/en/stable/reference.html)と[フォーマル検証の構文](https://yosyshq.readthedocs.io/projects/sby/en/stable/verilog.html)：`bmc`、`prove`、`cover`、仮定と探索深さの区別を確認しました。
-- [AMD Vivadoの同期器MTBF解析](https://docs.amd.com/r/en-US/ug835-vivado-tcl-commands/report_synchronizer_mtbf)：デバイス特性と同期器に基づく評価の例です。FPGA向けの資料であり、ASICでは対象セル・プロセスに対応した評価条件が必要です。
-- [OpenLaneの実装・サインオフ手順](https://openlane2.readthedocs.io/en/latest/getting_started/newcomers/index.html#signoff-steps)：製造に進む前の物理・タイミング検証の位置付けを確認しました。製品の全サインオフ項目を網羅する資料としては扱いません。
+- [Accellera UVM 1.2 User's Guide](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf): 1.1.4, 1.1.9, 4.9〜4.10. The source describes scoreboard comparisons, monitor observations, and the roles of checking and functional coverage.
+- See [Accellera UVM distribution information](https://www.accellera.org/downloads/standards/uvm) and [Official IEEE 1800.2 reference implementation](https://github.com/accellera-official/uvm-core/blob/main/README.md) for revisions and compatibility between the standard and implementation. The detailed guide linked in Section 9.7 also cites the official RAL and phase implementation.
+- [NIST combinatorial testing](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software) and [Testing event sequences](https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/combinatorial-methods-in-testing/event-sequence-testing) informed the selection of value combinations and timing- and order-dependent goals in Section 9.8.
+- [YosysHQ SBY configuration format](https://yosyshq.readthedocs.io/projects/sby/en/stable/reference.html) and [Formal verification syntax](https://yosyshq.readthedocs.io/projects/sby/en/stable/verilog.html) explain the distinction between `bmc`, `prove`, `cover`, assumptions, and search depth.
+- [AMD Vivado synchronizer MTBF analysis](https://docs.amd.com/r/en-US/ug835-vivado-tcl-commands/report_synchronizer_mtbf) provides an example of evaluating synchronizers using device characteristics. It applies to FPGAs. ASIC evaluation needs conditions appropriate to the target cells and process.
+- [OpenLane implementation and sign-off flow](https://openlane2.readthedocs.io/en/latest/getting_started/newcomers/index.html#signoff-steps) explains the role of physical and timing verification before manufacturing. Product sign-off includes additional checks beyond this source's scope.

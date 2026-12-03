@@ -1,73 +1,75 @@
-# ECCの故障注入・訂正・検出をローカルで確認する
+# ECC fault injection, correction, and detection
 
-8ビットデータを13ビットの符号語にする、短縮拡張ハミング符号のSECDED教材です。全データ値について誤りなし、全1ビット誤り、全2ビット誤りを検査し、3ビット以上で保証できないことも診断で示します。実メモリや商用IPの評価ではありません。
+[日本語](README.ja.md)
 
-## 符号化・故障注入・独立した判定
+This is a SECDED educational example of a shortened extended Hamming code that maps 8-bit data to a 13-bit codeword. For every data value, check the error-free case, all single-bit errors, and all double-bit errors. A diagnostic also demonstrates the lack of a guarantee for errors affecting three or more bits. This is not an evaluation of actual memory or commercial IP.
 
-独立した符号語集合から復号入力と期待値を作り、DUTの符号化出力と復号出力を別々に比較します。
+## Encoding, fault injection, and independent judgment
+
+It creates decoding inputs and expected values from an independent set of codewords, and separately compares the DUT's encoding output and decoding output.
 
 ```mermaid
 flowchart TD
-  accTitle: 符号化・故障注入・独立した判定
-  accDescr: 独立した符号語集合から復号入力と期待値を作り、DUTの符号化出力と復号出力を別々に比較します。
-  D["8ビットデータ"] --> E["DUTの符号化出力"] --> V["符号語・データ・フラグを比較"]
-  D --> C["独立した符号語集合"] --> X["0／1／2ビットXOR注入"] --> R["DUTの復号入力・出力"]
+  accTitle: Encoding, fault injection, and independent judgment
+  accDescr: It creates decoding inputs and expected values from an independent set of codewords, and separately compares the DUT's encoding output and decoding output.
+  D["8-bit data"] --> E["DUT encoding output"] --> V["Compare codeword, data, and flags"]
+  D --> C["Independent codeword set"] --> X["0/1/2-bit XOR injection"] --> R["DUT decode input/output"]
   C --> V
-  X --> M["符号語との距離で独立に復号"] --> V
+  X --> M["Decode independently based on distance from codeword"] --> V
   R --> V
 ```
 
-保証範囲の全数検査と、3ビット以上で保証できないことを示す診断を分けます。記憶回路を持たない組合せ回路の例です。
+Separate exhaustive checking within the guaranteed range from diagnostics showing that guarantees cannot be provided for 3 or more bits. This is an example of a combinational circuit without memory elements.
 
-## 1. この回路の仕様
+## 1. Circuit specification
 
-組合せ回路`secded`は、`data_in`の符号化結果`encoded`と、別入力`received`の復号結果を同時に出力します。記憶回路は含みません。偶数パリティを使い、符号語の位置は次のように定めます。
+Combinational circuit `secded` simultaneously outputs the encoding result `encoded` of `data_in` and the decoding result of another input `received`. It does not include memory elements. Use even parity, and define the codeword positions as follows.
 
-| 位置（1始まり） | 内容 | SVの添字 |
+| Position (1-based) | Description | SV index |
 | --- | --- | --- |
-| 1、2、4、8 | ハミング検査ビット4個 | 0、1、3、7 |
-| 3、5、6、7、9、10、11、12 | データのLSBからMSB | 2、4、5、6、8、9、10、11 |
-| 13 | 符号語全体の偶数パリティ | 12 |
+| 1, 2, 4, 8 | Four Hamming check bits | 0, 1, 3, 7 |
+| 3, 5, 6, 7, 9, 10, 11, 12 | From the data LSB to MSB | 2, 4, 5, 6, 8, 9, 10, 11 |
+| 13 | Even parity of the entire codeword | 12 |
 
-`corrected_code`は訂正後の符号語、`data_out`はそこから取り出したデータです。
+`corrected_code` is the corrected codeword, and `data_out` is the data extracted from it.
 
-| 入力の誤り | 期待する結果 | corrected | uncorrectable |
+| Input error | Expected result | corrected | uncorrectable |
 | --- | --- | --- | --- |
-| なし | 符号語・データをそのまま返す | 0 | 0 |
-| 1ビット | データ／検査／全体パリティのどの位置も訂正 | 1 | 0 |
-| 2ビット | 訂正せず検出する | 0 | 1 |
+| None | Return the codeword and data as-is | 0 | 0 |
+| 1 bit | Correct any position in the data, check, or overall parity | 1 | 0 |
+| 2 bits | Detect without correcting | 0 | 1 |
 
-`uncorrectable=1`のとき、`corrected_code`は入力をそのまま返し、`data_out`はその生のデータ部分です。**有効なデータとして使用してはいけません。** 受信ワードの全体パリティが奇数でも、シンドロームが未使用位置13〜15を指す場合は訂正不能とする仕様です。通常の0／1／2ビット誤りでは、この未使用位置への単一誤り訂正は発生しません。
+When `uncorrectable=1`, `corrected_code` returns the input as-is, and `data_out` is its raw data portion **Must not be used as valid data** The specification classifies the word as uncorrectable if the syndrome points to unused position 13, 14, or 15, even when the received word has odd overall parity. For normal 0/1/2-bit errors, single-error correction to these unused positions does not occur.
 
-## 2. 刺激と独立した期待値
+## 2. Stimulus and independently derived expected results
 
-RTLは検査式でシンドロームを求め、指示された1ビットを反転します。Python側は、パリティ制約を満たす全256個の符号語を列挙し、受信ワードとの**最小ハミング距離**で期待値を決めます。RTLの訂正手順をコピーせず、異なるアルゴリズムで照合します。コードブックの最小距離4もセルフテストで点検します。
+The RTL computes the syndrome using a check expression and inverts the indicated 1 bit. The Python model enumerates all 256 codewords satisfying the parity constraints and determines the expected value from their **Minimum Hamming distance** to the received word. The checker uses a different algorithm to cross-check the RTL correction procedure. The minimum distance of 4 of the codebook is also checked via self-test.
 
-固定の全数検査は、256データ×（誤りなし1＋単一誤り13＋二重誤り78）＝**23,552パターン**です。訂正後の符号語、データ、2つのフラグ、符号化結果を毎回比較します。追加のランダム検証は、データ、誤り数0／1／2、重複しない反転位置を変更します。
+Exhaustive fixed checking is 256 data × (no error 1 + single error 13 + double error 78) = **23,552 patterns**. Compare the corrected codeword, data, two flags, and encoding result each time. Additional random verification modifies the data, error count 0/1/2, and non-overlapping inversion positions.
 
-[要求カタログ](requirements.json)は4要求・97目標です。誤りなし1、単一誤り位置13、二重誤り位置の組78、代表データ5を必須にします。97目標の達成とは別に、23,552件の検査完了と誤り種別別の件数も照合します。
+[Requirements catalog](requirements.json) lists 4 requirements and 97 targets. Require the no-error case, all 13 single-error positions, all 78 pairs of double-error positions, and five representative data values. In addition to achieving the 97 targets, cross-check the completion of 23,552 checks and the counts by error type.
 
-## 3. 保証範囲外の診断と変異
+## 3. Diagnostics and mutations outside the scope of guarantee
 
-診断は、正常回路でも期待されるSECDEDの限界を示すものです。
+Diagnosis shows the expected SECDED limits even for a correct circuit.
 
-- `triple-limit`：元データ0の符号語の位置1・2・3を反転すると、別の符号語への誤訂正が起きます。この例ではデータ1、`corrected=1`、`uncorrectable=0`になります。
-- `four-limit`：元データ0に、データ1の有効符号語`0x1007`と同じ4ビットの反転を加えると、データ1として無通知で通ります。
+- `triple-limit`: Inverting bit positions 1, 2, and 3 of the codeword for original data 0 causes a miscorrection to another codeword. In this example, data 1 corresponds to `corrected=1` and `uncorrectable=0`.
+- `four-limit`: Applying the same 4-bit inversion as the valid codeword `0x1007` for data 1 to original data 0 allows it to pass undetected as data 1.
 
-これら2例が再現できても、3ビット誤りや4ビット誤りをすべて分類・検出できたことにはなりません。診断の観測は97目標の達成に算入しません。
+Even if these two cases are reproduced, it does not mean that all 3-bit and 4-bit errors were classified and detected. Observations from diagnosis are not counted toward achieving the 97 targets.
 
-RTLの意図的な変異は次の4種類です。ランナーは指定したチェッカーで失敗したことまで照合します。
+The four types of intentional RTL mutations are as follows. The runner verifies that the failure came from the designated checker.
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | 訂正反転を行わない | ECC_CORRECTION |
-| 2 | 訂正不能フラグを出さない | ECC_FLAGS |
-| 3 | 符号化結果のビット0を反転 | ECC_ENCODE |
-| 4 | 訂正通知を出さない | ECC_FLAGS |
+| 1 | Do not perform correction inversion | ECC_CORRECTION |
+| 2 | Do not output an uncorrectable flag | ECC_FLAGS |
+| 3 | Invert bit 0 of the encoding result | ECC_ENCODE |
+| 4 | Do not output a correction notification | ECC_FLAGS |
 
-## 4. 実行
+## 4. Run the example
 
-[共通の準備・証跡の説明](../local-common/README.md)に従い、リポジトリのルートから実行します。
+Follow [Common preparation and evidence description](../local-common/README.md) and run the commands from the repository root.
 
 ```sh
 python3 examples/local-ecc/run.py --out artifacts/ecc-smoke
@@ -75,18 +77,18 @@ python3 examples/local-ecc/run.py --profile nightly --out artifacts/ecc-nightly
 python3 -m unittest discover -s examples/local-ecc/tests -v
 ```
 
-構成は`hamming13-8`の1つです。smokeは64ランダムパターン×1 seed、nightlyは1000×3 seedを全数検査に追加します。正常時のJUnitはsmoke **9件**、nightly **11件**です（全数1＋ランダム1／3＋診断2＋変異4＋合否判定1）。
+The configuration is one of `hamming13-8`. smoke adds 64 random patterns × 1 seed, and nightly adds 1000 × 3 seeds to the exhaustive check. Normal-case JUnit is smoke **9 items**, nightly **11 items** (exhaustive 1 + random 1/3 + diagnostic 2 + mutation 4 + pass/fail judgment 1).
 
 ```sh
 python3 examples/local-ecc/run.py --demo-bug 1 --out artifacts/ecc-intentional-failure
 ```
 
-上のコマンドは通常検証にも不具合を入れるため、終了コード1と`ECC_CORRECTION`による失敗が期待結果です。
+The command above injects a fault into the normal verification run as well. The expected outcome is a failure with `ECC_CORRECTION` and exit code 1.
 
-## 5. 適用範囲と参考資料
+## 5. Scope and References
 
-2026-10-27にIcarus Verilog 14.0開発版とPython 3.14.7でsmoke／nightly、全数検査、4種類の変異、診断2件、セルフテスト6件をローカルで確認しました。
+On 2026-10-27, smoke/nightly, exhaustive checks, four types of mutations, two diagnostic cases, and six self-tests were confirmed locally using the Icarus Verilog 14.0 development version and Python 3.14.7.
 
-1符号語への論理的なビット反転を扱います。バースト誤り、インターリーブ、スクラビング、故障の継続性、実SRAMへのアクセス、割り込み・リセットとの結合は対象外です。製品では、符号・ビット配置・通知仕様を製品の仕様へ置き換えてください。
+Handles logical bit inversion for one codeword. Burst errors, interleaving, scrubbing, fault persistence, access to actual SRAM, and integration with interrupts and resets are out of scope. In a product, use the encoding, bit layout, and notification behavior specified for that product.
 
-SECDEDが単一誤り訂正・二重誤り検出を意味することは、[MicrochipのEDAC概要](https://onlinedocs.microchip.com/oxy/GUID-199548F4-607C-436B-80C7-E4F280C1CAD2-en-US-1/GUID-9565AA8F-AC23-457D-B9F3-C0A80C7AF292.html)でも説明されています。本教材の符号長、ビット配置、フラグ・出力の扱いは独自の仕様で、同製品のEDACを再現したものではありません。
+[Microchip EDAC Overview](https://onlinedocs.microchip.com/oxy/GUID-199548F4-607C-436B-80C7-E4F280C1CAD2-en-US-1/GUID-9565AA8F-AC23-457D-B9F3-C0A80C7AF292.html) also explains that SECDED means single-error correction and double-error detection. This example defines its own codeword length, bit layout, and flag and output behavior. It does not reproduce that product's EDAC.

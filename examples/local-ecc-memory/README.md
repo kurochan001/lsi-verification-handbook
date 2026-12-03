@@ -1,46 +1,48 @@
-# ECC付きメモリの読出し訂正とスクラビング
+# Read correction and scrubbing in an ECC memory
 
-既存の[8ビットSECDED](../local-ecc/README.md)を新規の小容量メモリへ組み込みます。読出し時の訂正、訂正値の書戻し、巡回訂正（スクラビング）、通常書込みとの競合、訂正不能の通知を検査します。Pythonは既存の独立した符号語集合・距離判定から期待値を作り、RTLのシンドローム値は参照しません。
+[日本語](README.ja.md)
 
-## 通常アクセスと巡回訂正の優先関係
+Integrate the existing [8-bit SECDED](../local-ecc/README.md) into a new small-capacity memory. Verify read correction, write-back of correction values, cyclic correction (scrubbing), conflicts with normal writes, and notification of uncorrectable errors. The Python reference computes expected values from its independent set of codewords and their distances. It does not read syndrome values from the RTL.
 
-通常読出しとスクラブが同じ符号化メモリを検査し、訂正可能な誤りだけを書き戻します。
+## Priority between normal accesses and periodic scrubbing
+
+Normal reads and scrubbing check the same encoded memory. They write back the corrected codeword only when the error is correctable.
 
 ```mermaid
 flowchart TD
-  accTitle: 通常アクセスと巡回訂正の優先関係
-  accDescr: 通常読出しとスクラブが同じ符号化メモリを検査し、訂正可能な誤りだけを書き戻します。
-  M["13ビット符号語メモリ"] --> R["通常読出し・復号"]
-  M --> S["巡回アドレスのスクラブ・復号"]
-  R --> C["訂正／訂正不能を通知"]
+  accTitle: Priority between normal accesses and periodic scrubbing
+  accDescr: Normal reads and scrubbing check the same encoded memory. They write back the corrected codeword only when the error is correctable.
+  M["13-bit codeword memory"] --> R["Normal read and decode"]
+  M --> S["Scrubbing and decoding of the patrol address"]
+  R --> C["Notifying correctable and uncorrectable errors"]
   S --> C
-  R --> W["修復書込み候補"]
+  R --> W["Repair write candidates"]
   S --> W
-  N["通常書込み"] --> P["同一エッジの更新を優先順位で解決"]
+  N["Normal write"] --> P["Resolving updates on the same edge by priority"]
   W --> P --> M
 ```
 
-更新の優先順位は低い順にスクラブ修復、読出し修復、通常書込み、試験用故障注入です。図は特定の単一ポートSRAM構成を表しません。
+The update priority order, from lowest to highest, is scrub repair, read repair, normal write, and test fault injection. The figure does not represent a specific single-port SRAM configuration.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 1ビット誤り | 訂正し、読出しまたはスクラブで書戻し | 修復後の再読出し |
-| 2ビット誤り | 通知し、符号語を変更しない | 訂正不能と保持 |
-| 通常書込みとの競合 | 通常書込みが修復より優先 | 更新後の符号語 |
+| 1-bit error | Correct and write back via read or scrub | Re-read after repair |
+| 2-bit error | Notify and do not modify the codeword | Retain as uncorrectable |
+| Conflict with normal write | Normal write takes precedence over repair | Codeword after update |
 
-## 機能と優先順位
+## Function and priority
 
-幅はデータ8ビット・符号語13ビット、深さ4／8の2構成です。リセットはメモリ全体を0へ初期化します。読出しデータは現在のアドレスに対する組合せ出力で、`rd_en`時に訂正・訂正不能フラグを有効にします。
+The width is 8 bits for data and 13 bits for the code word, with two depth configurations of 4 or 8. Reset initializes the entire memory to 0. Read data is a combinational output for the current address, and `rd_en` enables the correction and uncorrectable flags.
 
-単一誤りの読出しでは、そのエッジで訂正値を書き戻します。スクラブを有効にした各エッジでは巡回アドレスを1つ進め、単一誤りを修復し、結果を次のサイクルの通知へ出します。2ビット誤りは通知し、保存した符号語を変更しません。
+On a single-bit error read, the corrected value is written back at that edge. At each edge where scrubbing is enabled, the circular address advances by one, a single-bit error is repaired, and the result is output to the next cycle's notification. Two-bit errors are reported, and the stored code word is not modified.
 
-同じエッジの優先順位は、低い順に「スクラブ修復 → 読出し修復 → 通常書込み → 試験用の故障注入」です。通常書込みが古いスクラブ値で上書きされないことを確認します。注入はエッジ前の符号語へのXORで、製品のソフトウェアインターフェースではありません。通常読出しと同時書込みは更新前の値を返します。
+The priority order for the same edge, from lowest to highest, is "scrub repair → read repair → normal write → fault injection for testing". Verify that normal writes are not overwritten with stale scrub values. Injection is an XOR with the codeword before the edge; it is not a product software interface. A normal read concurrent with a write returns the value before the write.
 
-## 試験と実行
+## Tests and how to run them
 
-13個すべてのビット位置の単一誤り、代表的な2ビット誤り、修復後の再読出し、訂正不能の保持、スクラブの周回、書込み／読出しとの競合、リセットを含め、各11目標を要求します。元のECC単体例の全数検査と、このメモリ結合例のシナリオ検査を区別します。
+Requires 11 targets each: single-bit errors at all 13 bit positions, representative two-bit errors, post-correction re-reads, uncorrectable error retention, scrubbing wraparound, write/read conflicts, and resets. Distinguish between exhaustive checking of the original ECC unit example and scenario checking of this memory-integrated example.
 
-4種類の変異はスクラブ書戻しの欠落、スクラブが通常書込みを上書き、訂正不能通知の隠蔽、読出し書戻しの欠落です。
+The four mutants omit scrub writeback, let a scrub overwrite a normal write, suppress the uncorrectable-error notification, or omit writeback after a corrected read.
 
 ```sh
 python3 examples/local-ecc-memory/run.py --out artifacts/ecc-memory
@@ -48,6 +50,6 @@ python3 examples/local-ecc-memory/run.py --profile nightly
 python3 -m unittest discover -s examples/local-ecc-memory/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。smokeは50操作、nightlyは400操作×3 seedに固定シナリオを加えます。ランダム操作は書込み・0〜2ビット注入・読出しの組で、履歴を変えながら保証範囲内の故障を検査します。2構成合計JUnitは14／18件です。
+Use [Shared procedure](../local-common/README.md). Both profiles include directed scenarios. Smoke adds 50 operations, and nightly adds 400 operations for each of three seeds. Each random operation writes a word, injects zero to two bit errors, and reads the word back. Varying the history exercises faults within the stated guarantee. The total JUnit count for the two configurations is 14/18.
 
-3ビット以上の任意故障、実SRAMマクロの特性、故障率、スクラブ周期の製品設計、機能安全規格への適合、MBIST・製造テストは対象外です。スクラブと読出しの2つのデコード経路を持つ動作モデルであり、特定の単一ポートSRAMへ実装可能であることの検証でもありません。
+Arbitrary faults of 3 bits or more, characteristics of actual SRAM macros, failure rates, product design of scrub cycles, compliance with functional safety standards, and MBIST and manufacturing tests are out of scope. It is not a verification that it can be implemented in a specific single-port SRAM, but an operational model with two decode paths for scrub and read.

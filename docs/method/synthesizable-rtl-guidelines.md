@@ -1,44 +1,46 @@
-# 合成向けRTLを書くときのルール
+# Guidelines for writing synthesizable RTL
 
-合成対象のRTLは、シミュレーションで動くだけでなく、意図したレジスタ・組合せ回路・メモリへ変換されるように書きます。対象のASIC／FPGA、合成ツールと言語対応、セル・メモリ、クロック・リセットと制約を先に決めます。仕様の準備は[LSI仕様書の書き方](lsi-specification-writing.md)、静的検査の運用は[lintと警告管理](lint-and-waivers.md)を参照してください。
+[日本語](synthesizable-rtl-guidelines.ja.md)
 
-以下は新規RTLと変更レビューに使う基本ルールです。FPGA固有の初期値やメモリ等は採用フローで確認する項目として分けます。本リポジトリの既存RTLすべてが、この記述様式へ統一済みという意味ではありません。
+Write synthesizable RTL so it both simulates correctly and infers the intended registers, combinational logic, and memories. First identify the ASIC or FPGA target, synthesis tool and language support, cells and memories, clocks, resets, and constraints. See [Writing an LSI specification](lsi-specification-writing.md) for preparing the specification and [Lint and warning management](lint-and-waivers.md) for running static checks.
 
-## 1. 書く前に合成の対象を固定する
+The following rules serve as a starting point for new RTL and change reviews. Check target-specific features such as FPGA initialization and memories in the selected implementation flow. Existing RTL in this repository does not necessarily follow every convention in this guide.
 
-| 決めるもの | 記録する内容 |
+## 1. Define the synthesis target before writing RTL
+
+| What to decide | Information to record |
 | --- | --- |
-| 合成範囲 | トップ、ファイル一覧、include、define、パラメーター、使用する言語範囲 |
-| 対象技術 | ASICのセル・メモリ、FPGAのデバイス・RAM/DSP等、使用IPと版 |
-| 動作条件 | クロック・生成クロック、周波数、入出力・タイミング例外、リセット・電源・テストモード |
-| 構成 | 幅1、最小・最大、深さ1、非2べき乗、オプション有無を含む合法集合と禁止条件 |
-| 検査 | lint、シミュレーション、合成ログと推論結果、等価性、STA、CDC/RDCの担当と入口 |
+| Synthesis scope | Top module, source list, includes, defines, parameters, and supported language features |
+| Target technology | ASIC cells and memories, FPGA device and RAM/DSP resources, and IP blocks and revisions |
+| Operating conditions | Clocks and generated clocks, frequency, I/O constraints, timing exceptions, reset, power, and test modes |
+| Configuration | Legal and prohibited configurations, including width one, minima and maxima, depth one, non-powers of two, and options present or absent |
+| Checks | Owners and entry points for lint, simulation, synthesis logs and inference results, equivalence, STA, and CDC/RDC |
 
-ライブラリーがない汎用合成の成功を、実セルへのマッピング・タイミング収束・電力の合格として扱いません。ASICとFPGAで成立条件が変わる記述は、実装依存として隔離して根拠を残します。
+Passing generic synthesis without a technology library does not establish cell mapping, timing closure, or power. Isolate implementation-dependent constructs whose behavior differs between ASIC and FPGA, and document the rationale.
 
-## 2. 組合せ回路は全経路で値を決める
+## 2. Assign combinational values on every path
 
-- SystemVerilogでは組合せ処理に`always_comb`、単純な式に`assign`を使えます。既存の`always @*`を使う場合も、感度と代入の完全性を確認します。
-- 組合せ処理内の計算はブロッキング代入`=`を基本にし、参照する一時値を先に計算します。出力と一時変数を全分岐で定義します。
-- デフォルト値を先に置くか、if/caseの全経路で代入し、意図しないラッチを作りません。ラッチが必要なら意図・保持条件・タイミング・採用セルを明示します。
-- 自分自身や他の組合せ出力を循環して参照するループを作りません。合成ログと構造検査でも確認します。
+- In SystemVerilog, use `always_comb` for combinational processing and `assign` for simple expressions. When using an existing `always @*`, also check sensitivity and complete assignment.
+- Use blocking assignments `=` for combinational calculations and compute temporary values before they are read. Define outputs and temporaries on every branch.
+- Assign defaults first or assign on every if/case path to avoid unintended latch inference. If a latch is intentional, document its purpose, hold condition, timing, and selected cell.
+- Avoid combinational loops that feed an output back into itself or another combinational output. Also check the synthesis log and structural analysis.
 
-次の記述は区別します。
+Distinguish the following constructs.
 
 ```text
-logic flag = expression;    // 変数の初期化。入力変化に追従する組合せ代入ではない。
-assign flag = expression;   // 入力変化に追従する連続代入。
+logic flag = expression;    // Variable initialization, evaluated once.
+assign flag = expression;   // Continuous assignment, reevaluated when an input changes.
 ```
 
-`always_comb`と書くだけで、ラッチや幅・優先順位の問題が自動的に解決するわけではありません。実際の推論結果を確認します。
+Writing `always_comb` alone does not resolve latches, width problems, or incorrect priority. Inspect what the tool actually inferred.
 
-## 3. 状態はクロック・リセット・更新条件を明示する
+## 3. Specify clocks, resets, and enable conditions for state
 
-状態更新にはノンブロッキング代入`<=`を基本にします。同じエッジの各レジスタが更新前の値を使う動作として設計し、書いた順番への依存を避けます。計算用の一時変数に`=`を使う場合は、状態とは区別し、順序と読み手をレビューします。
+Use nonblocking assignments `<=` for state updates. Design each register to use pre-update values on the same edge, independently of statement order. If a temporary calculation uses `=`, distinguish it from stored state and review assignment order and where the value is read.
 
-一つのレジスタを複数のalways、initial、連続代入等から駆動しません。リセットと通常更新も同じ順序処理へまとめます。`always_ff`は意図を示す助けになりますが、採用ツールの検査範囲も確認します。
+Give each register a single driver. Multiple always blocks, initial blocks, or continuous assignments must not drive the same register. Keep reset and normal updates in the same sequential process. `always_ff` helps express sequential intent. Check what the selected tool enforces.
 
-以下は、Low有効の同期リセットとclock enableを持つカウンターです。WIDTHは本例では1〜32を対象にし、最大値の次は0へwrapする仕様です。飽和が必要な回路へ、そのまま流用しません。
+The following counter uses an active-low synchronous reset and a clock enable. In this example, WIDTH ranges from 1 to 32 and the counter wraps to zero after its maximum value. A circuit requiring saturation needs different behavior.
 
 ```systemverilog
 module counter_ce #(parameter integer WIDTH = 8) (
@@ -56,20 +58,20 @@ module counter_ce #(parameter integer WIDTH = 8) (
 endmodule
 ```
 
-クロック付きの処理で、更新しない分岐がレジスタの保持になることと、組合せ処理の代入漏れによるラッチは別です。不要な自己代入で、この違いを隠さないようにします。
+A clocked process that does not update a register on one branch intentionally holds its value. A missing assignment in combinational logic can infer a latch. Keep this distinction clear by avoiding unnecessary self-assignments.
 
-## 4. 幅・符号・切捨てを式に表す
+## 4. Express width, signedness, and truncation explicitly
 
-| 観点 | ルール・レビュー内容 |
+| Aspect | Rules and review points |
 | --- | --- |
-| 定数と演算幅 | サイズなし定数やintegerとの混在で、意図しない32ビット化・符号拡張を起こさない。幅・型を明示する |
-| 加減算 | carry・borrowやオーバーフローが必要なら、演算前に幅を広げる。狭い結果を後から拡張しても失った桁は戻らない |
-| 符号 | signed/unsigned、連結・部分選択・三項演算子での型を確認する。`$signed`で値の幅まで増えると考えない |
-| シフト | `>>`と`>>>`、左辺の符号と演算幅、シフト量0・幅以上を確認する |
-| 縮小・丸め | 切り捨てるビット、丸め、飽和／wrapを仕様と対応付け、明示した範囲を選ぶ |
-| 演算回路の規模 | 乗算・除算・可変シフト・大きなループが、必要な面積・遅延・DSP資源へ収まるか確認する |
+| Constants and expression widths | Avoid unintended 32-bit evaluation or sign extension when mixing unsized constants and integers. Specify widths and types |
+| Addition and subtraction | Widen operands before the operation when carry, borrow, or overflow must be retained. Widening a narrow result afterward cannot recover lost bits |
+| Signedness | Check signed and unsigned types, including those of concatenations, part selects, and ternary expressions. `$signed` does not increase a value's width |
+| Shifts | Check `>>` versus `>>>`, signedness and width of the left operand, and shift amounts of zero or at least the operand width |
+| Narrowing and rounding | Identify discarded bits and specify rounding, saturation, or wraparound. Select an explicit result bit range |
+| Arithmetic hardware cost | Check whether multiplication, division, variable shifts, and large loops fit the area, delay, and DSP resource budgets |
 
-次は、加算で1ビット広げた結果からcarryと下位ビットを分け、別操作としてANDを選ぶ例です。op=2／3はinvalid=1・出力0とする例示仕様です。
+The next example widens addition by one bit, separates carry from the lower result bits, and provides AND as a separate operation. For op=2 or 3, this illustrative specification sets invalid=1 and the output to zero.
 
 ```systemverilog
 module decode_and_add #(parameter integer WIDTH = 8) (
@@ -96,58 +98,58 @@ module decode_and_add #(parameter integer WIDTH = 8) (
 endmodule
 ```
 
-比較では境界の「以上／超過」を区別し、アドレス＋長さを必要な幅で計算します。幅警告を消すためだけのキャストで、比較対象の上位ビットや符号を捨てません。
+Distinguish inclusive from exclusive bounds in comparisons, and compute address plus length at the width needed to detect overflow. A cast introduced to silence a width warning must preserve any upper bits and signedness needed by the comparison.
 
-## 5. 優先順位・FSM・Xの扱いを意図どおりにする
+## 5. Preserve the intended priority, FSM behavior, and X handling
 
-- if/elseの順番は優先順位になります。並列に成立し得る要求、同時更新、リセットとの関係を仕様の表へ対応付けます。
-- caseの未指定値、予約値、複数ビットが立った条件を決めます。`casex`で未知値まで無視すると不具合を隠すため、基本のデコードには使いません。`casez`のワイルドカードも適用するビットと根拠を限定します。
-- `unique`や`priority`、full_case等の指示で、合法な条件を暗黙に除かないようにします。シミュレーションの警告と合成時の最適化の意味を確認します。
-- FSMの状態符号は、対象フローで再符号化される場合があります。不正状態からの復帰を保証する必要があれば、RTLのdefaultだけに頼らず、採用する合成設定・故障モデル・合成後の結果も確認します。
-- 合成対象の`'x`を、実回路が未知値を出す仕様として使いません。don't-careを許す条件を明示し、合成と検証の前提をそろえます。X/Zの検出やcase equalityを使うチェッカーは、原則として検証側へ置きます。
+- The order of an if/else chain establishes priority. Map requests that can occur together, simultaneous updates, and interactions with reset to a specification table.
+- Define the handling of unspecified case values, reserved values, and conditions with multiple asserted bits. Avoid `casex` for ordinary decoding because treating unknown bits as wildcards can hide defects. Restrict `casez` wildcards to documented bit positions with a stated rationale.
+- Directives such as `unique`, `priority`, or full_case must not implicitly exclude legal combinations. Check the meanings of simulation warnings and synthesis optimizations separately.
+- The target flow may re-encode FSM states. If recovery from invalid states must be guaranteed, check the synthesis settings, fault model, and post-synthesis result as well as the RTL default branch.
+- `'x` in synthesizable RTL cannot specify that physical hardware outputs an unknown logic value. Document when a don't-care is permitted and align synthesis and verification assumptions. As a general rule, place X/Z detection and case-equality checkers in the verification environment.
 
-機能動作で値を要求する期間と、valid=0等で値を使わない期間を分けます。無効時に値を使っていないことも検証し、未初期化やXの流出を隠すための一律0置換は行いません。
+Distinguish intervals that require a defined functional value from those where the value is unused, such as valid=0. Check that invalid values are truly unused. Replacing every unknown with zero could hide missing initialization or escaping X values.
 
-## 6. クロック・リセット・非同期入力を通常のデータと分ける
+## 6. Handle clocks, resets, and asynchronous inputs separately from ordinary data
 
-通常の保持には、例のようにclock enableを使います。`clk & enable`のような組合せ論理で、根拠のないゲートクロックを作りません。ゲーティングが必要なら、ASICのICGセルやFPGAの対応資源・IPなど、採用フローの安全な方式を使い、クロック定義・テスト・停止復帰を確認します。
+For normal register retention, use a clock enable as in the example. Avoid constructing a gated clock from unqualified combinational logic such as `clk & enable`. When gating is required, use an implementation supported by the flow, such as an ASIC ICG cell or dedicated FPGA resource or IP, and check clock definitions, test, stopping, and recovery.
 
-リセットの同期／非同期、極性、優先順位、必要な初期値を仕様とセル・IPへ合わせます。非同期リセットの解除は各ドメインの条件へ対応付け、recovery/removalやRDCを別途確認します。クロック停止中の初期化、部分リセット、解除後の最初の受理も対象にします。
+Match synchronous or asynchronous reset behavior, polarity, priority, and initial values to the specification and selected cells or IP. Map asynchronous reset release to the conditions in each domain and check recovery/removal timing and RDC separately. Include initialization while clocks are stopped, partial reset, and the first acceptance after release.
 
-非同期入力へ同期器を置くだけで、短パルス・ワード整合性・再収束まで解決したとは扱いません。転送方式、最短間隔、データ保持、同期器の構造・属性・配置・物理制約を、[非同期検証の手順](asynchronous-verification.md)と対応付けます。
+A synchronizer on an asynchronous input alone does not ensure short-pulse capture, word coherence, or safe reconvergence. Use [Verifying asynchronous crossings](asynchronous-verification.md) to address the transfer mechanism, minimum spacing, data stability, and synchronizer structure, attributes, placement, and physical constraints.
 
-## 7. メモリ・初期値・ループは対象技術で確認する
+## 7. Check memories, initial values, and loops for the target technology
 
-| 記述・機能 | 気を付けること |
+| Construct or feature | What to check |
 | --- | --- |
-| メモリ配列 | 同期／非同期読出し、ポート数、書込みマスク、出力レジスタが、意図したRAM・マクロへ対応するか確認する |
-| 全セルへのリセット | ループで全配列をクリアすると、RAMへ推論されず多数のFFになる場合がある。初期化シーケンスやvalid管理等の方式を検討する |
-| 読書きの衝突 | 同一アドレスのread-during-write、複数ポートの同時書込みを定義する。RTLの実行順から実メモリの動作を決め付けない |
-| 宣言時初期値・initial・readmem | 一部FPGAで設定時の初期内容へ対応する場合がある。一般的なASICの電源投入状態や、運用中のリセットを代替するとは考えない |
-| for/generate | ハードウェアとして展開・実現できる有限の範囲を決める。大きな反復が、時間をかけて実行されると考えない |
-| データ依存の反復 | while等の終了条件と実現方式を確認する。必要なら、カウンターとFSMで複数サイクルの処理へする |
-| パラメーター | 深さ1での`$clog2`、幅0、負の範囲、非2べき乗の周回、定数シフトの桁あふれを確認する。禁止構成はビルド時に拒否する |
+| Memory arrays | Check whether synchronous or asynchronous read behavior, port count, write masking, and output registers map to the intended RAM or macro |
+| Resetting every memory cell | Clearing an entire array in a loop can infer a large set of flip-flops in place of a RAM. Consider an initialization sequence or tracking valid entries |
+| Read/write collisions | Define same-address read-during-write behavior and simultaneous writes through multiple ports. RTL execution order alone does not define the behavior of a physical memory |
+| Declaration initializers, initial blocks, and readmem | Some FPGAs can implement these constructs as configuration-time initial contents. They do not substitute for the power-on state of a typical ASIC or for reset during operation |
+| for/generate | Define a finite range that the hardware can unroll or implement. A large loop does not automatically execute over multiple cycles |
+| Data-dependent iteration | Check termination conditions and the implementation of loops such as while. If needed, use a counter and FSM to spread the operation across multiple cycles |
+| Parameters | Check `$clog2` at depth one, zero widths, negative ranges, wraparound at non-power-of-two depths, and overflow in constant shifts. Reject prohibited configurations at build time |
 
-例えば、アドレス幅を`DEPTH <= 1 ? 1 : $clog2(DEPTH)`とするだけでは、任意の深さに対応したFIFOにはなりません。許すDEPTHの集合、ポインターの周回、空・満杯の判定を一緒に設計します。
+For example, setting address width to `DEPTH <= 1 ? 1 : $clog2(DEPTH)` alone does not make a FIFO work at every depth. Design the supported DEPTH set, pointer wraparound, and empty/full detection together.
 
-[Yosysのメモリ処理資料](https://yosyshq.readthedocs.io/projects/yosys/en/stable/using_yosys/synthesis/memory.html)と[AMD UG901のコーディングガイド](https://docs.amd.com/r/en-US/ug901-vivado-synthesis/Coding-Guidelines)には、対象資源と推論条件の説明があります。特定のFPGAで推奨されるリセット・初期値の記述を、ASICへ共通の規則として流用しません。
+[Yosys memory synthesis documentation](https://yosyshq.readthedocs.io/projects/yosys/en/stable/using_yosys/synthesis/memory.html) and [AMD UG901 coding guidelines](https://docs.amd.com/r/en-US/ug901-vivado-synthesis/Coding-Guidelines) explain target resources and inference conditions. Reset and initialization patterns recommended for one FPGA do not automatically apply to an ASIC.
 
-## 8. 検証専用の記述と合成RTLを分ける
+## 8. Separate verification constructs from synthesizable RTL
 
-`#`遅延やイベント待ちによる刺激、force/release、ファイルI/O、乱数、クラス・動的な検証用データ構造等を、汎用の合成RTLへ混ぜません。シミュレーションで受け付けても、合成で無視・拒否・別解釈される場合があります。FPGAのメモリ初期化等の例外は、対象と用途を明示して個別に確認します。
+Keep `#` delays, event waits used as stimulus, force/release, file I/O, randomization, classes, and dynamic verification data structures out of general-purpose synthesizable RTL. A construct accepted in simulation can be ignored, rejected, or interpreted differently in synthesis. For exceptions such as FPGA memory initialization, specify the intended target and use and verify them separately.
 
-アサーション、bind、`translate_off/on`、`ifdef SYNTHESIS`等は、採用ツールの対応に従って検証コードを分けるために使います。条件付きコンパイルで、機能経路やリセットの意味がシミュレーションと合成で変わらないようにします。実際に合成したファイル・define・パラメーターを保存します。
+Use assertions, bind, `translate_off/on`, and `ifdef SYNTHESIS` to separate verification-only code according to the selected tool's support. Check that conditional compilation preserves functional paths and reset semantics between simulation and synthesis. Save the actual source list, defines, and parameters used for synthesis.
 
-内部tri-stateやセル属性も実装依存です。内部バスを一般的なロジックで実現する場合はMUX等へ明示し、端子の三態制御やopen-drainは、対象のI/Oセル・制約・電気条件を別途確認します。
+Internal tri-states and cell attributes are also implementation-dependent. For an internal bus implemented with general logic, express the intended multiplexing explicitly. For tri-state or open-drain pins, check the target I/O cells, constraints, and electrical conditions separately.
 
-## 9. lintの後に、合成結果まで確認する
+## 9. Inspect synthesis results after lint
 
-1. 全必須構成をエラボレーションし、未接続・未駆動・暗黙ネット・多重駆動、幅・符号、組合せループ、ラッチを確認する。
-2. リセット・enable・データの基本動作と境界をシミュレーションし、必要なSVA・フォーマルで性質を確認する。
-3. 合成ログで無視された記述、ブラックボックス、不要な定数化・削除、ラッチ・RAM/DSP・FFの推論と増減を確認する。
-4. 仕様に必要な機能を合成後も保持するか、対象に応じて等価性や合成後シミュレーション等で照合する。使う初期状態・モード・Xの前提をそろえる。
-5. 実セル・デバイスへの実装、SDC等の制約、未制約パス、STA、CDC/RDCをそれぞれ確認する。lintの警告0や汎用合成の成功だけで完了にしない。
+1. Elaborate every mandatory configuration and check unconnected or undriven signals, implicit nets, multiple drivers, width and signedness, combinational loops, and latches.
+2. Simulate reset, enables, normal data behavior, and boundary cases, then check required properties using SVA or formal verification.
+3. Inspect synthesis logs for ignored constructs, black boxes, unintended constant folding or removal, and changes in inferred latches, RAM, DSPs, and flip-flops.
+4. Use equivalence checking or post-synthesis simulation as appropriate to check that synthesis preserves the behavior required by the specification. Align assumptions about initial state, mode, and X values.
+5. Check mapping to the actual cells or device, SDC or equivalent constraints, unconstrained paths, STA, and CDC/RDC individually. Zero lint warnings or successful generic synthesis alone cannot establish completion.
 
-本リポジトリの[共通lint](../../examples/local-lint/README.md)は、既知指摘からの差分を管理します。既存の警告が残った「差分なし」と、警告0件は別です。[Verilatorの警告説明](https://verilator.org/guide/latest/warnings.html)で規則の意味を確認し、警告の一括抑止で期待する回路構造の確認を置き換えません。
+This repository's [Shared lint checks](../../examples/local-lint/README.md) tracks changes against known findings. A result that still contains baseline warnings can show no differences while having nonzero warnings. Use [Verilator warning reference](https://verilator.org/guide/latest/warnings.html) to understand rule meanings and inspect the inferred circuit structure. Blanket warning suppression cannot establish that the structure is correct.
 
-本資料の2つのコード例は、幅1・8・16・32の計8組で、Icarus Verilog 14.0開発版のシミュレーション、Verilator 5.052のlint、YoWASP Yosys 0.70の汎用合成とラッチなしの確認が合格しました。これは小さな記述例の論理・推論の確認であり、特定のASIC／FPGAに対する面積・周波数・電力や、文書全項目の検証済み状態を示すものではありません。
+Both code examples were checked at widths 1, 8, 16, and 32, giving eight configurations. They passed simulation with an Icarus Verilog 14.0 development build, lint with Verilator 5.052, and generic synthesis with YoWASP Yosys 0.70, which inferred no latches. These checks cover the logic and inferred structures of the two small examples. They do not establish area, frequency, or power on a specific ASIC or FPGA, or verification of every item in this guide.

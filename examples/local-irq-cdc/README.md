@@ -1,47 +1,51 @@
-# 割り込み・CDCのリグレッションを動かす
+# Running interrupt and CDC regressions
 
-有償EDAライセンスを使わず、PythonとIcarus Verilogで動く最小例です。ランナーのセルフテストと、説明用IRQ回路のリグレッションを実行します。[継続的リグレッションの手順](../../docs/method/continuous-regression.md)を具体的なファイルにしたものです。
+[日本語](README.ja.md)
 
-この例を含む初期の11例には、ほかに[FIFOのランダム検証例](../local-fifo/README.md)と[商用ツール不要のフォーマル検証例](../local-fifo-formal/README.md)、[APBレジスタ検証例](../local-apb/README.md)、[APBと割り込みの結合検証例](../local-apb-irq/README.md)、[ready/valid通信のランダム検証例](../local-stream/README.md)、[SVAの実行例](../local-sva/README.md)、[リグレッションの削減の比較例](../local-reduction/README.md)、[アービタの検証例](../local-arbiter/README.md)、[UARTのランダム検証例](../local-uart/README.md)、[APB・UART・割り込みの結合検証例](../local-apb-uart/README.md)もあります。全体の構成は[初期の11例の構成](../../README.md#初期の11例の構成)を参照してください。以下の件数は、特記がなければIRQ・CDCリグレッションの内訳です。
+This is a minimal example that runs with Python and Icarus Verilog without using a commercial EDA license. It runs the runner's self-test and the regression of the explanatory IRQ circuit. This is [Continuous regression procedure](../../docs/method/continuous-regression.md) made into a concrete file.
 
-## 1. 実行するもの
+This example is included among the initial 11 examples, which also include [FIFO random verification example](../local-fifo/README.md), [Formal verification example requiring no commercial tools](../local-fifo-formal/README.md), [APB register verification example](../local-apb/README.md), [APB and interrupt combination verification example](../local-apb-irq/README.md), [Random verification example for ready/valid communication](../local-stream/README.md), [SVA execution example](../local-sva/README.md), [Regression reduction comparison example](../local-reduction/README.md), [Arbiter verification example](../local-arbiter/README.md), [UART random verification example](../local-uart/README.md), and [APB, UART, and interrupt integration verification example](../local-apb-uart/README.md). Refer to [Configurations of the first 11 examples](../../README.md#初期の11例の構成) for the overall configuration. Unless otherwise specified, the following counts are the breakdown of the IRQ/CDC regression.
 
-- [`run.py`](run.py)：計画生成、コンパイル、ケース実行、判定、マニフェスト・JUnit・結果の作成。
-- [`irq_pending.sv`](rtl/irq_pending.sv)：説明用の回路と、検証用に選べる3個の変異。CDC受信回路側の1個と合わせて4個。
-- [`irq_tb.sv`](tb/irq_tb.sv)：仕様に基づく状態・IRQの比較。失敗ラベルと完了記録を出力する。
-- [`cdc_delay_model.sv`](tb/cdc_delay_model.sv)：転送ごとに1／2／3受信サイクルの遅延を選ぶ検証用モデル。
-- [`cdc_receiver.sv`](rtl/cdc_receiver.sv)：2経路の一致を待ち、toggleごとに1回だけ受理する説明用の回路。
-- [`requirements.json`](requirements.json)：版付きの8要求と、必須の50カバレッジ目標。
-- [`test_runner.py`](tests/test_runner.py)：実シミュレーションと異常時のCLI・JUnit判定の確認。
+<a id="1-実行するもの"></a>
 
-仮の仕様は、イベントでPENDをセット、W1Cでクリア、同時ならセット優先、操作なしは保持、IRQはPENDとIRQ_ENの論理積です。この例はactive lowの**同期リセット**を使います。セット優先はこの例の仕様で、W1C全般の規則ではありません。
+## 1. Items to execute
 
-通常回路に対して次を実行します。
+- [`run.py`](run.py): Plan generation, compilation, case execution, judgment, and creation of manifest, JUnit, and results.
+- [`irq_pending.sv`](rtl/irq_pending.sv): Example circuit and three selectable mutations for verification. Four in total, including one on the CDC receiver side.
+- [`irq_tb.sv`](tb/irq_tb.sv): Comparison of states and IRQs based on the specification. Outputs failure labels and completion records.
+- [`cdc_delay_model.sv`](tb/cdc_delay_model.sv): Verification model that selects a delay of 1/2/3 receive cycles per transfer.
+- [`cdc_receiver.sv`](rtl/cdc_receiver.sv): Example circuit that waits for both paths to match and accepts once per toggle.
+- [`requirements.json`](requirements.json): Eight versioned requirements and a mandatory coverage target of 50.
+- [`test_runner.py`](tests/test_runner.py): Confirmation of the actual simulation and CLI/JUnit judgment in error cases.
 
-- 基本動作16ケース：初期PEND 2通り×IRQ_EN 2通り×操作4通り。
-- 時間関係の12ケース：初期PEND 2通り×IRQ_EN 2通り×イベントとclearの時間差−1／0／＋1。
-- 動作中リセットの3ケース：PEND保持中、イベント・clearとの競合、mask中。解除後の保持と最初のイベントも比較する。
-- CDCモデルの1ケース：2経路それぞれの−1／0／＋1受信サイクルの9組×立上がり・立下がり、計18目標。
-- nightlyのみ、3個のseedによる64操作ずつのランダム列を追加。
+The provisional specification sets PEND on an event, clears it with W1C, prioritizes set when simultaneous, holds on no operation, and IRQ is the logical AND of PEND and IRQ_EN. This example uses active-low **Synchronous reset**. Set priority is the specification for this example, not a general rule for W1C.
 
-別に、クリア優先、maskによる保存停止、PEND=1でのリセット無視、CDC受信回路の早すぎる受理の4種類の変異を、対応するチェッカーで検出します。さらに、状態へXを注入し、IRQまで伝搬した未知値をチェッカーが検出する自己確認を1件行います。**予定した変異・X注入の検出は、この確認項目の成功**です。通常回路の失敗とは区別して記録し、コンパイル不能や任意のクラッシュを検出成功にしません。
+Execute the following for the normal circuit.
 
-| プロファイル | 通常回路のケース | 変異検出 | Xの自己確認 | 要求・カバレッジ判定 | JUnitの合計 |
+- 16 basic operation cases: 2 initial PEND states × 2 IRQ_EN states × 4 operation types.
+- 12 timing cases: 2 initial PEND states × 2 IRQ_EN states × time difference between event and clear of −1, 0, or +1.
+- 3 cases for reset during operation: PEND hold, conflict with event/clear, and during masking. Compare the hold after deassertion and the first event.
+- One CDC model case covers 18 goals. Each of the two paths can shift by −1, 0, or +1 receiver clock cycles, giving nine combinations for each of the rising and falling edges.
+- For nightly runs only, add random sequences of 64 operations each using 3 seeds.
+
+Separate checks detect four mutants that give clear priority, block event capture when masked, ignore reset when PEND=1, or accept data too early on the CDC receiver side. Additionally, perform one self-check where X is injected into the state and the checker detects unknown values propagated to the IRQ. **Detection of planned mutations and X injection constitutes success for this check item**. Record separately from normal circuit failures, and do not treat compilation errors or arbitrary crashes as detection success.
+
+| Profile | Normal circuit cases | Mutation detection | Self-check for X | Requirement and coverage determination | Total JUnit |
 | --- | --- | --- | --- | --- | --- |
 | smoke | 32 | 4 | 1 | 1 | 38 |
-| nightly | 35（うち3ケースは各64操作） | 4 | 1 | 1 | 41 |
+| nightly | 35 (3 of which are cases with 64 operations each) | 4 | 1 | 1 | 41 |
 
-ここでの件数はケース単位です。手続き的なチェッカーが判定した観測から`COVER`記録を出し、Pythonが要求の必須目標と照合します。covergroup DBやSVAのカバレッジを計測した件数ではありません。製品IP、UVM、フォーマル検証、実バス・ソフトウェアの検証は含みません。
+The count here is per case. Generate `COVER` records from observations judged by the procedural checker, and cross-check them against the requirement's mandatory goals using Python. This is not the count of coverage measured by covergroup DB or SVA. It does not include product IP, UVM, formal verification, or real-bus software verification.
 
-CDCは、送信値を転送完了まで保持する検証用モデルです。送信側と受信側は異なる周期で動かし、各転送の遅延組をseedで並べ替えます。受信回路が両経路の一致を待ち、各toggleを早期受理・欠落・重複なく受理することを判定した後、実際の受信サイクルから18目標を収集します。途中の経路間の不一致は許します。物理的なメタスタビリティ、MTBF、短パルス・req/ack・非同期FIFOの検証を済ませたモデルではありません。
+The CDC is a verification model that holds the transmitted value until transfer completion. Drive the transmitter and receiver at different clock periods, and shuffle the delay groups of each transfer using a seed. After determining that the receiver waits for agreement on both paths and accepts each toggle without early acceptance, omission, or duplication, it collects 18 targets from the actual receive cycle. Inconsistencies between intermediate paths are allowed. This is not a model that has completed verification of physical metastability, MTBF, short pulses, req/ack, and the asynchronous FIFO.
 
-Xの確認は、PENDへ注入したXがIRQへ伝わり、`IRQ_OUTPUT_UNKNOWN`で検出される限定した例です。設計全体のX伝搬解析や、シミュレータ固有のXpropを置き換えるものではありません。
+The X check is a limited example where X injected into PEND propagates to IRQ and is detected by `IRQ_OUTPUT_UNKNOWN`. This does not replace X propagation analysis of the entire design or simulator-specific Xprop.
 
-## 2. まずローカルで実行する
+## 2. First, run locally
 
-LinuxまたはmacOSなどのPOSIX環境で、Python 3.10以上、`iverilog`と`vvp`がPATHに必要です。Debian系Linuxなら、管理権限のある環境で`apt-get update`と`apt-get install python3 iverilog`などにより用意します。Pythonの追加パッケージは不要です。
+In a POSIX environment such as Linux or macOS, Python 3.10 or later, `iverilog`, and `vvp` are required in PATH. On Debian-based Linux, prepare `apt-get update` and `apt-get install python3 iverilog`, among others, in an environment with administrative privileges. No additional Python packages are required.
 
-リポジトリのルートで実行します。
+Run from the repository root.
 
 ```sh
 python3 -m unittest discover -s examples/local-irq-cdc/tests -v
@@ -49,7 +53,7 @@ python3 examples/local-irq-cdc/run.py
 python3 examples/local-irq-cdc/run.py --profile nightly --seed 17
 ```
 
-正常なら、ランナーのセルフテストの統合テストとリグレッションが合格します。リグレッションには次のような出力があります。
+If normal, the runner's self-test integration tests and regression pass. The regression produces the following output.
 
 ```text
 PASS     atomic-p0-en0-op0: 3 checked cycles
@@ -59,58 +63,62 @@ Coverage: 50/50 required goals
 Regression: PASS
 ```
 
-各実行の出力先は`artifacts/local-日時/`です。`--out`で指定もできますが、古い結果との混同を防ぐため、既存のディレクトリには書き込みません。`artifacts/`はGitの対象外です。
+The output destination for each run is `artifacts/local-timestamp/`. `--out` can also be specified, but to avoid confusion with old results, it does not write to existing directories. Git ignores `artifacts/`.
 
-通常回路へクリア優先の不具合を入れるデモは、次です。
+The following demonstrates injecting a clear-priority bug into the normal circuit.
 
 ```sh
 python3 examples/local-irq-cdc/run.py --demo-bug 1
 ```
 
-このコマンドは**終了コード1**になり、通常回路の8ケースが失敗します。要求・カバレッジの判定も失敗するため、JUnitは合計9個のfailureになります。4個の予定した変異検出とXの自己確認は別に成功します。
+This command results in **Exit code 1**, and 8 cases of the normal circuit fail. Because requirement and coverage judgments also fail, JUnit reports a total of 9 failures. The 4 planned mutation detections and X self-checks succeed separately.
 
-## 3. 定期実行（nightly）
+## 3. Periodic execution (nightly)
 
 ```sh
 python3 examples/local-irq-cdc/run.py --profile nightly --seed 17
 ```
 
-nightlyは、開始seed・開始seed+1・開始seed+2の各64操作を追加し、変異・X・要求判定と合わせて41項目になります。同じ開始seedなら固定列の再確認です。探索seedを変える場合も、その値とマニフェストを保存します。
+Nightly adds 64 operations each for start seed, start seed+1, and start seed+2, totaling 41 items including mutations, X, and requirement judgments. With the same start seed, this is a re-check of the fixed column. When changing the exploration seed, save both its value and the manifest.
 
-この例は[毎晩の全例CI](../../tools/CI.md)に含まれます。変更時は、Qualityが代表例に絞り、Affectedが変更の影響を受ける例だけを選ぶため、このIRQ例を毎回実行するわけではありません。個別実行ではsmoke／nightlyと開始seedを記録します。ジョブの成否はランナーの終了コードで決めます。JUnitを結果表示に渡すだけでは、ジョブは失敗になりません。この例のランナーは、失敗・errorを終了コード1へ反映します。運用の考え方は[継続リグレッションの手順](../../docs/method/continuous-regression.md)にまとめています。
+This example is included in [Nightly full-example CI](../../tools/CI.md). When changes occur, Quality is narrowed to representative examples and Affected includes only examples impacted by the change, so this IRQ example is not executed every time. For individual execution, smoke/nightly and the start seed are recorded. Job success or failure is determined by the runner's exit code. Publishing JUnit results for display does not by itself mark the job as failed. The runner for this example reflects failures and errors to exit code 1. The operational approach is summarized in [Continuous regression workflow](../../docs/method/continuous-regression.md).
 
-## 4. 保存するものと判定
+<a id="4-保存するものと判定"></a>
 
-| ファイル | 内容 |
+## 4. Determination of what to save
+
+| File | Description |
 | --- | --- |
-| `manifest.json` | 予定ケース、プロファイル・seed・操作列、ソースのSHA-256、Python版 |
-| `tools.json`、`*-version.log` | 実際に使ったIcarusとvvpの版表示 |
-| `builds.json`、`build-*.log` | 変異ごとのコンパイルコマンド・結果 |
-| `summary.json` | 予定・結果の照合、通常回路と変異確認を分けた件数・合否 |
-| `requirements.json`、`coverage.json` | 使用した要求の版・目標、観測した目標とケースIDの対応、要求別の合格・未達 |
-| `junit.xml` | CIのテスト結果表示などで読めるケース別結果 |
-| ケースごとのディレクトリ | 入力操作列、実行コマンド・状態、ログ、VCD波形 |
+| `manifest.json` | Scheduled cases, profile, seed, operation sequence, source SHA-256, and Python version |
+| `tools.json`, `*-version.log` | Version display of the Icarus and vvp actually used |
+| `builds.json`, `build-*.log` | Compilation commands and results for each mutation |
+| `summary.json` | Count and pass/fail of matching between planned and actual results, with separate counts for normal circuits and mutation checks |
+| `requirements.json`, `coverage.json` | Version and target of the requirements used, mapping of observed targets and case IDs, pass/unmet status per requirement |
+| `junit.xml` | Case-by-case results readable in CI test result displays, etc. |
+| Directories for each case | Input operation sequences, execution commands and states, logs, and VCD waveforms |
 
-予定の全ケースを実行し、正常終了の記録と比較サイクル数、意図した失敗ラベルを確認します。タイムアウト、コンパイル不能、完了記録なし、別の理由による変異の失敗は、成功にしません。通常のランナーでは、どれも集約判定を失敗へ反映します。
+Run every planned case and check the normal-completion records, the number of cycles compared, and the expected failure labels. Timeouts, compilation failures, missing completion records, and mutation failures for other reasons do not count as successes. In normal runners, all of them reflect aggregation judgments as failures.
 
-ケースの成功だけで目標への到達を推測せず、宣言した目標と実際の`COVER`記録を照合します。途中の観測はログへ残しても、失敗した通常ケースや、正しさを壊した変異ケースから、正常機能の到達を補いません。Xの自己確認では、その検出に対応する目標だけを採用します。
+Do not infer coverage reachability from case successes alone; cross-check declared targets against actual `COVER` records. Intermediate observations may be logged, but they do not compensate for normal-case failures or mutation cases that break correctness when establishing normal-function reachability. In self-checks of X, only the targets corresponding to those detections are adopted.
 
-`requirements-and-coverage`は、予定したケースとは別のJUnit項目です。全ケースが成功しても要求の必須目標が欠ければ、この項目が失敗し、リグレッションも終了コード1になります。汎用の要求台帳を更新する機能ではなく、この例の要求スナップショットを判定する実装です。
+`requirements-and-coverage` is a JUnit entry separate from the planned cases. If required targets are missing even when all cases succeed, this item fails, and the regression exits with code 1. This is an implementation that judges the requirement snapshot of this example, not a function to update a general-purpose requirement ledger.
 
-タイムアウトでは起動時に分離したプロセスグループを停止します。ランナーへのSIGTERM／SIGINTでも実行中のグループを停止して異常終了します。途中のマニフェスト・個別ログは残しますが、中断したリグレッションの最終JUnit・summaryの完成は保証しません。外部計算機ファームの取消や、別sessionへ離脱したプロセスの停止は別の実装が必要です。
+On timeout, stop the process group that was separated at startup. On SIGTERM/SIGINT to the runner, stop the running group and exit abnormally. Intermediate manifests and individual logs are retained. An interrupted regression may end before it writes the final JUnit and summary files. Cancelling jobs on an external compute farm and stopping processes that have detached into another session require separate support.
 
-この最小例は1回の実行の中でケースを順番に実行します。ケースの分散実行、外部計算機ファームの取消、商用ライセンスの全体制御、カバレッジDBのmerge、要求台帳の自動更新は未実装です。実案件へ拡張する場合は[継続リグレッションの運用](../../docs/method/continuous-regression.md)に従います。
+This minimal example executes cases sequentially within a single run. Distributed case execution, cancelling jobs on an external compute farm, central management of commercial licenses, merging coverage databases, and automatically updating the requirements ledger are unimplemented. When extending to actual projects, follow [Operation of continued regression testing](../../docs/method/continuous-regression.md).
 
-ツールの版は、環境やパッケージの更新で変わります。この例では実行時のツール版・ソースを記録します。厳密な再現が必要なら、検証済みの環境（コンテナイメージなど）を作り、digestとツール版を固定します。
+Tool versions change with environment or package updates. This example records the runtime tool version and source. If strict reproducibility is required, create a verified environment (e.g., container image) and fix the digest and tool version.
 
-## 5. 確認した範囲
+<a id="5-確認した範囲"></a>
 
-2026-10-25にmacOS、Python 3.14.7、Icarus Verilog 14.0 devel（`s20260301-411-gca6b8d376`）で、12個の統合テストを実行しました。smokeの通常32ケース、4種類の変異・X自己確認、8要求・50目標の合格に加え、nightly、デモの8失敗とカバレッジ判定、コンパイラ不足・タイムアウト・完了記録欠落・別チェッカーによる失敗、子プロセス停止、未達カバレッジと変異からの混入防止を確認しました。
+## 5. Scope of verification
 
-2026-10-25には、Debian bookworm・Python 3.11.2・Icarus Verilog 11.0の環境でも実行しました。最初はCDCモデルの`input integer`がこの版でコンパイルエラーになったため、入力を明示的な32ビット符号付きwireへ修正しています。修正後は、smokeのJUnit 38件・失敗0、nightly（seed 17）の41件・失敗0、不具合デモの機能8件と要求・カバレッジ判定1件の失敗が、手元の結果と一致しました。
+On 2026-10-25, 12 integration tests were executed on macOS, Python 3.14.7, and Icarus Verilog 14.0 devel (`s20260301-411-gca6b8d376`). Smoke passed 32 normal cases, four mutation types and the X self-check, covering eight requirements and 50 targets. Further checks exercised nightly, the demo's eight failures and coverage verdict, a missing compiler, timeouts, missing completion records, a different checker failing, child process termination, and exclusion of uncovered targets and mutant results from passing coverage.
 
-## タイムアウト後の停止処理
+On 2026-10-25, execution was also performed on a Debian bookworm, Python 3.11.2, and Icarus Verilog 11.0 environment. Initially, the CDC model `input integer` caused a compilation error in this version, so the input was modified to an explicit 32-bit signed wire. After the fix, the results matched the local runs. All 38 smoke JUnit cases and all 41 nightly cases (seed 17) passed. In the bug demonstration, eight functional checks and one requirements-and-coverage check failed as expected.
 
-共通のプロセス実行処理は、タイムアウト時にプロセスグループの停止を試みます。停止APIがエラーになった場合も、直接の子プロセスへの停止を試み、後処理の待ち時間を制限して、エラーを実行結果とログへ残します。子孫全体の停止を確認できなかった場合は、その事実をエラーとして残し、変異の検出成功には数えません。後処理の例外で通常の集計・JUnit作成が中断される問題を修正しました。外部からの強制終了でファイル保存が完了することまでは保証しません。
+## Stop processing after timeout
 
-この処理の追加確認2件を含み、IRQランナーのセルフテストは18件です。初期の11例のセルフテストは合計136件です。
+The common process execution process attempts to stop the process group upon timeout. Even if the stop API returns an error, it attempts to stop the direct child process, limits the post-processing wait time, and records the error in the execution result and log. If the runner cannot confirm that all descendant processes stopped, record an error. The run earns no mutation detection credit. Fixed the issue where normal aggregation and JUnit creation were interrupted by post-processing exceptions. If the process is forcibly terminated from outside, it may stop before the files are saved.
+
+Including these 2 additional checks for this processing, the IRQ runner self-test consists of 18 tests. The initial 11 self-tests total 136 items.

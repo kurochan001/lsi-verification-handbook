@@ -1,45 +1,47 @@
-# UVM・仕様生成・反例再現・結合検証の7例
+# Seven UVM, specification generation, counterexample replay, and integration examples
 
-次の7例をローカルでまとめて実行します。
+[日本語](README.ja.md)
 
-この入口は既存例の集約です。CPU・ROM・RAM・AHB-Lite／APB／AXI4と画像処理IPを実際に接続した回路は、別の[小規模画像処理SoC](../local-image-soc/README.md)に収録しています。
+Run the following seven examples locally together.
 
-1. [UVMの制約付きランダム化とネイティブcovergroup](../local-uvm-random/README.md)
-2. [SystemRDLからRTL・Cヘッダー・RALを生成して照合](../local-register-spec/README.md)
-3. [フォーマル反例のシミュレーション再現](../local-formal-replay/README.md)
-4. [優先度付き割り込み](../local-priority-irq/README.md)
-5. [リング式ディスクリプタDMA](../local-descriptor-dma/README.md)
-6. [クレジット方式のフロー制御](../local-credit-link/README.md)
-7. [小規模キャッシュとDMA](../local-cache-dma/README.md)
+This entry aggregates existing examples. A separate [Small image processing SoC](../local-image-soc/README.md) example connects the CPU, ROM, RAM, AHB-Lite, APB, AXI4, and image-processing IP in one circuit.
 
-## 実行ステージと子リグレッションの内訳
+1. [Constrained randomization and native covergroups in UVM](../local-uvm-random/README.md)
+2. [Generate RTL, C header, and RAL from SystemRDL and cross-check](../local-register-spec/README.md)
+3. [Reproduce formal counterexample via simulation](../local-formal-replay/README.md)
+4. [Interrupt priorities](../local-priority-irq/README.md)
+5. [Ring descriptor DMA](../local-descriptor-dma/README.md)
+6. [Credit-based flow control](../local-credit-link/README.md)
+7. [Small cache and DMA](../local-cache-dma/README.md)
 
-core・tools・formalを別々に選択でき、allでは7例すべての完了と成功を確認します。
+## Breakdown of execution stage and sub-regressions
+
+core, tools, and formal can be selected separately; all verifies completion and success of all seven examples.
 
 ```mermaid
 flowchart TD
-  accTitle: 実行ステージと子リグレッションの内訳
-  accDescr: core・tools・formalを別々に選択でき、allでは7例すべての完了と成功を確認します。
-  P["local-soc-regression"] --> C["core：割り込み・リングDMA・クレジット・キャッシュ"]
-  P --> T["tools：UVMランダム・レジスタ生成"]
-  P --> F["formal：反例の再現"]
-  C --> E["各子のJUnit・マニフェスト・詳細証跡"]
+  accTitle: Breakdown of execution stage and sub-regressions
+  accDescr: core, tools, and formal can be selected separately, all verifies completion and success of all seven examples.
+  P["local-soc-regression"] --> C["core: interrupts, ring DMA, credit, cache"]
+  P --> T["tools: UVM random register generation"]
+  P --> F["formal: reproduction of counterexamples"]
+  C --> E["Each child's JUnit, manifest, and detailed evidence"]
   T --> E
   F --> E
-  E --> G["親7件の合否判定"]
+  E --> G["Pass/fail determination for the 7 parent items"]
 ```
 
-合計は子114／138件です。formal内の8個のBMCや集約側の合否判定を、子の件数へ再合算しません。
+The total is 114/138 items among the children. The child totals exclude the eight BMC jobs already counted within the formal suite and the parent-level aggregate checks.
 
-| 直下の子の区分 | smoke JUnit | nightly JUnit |
+| Classification of direct children | smoke JUnit | nightly JUnit |
 | --- | --- | --- |
-| core：4回路8構成 | 56件 | 72件 |
-| tools：UVMランダム／生成 | 17＋17件 | 21＋21件 |
-| formal：BMC・再現・正常確認 | 24件 | 24件 |
+| core: 4 circuits, 8 configurations | 56 items | 72 tests |
+| Tools: UVM random/generation | 17 + 17 tests | 21 + 21 tests |
+| Formal: BMC, reproduction, normal verification | 24 tests | 24 tests |
 
-## 準備と実行
+## Setup and execution
 
-4回路の実行にはPython 3.10以上とIcarusを使います。UVM・生成RALにはVerilator 5.052とC++20環境、レジスタ生成には専用のSystemRDL環境、反例の生成には固定版SBY・YoWASP・Z3環境が必要です。[UVM](../local-uvm/README.md)、[SystemRDL](../local-register-spec/README.md)、[フォーマル](../local-formal-common/README.md)の準備を行います。既存の環境はそのまま使えます。
+Running the 4 circuits requires Python 3.10 or later and Icarus. UVM/generation RAL requires Verilator 5.052 and a C++20 environment, register generation requires a dedicated SystemRDL environment, and counterexample generation requires fixed versions of SBY, YoWASP, and Z3 environments. Prepare [UVM](../local-uvm/README.md), [SystemRDL](../local-register-spec/README.md), and [Formal verification](../local-formal-common/README.md). The existing environment can be used as is.
 
 ```sh
 python3 examples/local-soc-regression/run.py \
@@ -49,33 +51,33 @@ python3 examples/local-soc-regression/run.py \
   --solver /tmp/lsi-bus-formal-venv/bin/z3 --out artifacts/soc-smoke
 ```
 
-同じ指定に`--profile nightly`と新しい`--out`を付ければnightlyです。`--stage core`は4回路、`--stage tools`はUVM／レジスタ生成、`--stage formal`は反例再現だけを実行します。選択しなかった範囲は合格へ含めません。`--child-timeout`は子1リグレッションの上限で、既定1800秒です。
+Appending `--profile nightly` and a new `--out` to the same specification makes it nightly. `--stage core` runs the four circuits only, `--stage tools` runs UVM and register generation only, and `--stage formal` runs only the counterexample replay. Unselected portions do not count toward the reported pass. `--child-timeout` is the timeout for each child regression. Its default is 1800 seconds.
 
-coreの4例は、`--simulation-timeout`で各ビルド・シミュレーションの上限を指定できます。省略時は子の既定値（各10秒）を使います。負荷の高い環境でnightlyがタイムアウトする場合は、例えば`--simulation-timeout 60`を指定します。`--child-timeout`は子全体の上限なので、両方を区別して調整してください。入力件数や合格条件は変わらず、タイムアウトは失敗として残ります。この指定はtools・formalの子には渡しません。
+For the four core examples, `--simulation-timeout` can specify the upper limit for each build and simulation. When omitted, the child defaults (10 seconds each) are used. If nightly times out in a high-load environment, specify `--simulation-timeout 60`, for example. `--child-timeout` limits the entire run of one child. Adjust it separately from the per-command timeout. The number of inputs and pass criteria remain unchanged; timeouts remain as failures. This specification is not passed to tools or formal children.
 
-## 判定と件数
+## Judgment and count
 
-親は7個の子リグレッションについて、終了コード、予定と完了数、全チェックの合格を要求します。一覧形式の結果には空でない一意のチェックIDを要求し、重複や欠落は拒否します。親JUnitは7件、直下の子JUnitはsmoke **114件**／nightly **138件**です。
+For each of its seven child regressions, the parent checks the exit code, verifies that completed and planned counts agree, and requires every check to pass. List-format results require non-empty unique check IDs; duplicates or omissions are rejected. The parent JUnit report has seven cases. Its immediate child reports have **114 items** in smoke and **138 items** in nightly.
 
-内訳は、4回路8構成の56／72件、UVMランダム17／21件、レジスタ生成17／21件、反例再現24件です。反例再現の24件の中に、さらに8個の子BMCの結果があります。親・子・BMCを二重計上しません。フォーマルはnightlyでも同じ固定計画です。
+The breakdown is 56/72 items for 4 circuits with 8 configurations, 17/21 items for UVM random, 17/21 items for register generation, and 24 items for counterexample reproduction. Among the 24 counterexample reproduction items, there are results from 8 child BMCs. Parent, child, and BMC are not double-counted. Formal verification uses the same fixed plan even in nightly runs.
 
-4回路の目標は、各構成で割り込み12・DMA13・クレジット10・キャッシュ15です。UVMは各通常実行で24 binを要求します。生成物は独立契約と、実行／コンパイルした各ビューを照合します。反例の内部状態を直接与えず、初期化・入力・比較時点を固定します。
+Per configuration, the four circuits have 12 interrupt targets, 13 DMA targets, 10 credit targets, and 15 cache targets. UVM requires 24 bins in each normal run. The artifact cross-checks the independent contract and each view that was executed/compiled. Fix the initialization, input, and comparison points without directly providing the counterexample's internal state.
 
-各子に入力の版、ツール、ソースハッシュ、ログ、波形またはネイティブカバレッジ、詳細な判定が残ります。環境エラーや、ネガティブテストで得た観測を通常ケースの不足へ足しません。ネガティブテストにはRTL変異以外の診断も含み、合計数をそのままRTL変異検出率にはしません。
+Each child retains the input version, tool, source hash, log, waveform or native coverage, and detailed verdict. Neither environment errors nor observations from negative tests count toward missing coverage in positive cases. The negative tests include diagnostics other than RTL mutations, so their combined count cannot be used as the RTL mutation detection rate.
 
-## セルフテスト
+## Self-tests
 
-4回路各5、UVMカウンター判定5、レジスタ契約・コンパイラー6、witness変換4、集約6の計41件です。レジスタ生成の6件だけはSystemRDL用Pythonで実行してください。
+The total is 41 items: 5 for each of the 4 circuits, 5 for UVM counter verdicts, 6 for register contracts and compilers, 4 for witness conversion, and 6 for aggregation. For the 6 register generation items only, execute them using Python for SystemRDL.
 
 ```sh
 python3 -m unittest discover -s examples/local-soc-regression/tests -v
 /tmp/lsi-rdl-venv/bin/python -m unittest discover -s examples/local-register-spec/tests -v
 ```
 
-各例のREADMEに個別のコマンドがあります。セルフテストの件数と、実リグレッション・証明のJUnitは別に管理します。
+Each example's README contains individual commands. Manage the number of self-tests separately from the JUnit files for actual regression and proofs.
 
-## 実行確認
+## Run results
 
-2026-10-27のレビュー修正後に、全7例のsmoke／nightlyが成功しました。親JUnitは各7件、子は114／138件です。同7例のセルフテスト38件を含む、全セルフテスト407件も成功しています。
+After the review fixes on 2026-10-27, all 7 smoke/nightly examples succeeded. The parent JUnit has 7 each, and the children have 114/138. All 407 self-tests, including the 38 self-tests for the same 7 examples, also succeeded.
 
-SystemRDLの最終定義は生成例単独でも両プロファイルを再実行し、17／21件と確認6件が成功しました。UVMのvolatile属性を誤らせたモデルも予定したラベルで検出しました。生成例の最終実行と他の子・集約の保存済みマニフェストを照合し、現行ソースのハッシュ一致を確認しています。
+Both profiles were also rerun on the standalone generation example with the final SystemRDL definitions. The 17/21 cases and six checks passed. We detected the UVM model with incorrect volatile attributes using the expected labels. We cross-checked the final run of the generated example against the saved manifests of other children and aggregations, confirming hash matches of the current source.

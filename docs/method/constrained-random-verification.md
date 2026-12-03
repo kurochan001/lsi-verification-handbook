@@ -1,182 +1,188 @@
-# 制約付きランダム検証の計画・実行・完了判定
+# Planning, running and closing constrained-random verification
 
-[一般化した検証手順](spec-to-verification-method.md)の9.9節を具体化した資料です。要求を満たす合法な入力・操作の範囲を定め、その範囲内で値、順序、タイミング、負荷を変化させて、ディレクテッドテストでは想定しにくい条件を探索します。生成した入力に対して、参照モデル・スコアボード・アサーションで正しさを判定し、観測した状態や相互作用をカバレッジへ記録します。
+[日本語](constrained-random-verification.ja.md)
 
-この手順は、次の実行例で試せます。
+This guide expands Section 9.9 of the [General verification procedure](spec-to-verification-method.md). Define the legal inputs and operations permitted by the requirements, then vary values, order, timing and load within that range to explore conditions that directed tests might miss. For the generated inputs, determine correctness using a reference model, scoreboard, and assertions, and record observed states and interactions into coverage.
 
-- **Pythonによる操作列の生成**：[FIFO](../../examples/local-fifo/README.md)や[IRQ・CDC](../../examples/local-irq-cdc/README.md)で、seed付きの入力列と独立した期待値を照合します。
-- **SystemVerilog・UVMの制約付きランダム化**：[UVMランダム例](../../examples/local-uvm-random/README.md)で、`rand`・`constraint`・`randomize()`、生成失敗、入力再現、独立したスコアボード、ネイティブcovergroupを確認します。
-- **探索の調整と失敗の解析**：[観測カバレッジによる刺激調整](../../examples/local-coverage-feedback/README.md)と[失敗操作列の縮小](../../examples/local-failure-reduction/README.md)で、未達からの追加と、同じ違反を保つ縮小を試します。
+Try the procedure with the following runnable examples.
 
-探索を継続するときの重複管理、seed・実入力・試行の識別、保存した失敗を固定の回帰テストへ移す手順は、[探索管理の解説](random-search-management.md)と[FIFO／AXI4-Streamの演習](random-search-management-walkthrough.md)へまとめています。
+- **Generation of operation sequences in Python**. The [FIFO](../../examples/local-fifo/README.md) and [IRQ and CDC](../../examples/local-irq-cdc/README.md) compare the results of seeded input sequences against independent expected values.
+- **Constrained randomization in SystemVerilog and UVM**: In [UVM randomization example](../../examples/local-uvm-random/README.md), check `rand`, `constraint`, `randomize()`, generation failure, input reproduction, independent scoreboard, and native covergroup.
+- **Tuning exploration and analyzing failures**. Use [Stimulus tuning by observation coverage](../../examples/local-coverage-feedback/README.md) to add stimulus for missed targets and [Reducing failing operation sequences](../../examples/local-failure-reduction/README.md) to shorten a sequence while preserving the same violation.
 
-本資料の計画・完了判定は、対象製品の仕様に合わせて適用する手順です。**9節の3シナリオ・9実行は計画例であり、未実装です。** 上記の実行可能な教材と区別します。ランダムに動かした回数や、失敗しなかったseed数だけで要求の検証完了とはしません。
+Management of duplicates when continuing exploration, identification of seeds, actual inputs, and trials, and procedures for moving saved failures to fixed regression tests are consolidated in [Explanation of exploration management](random-search-management.md) and [Exercises for FIFO/AXI4-Stream](random-search-management-walkthrough.md).
 
-[FIFOの実行例](../../examples/local-fifo/README.md)では、固定の境界テストと、Pythonで生成した書込み・読出し・リセットのランダム操作列を使い、独立した参照キューで比較します。seed・全入力列の保存、複数構成のリグレッション、未達による失敗、意図した不具合の検出を試せます。
+The planning and completion criteria in this document are procedures applied according to the specifications of the target product. **The three scenarios and nine executions in Section 9 are examples of plans and are not implemented.** Keep this plan separate from the runnable examples above. Do not consider requirement verification complete based solely on the number of random runs or the number of seeds that did not fail.
 
-[ready/valid通信](../../examples/local-stream/README.md)、[アービタ](../../examples/local-arbiter/README.md)、[UART](../../examples/local-uart/README.md)、[APB・UART・割り込みの結合](../../examples/local-apb-uart/README.md)にも、固定ケースとseed付き操作列を組み合わせた実行例があります。構成ごとの必須目標、変異検出、全入力・完了数の保存まで確認できます。これらはPythonで入力を生成する教材で、UVMやSystemVerilogの`randomize()`による実装ではありません。
+[FIFO execution example](../../examples/local-fifo/README.md) combines fixed boundary tests with Python-generated random sequences of writes, reads, and resets. It compares the results against an independent reference queue. You can try saving seeds and all input sequences, regression with multiple configurations, failures due to unmet conditions, and detection of intentional defects.
 
-## 1. ディレクテッドテスト・クロス検証との役割分担
+[ready/valid communication](../../examples/local-stream/README.md), [Arbiter](../../examples/local-arbiter/README.md), [UART](../../examples/local-uart/README.md), and [APB, UART, and interrupt integration](../../examples/local-apb-uart/README.md) also have execution examples combining fixed cases with operation sequences with seeds. Check the mandatory targets per configuration and mutation detection, and retain the complete input sequences and completion counts. These are teaching materials that generate inputs in Python, and are not implementations in UVM or SystemVerilog using `randomize()`.
 
-| 方式 | 主に担う役割 |
+## 1. Roles of directed tests, interaction testing, and constrained random verification
+
+| Method | Primary purpose |
 | --- | --- |
-| ディレクテッドテスト | リセット、境界、既知の競合、エラー回復などの必須条件を確実に起こす |
-| 制約付きランダム | 値・順序・タイミング・並行動作を広く変え、想定しにくい組を探索する |
-| 目標を絞ったランダム | 未到達の状態やクロスに狙いを定め、周辺条件も変えながら探索する |
-| フォーマル検証 | 明示した仮定・モデルの範囲で、性質の成立や到達性を確認する |
+| Directed tests | Ensure that mandatory conditions such as reset, boundaries, known races, and error recovery occur |
+| Constrained random | Widely vary values, order, timing, and concurrent actions to explore combinations that are difficult to anticipate. |
+| Targeted random verification | Target states and crosses not yet reached while varying surrounding conditions. |
+| Formal verification | Verify property satisfaction and reachability within the scope of explicit assumptions and models. |
 
-[機能間クロスの目標](feature-interaction-verification.md)は、何を確認するかを定めます。ランダム検証は、それらを起こす方式の1つです。重要な同時発生や復帰条件にはディレクテッドテストも用意し、低確率の偶然だけに任せません。
+[Feature interaction coverage targets](feature-interaction-verification.md) defines what to verify. Random verification is one of the methods to trigger them. For important simultaneous occurrences and recovery conditions, also prepare directed tests so as not to rely solely on low-probability chance.
 
-## 2. 制約を設計し、レビューする
+## 2. Design and review constraints
 
-制約を次の層に分け、要求・仕様の出典と変更履歴を残します。
+Divide constraints into the following layers, retaining requirement and specification sources and change history.
 
-1. **仕様上の入力条件**：アドレス範囲、転送の整列、プロトコルの規則、構成による有効機能など。
-2. **状態に依存する操作条件**：初期化、アクセス権、操作が許される状態、進行中の処理との関係など。
-3. **テストの目的**：境界値、競合、高負荷、長い待ち、特定の順序を多く選ぶための分布・重み・シナリオ設定。
-4. **異常入力の条件**：仕様がエラー応答や復帰動作を定める入力を、意図して発生させる条件。
+1. **Input conditions in the specification**: Address ranges, transfer alignment, protocol rules, and enabled functions due to configuration, etc.
+2. **State-dependent operation conditions**: Initialization, access rights, states in which operations are permitted, and relationships with ongoing processing, etc.
+3. **Test objectives**: Distribution, weight, and scenario settings to select boundary values, conflicts, high load, long waits, and specific sequences frequently.
+4. **Conditions for abnormal inputs**: Conditions for intentionally generating inputs that the specification defines error responses or recovery actions for.
 
-3の刺激生成方針を、1の仕様で禁止された条件と混同しないようにします。たとえば「混雑時に不具合があるのでoutstandingを1以下にする」という制約で、必須の並行動作を検証対象から除外してはいけません。正常系と異常系は、どの制約を変更し、何を期待するかを分けて管理します。
+Do not confuse the stimulus generation policy in 3 with conditions prohibited by the specification in 1. For example, do not exclude required concurrent operations from the verification targets with constraints such as 'set outstanding to 1 or less because there is a problem during congestion'. Manage normal cases and error cases separately, specifying which constraints to change and what to expect.
 
-状態に依存する制約は、観測した受理・完了や仕様から作ったモデルに基づいて更新します。DUTが誤った状態を出した場合に、その誤りへ合わせて刺激を狭め、検出を避ける構造にしません。境界で仕様が定める拒否・待機・エラーも検証対象に残します。
+Update state-dependent constraints from observed acceptances and completions or from a specification-derived model. Do not structure the system to narrow down stimuli to match errors when the DUT outputs an incorrect state, thereby avoiding detection. Retain rejections, waits, and errors defined by the specification at boundaries as verification targets.
 
-初期化や操作がいつまでも終わらない場合の扱いも決めます。環境が応答するまでの上限や公平性を仮定するなら出典を残し、DUTの進行を保証した結果とは区別します。制約の階層化は、[UVM User's Guideの3.1節](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf)のconstraint layeringと制御パラメータも参考にしています。
+Define how to handle initialization or operations that never complete. If you assume a bound on the environment's response time or fairness, record its source. Establish DUT progress separately. This approach also draws on the constraint layering and control parameters in [Section 3.1 of the UVM User's Guide](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf).
 
-## 3. ランダム化する軸と粒度
+## 3. Axes and granularity for randomization
 
-- **データ**：幅、符号、0・全1・境界値・ビットパターンと、一般の値。
-- **操作**：読み書き、転送長、バースト、複数要求、発行順序、応答の並び。
-- **時間**：要求間隔、応答待ち、バックプレッシャ、同時受理、クロック間の位相関係。
-- **状態遷移**：開始、停止、再設定、割り込み、エラー、リセット、中断・復帰。
-- **負荷と環境**：競合するinitiator、FIFO占有率、処理の重なり、モード・権限。
+- **Data**: Width, signedness, 0, all-1s, boundary values, bit patterns, and general values.
+- **Operation**: Read/write, transfer length, burst, multiple requests, issuance order, and response ordering.
+- **Time**: Request interval, response wait, backpressure, concurrent acceptance, phase relationship between clocks.
+- **State transitions** includes start, stop, reconfiguration, interrupts, errors, reset, interruption, and recovery.
+- **Load and environment**: Competing initiators, FIFO occupancy, processing overlap, mode and permissions.
 
-elaboration時に固定するパラメータや製品構成は、実行中に変更できる制御値と分けます。必須構成ごとのリグレッションを用意し、ある構成のランダム試験で別構成も検証したとは扱いません。
+Separate parameters and product configurations fixed at elaboration from control values that can be changed during execution. Prepare regressions for each mandatory configuration; do not treat a random test of one configuration as verifying another configuration.
 
-値を均等に選んでも、状態やシナリオが均等に発生するとは限りません。生成値の分布に加え、実際の受理数、到達状態、境界・遷移・クロスの分布を見ます。境界値と通常値を混ぜる、特定シナリオを多く選ぶ、といった重みは、理由と版を固定します。
+Even if values are selected uniformly, states and scenarios do not necessarily occur uniformly. Alongside the distribution of generated values, inspect the actual number of accepted requests, the states reached and the distributions of boundary cases, transitions and crosses. Fix the rationale and version for weights such as mixing boundary values with typical values or selecting specific scenarios more frequently.
 
-信号を毎サイクル無条件に変えるのではなく、転送中のデータ保持などのプロトコル規則に従って駆動します。値を選ぶ時点、信号を駆動する時点、モニターがサンプリングする時点を定め、テストベンチの競合を作り込まないようにします。
+Do not unconditionally change signals every cycle; drive them according to protocol rules such as holding data during transfers. Define the timing for value selection, signal driving, and monitor sampling to avoid introducing races in the testbench.
 
-RTL初期値のランダム化や、Xを0/1へ置き換えた試験は、操作列のランダム検証とは区別します。それらを行っても、リセット要求や4値動作の確認を省略しません。
+Distinguish randomization of RTL initial values or tests where X is replaced with 0/1 from random verification of operation sequences. Continue checking reset requirements and four-state behavior.
 
-## 4. 生成失敗とチェックの欠落を検出する
+## 4. Detect generation failures and missing checks
 
-`randomize()`の戻り値を必ず確認します。失敗した場合、古いフィールド値のまま送信したり、エラーを報告せずにその操作をスキップしたりせず、制約・状態・対象オブジェクトを記録して試験を失敗または判定不能にします。直接の`start()`と、項目の生成・ランダム化・送信の関係は、[UVMのシーケンス API](https://github.com/accellera-official/uvm-core/blob/main/src/seq/uvm_sequence_base.svh)で確認できます。
+Always check the return value of `randomize()`. If it fails, do not transmit with old field values or skip the operation without reporting an error; record the constraints, state, and target object, and fail or render the test inconclusive. The relationship between direct `start()` and item generation, randomization, and transmission can be confirmed in [UVM sequence API](https://github.com/accellera-official/uvm-core/blob/main/src/seq/uvm_sequence_base.svh).
 
-本手順では、`if (!item.randomize())`のように明示的に呼び出しと失敗処理を行い、生成処理をassertionの有効・無効設定に依存させません。エラー表示を抑制しても、ランナーがその実行を成功にしないようにします。
+This procedure explicitly calls and handles failures like `if (!item.randomize())`, and does not make the generation process depend on assertion enable/disable settings. Even if error display is suppressed, ensure the runner does not treat the execution as successful.
 
-ランダム化した要求が、実際にDUTへ駆動され、受理され、必要な結果の比較まで進んだことを確認します。次を分けて計数します。
+Verify that the randomized request was driven to the DUT and accepted, and that its required result was compared. Count the following separately.
 
-- 生成を試みた数、生成に成功した数、生成に失敗した数。
-- 駆動した数、受理した数、仕様に沿って拒否・中断された数。
-- 完了した数、比較した数、不一致数、未応答・未照合の残件。
+- The number of attempts to generate, the number of successful generations, and the number of failed generations.
+- Count operations driven, accepted, and rejected or aborted as permitted by the specification.
+- Count completions, comparisons, mismatches, outstanding responses, and unmatched items.
 
-生成したデータを期待値に使う場合も、受理された操作と仕様上の効果を参照モデルで追跡します。送信予定の値をそのまま「DUTが処理した値」と扱わず、独立したモニターからの観測で照合します。ランダムであっても、比較のマスク、Xの扱い、IDの対応、順序、許容遅延のレビューは必要です。
+Even when using generated data as expected values, track the accepted operations and their specification-defined effects in the reference model. Do not treat the values scheduled for transmission directly as "values processed by the DUT"; instead, cross-check them with observations from an independent monitor. Even if random, review the comparison mask, handling of X, ID mapping, order, and allowable delay.
 
-## 5. seedと実行を再現できるようにする
+<a id="5-seedと実行を再現できるようにする"></a>
 
-seedは、乱数系列を選ぶ実行条件の一部です。テスト、RTL、生成器・制約、参照モデル、UVM・VIP・シミュレータ・ソルバーの版、構成、コンパイル条件、並列実行条件とともに保存します。外部のPythonやCなどでも乱数を使う場合、それぞれのseed・乱数器を記録します。
+## 5. Ensure that the seed and execution can be reproduced.
 
-同じ数値のseedでも、異なるツール・版・環境で同じ刺激になるとは扱いません。UVMのオブジェクトごとのseedには型名・インスタンス名も関わるため、差し替えや名前の変更も再現性の確認対象です。[公式のUVM seeding実装](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_object.svh)
+The seed is part of the execution conditions for selecting a random number sequence. Retain the seed with the test, RTL, generator and constraints, reference model, UVM, VIP, simulator and solver versions, configuration, compile settings, and parallel execution settings. When external Python or C also uses random numbers, record each seed and random number generator.
 
-seedを自動選択する場合も、実際に選ばれた値を実行開始時に保存します。起動引数の「random」「自動」だけでは再現記録になりません。たとえばVerilatorにはseedの指定と、自動選択した値を得る仕組みがありますが、引数や意味は各ツールで確認します。[Verilatorの実行時引数](https://verilator.org/guide/latest/exe_sim.html)
+Even with the same numeric seed, do not treat it as producing the same stimulus across different tools, versions, or environments. Since UVM per-object seeds involve type names and instance names, replacements and name changes are also subject to reproducibility verification. [Official UVM seeding implementation](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_object.svh)
 
-失敗時には、生成要求、実際に駆動した外部入力、受理・完了の観測、クロック・リセット・割り込み、失敗直前の履歴と波形を保存します。受理されたトランザクションだけの保存では、原因になった待ちや未受理入力を再現できない場合があります。
+Even when selecting seeds automatically, save the actually selected value at execution start. Startup arguments of "random" or "automatic" alone do not constitute a reproducibility record. For example, Verilator provides a mechanism to specify a seed and to obtain an automatically selected value, but verify the arguments and meanings for each tool. [Verilator runtime arguments](https://verilator.org/guide/latest/exe_sim.html)
 
-元の環境で同じseedを再実行し、同じ刺激と失敗が再現するかを確認します。再現しない場合は、乱数源の未記録、時刻・ファイル・外部モデルへの依存、スレッド間の競合、未初期化値を調べます。seedを変えて成功した結果で、元の失敗を置き換えません。
+On failure, save the generation request, the actual external inputs driven, observations of acceptance and completion, clock, reset, and interrupts, and the history and waveform immediately before the failure. Saving only accepted transactions may fail to reproduce the waits and unaccepted inputs that caused the issue.
 
-### seedを再現条件の一部として保存する
+Re-run with the same seed in the original environment to verify whether the same stimulus and failure are reproduced. If not reproduced, investigate unrecorded random sources, dependencies on time, files, or external models, race conditions between threads, and uninitialized values. Replacing the original failure with a successful result obtained by changing the seed is not valid.
 
-同じseedに加えて入力生成と判定の版・構成・ツールをそろえ、実際の入力列を保存します。
+### Save the seed as part of the reproduction conditions.
+
+In addition to the same seed, align the versions, configurations, and tools for input generation and judgment, and save the actual input sequence.
 
 ```mermaid
 flowchart TD
-  accTitle: seedを再現条件の一部として保存する
-  accDescr: 同じseedに加えて入力生成と判定の版・構成・ツールをそろえ、実際の入力列を保存します。
-  S["seed・乱数源"] --> G["入力生成"]
-  C["テスト・制約・構成の版"] --> G
-  T["ツール・ソルバー・ライブラリの版"] --> G
-  G --> I["生成値・実受理・クロック・リセットを保存"]
-  I --> R["元の条件で再実行"]
-  D["RTL・チェッカー・参照モデルの版"] --> R
+  accTitle: Save the seed as part of the reproduction conditions.
+  accDescr: In addition to the same seed, align the versions, configurations, and tools for input generation and judgment, and save the actual input sequence.
+  S["seed and random number source"] --> G["input generation"]
+  C["version of tests, constraints, and configuration"] --> G
+  T["version of tools, solvers, and libraries"] --> G
+  G --> I["Save generated values, actual acceptances, clocks, and resets"]
+  I --> R["re-execute under original conditions"]
+  D["version of RTL, checker, and reference model"] --> R
 ```
 
-図の依存関係が変われば、同じseedでも同じ刺激や判定になるとは限りません。
+If the dependencies shown in the diagram change, the same seed may produce different stimulus or a different verdict.
 
 
-## 6. リグレッションの計画と結果を管理する
+## 6. Manage regression plans and results
 
-短い固定seedのリグレッション、探索範囲を広げるリグレッション、目標を絞ったリグレッションを分けます。必要なシナリオ・構成の組ごとに、seedの一覧、操作数、シミュレーション時間、実時間・メモリの上限、終了条件を先に決めます。予算の上限は検証完了の条件とは分けます。
+Separate short fixed-seed regressions, broad-scope regressions, and targeted regressions. For each required scenario-configuration pair, predefine the seed list, operation count, simulation time, wall-clock and memory limits, and termination conditions. Separate the budget cap from the verification completion criteria.
 
-実行数が増えたら、[リグレッション・seedの削減](verification-reduction.md#6-リグレッションテストとseedを縮約する)を検討します。binの重複だけでなく、比較・判定、順序・履歴、負荷、既知バグと変異の検出を確認し、探索用の新しいseedと広いリグレッションも計画に残します。
+If the execution count increases, consider [Regression seed reduction](verification-reduction.md#6-reduce-regression-tests-and-seeds). In addition to bin duplication, verify comparison and judgment, order and history, load, known bugs, and mutation detection, and retain new seeds for exploration and broad regressions in the plan.
 
-実行IDは、計画の版・テスト・シナリオ・構成・seedなどから識別できるようにします。同じseedを別シナリオで使っても別の実行ですが、独立した入力系列や独立した裏付けを得たと自動で数えません。
+The run ID should identify the plan revision, test, scenario, configuration, seed and other inputs. Using the same seed in different scenarios still constitutes separate executions, but does not automatically count as having obtained independent input sequences or independent evidence.
 
-予定、未着手、実行中、合格、失敗、判定不能の台帳を持ち、開始した実行・終了した実行・失敗した実行が欠けていないかを確認します。再実行には新しい実行IDを付け、最初の結果を残します。
+Maintain a ledger of planned, not started, in progress, passed, failed, and inconclusive items, and verify that started, completed, and failed executions are not missing. Assign a new execution ID for re-executions and retain the initial results.
 
-変更時・夜間などの起動、ケースごとの分散、ライセンス・資源、CIへの結果伝達、再実行・証跡の保持は、[継続的リグレッション](continuous-regression.md)へ接続します。CIのパイプライン IDとリグレッションの計画・実行IDを結び付け、予定したseedや構成の欠落を検出します。
+Connect startup triggers such as changes or nighttime schedules, per-case distribution, licenses and resources, result reporting to CI, and retention of re-executions and evidence to [Continuous regression](continuous-regression.md). Link the CI pipeline ID with the regression plan and execution IDs to detect missing planned seeds or configurations.
 
-生成不能やソルバのエラー、実行資源の不足は、DUTの仕様違反と区別します。一方、仕様が定める応答時間の超過をチェックした結果は、DUTの失敗候補です。ランナーの実時間タイムアウトと、仕様上の時間制約への違反を同じ分類にしません。
+Report generation failures, solver errors, and insufficient resources separately from DUT specification violations. Conversely, results from checking for exceedances of response times defined by the specification are considered DUT failure candidates. Do not classify the runner's real-time timeout and violations of time constraints in the specification under the same category.
 
-## 7. カバレッジから次の試験を決める
+## 7. Determining the next test from coverage
 
 ```mermaid
 flowchart TD
-  accTitle: ランダムリグレッションの実行と改善のループ
-  accDescr: 計画を固定して刺激を生成し、実際の受理と結果を観測する。失敗は再現と縮小へ、未達は刺激やモデルの分析へ戻す。
-  P["計画・構成・制約・seedを固定"] --> G["刺激を生成・駆動"]
-  G --> O["受理・完了・比較を観測"]
-  O --> J{"生成・実行・比較が正常か"}
-  J -- "いいえ" --> F["証跡を保存し、原因を切り分け"]
-  F --> R["失敗を再現・縮小し、修正"]
+  accTitle: Loop of random regression execution and improvement
+  accDescr: Fix the plan, generate stimuli, and observe actual acceptance and results. Reproduce and minimize failures. For missed targets, analyze the stimulus and model.
+  P["Fix plan, configuration, constraints, and seed"] --> G["Generate and drive stimuli"]
+  G --> O["Observe acceptance, completion, and comparison"]
+  O --> J{"Check whether generation, execution, and comparison are normal"}
+  J -- "No" --> F["Save evidence and isolate the cause"]
+  F --> R["Reproduce and minimize the failure, then fix it"]
   R --> P
-  J -- "はい" --> C{"必須目標の到達と判定はそろったか"}
-  C -- "いいえ" --> H["制約・刺激・収集・到達性を分析"]
+  J -- "Yes" --> C{"Were all mandatory targets observed and their results checked?"}
+  C -- "No" --> H["Analyze constraints, stimuli, collection, and reachability"]
   H --> P
-  C -- "はい" --> E["他の必須検証・残件も照合して完了判断"]
+  C -- "Yes" --> E["Cross-check other mandatory verification items and outstanding issues to make a completion decision"]
 ```
 
-重みやシナリオを変えるときも、失敗した実行の記録を残し、計画・制約の版を更新します。図の「正常」は、seedの実行が終わったことだけでなく、必要な観測と比較が行われたことを含みます。
+When changing weights or scenarios, keep records of failed executions and update the plan and constraint versions A normal run in the diagram requires the planned observations and comparisons as well as completion of the seed.
 
-1. 要求・クロス目標ごとの未到達と未達、実行数・比較数・失敗を集計する。
-2. 未到達の理由を、未実行、低頻度、状態への到達手順不足、過剰な制約、観測・サンプリングの不備、仕様上の到達不能に分けて調べる。
-3. 重み・シナリオ・長さ・初期状態を調整するか、ディレクテッドテスト・フォーマル検証へ切り替える。
-4. 制約やカバレッジモデルを変えたら版を進め、影響する要求・必須目標・集計の比較条件を再確認する。
+1. For each requirement and cross-coverage target, record which conditions were never reached and which goals remain unmet. Count runs, comparisons and failures.
+2. For each uncovered target, distinguish tests that never ran, rare events, missing setup steps, overconstrained stimulus, inadequate observation or sampling, and states that the specification makes unreachable.
+3. Adjust weights, scenarios, lengths, and initial states, or switch to directed tests or formal verification.
+4. When changing constraints or coverage models, increment the version and re-verify the comparison conditions for affected requirements, mandatory goals, and aggregations.
 
-カバレッジが増えなくなったことは、調査や方式変更のきっかけです。検証完了や到達不能の証明にはしません。未達のbinを削除する、難しい合法入力を禁止する、失敗するseedをリグレッションから外すことで目標を達成してはいけません。
+The fact that coverage has stopped increasing serves as an opportunity for investigation and method changes. Do not treat this as verification completion or proof of unreachability. Keep unhit bins, difficult legal inputs, and failing seeds visible when assessing progress against coverage targets.
 
-SVAを使う場合は、[前件・完了経路のcoverとassertの判定](sva-verification.md)も目標へ結び付けます。ランダムリグレッションでassertが失敗しなくても、前件が一度も起きない、毎回リセットで中断される、といった場合は、その条件を検査したことにはしません。
+When using SVA, also link [Antecedent and completion path coverage and assertion judgments](sva-verification.md) to the goals. Even if assertions do not fail in random regression, conditions such as the antecedent never occurring or being interrupted by reset each time are not considered to have been checked.
 
-covergroupで見る機能・状態・遷移・crossの定義と、観測したケースとチェッカー合格ケースのカバレッジ収集、DB集計は、[機能網羅の手順](functional-coverage.md)へ対応付けます。個々のcoverpointの率や重み付き総合値だけで、未達の機能や組み合わせを見落とさないようにします。
+Map the definitions of functions, states, transitions, and cross-coverage seen in covergroups, along with coverage collection for observed cases and checker-passing cases, and database aggregation, to [Functional coverage procedure](functional-coverage.md). Do not overlook unmet functions or combinations based solely on the rate or weighted total value of individual coverpoints.
 
-[DRAM・SHA-256・スイッチのネイティブ計測例](../../examples/local-functional-coverage/README.md)は、固定刺激で境界と必須crossを確保してから、seed付きランダム履歴を加えます。各通常ケースでbin別の件数を独立集計と照合する例であり、ランダム刺激だけの収束性能を示すものではありません。
+[Native measurement examples for DRAM, SHA-256, and switches](../../examples/local-functional-coverage/README.md) ensures boundaries and mandatory cross-coverage with fixed stimuli, then adds random history with seeds. Each normal case checks per-bin counts against an independent count. The example does not measure how quickly random stimulus alone converges.
 
-制約や重みを変えたリグレッションには、その変更内容を保存します。試験途中で適応的に変える場合は、変更の判断・時刻・適用値の列も保存し、同じ探索過程を再生できるようにします。
+Save the modification details for regressions with changed constraints or weights. If adapting during the test, also save the sequence of change decisions, timestamps, and applied values so that the same exploration process can be replayed.
 
-## 8. 失敗を再現し、縮小してリグレッションへ残す
+<a id="8-失敗を再現し縮小してリグレッションへ残す"></a>
 
-1. 最初の失敗のログ・環境・seed・刺激を保全し、DUT、期待値、生成器、モニター、チェッカーのどこが原因かを切り分ける。
-2. 同じ環境で再現し、失敗の要求ID、チェッカー ID、直前の観測、失敗の分類を記録する。
-3. 操作列、値、並行動作、待ち時間を減らし、同じ規則違反を保った小さなケースへ縮小する。
-4. 縮小した刺激が仕様上有効で、別の理由で失敗していないかを確認する。テストベンチの競合だけで発生する失敗なら、その競合も直す。
-5. 修正後に、元の再現ケース、縮小したディレクテッドテスト、関連するランダムリグレッションを実行する。
+## 8. Reproduce the failure, shrink it, and retain it in regression.
 
-縮小ケースと元の失敗を関連付け、既知不具合を再発防止のテストとして残します。同じメッセージの失敗をまとめる場合も、各実行の証跡を残し、異なる原因を取りこぼしていないか確認します。
+1. Preserve the log, environment, seed, and stimulus of the initial failure, and isolate whether the cause lies in the DUT, expected values, generator, monitor, or checker.
+2. Reproduce in the same environment, and record the failure requirement ID, checker ID, preceding observations, and failure classification.
+3. Reduce the operation sequence, values, concurrent actions, and wait times to shrink to a smaller case that preserves the same rule violation.
+4. Verify that the shrunk stimulus is valid per specification and is not failing for other reasons. If the failure occurs solely due to testbench races, also fix those races.
+5. After the fix, execute the original reproduction case, the shrunk directed test, and the related random regression tests.
 
-固定ケースの初期化・入力・期待結果・終了条件・修正前後の照合・CI登録は、[回帰化の手順](random-search-management.md#5-失敗ケースを固定の回帰テストへ残す)を参照してください。保存したseedだけに依存せず、生成器を通さない入力の再生も確認します。
+Associate reduced cases with the original failures and retain known defects as tests to prevent recurrence. When grouping failures with the same message, retain the trace for each execution to verify that different causes are not missed.
 
-## 9. 例：割り込みの相互作用を探索する
+Initialization, input, expected result, termination condition, cross-checking before and after fixes, and CI registration for fixed cases are described in [Regression procedure](random-search-management.md#5-retain-failed-cases-in-fixed-regression-tests). Verify replay of inputs that do not pass through the generator, without relying solely on saved seeds.
 
-[機能間クロスの例](feature-interaction-verification.md#7-例イベント発生とw1cクリアの競合)の12目標を使います。架空の仕様で定めたイベント優先の期待値は変えず、初期PEND・イベントとW1Cの時間差・IRQ_ENを選ぶ方法を変えます。
+## 9. Example: Exploring interrupt interactions
 
-| シナリオ | テストの目的 |
+Use the 12 goals of [Feature-interaction cross-coverage example](feature-interaction-verification.md#7-example-conflict-between-event-occurrence-and-w1c-clear). Keep the expected event priority defined by the dummy specification unchanged, but change the method for selecting initial PEND, the time difference between events and W1C, and IRQ_EN.
+
+| Scenario | Test objectives |
 | --- | --- |
-| broad | 初期PEND 0/1、受理エッジ差-1/0/+1、IRQ_EN 0/1を広く選ぶ |
-| collision | エッジ差0を狙い、他の軸を変えて同時受理の優先順位を検査する |
-| masked | IRQ_EN=0を狙い、PENDが保存されることとIRQが抑止されることを検査する |
+| broad | Broadly select initial PEND 0/1, acceptance edge difference -1/0/+1, and IRQ_EN 0/1 |
+| collision | Target an edge difference of 0, vary other axes, and check the priority of simultaneous acceptance |
+| masked | Target IRQ_EN=0, and check that PEND is saved and IRQs are suppressed |
 
-時間差はシーケンスの開始時刻でなく、モニターが確認した実際の受理エッジ差で記録します。狙った同時受理が起きなければ、同時の目標への到達とは数えません。
+Record the time difference not as the sequence start time, but as the actual acceptance edge difference confirmed by the monitor. If the targeted simultaneous acceptance does not occur, it is not counted as reaching the simultaneous target.
 
-次は未実施の計画例です。数値は説明用で、推奨seed数や完了保証を表すものではありません。`3シナリオ × 1構成 × 3 seed = 9実行`を予定し、各実行で最大200ケースを生成します。
+The following is an example of a plan that has not yet been executed. The numbers are for illustration and do not represent recommended seed counts or completion guarantees. Plan `3 scenarios × 1 configuration × 3 seeds = 9 runs` and generate up to 200 cases per execution.
 
 ```json
 {
@@ -200,28 +206,28 @@ covergroupで見る機能・状態・遷移・crossの定義と、観測した�
 }
 ```
 
-初期PENDの設定やリセットなどの準備を毎ケース行い、観測期間に余分なイベント・書き込みが入らないようにします。準備の失敗を、ランダムで選んだ目標の実行成功にしません。
+Perform setup for initial PEND configuration and reset for each case to prevent extra events or writes from entering the observation period. Record setup failure separately from successful execution of the selected target.
 
-9実行がすべて合格しても、必須12目標のすべてを検査したとは限りません。未達があれば直接の12ケースや目標を絞った追加リグレッションで補い、各目標の到達と結果の合格を確認します。記録形式は運用案で、現行の照合キットへ投入できる形式ではありません。
+Even if all 9 executions pass, it does not necessarily mean that all 12 mandatory targets were inspected. For missed targets, use the 12 directed cases or run additional focused regressions. Check both target reachability and the verdict. The recording format is an operational proposal and is not a format that can be applied to the current matching kit.
 
-## 10. 完了条件
+## 10. Completion conditions
 
-検証計画で固定した必須要求・構成・クロス目標を満たし、必要な観測と比較の証跡があり、未解決の失敗・未実行・判定不能の扱いが承認されていることを確認します。生成器やチェッカーが無効になっていないことも確認します。
+Confirm that the mandatory requirements, configurations, and cross targets in the plan are satisfied, that observations and comparisons have evidence, and that the disposition of unresolved failures, unexecuted cases, and inconclusive results has been approved. Also verify that the generators and checkers are not disabled.
 
-seed数、生成した操作数、総実行時間、カバレッジの増加量は、探索量や偏りの指標として併記します。これらの数から、未発見バグの確率や全入力に対する正しさを、そのまま算出しません。例外承認があっても、未達要求を合格へ変更しません。
+List the seed count, number of generated operations, total execution time, and coverage increase side by side as indicators of search volume and bias. Do not directly calculate the probability of undiscovered bugs or correctness over all inputs from these numbers. Even with exception approval, do not change unmet requirements to passed status.
 
-計画・seed一覧・制約の版・実行の内訳・未達の対応を[サインオフ記録](../templates/signoff-record.md)へ関連付けます。
+Map the plan, seed list, constraint version, execution breakdown, and handling of unmet items to [Sign-off record](../templates/signoff-record.md).
 
-## 11. 参考にした一次資料
+## 11. Primary sources
 
-- [Accellera UVM 1.2 User's Guide](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf)：3.1節のデータ生成とconstraint layering、4.7・4.10節のシナリオとカバレッジを参考にしました。
-- [UVMのシーケンス API](https://github.com/accellera-official/uvm-core/blob/main/src/seq/uvm_sequence_base.svh)と[objectのseeding](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_object.svh)：ランダム化・送信の流れと、型名・インスタンス名によるseedの扱いを確認しました。
-- [Verilatorの実行時引数](https://verilator.org/guide/latest/exe_sim.html)：seedとソルバログの設定例を確認しました。採用環境では、その版のツールの仕様を確認します。
+- [Accellera UVM 1.2 User's Guide](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf): Referenced data generation and constraint layering in Section 3.1, and scenarios and coverage in Sections 4.7 and 4.10.
+- [UVM sequence API](https://github.com/accellera-official/uvm-core/blob/main/src/seq/uvm_sequence_base.svh) and [Object seeding](https://github.com/accellera-official/uvm-core/blob/main/src/base/uvm_object.svh): Confirmed the randomization and transmission flow, and the handling of seeds by type name and instance name.
+- [Verilator runtime arguments](https://verilator.org/guide/latest/exe_sim.html): Confirmed examples of seed and solver log settings. In the adopted environment, confirm the specification of that version of the tool.
 
-計画・完了条件・割り込みの9実行の例は、本リポジトリで定めた運用案です。
+The plan, closure criteria, and nine proposed interrupt runs were developed for this repository.
 
-## ローカルで試す追加例
+## Additional examples to run locally
 
-[失敗した操作列の縮小例](../../examples/local-failure-reduction/README.md)と[観測カバレッジによる刺激調整例](../../examples/local-coverage-feedback/README.md)をローカルで実行できます。前者は同じ違反の再現を保つ削除、後者は固定した比較・合格基準を維持した探索の変更です。
+[Example of shrinking a failed operation sequence](../../examples/local-failure-reduction/README.md) and [Example of adjusting stimulus from observed coverage](../../examples/local-coverage-feedback/README.md) can be executed locally. The first removes operations while reproducing the same violation. The second changes the search while preserving the comparison and acceptance criteria.
 
-[SV制約付きランダム化の実行例](../../examples/local-uvm-random/README.md)も用意しています。`randomize()`の戻り値、生成値の合法性、独立したスコアボードの比較、24個のネイティブbin、同一seedでの入力再現を確認します。充足不能な制約と収集無効化を別々のネガティブテストで検出し、通常ケースのカバレッジへ加算しません。
+We also provide [Example of executing SV constrained-randomization](../../examples/local-uvm-random/README.md). Check the return value of `randomize()`, legality of generated values, comparisons with an independent scoreboard, 24 native bins, and reproducibility of inputs from the same seed. Separate negative tests detect unsatisfiable constraints and disabled coverage collection. Their observations do not count toward normal-case coverage.

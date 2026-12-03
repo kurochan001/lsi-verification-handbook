@@ -1,112 +1,114 @@
-# WishboneからAPBへのブリッジを、待ち・エラー・途中で離れるマスターについて検証する
+# Verifying a Wishbone-to-APB bridge with stalls, errors, and early master withdrawal
 
-バスのブリッジは、2つのプロトコルの「待ち方」と「終わり方」の違いを埋める回路です。検証で見落としやすいのは、次の3点です。
+[日本語](README.ja.md)
 
-- **途中で離れるマスター**：Wishboneのマスターは、応答を待たずにサイクルを終えられます（CYCを下げる）。APBは、選択した転送を途中でやめられません。ブリッジは、始めた転送を最後まで行い、その結果を誰にも返さないようにします。
-- **待っている次の要求**：離れたマスターは、すぐ次の要求を出せます。前の転送がまだAPBで続いている間に、その応答を次の要求へ渡してしまう誤りが起きます。
-- **意味のない値**：APBのPSLVERRとPRDATAは転送の最後のクロックでだけ意味を持ち、WishboneのSTBはCYCがなければ意味を持ちません。意味のないクロックの値に反応する誤りは、行儀のよい刺激では見えません。
+The bus bridge is a circuit that fills in the differences in how the two protocols handle waits and endings. The three points often overlooked in verification are as follows.
 
-この例は、Wishbone B4のクラシックの標準（単一サイクル）のスレーブ側と、APB4のマスター側を持つ小さなブリッジを、回路とは別の書き方のモデルと、期待値を使わないプロトコルの監視の両方で確かめます。既存のバス変換の例は[AHB／AXI4-LiteからAPBへのブリッジ](../local-bus-bridge/README.md)と[幅変換](../local-width-converter/README.md)で、Wishboneを扱う例はこれが最初です。位置付けは[バスプロトコルの検証手順](../../docs/method/bus-protocol-verification.md)にあります。
+- **Master that leaves midway**: A Wishbone master can end a cycle without waiting for a response (by lowering CYC). APB cannot abort a selected transfer midway. The bridge completes the initiated transfer to the end and ensures that no one receives the result.
+- **Next request waiting**: A master that has left can issue the next request immediately. An error occurs where the response to the previous transfer is passed to the next request while the previous transfer is still ongoing on APB.
+- **Meaningless values**: APB PSLVERR and PRDATA are meaningful only on the final transfer cycle. Wishbone STB is meaningful only when CYC is asserted. Well-behaved stimulus can hide a circuit that reacts to bus values on cycles when it should ignore them.
 
-## 仕様
+This example verifies a small bridge with a Wishbone B4 classic standard (single-cycle) slave side and an APB4 master side, using both a model written separately from the circuit and protocol monitoring without expected values. Existing bus conversion examples are [AHB/AXI4-Lite to APB bridge](../local-bus-bridge/README.md) and [Width converter](../local-width-converter/README.md), and this is the first example handling Wishbone. See [Bus protocol verification guide](../../docs/method/bus-protocol-verification.md) for their role in the verification flow.
 
-[`rtl/wb_apb_bridge.sv`](rtl/wb_apb_bridge.sv)は、データ幅32ビット、アドレス幅`AW`（既定16）のブリッジです。リセットは`rst_n`（Lowで有効、同期）で、両側に共通です。Wishboneのリセットは本来Highで有効ですが、ほかの例に合わせました。
+## Specification
 
-扱うWishboneは、**クラシックの標準モード**だけです。マスターはACKかERRを受け取るまで要求を保ちます。パイプラインモード（STALL）、登録フィードバックのバースト（CTI・BTE）、RTY、タグは扱いません。
+[`rtl/wb_apb_bridge.sv`](rtl/wb_apb_bridge.sv) is a bridge with a data width of 32 bits and an address width of `AW` (default 16). The reset is `rst_n` (active-low, synchronous) and is shared on both sides. The Wishbone reset is normally active-high, but it has been aligned with the other examples.
 
-| Wishbone（スレーブ側） | APB（マスター側） | 対応 |
+The only Wishbone mode handled is **Classic standard mode**. The master holds the request until it receives an ACK or ERR. Pipeline mode (STALL), registered feedback bursts (CTI, BTE), RTY, and tags are not handled.
+
+| Wishbone (slave side) | APB (master side) | Mapping |
 | --- | --- | --- |
-| `cyc_i`・`stb_i` | `psel`・`penable` | 両方が1のクロックを要求とみなす |
-| `we_i`・`adr_i`・`dat_i` | `pwrite`・`paddr`・`pwdata` | 受け付けたクロックの値を保持して出す。読出しでは`pwdata`は0 |
-| `sel_i` | `pstrb` | 書込みではそのまま。読出しでは`pstrb`は0 |
-| `ack_o` | `pready`（`pslverr`が0） | APBが終わった次のクロックに1回 |
-| `err_o` | `pready`と`pslverr` | ACKの代わりに1回。読出しデータは0 |
-| `dat_o` | `prdata` | ACKのクロックだけ。`sel_i`で選ばれなかったバイトは0 |
+| `cyc_i` and `stb_i` | `psel` and `penable` | Treat a clock where both are 1 as a request |
+| `we_i`, `adr_i`, and `dat_i` | `pwrite`, `paddr`, and `pwdata` | Hold and output the accepted clock value In a read, `pwdata` is 0 |
+| `sel_i` | `pstrb` | In a write, it remains as is In a read, `pstrb` is 0 |
+| `ack_o` | `pready` (when `pslverr` is 0) | Once on the clock following the completion of APB |
+| `err_o` | `pready` and `pslverr` | Once instead of ACK Read data is 0 |
+| `dat_o` | `prdata` | Only the ACK clock. Bytes not selected by `sel_i` are 0. |
 
-1つの転送は、次の順に進みます。待ちがなければ4クロックです。
+One transfer proceeds in the following order. It takes 4 clocks if there is no wait.
 
-1. **受付**：待機中に`cyc_i`と`stb_i`がそろったクロックで、要求を取り込みます。このクロックでは、まだ何も出しません。
-2. **SETUP**：`psel`だけを1にします。1クロックです。
-3. **ACCESS**：`penable`も1にして、`pready`が1になるまで待ちます。`pslverr`と`prdata`は、`pready`が1のクロックの値だけを取ります。
-4. **応答**：次のクロックに、`ack_o`か`err_o`を1クロック出します。応答は、そのクロックに`cyc_i`と`stb_i`がそろっているときだけ出します。
+1. **Acceptance**: Captures the request on the clock where `cyc_i` and `stb_i` are both present. On this clock, nothing is output yet.
+2. **SETUP**: Sets only `psel` to 1. It takes 1 clock.
+3. **ACCESS**: Set `penable` to 1 and wait until `pready` becomes 1. Sample `pslverr` and `prdata` only on the cycle when `pready` is 1.
+4. **Response**: On the following clock, assert either `ack_o` or `err_o` for one clock. Issue a response only if both `cyc_i` and `stb_i` are asserted on that cycle.
 
-選択していないクロックの`pwrite`・`paddr`・`pwdata`・`pstrb`は0にします。応答のクロックの次から、次の要求を受け付けます。
+For clocks not selected, set `pwrite`, `paddr`, `pwdata`, and `pstrb` to 0. Accept the next request starting from the clock cycle after the response.
 
-### マスターが途中で離れたとき
+### When the master disconnects midway
 
-SETUPかACCESSの間に`cyc_i`が0のクロックが1つでもあれば、その転送は「離れた」ものとして扱います。
+If there is at least one clock cycle where `cyc_i` is 0 during SETUP or ACCESS, treat that transfer as disconnected.
 
-- APBの転送は、`pready`が来るまで続けます。書込みはAPB側で実行されます。取り消せません。
-- 終わっても応答のクロックは作らず、すぐ待機へ戻ります。
-- 離れたマスターが次の要求を出して待っていても、取り込むのは待機へ戻ってからです。待っている要求のアドレスやデータは、続いているAPBの転送に混ざりません。
-- 応答のクロックでちょうど`cyc_i`が0になった場合は、応答を出さずに待機へ戻ります。
+- APB transfers continue until `pready` arrives. Writes are executed on the APB side. They cannot be canceled.
+- When the downstream transfer finishes, the bridge returns directly to idle without issuing a response cycle.
+- If the master abandons a transfer and holds its next request active, the bridge accepts that request only after it returns to idle. The address and data of the waiting request do not mix into the ongoing APB transfer.
+- If `cyc_i` goes low on the response cycle itself, return to idle without issuing a response.
 
-`cyc_i`を保ったまま`stb_i`だけを途中で下げるのは、クラシックの標準モードのマスターには許されない動作なので、扱いを決めていません（刺激にも入れていません）。
+A master in standard Wishbone Classic mode may not drop only `stb_i` mid-transfer while keeping `cyc_i` asserted. The example leaves that behavior unspecified and does not generate it as stimulus.
 
-## 独立した期待値
+## Independent expected results
 
-[`run.py`](run.py)の`Plan`は、ブリッジの状態を持ちません。1つの転送を、要求の内容、APBの待ちのクロック数、マスターが離れるクロック、リセットのクロックから、**クロックの並び（時系列）として直接書き下します**。回路は4状態の状態機械なので、書き方が違います。たとえば「離れた転送には応答のクロックがない」ことを、回路は取消しのフラグと状態の遷移で、モデルは並びの長さで表します。
+The `Plan` class in [`run.py`](run.py) keeps no model of the bridge's internal state. For each transfer, **write out the sequence cycle by cycle** using the request contents, the APB wait count, the cycle when the master withdraws, and the reset cycle. Since the circuit is a four-state state machine, the writing method differs. For example, an abandoned transfer has no response cycle. The circuit expresses this with a cancellation flag and state transitions. The model expresses it through the length of its sequence.
 
-期待値とは別に、テストベンチ（[`tb/wb_apb_tb.sv`](tb/wb_apb_tb.sv)）が、期待値を使わない監視を毎クロック行います。
+Separately from the expected value, the testbench ([`tb/wb_apb_tb.sv`](tb/wb_apb_tb.sv)) performs monitoring that does not use the expected value every clock.
 
-| 側 | 監視する規則 | ラベル |
+| Side | Monitoring rules | Label |
 | --- | --- | --- |
-| APB | `penable`は`psel`と一緒にだけ出る。SETUPはちょうど1クロック。選択した転送は、`pready`まで`psel`・`penable`を保ち、`pwrite`・`paddr`・`pwdata`・`pstrb`を変えない。読出しの`pstrb`は0 | `WBA_APB_PROTOCOL` |
-| Wishbone | ACKとERRは同時に出ない。要求のあるクロックにだけ出る。APBの転送が終わった次のクロックにだけ出る。2クロック続けて出ない | `WBA_WB_PROTOCOL` |
-| 共通 | 出力にXがない | `WBA_UNKNOWN` |
+| APB | `penable` appears only together with `psel`. SETUP is exactly one clock. The selected transfer holds `psel` and `penable` until `pready`, and does not change `pwrite`, `paddr`, `pwdata`, or `pstrb`. The read `pstrb` is 0. | `WBA_APB_PROTOCOL` |
+| Wishbone | ACK and ERR do not appear simultaneously. Appears only on the clock with a request. Appears only on the clock following the completion of the APB transfer. Does not appear for two consecutive clocks. | `WBA_WB_PROTOCOL` |
+| Common | No X in the output | `WBA_UNKNOWN` |
 
-モデルとの比較のラベルは、APB側の出力が`WBA_APB`、ACKとERRが`WBA_RESPONSE`、読出しデータが`WBA_DATA`です。比較は`!==`で行うので、出力がXでも不合格になります。テストベンチは1クロックに1行を与えるだけで、何かを待つループがないので、時間切れのラベルはありません。
+The comparison labels are `WBA_APB` for the APB-side output, `WBA_RESPONSE` for ACK and ERR, and `WBA_DATA` for read data. Since comparison is performed with `!==`, an output of X results in a failure. The testbench provides one line per clock without any waiting loops, so there are no timeout labels.
 
-### 監視だけでは見つからない誤り
+### Errors not found by monitoring alone
 
-監視は、プロトコルの規則に反した瞬間を見つけます。規則に反しない誤りは見つけません。これを確かめるため、モデルとの比較を止めた行（監視だけが判定する行）で、変異を入れた回路を毎回実行します。
+Monitoring detects moments that violate protocol rules. Errors that do not violate rules are not detected. To verify this, a circuit with mutations is executed each time on lines where comparison with the model is stopped (lines judged only by monitoring).
 
-| 変異 | モデルとの比較 | 監視だけ |
+| Mutation | Comparison with the model | Monitoring only |
 | --- | --- | --- |
-| 1 離れた転送の応答を、待っていた次の要求へ返す | `WBA_RESPONSE` | **合格のまま** |
-| 2 SETUPのクロックから`penable`を出す | `WBA_APB` | `WBA_APB_PROTOCOL` |
-| 3 読出しでも`pstrb`を出す | `WBA_APB` | `WBA_APB_PROTOCOL` |
-| 4 保持したアドレスの代わりに、今のアドレスを出す | `WBA_APB` | `WBA_APB_PROTOCOL` |
-| 5 エラーをACKで返す | `WBA_RESPONSE` | **合格のまま** |
-| 6 読出しデータを`sel_i`で絞らない | `WBA_DATA` | **合格のまま** |
-| 7 `pready`を待たない | `WBA_APB` | `WBA_APB_PROTOCOL` |
-| 8 応答のクロックの要求を、新しい要求として取り込む（転送が2回になる） | `WBA_APB` | **合格のまま** |
-| 9 取消しのフラグを次の受付で戻さない（以後、応答しなくなる） | `WBA_RESPONSE` | **合格のまま** |
+| Return the response for a transfer one cycle ago to the next request that was waiting | `WBA_RESPONSE` | **Still passes** |
+| 2 Assert `penable` starting in the SETUP clock | `WBA_APB` | `WBA_APB_PROTOCOL` |
+| 3 Assert `pstrb` on reads as well | `WBA_APB` | `WBA_APB_PROTOCOL` |
+| 4 Drive the current address instead of the latched address | `WBA_APB` | `WBA_APB_PROTOCOL` |
+| 5 Return ACK for an error | `WBA_RESPONSE` | **Still passes** |
+| 6 Do not mask read data with `sel_i` | `WBA_DATA` | **Still passes** |
+| 7 Do not wait for `pready` | `WBA_APB` | `WBA_APB_PROTOCOL` |
+| 8 Accept the request present on the response clock as a new request, causing the transfer to occur twice | `WBA_APB` | **Still passes** |
+| 9 Fail to clear the cancellation flag upon accepting the next request, suppressing all subsequent responses | `WBA_RESPONSE` | **Still passes** |
 
-変異1は、この例でいちばん見てほしい誤りです。応答は「APBの転送が終わった次のクロック」に「要求のあるクロック」で出るので、2つのプロトコルの規則はどれも守られています。誤っているのは「どの要求への応答か」で、これは転送の対応を知っているモデルでなければ分かりません。変異8（1つの要求でAPBへ2回書く）と変異9（応答が来なくなる）も、どちらの規則にも反しません。
+Mutation 1 is the error this example most wants you to notice. The response occurs on the clock after the APB transfer completes, with a request still present on that clock, satisfying the rules of both protocols. The error lies in which request the response corresponds to, which cannot be determined without a model that knows the transfer mappings. Both mutation 8 (two APB writes for one request) and mutation 9 (a missing response) satisfy both rules.
 
-## 刺激
+## Stimulus
 
-固定シナリオ（409行）だけで、26個の目標すべてに届きます。規則ごとに、その規則だけを試す行を持ちます。
+With only the fixed scenario (409 lines), all 26 targets are reached. For each rule, there is a line that tests only that rule.
 
-- **通常の転送**：書込みと読出し、アドレスの両端（0と最大）、待ち0・1・3・4クロック。
-- **バイト選択**：1レーンずつ、選択なし（0）、飛び飛び（5と10）を、書込みと読出しの両方で。
-- **エラー**：書込みと読出し。待ちのクロックで`pslverr`と`prdata`を動かしても、結果が変わらないこと。
-- **要求でも応答でもないクロック**：`cyc_i`だけ、`stb_i`だけ（アドレス・データつき）、選択していないときの`pready`・`pslverr`、SETUPのクロックの`pready`。
-- **途中で離れるマスター**：離れるクロックを、SETUP、待ちの1クロック目と2クロック目、最後のクロック、応答のクロックの5通りにし、それぞれ、次の要求なし、読出しの要求が待つ、書込みの要求が待つ、の3通りと組み合わせます。待ち0の転送と、エラーで終わる転送でも行います。
-- **連続する要求**：応答の次のクロックに次の要求を出す4件と、待機を1クロック挟む1件。
-- **リセット**：転送の5つのクロックそれぞれでリセットし、直後の転送が正しく終わること。離れた後のリセットも1件。
+- **Normal transfer**: Reads and writes, both ends of the address range (0 and maximum), and waits of 0, 1, 3, and 4 clocks.
+- **Byte select**: For both reads and writes, select one lane at a time, no lanes (0), and nonadjacent lanes (5 and 10).
+- **Error**: Writes and reads. Changing `pslverr` and `prdata` during wait cycles must leave the result unchanged.
+- **Clocks that are neither requests nor responses**: Exercise `cyc_i` alone, `stb_i` alone with address and data, `pready` and `pslverr` while the slave is unselected, and `pready` during the SETUP cycle.
+- **Master that leaves midway**: Test withdrawal during SETUP, the first and second wait cycles, the final cycle, and the response cycle. For each of these five timings, test no following request, a pending read, and a pending write. Perform transfers with zero wait states and transfers that end in an error.
+- **Consecutive requests**: Four cases where the next request is issued on the clock following the response, and one case with one clock of wait inserted.
+- **Reset**: Apply reset in each of the five transfer cycles and check that the immediately following transfer completes correctly. One case of reset after deassertion.
 
-ランダム試験は、要求、待ち（0〜5クロック）、エラー（約1/6）、離れるクロック、待っている要求、リセット、意味のないクロックの値を乱数で選びます。smokeは40転送×1 seed、nightlyは300転送×3 seedです。
+Randomize requests, APB waits of zero to five cycles, errors with probability about 1/6, the cycle when the master withdraws, queued requests, reset, and signal values on cycles where they have no protocol meaning. Smoke tests use 40 transfers × 1 seed; nightly tests use 300 transfers × 3 seeds.
 
-## 要求と目標
+## Requirements and goals
 
-要求は[`requirements.json`](requirements.json)の6件、目標は26個です。目標は、テストベンチが端子の値から数えます。変異と監視だけの実行は、目標に数えません。
+There are six [`requirements.json`](requirements.json) items, and the target is 26. The goal is for the testbench to count based on terminal values. Coverage goals exclude observations from mutation runs and monitor-only runs.
 
-| 要求 | 内容 | 目標 |
+| Requirement | Description | Goals |
 | --- | --- | --- |
-| `WBA-TRANSFER` | 1つの転送が1つのAPBの転送になり、1回だけ応答する | 8 |
-| `WBA-ERROR` | `pslverr`は最後のクロックの値だけを取り、ERRで返す | 2 |
-| `WBA-SELECT` | `sel_i`を`pstrb`へ渡し、読出しでは0にして、データを絞る | 4 |
-| `WBA-IGNORE` | 意味のないクロックの値に反応しない | 4 |
-| `WBA-LEAVE` | 離れた転送を最後まで行い、応答しない。待っている要求は後で受け付ける | 6 |
-| `WBA-RESET` | どのクロックのリセットからも復帰する | 2 |
+| `WBA-TRANSFER` | One transfer becomes one APB transfer and responds only once. | 8 |
+| `WBA-ERROR` | Sample `pslverr` only on the final cycle and report the result through ERR | 2 |
+| `WBA-SELECT` | Pass `sel_i` to `pstrb`, set to 0 on reads, and narrow the data. | 4 |
+| `WBA-IGNORE` | Do not react to meaningless clock values. | 4 |
+| `WBA-LEAVE` | Complete the downstream transfer after the master withdraws, without returning a response. Pending requests are accepted later. | 6 |
+| `WBA-RESET` | Recovers from resets on any clock. | 2 |
 
-## 構成と件数
+## Configuration and counts
 
-構成は、アドレス幅16ビットの`aw16`と、8ビットの`aw8`の2つです。1構成あたりのケースは、固定1、ランダム1（nightlyは3）、変異の検出9、監視だけでの検出4、監視だけでは見つからないことの診断5です。JUnitは、要求と目標の判定を構成ごとに1件加えて、smoke 42件、nightly 46件です。
+The configuration consists of two items: `aw16` with a 16-bit address width and `aw8` with an 8-bit address width. Each configuration runs one directed case, one random case (three in nightly), nine mutation-detection cases, four monitor-only detections, and five diagnostics confirming faults the monitor alone misses. JUnit adds one requirement and goal judgment per configuration, resulting in 42 smoke tests and 46 nightly tests.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-wishbone-apb/run.py --out artifacts/local-wishbone-apb-smoke
@@ -114,29 +116,29 @@ python3 examples/local-wishbone-apb/run.py --profile nightly --seed 17 --out art
 python3 -m unittest discover -s examples/local-wishbone-apb/tests
 ```
 
-`--configuration aw8`で1構成だけ、`--demo-bug 1`〜`9`で変異を入れた回路に通常の試験を当てられます（終了コード1になります）。保存される証跡は、[共通シミュレーションランナー](../local-common/README.md)のものです。セルフテストは13件で、Icarus Verilogが必要です（ないときはskipせずに失敗します）。
+`--configuration aw8` applies normal tests to a circuit with mutations injected in `--demo-bug 1` through `9` (exit code 1). The saved evidence is from [Shared simulation runner](../local-common/README.md). There are 13 self-tests, requiring Icarus Verilog (fails without skipping if not present).
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 扱うのはWishbone B4のクラシックの標準モードだけです。パイプラインモード、バースト、RTY、タグ、データ幅の変換、複数スレーブの選択は扱いません。
-- マスターは規則を守る前提です。`cyc_i`を保ったまま`stb_i`だけを途中で下げる、応答の前に要求の内容を変える、といった動作への反応は決めておらず、確かめていません。
-- 離れた転送の書込みは、APB側で実行されます。これは仕様として決めたことで、取り消す手段はありません。離れた転送のエラーは、どこにも知らせません。
-- APB側の`pprot`と、スレーブが応答しないときの時間切れはありません。`pready`が来なければ、ブリッジは待ち続けます。
-- モデルと回路は、同じ人が同じ仕様から書いています。外部の実装や検証用IPとは照合していません。
-- 仕様の元は、OpenCoresのWishbone B4と、ArmのAPB（IHI 0024）です。本文は写していません。節番号とは照合しておらず、ここに書いた規則の出どころは「未照合」です。
-- フォーマルは使っていません。規則は、固定シナリオとランダム試験の範囲で確かめたものです。
-- Linuxとkirimasimでは実行していません。テストベンチは`string`、`$fscanf`、`$value$plusargs`を使い、階層参照と`force`は使いません。
+- Only the classic standard mode of Wishbone B4 is handled. Pipeline mode, bursts, RTY, tags, data width conversion, and multiple slave selection are not handled.
+- The master is assumed to follow the rules. Responses to actions such as lowering only `stb_i` while keeping `cyc_i`, or changing the request content before the response, are not defined and have not been verified.
+- Distant transfer writes are executed on the APB side. This is a specification decision, and there is no means to revoke it. Errors on a transfer abandoned by the master go unreported.
+- The APB interface omits `pprot`. The bridge waits indefinitely if the slave does not respond. If `pready` does not arrive, the bridge continues to wait.
+- The model and circuit were written by the same person from the same specification. They have not been cross-checked against external implementations or verification IP.
+- The specification sources are OpenCores Wishbone B4 and Arm APB (IHI 0024). The main text is not copied. They are not cross-checked against section numbers, and the origin of the rules stated here is 'unverified'.
+- Formal methods are not used. The rules were verified within the scope of fixed scenarios and random tests.
+- This example has not been run on Linux or with kirimasim. The testbench uses `string`, `$fscanf`, and `$value$plusargs`, and does not use hierarchical references or `force`.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13、Icarus Verilog 14.0開発版で、次を確かめました。
+On 2026-11-21, the following were verified on macOS arm64, Python 3.13, and Icarus Verilog 14.0 development version.
 
-- smoke（seed 17・3・100）とnightly（seed 17、`--timeout 60`）が合格。JUnitは42件と46件、2構成とも26／26目標で、全目標に固定シナリオだけで届きます。nightlyの1ケースは最長で約0.1秒、`manifest.json`は約8 MBです。
-- 変異9種類を、2構成で18件、予定のラベルで検出。監視だけの実行は、変異2・3・4・7を検出し、変異1・5・6・8・9は合格のまま残ります（上の表のとおり）。
-- セルフテスト13件が合格。
-- RTLは、Verilator 5.052の`--lint-only --Wall`で、2構成・変異0〜9の全20通りが警告0件。`tools/check_tb_races.py`の候補は0件。
+- smoke (seeds 17, 3, 100) and nightly (seed 17, `--timeout 60`) passed. JUnit has 42 and 46 cases; both configurations reach the 26/26 target, and all targets are met using only fixed scenarios. The longest nightly case took about 0.1 seconds, and `manifest.json` is about 8 MB.
+- Nine mutations are detected with scheduled labels across 18 cases in two configurations. Execution with monitoring only detects mutations 2, 3, 4, and 7, while mutations 1, 5, 6, 8, and 9 remain passing (as shown in the table above).
+- 13 self-tests passed.
+- The RTL, using Verilator 5.052 with `--lint-only --Wall`, produces zero warnings across all 20 combinations of two configurations and mutations 0 through 9. There are zero candidates for `tools/check_tb_races.py`.
 
-変異とは別に、作業用の写しのRTLへ小さな誤りを21個入れて、smokeにかけました。19個は、固定シナリオが2構成とも不合格にしました（`cyc_i`か`stb_i`の片方だけで受け付ける、離れたことをSETUP・待ち・最後のクロックのどれかで見落とす、応答を要求で絞らない、SETUPの`pready`で終える、離れた転送を途中でやめる、アドレスの最上位ビットを落とす、など）。合格のまま残った2個は、動作に差が出ない誤りです。
+Separately from mutations, 21 small errors were introduced into a working copy of the RTL, and it was subjected to smoke testing. The directed scenarios caught 19 faults in both configurations. They included accepting a request when only `cyc_i` or only `stb_i` is asserted, missing a master withdrawal during SETUP, a wait cycle, or the last cycle, omitting request gating on the response, completing on `pready` during SETUP, aborting an APB transfer when its master withdraws, and dropping the top address bit. The 2 that remained passing are errors that do not cause a difference in behavior.
 
-- 読出しデータを、最後のクロックだけでなくACCESSの毎クロックで取り込む。最後のクロックでも取り込むので、使う値は同じです。
-- リセットで取消しのフラグを戻さない。フラグは受付のたびに戻すので、通常の回路では結果が変わりません（変異9と組み合わせたときだけ、Xが出力に出ます）。
+- Capture read data not only on the last clock but also on every clock of ACCESS. Since data is also captured on the last clock, the values used are the same.
+- Mutation: leave the cancellation flag uncleared on reset. The flag is reset on each acceptance, so the change has no effect in the unmodified circuit. An X appears at the output only when this change is combined with mutation 9.

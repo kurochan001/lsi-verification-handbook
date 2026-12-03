@@ -1,115 +1,117 @@
-# 合成できる自己判定テストベンチを、RTLと合成後のネットリストの両方で確かめる
+# Checking a synthesizable self-checking testbench at RTL and post-synthesis
 
-FPGAの試作や実機の評価では、シミュレーションのテストベンチは使えません。この例は、刺激の生成・応答の圧縮・合否の判定をすべてRTLで書いた「合成できるテストベンチ」です。LFSRが小さなALUへ刺激を与え、MISRが全応答を16ビットの署名へ圧縮し、比較器が最後の署名を1ビットの合否にします。遅延、ファイル操作、`$display`を持たないので、同じ記述をシミュレーションでもFPGAでも使えます。
+[日本語](README.ja.md)
 
-確かめることは3つです。
+In FPGA prototyping and hardware evaluation, simulation testbenches cannot be used. This example is a "synthesizable testbench" in which stimulus generation, response compression, and pass/fail determination are all written in RTL. An LFSR provides stimulus to a small ALU, a MISR compresses all responses into a 16-bit signature, and a comparator converts the final signature into a 1-bit pass/fail result. It has no delays, file operations, or `$display`, so the same description can be used for both simulation and FPGA.
 
-- **合成できて、構造が残ること**：Yosysで汎用ゲートへ合成し、フリップフロップの数が設計のレジスタの数とちょうど一致することを確かめます。観測されない回路は合成で消えるので、数が減れば、テストベンチの一部が実機に載っていないことになります。
-- **ネットリストでも同じ結果になること**：合成したネットリストを、RTLと同じテストベンチと同じ期待値でシミュレーションします。
-- **何が見えて、何が見えないか**：実機では合否のビットしか見えないことが多くあります。合否だけを見る「チップの見え方」と、刺激・応答・署名まで見る「全部の見え方」を分け、署名の別名（エイリアシング）で誤りが見えなくなる場合を示します。
+There are three things to verify.
 
-FPGA・エミュレーター・実チップでは、何も実行していません。試作と実機の評価で、シミュレーションと何が違うかは、[試作と実機評価の手順](../../docs/method/prototyping-and-post-silicon.md)にまとめています。製造試験のためのLBISTは[LBISTの例](../local-lbist/README.md)が扱います。この例は、自己判定の仕組みを試作の検証に使う場面に絞り、合成後のネットリストでの確認、2つの見え方の比較、別名の確率の数え上げを加えています。
+- **It is synthesizable and the structure is preserved**: Synthesize to generic gates with Yosys and verify that the number of flip-flops exactly matches the number of registers in the design. Circuits that are not observed are removed during synthesis; if the count decreases, it means part of the testbench is not present on the hardware.
+- **The same results must be obtained with the netlist**: Simulate the synthesized netlist using the same testbench and expected values as the RTL.
+- **What is observable and what is not**: In hardware, it is often the case that only pass/fail bits are observable. Distinguish between the "on-chip observability" of only pass/fail and the "full observability" that includes stimulus, response, and signature, and show cases where errors become invisible due to signature aliasing.
 
-この自己判定回路をiCE40向けのトップへ接続する発展教材は、[iCEBreakerでのFPGA実装と実機検証（専用CI、実機は未確認）](../manual-fpga-icebreaker/README.md)にあります。
+On FPGAs, emulators, and actual chips, nothing is executed. The differences between simulation and evaluation of prototypes and actual chips are summarized in [Prototyping and post-silicon validation](../../docs/method/prototyping-and-post-silicon.md). [LBIST example](../local-lbist/README.md) handles LBIST for manufacturing tests. This example focuses on self-checking during prototype verification. It adds post-synthesis netlist checks, compares two levels of observability, and calculates the probability of signature aliasing by counting error patterns.
 
-## 仕様
+An advanced tutorial for connecting this self-checking circuit to the top-level design for iCE40 is available at [FPGA implementation and hardware validation on iCEBreaker (dedicated CI; hardware validation is unconfirmed)](../manual-fpga-icebreaker/README.md).
 
-| 部品 | 動作 |
+## Specification
+
+| Component | Behavior |
 | --- | --- |
-| LFSR（16ビット） | 右シフトで、新しいビット15は、ビット0・2・3・5の排他的論理和（x^16＋x^14＋x^13＋x^11＋1）。0以外の65,535状態を1周する。開始のたびに種`SEED`から始め、1パターンごとに1つ進む |
-| ALU（試験の対象） | 入力は`a = lfsr[7:0]`、`b = lfsr[15:8]`、`op = {lfsr[12], lfsr[3]}`。0が加算、1が減算（桁上げのビットは借りなし）、2がAND、3がXOR（桁上げは0）。結果の9ビット`{carry, value}`をレジスタに入れる |
-| MISR（16ビット） | 左シフトし、ビット15が出るときに`0x1021`を戻し、応答の9ビットを下位へ足す。初期値は0 |
-| 制御 | アイドルの`start`で開始する。`PATTERNS`個のパターンを1クロックに1つずつ与え、ALUの結果は1クロック遅れて署名へ入る。最後の応答の次のクロックで`done`を立て、最終の署名が`GOLDEN`と一致したときだけ`pass`を立てる。`busy`の間の`start`は無視する。リセットはすべてを0へ戻す |
+| LFSR (16-bit) | With right shift, the new bit 15 is the exclusive OR of bits 0, 2, 3, and 5 (x^16 + x^14 + x^13 + x^11 + 1). Cycle through all 65,535 nonzero states. Starts from seed `SEED` at each start, advancing by one for each pattern |
+| ALU (test target) | Inputs are `a = lfsr[7:0]`, `b = lfsr[15:8]`, and `op = {lfsr[12], lfsr[3]}`. Opcode 0 adds. Opcode 1 subtracts, with a set carry bit indicating no borrow. Opcodes 2 and 3 perform AND and XOR, respectively, with carry zero. Store the 9-bit result `{carry, value}` into a register. |
+| MISR (16-bit) | Shift left, and when bit 15 is output, return `0x1021` and add the 9-bit response to the lower bits. Initial value is 0 |
+| Control | Start with idle `start`. Apply `PATTERNS` patterns one per clock, with the ALU result entering the signature one clock later. Assert `done` on the clock following the last response, and assert `pass` only when the final signature matches `GOLDEN`. Ignore `start` during `busy`. Reset returns everything to 0. |
 
-`fault_xor`は、ALUの応答に誤りを入れる検証用の入力です。実機では0につなぎます。
+`fault_xor` is an input for verification that introduces errors into the ALU response. Connect to 0 in the actual hardware.
 
-構成は2つです。
+There are two configurations.
 
-| 構成 | 実行するもの | パターン数 | 種 | 期待の署名 |
+| Configuration | Items to execute | Number of patterns | Type | Expected signature |
 | --- | --- | --- | --- | --- |
 | `rtl-p64` | RTL | 64 | `0xace1` | `0xdca2` |
-| `netlist-p40` | Yosysで合成したネットリスト | 40 | `0x1d2b` | `0x38d0` |
+| `netlist-p40` | Netlist synthesized with Yosys | 40 | `0x1d2b` | `0x38d0` |
 
-期待の署名は、ランナーがPythonのモデルから計算し、パラメーター`GOLDEN`としてRTL、または合成の前の`chparam`へ渡します。
+The expected signature is computed by the runner from the Python model and passed as parameter `GOLDEN` to the RTL, or to `chparam` before synthesis.
 
-## 合成と構造の確認
+## Synthesis and structural verification
 
-`netlist-p40`では、変異ごとに次の手順でネットリストを作ります。
+In `netlist-p40`, create the netlist for each mutation using the following procedure.
 
-1. `chparam`でパターン数・種・期待の署名・変異を決める。
-2. `synth -flatten`で汎用ゲートにし、初期値を消して、リセットのない`$_DFF_P_`だけにする（同期リセットはその前の論理になる）。
-3. `stat`の`$_DFF_P_`の数が、LFSR 16＋署名16＋ALUの結果9＋パターンの計数（`PATTERNS`のビット長）＋制御4（`busy`・`done`・`pass`・応答の取込み）とちょうど一致することを確かめる。40パターンでは51個です。
-4. 一致しなければ、そのビルドを失敗にする（そのネットリストのケースはすべてエラーになり、合格しない）。
+1. Determine the number of patterns, type, expected signature, and mutation in `chparam`.
+2. In `synth -flatten`, flatten to generic gates, remove initial values, and retain only `$_DFF_P_` without reset (synchronous reset becomes the preceding logic).
+3. Check that the number of `$_DFF_P_` cells in `stat` equals 16 for the LFSR, 16 for the signature, nine for the ALU result, the bit length of `PATTERNS` for the pattern counter, and four for control (`busy`, `done`, `pass`, and response capture). For 40 patterns, there are 51.
+4. If they do not match, fail the build (all cases of that netlist become errors and do not pass).
 
-セルフテストは、署名を出力につながない形に書き換えた写しを合成し、Yosysが署名のレジスタを消して、このビルドが拒否されることを確かめます。
+The self-test synthesizes a copy rewritten so that the signature is not connected to the output, verifies that Yosys removes the signature register, and confirms that this build is rejected.
 
-シミュレーションでは、ネットリストとYosysの`simcells.v`を同じテストベンチで動かします。合成で決まったパラメーターはネットリストにないので、テストベンチは`generate`でパラメーターなしの接続に切り替えます。
+In simulation, the netlist and Yosys's `simcells.v` are run with the same testbench. Since the parameters determined by synthesis are not in the netlist, the testbench switches to a parameter-less connection in `generate`.
 
-## 独立した期待値
+## Independent expected results
 
-`model.py`は、仕様を「リスト」で書き直したモデルです。
+`model.py` is a model that rewrites the specification as a "list".
 
-- 刺激は、種から始まるLFSRの状態のリストです。応答は各状態のALUの結果のリスト、署名はそのリストを順にたたんだ値です。
-- 1クロックごとの期待値は、開始からの経過クロック数で計算します。回路の計数器や取込みのフラグは持ちません。
-- 期待の署名`GOLDEN`もこのモデルから作ります。セルフテストは、ALUを整数の演算と、署名の計算を別の書き方と照合します。
+- The stimulus is a list of LFSR states starting from the seed. The response is a list of ALU results for each state, and the signature is the value obtained by concatenating the list in order.
+- Calculate the expected value at each clock from the number of clocks elapsed since start. The reference model does not reproduce the circuit's counters or capture flags.
+- The expected signature `GOLDEN` is also generated from this model. The self-test cross-checks the ALU integer operations and signature calculation using a different implementation.
 
-テストベンチは、各行の入力を与え、エッジの前の出力を比べます。判定は全部ビット一致です。
+The testbench provides inputs for each row and compares the outputs before the edge. All judgments are based on bit-wise matching.
 
-| 見え方 | 比べるもの | 失敗のラベル |
+| Visible indication | Items to compare | Failure label |
 | --- | --- | --- |
-| 両方 | `busy`・`done`・`pass`が未知でないこと | `ST_X` |
-| 両方 | `busy`・`done` | `ST_DONE` |
-| 両方 | `pass` | `ST_PASS` |
-| 全部の見え方だけ | LFSRの値、応答、署名（未知でないことも） | `ST_STIMULUS`、`ST_RESPONSE`、`ST_SIGNATURE` |
+| Both | `busy`, `done`, and `pass` must not be unknown. | `ST_X` |
+| Both | `busy` and `done` | `ST_DONE` |
+| Both | `pass` | `ST_PASS` |
+| Only full observability. | The LFSR value, response, and signature, including checks that they contain no unknown values | `ST_STIMULUS`, `ST_RESPONSE`, `ST_SIGNATURE` |
 
-## 刺激
+## Stimulus
 
-- **`scenario`**：全部の見え方で、開始・`busy`の間の`start`・完了の後の再開始・実行中のリセット・完了の後のリセットを通します。続けてチップの見え方で、誤りのない実行、応答を1つ誤らせた実行、無関係な2つを誤らせた実行を通し、最後に全部の見え方へ戻ります。全目標に、この固定の場面だけで届きます。
-- **`random-seed*`**：seedから、全部の見え方の実行、途中のリセット、チップの見え方での誤りつきの実行（誤りの数・位置・値は乱数）を混ぜます。smokeは4操作、nightlyは12操作×3 seedです。
+- **`scenario`**: In all observability modes, pass through start, `start` between `busy`, restart after completion, reset during execution, and reset after completion. Then, using on-chip observability, pass through error-free execution, execution with one error, and execution with two unrelated errors, before returning to full observability. All targets are reached with only this fixed scenario.
+- **`random-seed*`**: From the seed, mix full observability execution, mid-execution reset, and error-bearing execution in on-chip observability (error count, position, and value are random). Smoke has 4 operations; nightly has 12 operations × 3 seeds.
 
-## 要求と目標
+## Requirements and goals
 
-5要求・14目標です（`requirements.json`）。
+5 requirements and 14 objectives (`requirements.json`).
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| `ST-STIMULUS` | ALUの4つの演算がすべて現れる |
-| `ST-SIGNATURE` | 桁上げのビットが1の応答、署名の最上位ビットからの戻し |
-| `ST-VERDICT` | 誤りのない実行の合格、誤りを入れた実行の不合格 |
-| `ST-CONTROL` | `busy`の間の`start`、完了の後の再開始、実行中と完了の後のリセット |
-| `ST-VIEW` | チップの見え方と全部の見え方 |
+| `ST-STIMULUS` | All four ALU operations appear. |
+| `ST-SIGNATURE` | Responses with the carry bit set, and feedback from the signature's most significant bit |
+| `ST-VERDICT` | Pass for error-free execution, fail for error-injected execution. |
+| `ST-CONTROL` | `start` during `busy`, restart after completion, and reset both during execution and after completion |
+| `ST-VIEW` | On-chip observability and full observability. |
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 変異 | 内容 | 予定のラベル |
+| Mutation | Description | scheduled label |
 | --- | --- | --- |
-| 1 | 減算の`+1`を忘れる | `ST_RESPONSE` |
-| 2 | ANDの桁上げに加算の桁上げを出す | `ST_RESPONSE` |
-| 3 | ANDとXORの選択が入れ替わる | `ST_RESPONSE` |
-| 4 | LFSRの帰還の位置を1つ誤る | `ST_STIMULUS` |
-| 5 | 署名へ応答の桁上げのビットを入れない | `ST_SIGNATURE` |
-| 6 | パターンを1つ少なく数える | `ST_DONE` |
-| 7 | 最後の応答を入れる前の署名で合否を決める | `ST_PASS` |
+| 1 | Forget the `+1` for subtraction. | `ST_RESPONSE` |
+| 2 | Drive the AND operation's carry output from the adder carry | `ST_RESPONSE` |
+| 3 | The selection between AND and XOR is swapped | `ST_RESPONSE` |
+| 4 | The LFSR feedback position is shifted by one | `ST_STIMULUS` |
+| 5 | The carry bit of the response is not included in the signature | `ST_SIGNATURE` |
+| 6 | The number of patterns is counted as one less | `ST_DONE` |
+| 7 | Pass/fail is determined by the signature before the final response is included | `ST_PASS` |
 
-変異はすべて、`scenario`で両構成とも予定のラベルで検出します。ネットリストの構成では、変異を入れたRTLを合成し直して実行します。
+All mutations are detected with the expected labels for both configurations in `scenario`. In the netlist configuration, the RTL with mutations is re-synthesized and executed.
 
-ほかに、見え方を分ける3つのケースがあります。
+Additionally, there are three cases that differentiate the visibility.
 
-- **`detect-mutation1-chip-view`**：チップの見え方だけで、変異1（ALUの誤り）を実行します。応答は見えませんが、署名が変わるので、`pass`が0になり`ST_PASS`で見つかります。
-- **`detect-aliasing-full-view`**：応答を2つ、署名の中で打ち消し合うように誤らせます（下の節）。全部の見え方では、1つ目の誤った応答で`ST_RESPONSE`になります。
-- **`survive-aliasing-chip-view`**：同じ誤りを、チップの見え方で実行します。最終の署名は期待値と一致し、`pass`は1になります。合格で終わることを確かめる診断です。
+- **`detect-mutation1-chip-view`**: Executes mutation 1 (ALU error) using only on-chip observability. The response is not observable, but the signature changes, so `pass` becomes 0 and it is found with `ST_PASS`.
+- **`detect-aliasing-full-view`**: Corrupt two responses such that their errors cancel in the signature (see below). With all observability points, the first erroneous response causes `ST_RESPONSE`.
+- **`survive-aliasing-chip-view`**: Executes the same error using on-chip observability. The final signature matches the expected value, and `pass` becomes 1. A diagnostic to verify that it ends with a pass.
 
-## 署名の別名
+## Signature aliasing
 
-MISRの1ステップは、可逆な線形の写像に応答を足したものです。そのため、**誤りが1つだけなら、最終の署名は必ず変わります**。セルフテストは、両構成の全パターン位置について、代表の誤りの値（1、2、`0x100`）と、先頭と最後の位置では1〜511の全部の値で、署名が変わることを確かめます。
+One step of the MISR adds the response to a reversible linear mapping. Consequently, **If there is only one error, the final signature must change**. Self-test verifies that the signature changes for representative error values (1, 2, `0x100`) at all pattern positions in both configurations, and for all values from 1 to 511 at the first and last positions.
 
-2つ以上の誤りは、打ち消し合うことがあります。1つ目の誤り`e`が1ステップ進むと`fold(e, 0)`になるので、次の応答にちょうどその値を誤らせると、差は0へ戻ります。この例では`e = 0x0a5`、次の誤りは`0x14a`です（`model.cancelling_fault`）。差が10ビット目へはみ出す`e`（例：`0x1ff`）では、1つの応答では打ち消せません。
+Two or more errors may cancel each other out. After one step, the first error `e` becomes `fold(e, 0)`. If the next response differs by exactly that value, the difference returns to 0. In this example, `e = 0x0a5`; the next error is `0x14a` (`model.cancelling_fault`). If `e` causes the difference to extend into bit 10 (for example, `0x1ff`), one response cannot cancel it out.
 
-誤りの並びがすべて同じ確からしさで起きるとすると、別名になる割合は数え上げで決まります。署名をnビット、入力を全部でmビット（応答の幅×パターン数）とすると、0以外の誤りの並び2^m−1通りのうち、署名を変えないものは2^(m−n)−1通りです。割合はほぼ2^−nで、この例の16ビットでは約1.5×10^−5です。セルフテストは、4ビットのMISRで、1ビット×8回、2ビット×6回、3ビット×4回の全部の並びを数え、この式とちょうど一致することを確かめます（例：1ビット×8回では255通り中15通り）。
+If all error patterns occur with equal likelihood, the aliasing ratio is determined by counting. With an n-bit signature and m total input bits (response width × number of patterns), among the 2^m − 1 non-zero error patterns, the number that do not change the signature is 2^(m−n) − 1. The ratio is approximately 2^−n, which is about 1.5×10^−5 for the 16-bit example. The self-test counts all patterns with a 4-bit MISR: 1-bit × 8 times, 2-bit × 6 times, and 3-bit × 4 times, and verifies that the results exactly match this formula (e.g., for 1-bit × 8 times, 15 out of 255 patterns).
 
-この割合は「誤りの並びが一様に起きる」という仮定の下の値です。実際の故障は特定の並びを作るので、この割合で検出の確率を見積もってはいけません。1つの誤りは必ず見つかる、という性質の方が実用的です。
+This ratio is the value under the assumption that error patterns occur uniformly. Actual faults produce specific patterns, so do not estimate the detection probability using this ratio. The property that a single error is always detected is more practical.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-synth-testbench/run.py --out artifacts/local-synth-testbench-smoke
@@ -117,36 +119,36 @@ python3 examples/local-synth-testbench/run.py --profile nightly --out artifacts/
 python3 -m unittest discover -s examples/local-synth-testbench/tests
 ```
 
-必要なツールはIcarus VerilogとYoWASP版のYosys（`--yosys`、既定は`yowasp-yosys`）です。`simcells.v`はYosysの導入先から探し、`--cell-library`で指定もできます。`--configuration`で構成を絞れます。`--demo-bug 1`〜`7`は通常のケースにも変異を入れ、終了コード1になることを確かめます。
+The required tools are Icarus Verilog and the YoWASP version of Yosys (`--yosys`, default is `yowasp-yosys`). `simcells.v` is searched for from the Yosys installation location, and can also be specified with `--cell-library`. Configuration can be narrowed down with `--configuration`. `--demo-bug 1` to `7` introduce mutations into normal cases and verify that the exit code becomes 1.
 
-出力は[共通ランナー](../local-common/README.md)の形式です。ネットリストの構成では、変異ごとのディレクトリに`netlist.v`、`synthesis.log`、`stat.txt`が残り、`builds.json`の`preparation`にフリップフロップの数を記録します。JUnitは、2構成でsmoke 26件／nightly 30件です（構成ごとに、固定1＋ランダム1／3＋変異の検出9＋診断1＋目標の判定1）。
+The output is in the format of [Shared runner](../local-common/README.md). In the netlist configuration, `netlist.v`, `synthesis.log`, and `stat.txt` remain in the directory for each mutation, and the number of flip-flops is recorded in the `preparation` section of `builds.json`. Across two configurations, JUnit reports 26 smoke cases and 30 nightly cases. Per configuration, these comprise one directed case, one random case in smoke or three in nightly, nine mutation detections, one diagnostic, and one coverage-goal check.
 
-セルフテストは13件です。LFSRの周期、ALUと整数の演算、各構成で全演算と桁上げが現れること、署名の別の書き方、1つの誤りが必ず見つかること、打ち消し合う2つの誤り、4ビットのMISRの数え上げ、件数とフリップフロップの数、構造の確認の判定、全構成の実行と証跡と`--demo-bug`、seedの再現、署名を消した合成が拒否されることを確かめます。IcarusかYosysが見つからなければ、skipせずに失敗します。
+There are 13 self-tests. The self-tests check the LFSR period, agreement between the ALU and integer arithmetic, coverage of every operation and carry in each configuration, an independent signature calculation, guaranteed detection of a single error, two errors that cancel, and exhaustive enumeration of a four-bit MISR. They also check case and flip-flop counts, structural verdicts, execution of all configurations with evidence and `--demo-bug`, seed reproducibility, and rejection of a synthesis result that eliminates the signature. If Icarus or Yosys is not found, it fails without skipping.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 合成はYosysの汎用ゲートまでです。FPGAのツールでの合成、配置配線、タイミング、実機での動作は確かめていません。
-- 構造の確認は、フリップフロップの数の一致だけです。組合せ回路の一部が定数になって消える誤りは、数では見つかりません（ネットリストのシミュレーションで見つけます）。
-- 実機で使うときは、結果の`done`・`pass`をLEDやピンへ出し、署名はデバッグ用の読出しで取り出す、といった接続が別に要ります。この例はその上位を持ちません。
-- 別名の割合は、一様な誤りという仮定の下の数え上げです。故障のモデルごとの検出の確率は扱いません。
-- ALUの全入力を試すものではありません。40〜64パターンの範囲で、全演算と桁上げを通るだけです。
+- Synthesis is limited to Yosys's generic gates. Synthesis, placement and routing, timing, and board-level operation with FPGA tools have not been verified.
+- Structural verification is limited to matching the number of flip-flops. Errors where part of the combinational logic becomes a constant and disappears are not found by counts (they are found by netlist simulation).
+- When used on hardware, separate connections are required, such as outputting `done` and `pass` to LEDs or pins, and extracting signatures via debug reads. This example has no higher-level counterpart.
+- The ratio of aliases is a count under the assumption of uniform errors. Detection probabilities per fault model are not addressed.
+- It does not test all ALU inputs. It only covers all operations and carries within the range of 40 to 64 patterns.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、Python 3.13、Icarus Verilog 14.0開発版、YoWASP版Yosys 0.70で、smoke（seed 17・3）とnightly（`--timeout 60`、約21秒）が合格し、全目標14／14に両構成で届きました。ネットリストの構成では、8回の合成（変異0〜7）のすべてで、フリップフロップは51個で期待どおりでした。1回の合成は約4秒です。セルフテスト13件も合格しました。RTLはVerilator 5.052の`--lint-only --Wall`で、変異0〜7と`PATTERNS=40`の構成で警告0件でした。
+On 2026-11-21, smoke (seed 17, 3) and nightly (`--timeout 60`, approx. 21 seconds) passed with Python 3.13, Icarus Verilog 14.0 development version, and YoWASP version Yosys 0.70, and both configurations reached all 14/14 targets. In the netlist configuration, the flip-flop count was 51 as expected in all 8 synthesis runs (mutations 0 through 7). One synthesis takes approximately 4 seconds. All 13 self-tests also passed. RTL with Verilator 5.052 `--lint-only --Wall` had zero warnings in configurations with mutations 0 through 7 and `PATTERNS=40`.
 
-計画の外の誤りを、作業用の写しのRTLへ11個入れてsmokeにかけ、10個が不合格になりました。
+Eleven out-of-plan errors were injected into the working copy of the RTL, and 10 of them failed the smoke test.
 
-| 誤り | 最初に落ちた検査 |
+| Fault | First failing check |
 | --- | --- |
-| 加算の桁上げを捨てる | `ST_RESPONSE` |
-| 減算の桁上げを反転する | `ST_RESPONSE` |
-| 署名の多項式を`0x1023`にする | `ST_SIGNATURE` |
-| 応答を署名の上位へ足す | `ST_SIGNATURE` |
-| 開始で署名を消さない | `ST_SIGNATURE` |
-| 開始で`pass`を消さない | `ST_PASS` |
-| リセットで`done`を消さない | `ST_X`（電源投入後に一度も値が決まらない） |
-| 演算の選択のビットを入れ替える | `ST_RESPONSE` |
-| LFSRを逆向きに回す | `ST_STIMULUS` |
-| パターンの計数器を1ビット狭くする | `ST_STIMULUS` |
-| 応答の取込みのフラグを常に1にする | 合格のまま。`busy`の間は最初のクロックを除いて元から1で、開始で0へ戻るので、動作に差が出ない |
+| Discard carry from addition | `ST_RESPONSE` |
+| Invert carry from subtraction | `ST_RESPONSE` |
+| Set signature polynomial to `0x1023` | `ST_SIGNATURE` |
+| Add response to upper part of signature | `ST_SIGNATURE` |
+| Do not clear signature at start | `ST_SIGNATURE` |
+| Do not clear `pass` at start | `ST_PASS` |
+| Do not clear `done` on reset | `ST_X` (value never determined after power-on) |
+| Swap the bits that select the operation | `ST_RESPONSE` |
+| Run the LFSR in reverse | `ST_STIMULUS` |
+| Narrow the pattern counter by 1 bit | `ST_STIMULUS` |
+| Set the response capture flag to 1 always | Remains passing. `busy` is 1 from the start except for the first clock, and returns to 0 on start, so there is no difference in operation |

@@ -1,37 +1,41 @@
-# PicoRV32の参照例とIcarusによる小演習
+# PicoRV32 and a hands-on exercise with Icarus
 
-小さなCPUのネイティブメモリーインターフェース、簡単なプログラム、実際の受付・データ比較・終了判定を読む例です。[外部DVの比較](../../docs/method/open-source-dv-environments.md)から、Ibex・CV32系・CVA6の大きな環境へ進む前の入口として使えます。
+[日本語](README.ja.md)
 
-## 参照する版と読む順序
+This is an example of reading the native memory interface of a small CPU, a simple program, and actual acceptance, data comparison, and termination judgment. Following [External DV comparison](../../docs/method/open-source-dv-environments.md), use this as a starting point before exploring the larger Ibex, CV32-family, and CVA6 environments.
 
-- リポジトリ：[YosysHQ/picorv32](https://github.com/YosysHQ/picorv32)
-- 固定コミット：[`ef203c2b0a3fb793280f5114941416c425c5b461`](https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461)
-- 2026-11-03に確認したGitHubの状態はarchivedです。ここでは固定版を学習用に参照します。
+## Referenced version and reading order
 
-| ファイル | 読むポイント |
+- Repository: [YosysHQ/picorv32](https://github.com/YosysHQ/picorv32)
+- Fixed commit: [`ef203c2b0a3fb793280f5114941416c425c5b461`](https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461)
+- The GitHub state confirmed on 2026-11-03 is archived. Here, a fixed version is referenced for learning purposes.
+
+| File | Key points for reading |
 | --- | --- |
-| [README.md](https://github.com/YosysHQ/picorv32/blob/ef203c2b0a3fb793280f5114941416c425c5b461/README.md) | ネイティブ・AXI4-Lite・Wishboneの各経路、PCPI、構成と試験の違い |
-| [picorv32.v](https://github.com/YosysHQ/picorv32/blob/ef203c2b0a3fb793280f5114941416c425c5b461/picorv32.v) | 選んだトップのポートと構成、要求・応答・trap |
-| [testbench_ez.v](https://github.com/YosysHQ/picorv32/blob/ef203c2b0a3fb793280f5114941416c425c5b461/testbench_ez.v) | 外部ファームウェア不要の6命令、RAM応答、1020番地の値を増やすループ |
-| [Makefile](https://github.com/YosysHQ/picorv32/blob/ef203c2b0a3fb793280f5114941416c425c5b461/Makefile) | `test_ez`と、外部ツールチェーン・ファームウェアを使う別のtest群 |
+| [README.md](https://github.com/YosysHQ/picorv32/blob/ef203c2b0a3fb793280f5114941416c425c5b461/README.md) | Differences in paths for native, AXI4-Lite, and Wishbone, PCPI, configuration, and testing |
+| [picorv32.v](https://github.com/YosysHQ/picorv32/blob/ef203c2b0a3fb793280f5114941416c425c5b461/picorv32.v) | Selected top-level ports and configuration, requests, responses, and traps |
+| [testbench_ez.v](https://github.com/YosysHQ/picorv32/blob/ef203c2b0a3fb793280f5114941416c425c5b461/testbench_ez.v) | A six-instruction loop needs no external firmware. RAM responds to requests and the loop increments the value at address 1020. |
+| [Makefile](https://github.com/YosysHQ/picorv32/blob/ef203c2b0a3fb793280f5114941416c425c5b461/Makefile) | `test_ez` and another test group that uses an external toolchain and firmware |
 
-## 小演習：表示を自動判定へつなぐ
+<a id="小演習表示を自動判定へつなぐ"></a>
 
-上流の`test_ez`は簡単な実行表示の例で、1000サイクル経過すると終了します。終了コード0だけでは、表示されたデータが期待どおりかまで確認できません。
+## Small exercise: connect the display to automatic judgment
 
-この演習では上流のCPUを変更せず、TBのコピーに監視モジュールとタイムアウトの判定を追加します。受理したデータ転送を数え、全バイト有効のstoreが0〜7の8回、対応するloadが7回という順序・値を確認して成功にします。受理前の提示や命令fetchはこのデータ件数へ加算しません。
+The upstream `test_ez` is a simple execution display example that ends after 1000 cycles An exit code of 0 alone is not enough to confirm whether the displayed data is as expected
 
-| 実行 | TBのコピーへ与える条件 | 期待する判定 |
+This exercise adds a monitor and a timeout check to a copy of the testbench while keeping the upstream CPU intact. Count accepted data transfers and check their order and values. The expected trace contains eight stores with all byte enables asserted and values 0 through 7, together with seven corresponding loads. This data count excludes requests merely presented before acceptance and all instruction fetches.
+
+| Run the example | Conditions given to the TB copy | Expected judgment |
 | --- | --- | --- |
-| 正常 | 1ずつ増やすプログラムと通常のメモリー応答 | store 8回・load 7回の値と順序が一致し、`PICOTOUR_PASS` |
-| 増分誤り | プログラムの増分を2へ変更 | `PICOTOUR_DATA`を検出して失敗 |
-| 応答停止 | メモリー応答を停止 | `PICOTOUR_TIMEOUT`を検出して失敗 |
+| Normal | Program that increments by one and normal memory response | The values and order of 8 stores and 7 loads match, and `PICOTOUR_PASS` |
+| Increment error | Change the program increment to 2 | Detect `PICOTOUR_DATA` and fail |
+| Response stop | Stop memory responses | Detect `PICOTOUR_TIMEOUT` and fail |
 
-下のPythonは、負例が予定した理由で失敗したことも確認します。ビルド失敗や無関係な異常終了を、対照確認の成功として採用しません。
+The Python script below also confirms that negative cases failed for the expected reasons. Do not treat build failures or unrelated abnormal terminations as successful control checks.
 
-Python 3.10以上、Git、make、Icarusの`iverilog`・`vvp`をPATHへ準備し、本リポジトリのルートから同じシェルで実行します。追加PythonパッケージとRISC-Vコンパイラーは使いません。掲載手順はPython 3.13.15・macOS arm64・Icarus Verilog 14系で確認しました。
+Prepare Python 3.10 or later, Git, make, and Icarus `iverilog`・`vvp` in PATH, and execute from the root of this repository in the same shell. Do not use additional Python packages or the RISC-V compiler. The procedures described were verified with Python 3.13.15, macOS arm64, and Icarus Verilog 14 series.
 
-### 1. 固定版を新しい出力先へ取得する
+### 1. Fetch the pinned revision into a fresh directory
 
 ```sh
 set -e
@@ -43,15 +47,15 @@ git -C "$pico_tour_dir/picorv32" fetch --depth 1 origin ef203c2b0a3fb793280f5114
 git -C "$pico_tour_dir/picorv32" checkout --detach ef203c2b0a3fb793280f5114941416c425c5b461
 ```
 
-### 2. 上流の簡易TBを実行する
+### 2. Run the upstream simple testbench
 
 ```sh
 make -C "$pico_tour_dir/picorv32" test_ez > "$pico_tour_dir/native-ez.log" 2>&1
 ```
 
-元の実行表示をログへ保存します。このコマンドが終了したことと、次の独立したデータ比較を区別します。
+Save the original execution display to the log. Distinguish between the completion of this command and the next independent data comparison.
 
-### 3. 正常・異なるプログラム・応答停止を照合する
+### 3. Cross-check normal, different program, and response halt.
 
 ```sh
 "${PICO_TOUR_PYTHON:-python3}" - "$pico_tour_dir" <<'PY'
@@ -155,19 +159,19 @@ print(json.dumps(dict(success=True, checked_cases=3, stores=8, loads=7)))
 PY
 ```
 
-正常ケースは、値・順序・件数を満たした場合にだけ`PICOTOUR_PASS stores=8 loads=7`で終了します。trapやデータ相違は失敗にします。次の2件は判定処理を確かめる負例です。
+The normal case ends with `PICOTOUR_PASS stores=8 loads=7` only when values, order, and count are satisfied. Treat traps and data mismatches as failures. The following two are negative examples to verify the judgment process.
 
-- **wrong-program**：加算を+1から+2へ変えたプログラムを使い、`PICOTOUR_DATA`・非0終了・成功表示なしを要求します。CPUのRTL変異や未知の不具合の検出としては数えません。
-- **no-response**：メモリー応答を止め、`PICOTOUR_TIMEOUT`・非0終了・成功表示なしを要求します。環境の応答停止をCPUの機能不具合と断定するものではありません。
+- **wrong-program**: Use a program that changes addition from +1 to +2, and require `PICOTOUR_DATA`, non-zero exit, and no success display. Do not count this for detecting CPU RTL mutations or unknown defects.
+- **no-response**: Stops memory responses and requires `PICOTOUR_TIMEOUT`, non-zero exit, and no success display. A stalled response from the environment does not by itself establish a functional defect in the CPU.
 
-ビルド不能やPython側の時間切れは、予定した負例の成功へ変えません。各ケースのビルド・実行ログ、コマンド、ツール版、上流ファイルのSHA-256、固定コミットと3判定を保存します。既存の出力先を上書きせず、元のGitチェックアウトのクリーンさも確認します。
+Build failures or Python-side timeouts do not convert to success for the intended negative cases. Saves build and execution logs, commands, tool versions, SHA-256 of upstream files, fixed commits, and the three judgments for each case. Does not overwrite existing output destinations and also verifies the cleanliness of the original Git checkout.
 
-Python側の合否は明示的な条件分岐で検査します。Pythonの`assert`文は`-O`や`PYTHONOPTIMIZE`で無効になるため、ビルド失敗や結果欠落を拒否する運用上の判定には使いません。
+Python-side pass/fail is checked with explicit conditional branching. Python `assert` statements are invalidated by `-O` or `PYTHONOPTIMIZE`, so they are not used for operational judgments that reject build failures or missing results.
 
-## 確認範囲と次に進む例
+## Scope of verification and examples for proceeding to the next step
 
-これはネイティブバス上の小さな増分プログラムを使う手動演習です。全ISA、IRQ、PCPI、AXI4-Lite／Wishbone、ISSとの比較、フォーマル証明、カバレッジ収束は今回実行していません。UVMのフルDVを確認した結果とも区別します。
+This is a manual exercise using a small incremental program on the native bus. Full ISA, IRQ, PCPI, AXI4-Lite/Wishbone, ISS comparison, formal verification, and coverage closure are not performed this time. Distinguish from the results of full UVM DV verification.
 
-CPU本体の[COPYING](https://github.com/YosysHQ/picorv32/blob/ef203c2b0a3fb793280f5114941416c425c5b461/COPYING)と、簡易TB先頭のpublic domain表示はそのまま保持します。上流ソース・生成したバイナリーを本リポジトリのGit管理へ取り込まず、統合nightlyの228登録項目・194ルートジョブへも加算しません。
+Keep the [COPYING](https://github.com/YosysHQ/picorv32/blob/ef203c2b0a3fb793280f5114941416c425c5b461/COPYING) in the CPU core and the public domain notice at the beginning of the simple testbench as is. Upstream source and generated binaries stay outside this repository. The exercise is separate from the integrated nightly run’s 228 registry entries and 194 root jobs.
 
-[小規模RISC-VのISS比較](../local-riscv-iss/README.md)、[CV32系](../reference-core-v-verif/README.md)、[目視確認のアサーション化](../../docs/method/assertion-based-regression.md)へ進み、より広い要求・構成・合否条件を追加します。
+Proceed to [Small RISC-V ISS comparison](../local-riscv-iss/README.md), [CV32 series](../reference-core-v-verif/README.md), and [Automating manual verification assertions](../../docs/method/assertion-based-regression.md), adding broader requirements, configurations, and pass/fail conditions.

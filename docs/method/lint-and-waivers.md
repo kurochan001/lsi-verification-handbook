@@ -1,77 +1,85 @@
-# RTLの静的検査と警告の扱い
+# RTL lint and warning management
 
-静的検査（lint）は、入力を動かす前に幅・符号・未接続・暗黙ネット・ラッチなどの問題候補を見つけるために使います。シミュレーションで通ったこととは別に、対象のソース・トップ・パラメーターを明示して確認します。本リポジトリでは[共通入口](../../tools/run_lint.py)と[負例を含む実習](../../examples/local-lint/README.md)を用意しています。
+[日本語](lint-and-waivers.ja.md)
 
-## 1. 対象を固定する
+Lint can identify potential width and signedness errors, unconnected ports, implicit nets, and unexpected latches before stimulus is applied. Identify the source, top module, and parameters checked by lint independently of which simulations passed. This repository provides [Common entry point](../../tools/run_lint.py) and [Exercise with negative cases](../../examples/local-lint/README.md).
 
-[構成台帳](../../tools/lint_targets.json)に、`examples`配下の`rtl`ディレクトリ内の全SystemVerilog／Verilogファイル、宣言された各DUTモジュール、依存ソース、パラメーターを登録します。取り込んだMXFP4の上流RTLも含みます。全例の`run.py`にも、自身のDUT、共有DUT、手順・モデル中心の例という適用範囲を対応付けます。新しいファイル・モジュール・例が台帳から漏れると失敗します。
+<a id="1-対象を固定する"></a>
 
-各モジュールの既定構成と、台帳に列挙した通常のパラメーター構成を読み込みます。上位モジュール内の固定パラメーターは、その上位を読み込むときに展開されます。任意のパラメーター値・defineの全組合せを調べた結果ではありません。対象を増やすときは、動作試験の構成と台帳を一緒に見直します。
+## 1. Fix the scope
 
-テストベンチ、SVA・フォーマルのハーネス、実行時の生成HDL、合成後ネットリストは、この共通DUT lintの範囲外です。それぞれの`run.py`によるビルド・実行で確認します。接続性の例だけは、正式なブラックボックス宣言を台帳へ明記します。内部回路を別例の同名モジュールで置き換えると、異なる回路を検査することになるためです。
+Register in [Configuration register](../../tools/lint_targets.json) every SystemVerilog and Verilog file in each `rtl` directory under `examples`, along with the declared DUT modules, dependencies, and parameters. The imported upstream MXFP4 RTL is included. Map each example's `run.py` to its scope as well, identifying its own DUT, a shared DUT, or a procedure- or model-focused example. A new file, module, or example missing from the registry fails the check.
 
-## 2. 実行して指摘を読む
+Lint elaborates each module's default configuration and the standard parameter configurations listed in the registry. Fixed child parameters within a top module are elaborated when that top is loaded. The results do not cover arbitrary parameter values or every combination of defines. When adding scope, review the functional test configurations alongside the lint registry.
+
+Testbenches, SVA and formal harnesses, generated HDL appearing at runtime, and post-synthesis netlists are outside common DUT lint. Check these using the build and run steps in each example's `run.py`. The connectivity example explicitly registers its authoritative black-box declarations. Substituting a same-named module from another example would cause lint to check a different circuit.
+
+## 2. Run lint and read the findings
 
 ```sh
 python3 tools/run_lint.py --out artifacts/dut-lint
 python3 examples/local-lint/run.py --out artifacts/lint-exercise
 ```
 
-Verilator 5.052の`--lint-only --Wall -Wno-fatal`を使います。台帳の`tool_version`はリリース番号`5.052`で照合し、配布元・ビルド日時で異なる完全な識別文字列は`tools.json`と生ログへ保持します。別リリースや開発版の接尾辞は同じ版と扱いません。`-Wno-fatal`は警告を出力したままツールの処理を続ける設定です。終了コードだけで合格にせず、全指摘を読み取り、後段で差分と根拠を判定します。
+Run Verilator 5.052 with `--lint-only --Wall -Wno-fatal`. The registry compares `tool_version` with release number `5.052`. Preserve the full identifier, including distributor- or build-specific information, in `tools.json` and the raw log. Other releases and development suffixes count as different versions. `-Wno-fatal` lets the tool continue while still reporting warnings. Read all findings, then assess changes and their rationale. Exit status alone cannot establish a pass.
 
-| 出力 | 確認すること |
+| Output | What it checks |
 | --- | --- |
-| `manifest.json` | 予定トップ・構成、入力SHA-256、判定一覧 |
-| `targets/<構成>/lint.log` | 実行したコマンドに対応するツールの生ログ |
-| `targets/<構成>/result.json` | 診断、終了状態、新規・解消・版変更 |
-| `diagnostics.json` | 全体の警告一覧と`clean`の判定 |
-| `baseline-candidate.json` | レビュー前の候補。採用に必要な項目は未記入 |
-| `summary.json`／`junit.xml` | 予定した検査をすべて完了したか |
+| `manifest.json` | Planned tops and configurations, input SHA-256 hashes, and verdicts |
+| `targets/<configuration>/lint.log` | Raw tool logs for the commands actually run |
+| `targets/<configuration>/result.json` | Diagnostics, exit status, and new or resolved findings and version changes |
+| `diagnostics.json` | Complete warning list and `clean` verdict |
+| `baseline-candidate.json` | Candidate registry before review. Fields required for acceptance are left blank |
+| `summary.json` / `junit.xml` | Whether every planned check completed |
 
-この環境の5.052では、SARIF出力にJSON構文エラーを再現しました。この入口はテキスト診断を厳密に読み、規則名・位置がない警告や未知の診断書式を拒否します。壊れたSARIFを警告0件と解釈したり、自動修復して根拠に使ったりしません。
+Verilator 5.052 in this environment produced a reproducible JSON syntax error in SARIF output. This entry point strictly parses text diagnostics and rejects warnings without rule names or positions as well as unknown diagnostic formats. Malformed SARIF cannot count as zero warnings, and an automatically repaired file cannot serve as the evidence.
 
-## 3. 修正・既知指摘・除外を分ける
+<a id="3-修正既知指摘除外を分ける"></a>
+
+## 3. Distinguish fixes, known findings, and waivers
 
 ```mermaid
 flowchart TD
-  accTitle: lintの差分を修正または根拠付きの台帳へ反映する
-  accDescr: 対象とツール版を固定してlintを実行し、指摘や入力の変更をレビューする。修正と動作確認、または根拠付きの台帳更新を経て再実行し、残る指摘とcleanの意味を確認する。
-  P["対象・構成を固定<br/>ツール版を記録"] --> L["lintを実行<br/>診断を読む"]
-  L --> D{"指摘・入力・版に<br/>差分あり？"}
-  D -- "あり" --> R["原因・影響・扱いを<br/>レビュー"]
-  R --> F["RTL等を修正<br/>関連する動作試験・証明"]
-  R --> W["既知指摘・限定除外<br/>根拠を記録し台帳を更新"]
-  F --> N["新しい出力先へ再実行<br/>差分と入力を照合"]
+  accTitle: Resolve lint changes through a fix or a documented registry update
+  accDescr: Fix the scope and tool revision, run lint, and review any changes in findings or inputs. Rerun after a fix and functional check, or after a registry update with rationale. Review remaining findings and the meaning of clean.
+  P["Fix scope and configurations<br/>Record the tool version"] --> L["Run lint<br/>Read diagnostics"]
+  L --> D{"Differences in findings,<br/>inputs, or revision?"}
+  D -- "Present" --> R["Review cause, impact,<br/>and disposition"]
+  R --> F["Fix RTL or related code<br/>Run functional checks or proofs"]
+  R --> W["Record known findings or scoped waivers<br/>Document the rationale and update the registry"]
+  F --> N["Rerun in a new output directory<br/>Check differences and inputs"]
   W --> N
-  D -- "なし" --> C["差分なしを確認<br/>残る指摘とcleanを別に読む"]
+  D -- "None" --> C["Confirm no changes<br/>Read remaining findings and clean separately"]
 ```
 
-図の「差分なし」は、既知の警告を含む台帳と一致した状態です。警告0件を表す`clean`とは分けます。再実行後も差分が残る場合はレビューへ戻ります。入力や版が変わった場合は、警告の件数が同じでもレビューし直します。
+In the diagram, “no changes” means a match with the registry, which can contain known warnings. `clean` specifically means zero warnings. If differences remain after the rerun, return them to review. When an input or revision changes, repeat the review even if the warning count is unchanged.
 
-新しい指摘は、最初に対象構成とソース位置を確認します。例えば、CRCやTop-Kの組合せ処理内の一時変数に代入漏れがあれば、初期値を与えて不要なラッチを除き、同じ構成の動作試験や証明をやり直します。単に警告を消すために必要な処理を削除しません。
+For each new finding, first check its configuration and source location. For example, if a temporary variable in combinational CRC or Top-K logic is missing an assignment, initialize it to remove the unintended latch, then rerun functional tests or proofs with the same configuration. Keep required behavior when fixing a warning.
 
-[警告台帳](../../tools/lint_baseline.json)には、指摘の完全な位置・メッセージ・件数に加えて、次を記録します。
+Alongside the exact location, message, and count for each finding, [Warning registry](../../tools/lint_baseline.json) records the following.
 
-| 項目 | 記録する内容 |
+| Item | Information to record |
 | --- | --- |
-| `known-debt` | 未解決の既知指摘。安全性や仕様適合を確認済みという意味にはしない |
-| `waived` | 範囲と理由を限定して除外する指摘。例：接続性モデルの意図的な未駆動自由値 |
-| `reason`／`impact` | なぜこの扱いにするか、どの限界・影響が残るか |
-| `reviewer`／`method` | 誰が、どの方法でレビューしたか。AIの処理を人の承認と記録しない |
-| `expires` | ソース・構成・ツール版の変更など、見直しが必要になる条件 |
+| `known-debt` | Known unresolved finding. This status does not establish safety or specification conformance |
+| `waived` | Finding waived for a limited scope with a documented reason. For example, an intentionally undriven free value in a connectivity model |
+| `reason` / `impact` | Rationale for the disposition, remaining limitations, and impact |
+| `reviewer` / `method` | Who reviewed the finding and by what method. AI processing cannot count as human approval |
+| `expires` | Conditions that require a new review, such as changes to the sources, configuration, or tools |
 
-2026-11-01の整理では、カウンター比較のゼロ拡張、符号付き演算の符号拡張、範囲確認後のインデックスと切捨て幅を明示し、全258構成の幅警告を解消しました。小さいカウンター幅へDEPTHを切り詰める等、境界判定を変える修正は避けています。時刻単位と名前の隠蔽も整理し、重複を含む指摘は957件から487件になりました。未使用信号・パラメーター、ブロッキング一時変数、同期／非同期リセットの混在など439件は未解決、限定した除外は48件です。残る指摘を安全と判断した結果ではありません。詳細と動作確認は[改訂記録](../../PROVENANCE.md#quality-automation-20261101)に残します。
+On 2026-11-01, explicit zero extension in counter comparisons, sign extension in signed arithmetic, and explicit index and truncation widths after range checks eliminated width warnings across all 258 configurations. The changes preserved boundary checks, avoiding fixes such as truncating DEPTH to a narrow counter width. The same review addressed time units and name shadowing. Findings including repeated occurrences fell from 957 to 487. Of these, 439 remain unresolved, including unused signals and parameters, blocking temporaries, and mixed synchronous and asynchronous resets. Another 48 have scoped waivers. The remaining findings have not been established as safe. See [Revision record](../../PROVENANCE.md#quality-automation-20261101) for details and functional checks.
 
-現在の台帳には未解決の指摘を残しています。**リグレッションの成功は「新規指摘なし・記録した既知指摘から変化なし」を意味し、警告0件を意味しません。** 警告が残る場合は`clean=false`です。製品への採用時には、残った指摘を担当者が処置し、必要な承認を別に記録します。
+The current registry retains unresolved findings. **Passing regression means that no findings are new or different from the recorded baseline. It can pass with known warnings.** When warnings remain, `clean=false`. For product use, the responsible engineer must address the remaining findings and record any necessary approvals separately.
 
-## 4. 台帳を更新する
+<a id="4-台帳を更新する"></a>
 
-1. 失敗した実行のログと`new`／`resolved`を確認する。
-2. RTL、構成、ツール変更によるものかを確認し、修正するものを先に直す。
-3. 候補と元の台帳を比較し、残す指摘ごとに扱い・理由・影響・レビュー方法を記入する。
-4. 関係する動作試験を実行し、指摘数だけを合わせていないことを確認する。
-5. 台帳を更新して新しい出力先へ再実行し、差分と入力ハッシュを照合する。
+## 4. Update the registry
 
-候補の`REVIEW REQUIRED`が残る台帳は拒否します。警告が解消した場合も差分を報告し、古い除外を残したまま自動的に合格へ戻しません。ソースハッシュと対象構成のハッシュを記録するため、同じ行番号・同じ警告件数でも、対象を編集すれば再レビューが必要です。
+1. Inspect the failed run's log and the `new` and `resolved` entries.
+2. Determine whether the cause is a change in RTL, configuration, or tools, and first fix findings that require correction.
+3. Compare the candidate with the original registry. For every finding retained, record its disposition, rationale, impact, and review method.
+4. Run related functional tests to verify that the change did more than match the warning count.
+5. Update the registry, rerun in a new output directory, and compare differences and input hashes.
 
-関連：[検証領域の点検](verification-gap-review.md#2-静的検査と構成ごとの読み込み)、[コードカバレッジ](code-coverage.md)、[失敗解析](failure-analysis.md)。`known-debt`・waiver・`clean`の意味は[用語集](../glossary.md#12-静的検査と警告管理)、判定や更新の疑問は[FAQ](../faq.md#13-静的検査と警告管理)にまとめています。ツールの規則は[Verilator公式資料](https://verilator.org/guide/latest/warnings.html)を参照してください。
+The tool rejects a registry that still contains the candidate marker `REVIEW REQUIRED`. A resolved warning also produces a diff for review. An old waiver cannot remain in place and silently return the run to passing. The registry records hashes of the sources and target configuration. Editing the target requires another review even if the line numbers and warning count stay the same.
+
+See also [Review of verification gaps](verification-gap-review.md#2-static-checks-and-elaboration-across-configurations), [Code coverage](code-coverage.md), and [Failure analysis](failure-analysis.md). [Glossary](../glossary.md#12-static-checks-and-warning-management) defines `known-debt`, waiver, and `clean`. [FAQ](../faq.md#13-static-checks-and-warning-management) covers verdicts and registry updates. See [Official Verilator documentation](https://verilator.org/guide/latest/warnings.html) for the tool's warning rules.

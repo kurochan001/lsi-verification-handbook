@@ -1,114 +1,118 @@
-# CPU・ROM・RAM・3種類のバスを接続した画像処理SoC
+# An image processing SoC with a CPU, ROM, RAM, and three buses
 
-RV32I CPUがROMから起動し、RAMへ画像を作り、APB経由でラインメモリ付きSobel IPを設定します。IPはAXI4 DMAで画像を読み書きし、最終書込み応答の後に割り込みを出します。CPUはハンドラーから復帰して全出力画素を確認します。
+[日本語](README.ja.md)
 
-単体IPは[画像処理分野のSobel例](../local-image-sobel/README.md)、学習と検証計画は[画像処理の検証手順](../../docs/method/image-processing-verification.md)へつながります。[既存のSoC関連7例の集約](../local-soc-regression/README.md)とは異なり、この例は実際にRTLを接続した1つのSoCです。
+The RV32I CPU boots from ROM, creates an image in RAM, and configures the Sobel IP with line memory via APB. The IP reads and writes the image using AXI4 DMA, and issues an interrupt after the final write response. The CPU returns from the handler and checks all output pixels.
 
-## 接続とバスの役割
+The individual IP connects to [Sobel example in the image processing field](../local-image-sobel/README.md), and the learning and verification plan connects to [Image processing verification](../../docs/method/image-processing-verification.md). Unlike [Aggregation of 7 existing SoC-related examples](../local-soc-regression/README.md), this example is a single SoC with RTL actually connected.
+
+## Connections and the role of buses
 
 ```mermaid
 flowchart LR
-  accTitle: ROM起動CPUと画像処理アクセラレーターの小規模SoC
-  accDescr: CPUは専用命令ポートでROMを読み、データアクセスはAHB-Liteを使う。AHBから共有RAMとAPB制御レジスタへ接続し、Sobel IPのDMAもAXI4で同じRAMへ接続する。処理完了はCPUへの割り込みで通知する。
-  ROM["4 KiB ROM<br/>ファームウェア"] -->|命令| CPU["RV32I CPU"]
-  CPU --> AHB["AHB-Lite<br/>CPUデータアクセス"]
-  AHB --> RAM["4 KiB共有RAM"]
-  AHB --> BR["AHB–APBブリッジ"]
-  BR --> CSR["APB制御レジスタ"]
-  CSR --> IP["2ライン分の履歴<br/>3×3 Sobel"]
-  IP <--> DMA["AXI4 DMA<br/>1〜4ビートINCR"]
+  accTitle: Small-scale SoC with a ROM-boot CPU and an image processing accelerator
+  accDescr: The CPU reads ROM via a dedicated instruction port, and uses AHB-Lite for data access. Connects from AHB to shared RAM and APB control registers, and the Sobel IP's DMA also connects to the same RAM via AXI4. Completion of processing is notified to the CPU via an interrupt.
+  ROM["4 KiB ROM<br/>Firmware"] -->|Instruction| CPU["RV32I CPU"]
+  CPU --> AHB["AHB-Lite<br/>CPU data accesses"]
+  AHB --> RAM["4 KiB shared RAM"]
+  AHB --> BR["AHB–APB bridge"]
+  BR --> CSR["APB control register"]
+  CSR --> IP["History for 2 lines<br/>3×3 Sobel"]
+  IP <--> DMA["AXI4 DMA<br/>1–4 beat INCR"]
   DMA <--> RAM
-  CSR -->|完了・エラーIRQ| CPU
+  CSR -->|Completion and error IRQ| CPU
 ```
 
-CPUは[既存の5段RV32Iコア](../local-riscv-iss/README.md)と[命令デコーダ](../local-riscv-decoder/README.md)を再利用し、`TRAPS=1`で外部割り込みとMRETを使います。命令フェッチはROMへ直接接続するハーバード構成です。CPUのデータポートは、新しいアダプターからAHB-Liteへ接続します。
+The CPU reuses [Existing 5-stage RV32I core](../local-riscv-iss/README.md) and [Instruction decoder](../local-riscv-decoder/README.md), and uses `TRAPS=1` for external interrupts and MRET. The instruction fetch uses a Harvard architecture directly connected to ROM. The CPU data port connects from the new adapter to AHB-Lite.
 
-| 接続 | この例で実行する範囲 |
+| Connections | Scope executed in this example |
 | --- | --- |
-| AHB-Lite | 32ビット整列LW／SW、1件ずつのNONSEQ/SINGLE。アドレス相とデータ相、待ち、2サイクルERROR |
-| APB | setup/access、待ち、エラー応答、制御レジスタとW1C |
-| AXI4 | 32ビット整列INCR、1〜4ビート、ID 0、読出し・書込み各1件まで。AW/W/BとAR/Rの独立したハンドシェイク |
-| 共有RAM | CPUとDMAが同じRAMを使用。AXI書込み受理時はCPU側を待たせる |
+| AHB-Lite | 32-bit aligned LW/SW, one NONSEQ/SINGLE each. Address phase and data phase, wait, 2-cycle ERROR |
+| APB | setup/access, wait, error response, control register and W1C |
+| AXI4 | 32-bit aligned INCR, 1 to 4 beats, ID 0, up to 1 read and 1 write each. Independent handshaking of AW/W/B and AR/R |
+| Shared RAM | The CPU and DMA share the same RAM. When an AXI write is accepted, the CPU side is stalled. |
 
-AXI4-Liteではなく、LEN・SIZE・BURST・ID・LASTを持つAXI4の限定した構成です。全バースト種別、多数の未完了転送、ID間の順序入替え、AMBA規格全体への適合を確認する例ではありません。規格の広い条件は[個別のバス例](../README.md#バスレジスタアドレス)と組み合わせてください。
+This is a limited configuration of AXI4 that has LEN, SIZE, BURST, ID, and LAST, rather than AXI4-Lite. The example does not cover every burst type, large numbers of outstanding transfers, reordering across IDs or full AMBA conformance. Combine with [Individual bus example](../README.md#buses-registers-and-addressing) for the broad conditions of the standard.
 
-## アドレスマップと画素の配置
+## Address map and pixel layout.
 
-| CPUアドレス | 内容 |
+| CPU address. | Description |
 | --- | --- |
-| `0x0000–0x0fff` | ROM。命令フェッチとAHBデータ読出しが可能。書込みはERROR |
-| `0x1000–0x1fff` | 共有RAM。リセットで0へ初期化 |
-| `0x40000000–0x400000ff` | APB画像処理レジスタ。未定義オフセットはERROR |
-| その他 | AHBの2サイクルERROR |
+| `0x0000–0x0fff` | ROM. Instruction fetch and AHB data read are supported. Writes result in ERROR. |
+| `0x1000–0x1fff` | Shared RAM. Initialized to 0 on reset. |
+| `0x40000000–0x400000ff` | APB image processing registers. Undefined offsets result in ERROR. |
+| Others | AHB 2-cycle ERROR. |
 
-入力画像は`0x1000`、出力は`0x1400`、CPUの並行アクセスは`0x1800`、終了署名は`0x1ffc`を使います。1画素を32ビット整列した1スロットの下位8ビットへ置きます。実際の8ビット密詰め転送を最適化する例ではありません。
+Input image uses `0x1000`, output uses `0x1400`, CPU concurrent access uses `0x1800`, and completion signature uses `0x1ffc`. Place in the lower 8 bits of one 32-bit aligned slot per pixel. This is not an example that optimizes actual 8-bit packed transfers.
 
-CPUは出力スロットを`0xa5a50000`で初期化します。DMAは`WSTRB=0001`で画素だけを書き換えるため、上位3バイトを保ったことも、RAM読戻しとCPUのLWで確認できます。
+The CPU initializes the output slot with `0xa5a50000`. Since the DMA rewrites only the pixel with `WSTRB=0001`, the fact that the upper 3 bytes are preserved can be confirmed by RAM readback and CPU LW.
 
-## APBレジスタと開始条件
+## APB register and start condition
 
-| オフセット | 名前 | 動作 |
+| Offset | Name | Behavior |
 | --- | --- | --- |
-| `0x00` | CTRL | bit 0へ1を書いて開始。busy中の書込みはエラー |
-| `0x04` | STATUS | bit 0 busy、bit 1 done、bit 2 error。done/errorはW1C |
-| `0x08` | SRC | 入力画像の先頭。busy中の変更はエラー |
-| `0x0c` | DST | 出力画像の先頭。busy中の変更はエラー |
-| `0x10` | IRQ_MASK | bit 0でdone/error通知を許可。busy中の変更はエラー |
-| `0x14` | SHAPE | 読出し専用。上位16ビットがH、下位16ビットがW |
+| `0x00` | CTRL | Write 1 to bit 0 to start. Writes during busy are errors |
+| `0x04` | STATUS | bit 0 busy, bit 1 done, bit 2 error. done/error are W1C |
+| `0x08` | SRC | Start of the input image. Changes during busy are errors. |
+| `0x0c` | DST | Start of the output image. Changes during busy are errors. |
+| `0x10` | IRQ_MASK | Allow done/error notification at bit 0. Changes during busy are errors. |
+| `0x14` | SHAPE | Read-only. Upper 16 bits are H, lower 16 bits are W. |
 
-開始時に、SRC/DSTの4バイト整列、フレーム全体がRAM内に収まること、入力と出力の非重複を確認します。不正ならDMAを開始せず、errorを保持します。IRQが許可されていればエラー割り込みを出します。APBの不正アクセスはレジスタを書き換えません。
+At startup, check that SRC and DST are 4-byte aligned, that the entire frame fits in RAM, and that the input and output do not overlap. If invalid, do not start DMA and hold error. If IRQ is enabled, issue an error interrupt. APB illegal accesses do not write to registers.
 
-CPUコアのデータインターフェースにはアクセスフォルト入力がないため、AHB ERRORをCPUのアクセスフォルト例外へ変換していません。アダプターの`bus_fault`に保持し、テストベンチで照合します。割り込みとバスエラーの扱いを区別してください。
+Because the CPU core data interface has no access fault input, AHB ERROR is not converted to a CPU access fault exception. Hold in the adapter's `bus_fault` and cross-check in the testbench. Distinguish between interrupt and bus error handling.
 
-## ファームウェアと完了の順序
+<a id="ファームウェアと完了の順序"></a>
 
-[`firmware.py`](firmware.py)は既存のRV32IアセンブラーでROM命令語を作ります。RISC-VのCコンパイラーは不要です。テストベンチが初期化するのはROMイメージで、RAM画像の準備・レジスタ設定・開始・解除・結果確認は実際のCPU命令で行います。
+## Firmware and completion order
 
-1. ROMから起動し、AHBでもROM先頭を読み、内容を確認する。
-2. RAMへ入力画像と出力の番兵値を書く。
-3. SRC/DSTとIRQ許可を設定し、処理を開始する。
-4. CPUは別のRAM領域へ読書きを続ける。DMAとの競合で待たされても、重複・欠落させない。テストベンチは退出したストア数と最終のRAM値を完全一致で比較する。
-5. DMAは画像を読み、Sobel結果を書き戻す。
-6. **最終Wビートだけで完了にせず、最後のB応答を受理した後にdone/errorとIRQを出す。**
-7. ハンドラーがSTATUSを保存し、W1Cで解除し、MRETで復帰する。
-8. 正常終了ならCPUが全画素をLWで読み期待値と比較し、成功署名を書いてEBREAKで停止する。
+[`firmware.py`](firmware.py) creates ROM instruction words with the existing RV32I assembler. A RISC-V C compiler is not required. The testbench initializes only the ROM image; RAM image preparation, register setup, start, release, and result verification are performed using actual CPU instructions.
 
-署名は正常時`0x600d600d`、ファームウェアの比較失敗時`0xbad0bad0`です。署名だけで合格にはせず、全AXI画素、フレームごとのRAM読戻し、CPU比較数、割り込み数、ROMの退出記録も照合します。
+1. Boot from ROM, read the ROM start address via AHB, and verify the contents.
+2. Write the input image and sentinel values for the output to RAM.
+3. Set SRC/DST and IRQ enable, and start processing.
+4. The CPU continues to read and write to a different RAM area. Even if stalled due to contention with DMA, do not cause duplicates or omissions. The testbench checks both the number of retired stores and the final RAM value for an exact match against their expected values.
+5. DMA reads the image and writes back the Sobel results.
+6. **Do not complete with only the final W beat; issue done/error and IRQ after accepting the final B response.**
+7. The handler saves STATUS, clears it with W1C, and returns with MRET.
+8. On normal completion, the CPU reads all pixels with LW, compares them to expected values, writes a success signature, and stops with EBREAK.
 
-RAMはキャッシュなしで、CPUのデータアクセスは1件ずつ完了します。実CPUのキャッシュ保守や一般的なメモリ一貫性を検証した結果ではありません。
+The signature is `0x600d600d` during normal operation and `0xbad0bad0` when firmware comparison fails. In addition to the signature, the pass criteria cover every AXI pixel, RAM readback for each frame, CPU comparison and interrupt counts, and the instruction retirement trace for the ROM.
 
-## シナリオ・観測目標・意図的な誤実装
+RAM is uncached. CPU data accesses complete one at a time. These results do not verify cache maintenance on a real CPU or general memory consistency.
 
-| シナリオ | 確認する動作 |
+## Scenarios, observation goals, and intentional misimplementations
+
+| Scenario | Actions to verify |
 | --- | --- |
-| boot／random | ROM起動から2フレームを連続して処理。別画像へ再設定して全画素を比較 |
-| irq-during-read | 待ちのループでAPBのSHAPEも読み、遅いロードがバスに出ている間に完了IRQを受ける。ハンドラーはSTATUSを読んで復帰する |
-| read-error／write-error | RRESP／BRESPへSLVERRを注入し、doneでなくerrorを通知 |
-| invalid-config | SRC／DSTそれぞれの非整列、RAMの下限・上限超過、両方向の重複を含む9設定を拒否し、DMAが0件であることを確認。IRQ_MASKを0にした拒否ではIRQが出ず、STATUSだけが変わることも確認。その後の正常実行も確認 |
-| bus-errors | ROM書込み、未割当アドレス、SHAPE書込み、未定義オフセットの読書き、busy中のSRC／DST／IRQ_MASK変更と再startを拒否。AHB／APBのエラー数を完全一致で照合し、正常処理と元の設定を維持 |
-| relocated-up／relocated-down | SRC／DSTを既定以外へ置き、隣接しRAM上端で終わる配置を両方の順序で処理 |
-| read-error-mid／-last、write-error-mid／-last | 途中または最後の1件だけSLVERRを注入し、全応答エラーと同じくerrorを通知 |
-| reset-read／reset-write | 読出し中／書込み中に全体をリセットし、未完了転送を取消してROMから再起動 |
+| boot / random | Process two consecutive frames starting from ROM boot. Reconfigure to a different image and compare all pixels. |
+| irq-during-read | Read APB SHAPE in a wait loop and receive the completion IRQ while a slow load is on the bus. The handler reads STATUS to return. |
+| read-error / write-error | Inject SLVERR into RRESP/BRESP and notify error instead of done. |
+| invalid-config | Reject 9 configurations including SRC/DST misalignment, RAM lower/upper bound overflows, and overlaps in both directions, and verify that the DMA count is zero. In the rejection case where IRQ_MASK is set to 0, verify that no IRQ is issued and only STATUS changes. Also verify subsequent normal execution. |
+| bus-errors | Reject ROM writes, unassigned addresses, SHAPE writes, reads/writes at undefined offsets, and SRC/DST/IRQ_MASK changes and restarts during busy. Cross-check AHB/APB error counts with exact match, maintaining normal processing and original settings |
+| relocated-up / relocated-down | Use nondefault SRC and DST addresses, place the regions next to each other with one ending at the top of RAM, and exercise both region orderings. |
+| read-error-mid / -last, write-error-mid / -last | Inject SLVERR in only one instance, either in the middle or at the end, and notify error just like all response errors |
+| reset-read / reset-write | Reset the entire system during read or write, cancel the incomplete transfer, and restart from ROM |
 
-応答エラー注入はRAMモデルがデータを維持したまま応答コードを変えるモデルです。DMAは受理済みの処理を排出し、最終応答まで受けてerrorを通知します。一般のエラー時に出力が正しいという保証にはしません。書込みのロールバックも行いません。エラー用ファームウェアは出力を成功結果として採用しません。
+Response error injection uses a RAM model that changes the response code while retaining the data. The DMA drains the operations it has already accepted, waits through the final response, and then reports the error. No guarantee is provided that the output is correct during general errors. Write rollback is also not performed. Error firmware does not adopt the output as a success result.
 
-全体リセットはCPU・ブリッジ・DMA・RAMを同時にリセットします。CPUへの解除は2段で同期させます。RAMのデータも破棄し、未完了取引を正常完了へ加えません。片側だけのリセット、RDC、複数クロックの検証は対象外です。
+The global reset simultaneously resets the CPU, bridge, DMA, and RAM. Deassertion to the CPU is synchronized in two stages. RAM data is also discarded, and incomplete transactions are not added to normal completion. Resets affecting just one side, reset-domain crossings and multi-clock verification are outside the scope of this example.
 
-[要求カタログ](requirements.json)は5要求・37観測目標です。TBの自動チェッカーでバス保持・LAST・受理数・アドレス・画素・完了順序を確認し、通常実行の`COVER`だけを目標達成へ加算します。ネイティブcovergroup DBやコードカバレッジ、SoC全体のフォーマル証明を計測・実行した例ではありません。
+[Requirements catalog](requirements.json) lists 5 requirements and 37 observation targets. The testbench checks bus stability, LAST, accepted transfer counts, addresses, pixels, and completion order. Only `COVER` records from normal runs count toward coverage targets. The example collects neither native covergroup database results nor code coverage and does not formally prove the entire SoC.
 
-CPUとAHBアダプターの間では、一度出したアクセスを応答まで保持することを毎サイクル確認します（`SOC_CPU_HOLD`）。アダプターはバスへ出した転送を取り消せないので、CPUが割り込みでアクセスを取り下げると、その応答が次のアクセスへ届くためです。割り込みが許可されて立っている間にCPUがアクセスを保持した回を、`irq/waits-for-access`として数えます。この重なりをseedに任せると、割り込みがアクセスの合間に届くseedでは変異5が生き残ります。そこで`irq-during-read`と変異5の実行では、テストベンチが最後の画素の書き込みを、CPUがRAMアクセスで待つまで止めます。その後は、割り込みが1サイクル立つまでCPUを待たせます。以前は見逃したseed 21・777・90210での検出を、[セルフテスト](tests/test_seed_independent.py)で確かめます。
+Between the CPU and the AHB adapter, verify every cycle that an issued access is held until its response arrives (`SOC_CPU_HOLD`). Because the adapter cannot cancel a transfer issued to the bus, when the CPU withdraws an access due to an interrupt, its response reaches the next access. Count the number of times the CPU holds an access while an interrupt is enabled and pending, as `irq/waits-for-access`. If this overlap is left to the seed, mutation 5 survives in seeds where the interrupt arrives between accesses. Therefore, in the execution of `irq-during-read` and mutation 5, the testbench halts the write of the last pixel until the CPU waits for the RAM access. Thereafter, make the CPU wait for one cycle for the interrupt to become pending. Verify the detection missed previously in seeds 21, 777, and 90210 using [Self-tests](tests/test_seed_independent.py).
 
-| 変異 | 誤実装 | 検出ラベル |
+| Mutation | Faulty implementation | Detection label |
 | --- | --- | --- |
-| 1 | CPUのAHBアドレスを1ワードずらす | `SOC_AHB` |
-| 2 | APBレジスタのオフセットをずらす | `SOC_APB` |
-| 3 | Sobelの係数を誤らせる | `SOC_PIXEL` |
-| 4 | 最後のB応答より前に完了IRQを出す | `SOC_COMPLETION` |
-| 5 | CPUが、バスへ出したアクセスを割り込みで取り下げる | `SOC_CPU_HOLD` |
+| 1 | Shift the CPU's AHB address by one word | `SOC_AHB` |
+| 2 | Shift the APB register offset | `SOC_APB` |
+| 3 | Introduce errors in the Sobel coefficients | `SOC_PIXEL` |
+| 4 | Issue the completion IRQ before the final B response | `SOC_COMPLETION` |
+| 5 | The CPU retracts the access issued to the bus via an interrupt | `SOC_CPU_HOLD` |
 
-## 実行・構成・証跡
+## Execution, configuration, and evidence
 
-Python 3.10以上、Icarus Verilog、vvpを使います。追加パッケージは不要です。
+Use Python 3.10 or later, Icarus Verilog, and vvp. No additional packages are required.
 
 ```sh
 python3 examples/local-image-soc/run.py --out artifacts/image-soc-smoke
@@ -116,22 +120,22 @@ python3 examples/local-image-soc/run.py --profile nightly --out artifacts/image-
 python3 -m unittest discover -s examples/local-image-soc/tests -v
 ```
 
-| 構成 | 画像 | AHBメモリ待ち | APB待ち | 最後のAXIバースト |
+| Configuration | Image | AHB memory wait | APB wait | Final AXI burst |
 | --- | --- | --- | --- | --- |
-| `w5h5-wait0` | 5×5 | 0 | 1 | 1ビート |
-| `w7h5-wait2` | 7×5 | 2 | 3 | 3ビート |
+| `w5h5-wait0` | 5×5 | 0 | 1 | 1 beat |
+| `w7h5-wait2` | 7×5 | 2 | 3 | 3 beats |
 
-これにRAMモデルのチャネル別の待ちを加えます。B応答は最後のW受理後、少なくとも5サイクル遅らせ、通知の順序を確認します。完全なフレーム転送には4ビートの通常バーストと短い末尾の両方が含まれます。
+Add per-channel RAM model wait times to this. Delay the B response by at least 5 cycles after the last W acceptance, and verify the notification order. A complete frame transfer includes both a 4-beat normal burst and a short tail.
 
-smokeは1 seed、nightlyは3 seedのランダム画像を使います。JUnitはsmoke 44件／nightly 48件、セルフテストは16件です。完了と同じエッジのW1Cはファームウェアでは狙えないので、[ブロック単体のテストベンチ](tb/dma_status_tb.sv)で確かめます。doneとerrorはW1Cに負けず、W1Cが勝つ誤りは`DMA_STATUS_LOST`になります。画素数や要求数へ合算しません。
+Smoke uses 1 seed, nightly uses 3 seeds of random images. JUnit reports 44 smoke cases and 48 nightly cases. There are 16 self-tests. W1C on the same edge as completion cannot be targeted in firmware, so it is verified with [Block-level testbench](tb/dma_status_tb.sv). done and error take priority over W1C. A mutant that lets W1C win fails with `DMA_STATUS_LOST`. These items do not count toward either the pixel total or the request total.
 
-2026-11-21のレビューで見つかった試験の抜けを補いました。
+Filled in the test gaps found in the 2026-11-21 review.
 
-- **メモリ側のready**：メモリは方向ごとに要求を1件だけ受けます。DMAは未完了の間に次のアドレスを出さないので、`arready`・`awready`・`wready`を下げる条件はそれまで検査されていませんでした。SoCのテストベンチに、読出しバーストや書込みの応答が未完了の間はアドレスのreadyが0、バーストの外では`wready`が0、という検査（`SOC_AXI_READY`）を足しました。作業用の写しで3つのreadyの条件をそれぞれ外すと、smokeで不合格になります。
-- **DMAの誤り条件**：SoCの中のメモリは、誤ったBIDや余分なRビートを返しません。そこで、ブロック単体のテストベンチに、途中または最後のB応答のIDを誤らせる注入（`+BID_AT`）と、最後のビートの後に見かけの正しいRビートを1つ余分に返す注入（`+EXTRA_R`）を足しました。どちらも単独でerrorになること、誤り条件を1つずつ外したRTLが`DMA_STATUS_LOST`で不合格になることを、セルフテスト2件で確かめます。この確認はセルフテストだけで、`run.py`のJUnit（44／48件）には入りません。
-- **比較の書き方**：DUTの信号を`!=`で比べていた箇所を、Xを見逃さない`!==`に直しました。
+- **Memory-side ready**: The memory accepts only one request per direction. Since the DMA does not output the next address while incomplete, the conditions for lowering `arready`, `awready`, and `wready` had not been checked until then. Added a check (`SOC_AXI_READY`) to the SoC testbench that address ready is 0 while read bursts or write responses are incomplete, and `wready` is 0 outside bursts. Removing any one of the three ready conditions in the working copy causes the smoke test to fail.
+- **DMA error conditions**: The memory within the SoC does not return incorrect BIDs or extra R beats. Therefore, the standalone block testbench was augmented with an injection that corrupts the ID of an intermediate or final B response (`+BID_AT`) and an injection that returns one extra apparent correct R beat after the final beat (`+EXTRA_R`). Two self-tests verify that each condition independently signals an error. Removing either condition from the RTL must make the test fail with `DMA_STATUS_LOST`. This verification is performed only by self-tests and is not included in the `run.py` JUnit (44/48 tests).
+- **Comparison writing style**: Locations where DUT signals were compared using `!=` were changed to `!==` to avoid missing X values.
 
 
-各ケースに入力画像・期待画像・ROMイメージとそのハッシュ、退出命令ログ、VCD、全フレームのRAM読戻し、合否を保存します。PythonもRAMの全ワードとCPU比較・IRQ・resetの件数を再照合します。実行例の固定条件と確認実績は[由来と確認記録](../../PROVENANCE.md#image-soc-20261101)を参照してください。
+Each case saves the input, expected, and ROM images and their hashes, the instruction retirement log, the VCD, RAM readback for every frame, and the verdict. Python independently rechecks every word of RAM and the counts of CPU comparisons, IRQs, and resets. Refer to [Provenance and verification record](../../PROVENANCE.md#image-soc-20261101) for the fixed conditions and verification results of the execution example.
 
-CPU命令全体のISS比較は[既存のCPU例](../local-riscv-iss/README.md)で行います。このSoC例の退出ログはROMとの対応・外部割り込み・MRETを確認するもので、SoC用ISSとの逐次比較ではありません。OS、MMU、キャッシュ、密詰め画像、実カメラやディスプレイ、FPGA・実シリコンは対象外です。
+Perform ISS comparison of all CPU instructions in [Existing CPU example](../local-riscv-iss/README.md). The retirement trace in this SoC example checks correspondence with the ROM, external interrupts and MRET. It does not compare execution instruction by instruction with a SoC-specific ISS. OS, MMU, cache, densely packed images, real cameras or displays, FPGA, and real silicon are out of scope.

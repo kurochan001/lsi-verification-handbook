@@ -1,41 +1,43 @@
-# UVMの制約付きランダム化とネイティブcovergroup
+# Constrained randomization and native covergroups in UVM
 
-[既存のUVM APB例](../local-uvm/README.md)のagent・driver・monitor・独立したスコアボードを再利用し、新しいテストとsubscriberを接続します。SystemVerilogの`rand`・`constraint`・`randomize()`と、実際のcoverpoint・crossを使うローカル教材です。
+[日本語](README.ja.md)
 
-## ランダム刺激と観測カバレッジ
+Reuse the [Existing UVM APB example](../local-uvm/README.md) agent, driver, monitor, and independent scoreboard, and connect new tests and subscribers. Local teaching material using SystemVerilog `rand`, `constraint`, `randomize()`, and actual coverpoint and cross.
 
-randomizeの成功後にAPBへ送り、実完了の観測を独立したスコアボードとネイティブcovergroupへ渡します。
+## Random stimulus and observation coverage
+
+Send to APB after randomize succeeds, and pass the actual completion observation to the independent scoreboard and native covergroup.
 
 ```mermaid
 flowchart TD
-  accTitle: ランダム刺激と観測カバレッジ
-  accDescr: randomizeの成功後にAPBへ送り、実完了の観測を独立したスコアボードとネイティブcovergroupへ渡します。
-  R["rand・constraint・randomize"] --> V{"成功・合法な値？"}
-  V -- "はい" --> D["既存UVM driver"] --> U["APB RTL"] --> M["monitor：実完了を観測"]
-  V -- "いいえ" --> F["送信中断・失敗"]
-  M --> S["独立したスコアボード"]
-  M --> C["subscriberのcovergroup"] --> B["coverage.datの24 binを照合"]
+  accTitle: Random stimulus and observation coverage
+  accDescr: Send to APB after randomize succeeds, and pass the actual completion observation to the independent scoreboard and native covergroup.
+  R["rand, constraint, randomize"] --> V{"Success, legal value?"}
+  V -- "Yes" --> D["Existing UVM driver"] --> U["APB RTL"] --> M["monitor: observe actual completion"]
+  V -- "No" --> F["Transmission abortion and failure"]
+  M --> S["Independent scoreboard"]
+  M --> C["Subscriber covergroup"] --> B["Cross-check 24 bins of coverage.dat"]
 ```
 
-固定12操作で境界を確保してからランダム操作を追加します。24 binの達成は、ランダム刺激だけの収束性能を表しません。
+Secure boundaries with 12 fixed operations, then add random operations. Achievement of 24 bins does not represent the convergence performance of random stimulus alone.
 
-| カバレッジ区分 | 内訳・合格条件 | 確認単位 |
+| Coverage categories | Breakdown and pass criteria | Confirmation unit |
 | --- | --- | --- |
-| バス用 | 番地4＋方向2＋応答2＋番地×方向8 | 16 bin |
-| 競合用 | イベント2＋クリア2＋cross4 | 8 bin |
-| 通常実行ごと | 独立比較の合格と全24 binのヒット | 構成やseedの和集合で補わない |
+| For bus | Address 4 + Direction 2 + Response 2 + Address × Direction 8 | 16 bin |
+| For contention | Event 2 + Clear 2 + Cross 4 | 8 bin |
+| Per normal run | Pass of independent comparison and hit of all 24 bins | Not compensated by union of configurations and seeds |
 
-## 検査内容
+## Checks performed
 
-ランダム化するのは読書き、番地、データ、イベントです。番地は0／4／8／12、PENDING書込みデータは0〜15、イベントは0／1／3／15に制約します。ROへの書込み・未定義番地も含め、許可されたエラー応答をscoreboardで比較します。生成後にも制約への適合を検査し、`randomize()`の失敗を検出してから送信を中断します。
+Randomize reads, writes, addresses, data, and events. Constrain addresses to 0/4/8/12, PENDING write data to 0–15, and events to 0/1/3/15. Compare allowed error responses, including writes to RO and undefined addresses, in the scoreboard. After generation, verify constraint satisfaction, detect `randomize()` failures, and abort transmission.
 
-monitorが観測した実際のAPB完了をsubscriberへ渡します。バス用は番地4・方向2・応答2のcoverpointと番地×方向8、競合用はイベント2・クリア2とcross4で、**計24 bin**です。待ち0／2を別実行とし、各通常実行で全24 binのヒットを要求します。両構成の和集合で不足を埋めません。
+The monitor passes the actual APB completions observed to the subscriber. The bus uses coverpoints with four address bins, two direction bins, two response bins, and eight address-by-direction bins. Contention coverage adds two event bins, two clear bins, and four cross bins, giving **Total 24 bins**. Treat wait 0/2 as separate runs, and require hits in all 24 bins in each normal run. Do not fill gaps with the union of both configurations.
 
-最初に固定12操作で必要なbinを確保し、その後smoke 16操作、nightly 100操作×3 seedのランダム履歴を加えます。100%を、ランダム探索だけで達成したという結果ではありません。データ分布や統計的な品質を評価する教材でもありません。
+First, secure the necessary bins with 12 fixed operations, then add random histories of 16 smoke operations and 100 nightly operations × 3 seeds. This is not a result claiming that 100% was achieved solely through random exploration. This is not a teaching material for evaluating data distribution or statistical quality.
 
-## 実行
+## Run the example
 
-Verilator 5.052、C++20ビルド環境、Accellera UVM 2020-3.2、Z3を使います。[UVMの準備](../local-uvm/README.md)と[Z3を含む固定版環境](../local-formal-common/README.md)を用意します。既存環境を再作成する必要はありません。
+Uses Verilator 5.052, C++20 build environment, Accellera UVM 2020-3.2, and Z3. Prepare [UVM setup](../local-uvm/README.md) and [Fixed environment including Z3](../local-formal-common/README.md). There is no need to recreate the existing environment.
 
 ```sh
 python3 examples/local-uvm-random/run.py \
@@ -44,16 +46,16 @@ python3 examples/local-uvm-random/run.py \
 python3 -m unittest discover -s examples/local-uvm-random/tests -v
 ```
 
-`--solver`と`--verilator`の実行ファイルは、起動時に探索して絶対パスへ解決します。相対パスを指定した場合も、シミュレーションの作業ディレクトリの変更に影響されません。
+The executable files for `--solver` and `--verilator` resolve to absolute paths by searching at startup. Even when a relative path is specified, it is not affected by changes to the simulation working directory.
 
-`--profile nightly`、`--seed`、`--timeout`、`--build-timeout`、`--verilator`を指定できます。seedは0〜2147483644です。同じseedを独立したプロセスで再実行し、生成した操作列の一致も要求します。同じツール・ソルバー・ソースの版を再現条件に含めます。
+`--profile nightly`, `--seed`, `--timeout`, `--build-timeout`, and `--verilator` can be specified. The seed is 0 to 2147483644. Re-run with the same seed in an independent process, and also require matching of the generated operation sequences. Include the same version of the tool, solver, and source as a reproduction condition.
 
-## ネガティブテストと証跡
+## Negative tests and evidence
 
-既存のRTL変異3件に加え、番地制約と矛盾する`addr==1`のinline制約、およびsubscriberのsample無効化を試します。前者は`CRV_RANDOMIZE`、後者は`CRV_COVERAGE`と非ゼロ終了が必要です。これら2件はRTL変異の検出率へ含めません。
+In addition to the existing 3 RTL mutations, try an inline constraint for `addr==1` that conflicts with address constraints, and disable subscriber sampling. The former requires `CRV_RANDOMIZE`, and the latter requires `CRV_COVERAGE` and a non-zero exit. These two are not included in the RTL mutation detection rate.
 
-`coverage.dat`の実際のcovergroupカウンターを読み、名前24個の固定集合、重複なし、全ヒットを確認します。`get_inst_coverage()`の表示だけで合格にしません。通常実行は転送数・読書き数・エラー数・生成数、UVM report、VCDも必要です。既存のDPIなし構成で出る既知の2警告だけを許可します。
+Read the actual covergroup counter of `coverage.dat`, confirm a fixed set of 24 names with no duplicates and all hits. Do not pass based solely on the display of `get_inst_coverage()`. A normal run also requires transfer count, read/write count, error count, generation count, UVM reports, and VCD. Only allow the two known warnings that appear in the existing configuration without DPI.
 
-ソース・外部ライブラリのハッシュ、ビルド、ツール版、ソルバー、生成操作、ネイティブbinの内訳、通常実行／ネガティブテストの結果を保存します。JUnitはビルド・各実行・構成ごとのbin達成判定を含め17／21件です。ネガティブテストの観測は通常実行のカバレッジへ加算しません。
+Save the hashes of the source and external libraries, build, tool version, solver, generation operation, breakdown of native bins, and results of normal runs and negative tests. JUnit reports 17 smoke cases and 21 nightly cases, including the build, individual runs, and per-configuration checks of coverage bins. Negative test observations do not add to the coverage of a normal run.
 
-[Verilatorのcovergroup収集](https://verilator.org/guide/latest/simulating.html)と[カバレッジ形式](https://verilator.org/guide/latest/exe_verilator_coverage.html)を参照しています。商用VIPや全APB適合性、異なるライブラリ版間の互換性を認定する例ではありません。
+References [Verilator covergroup collection](https://verilator.org/guide/latest/simulating.html) and [Coverage format](https://verilator.org/guide/latest/exe_verilator_coverage.html). This is not an example of certifying commercial VIP, full APB conformance, or compatibility between different library versions.

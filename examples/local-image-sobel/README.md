@@ -1,85 +1,87 @@
-# ラインメモリ付きSobel画像処理IP
+# A line-buffered Sobel image processing IP
 
-8ビットのグレースケール画像をラスター順に受け取り、2ライン分の履歴から3×3窓を作り、Sobel演算の結果を1画素ずつ出力する例です。「画像処理」分野の単体IP教材として、画像の端、演算の符号と飽和、待ち、フレーム境界、リセットを扱います。
+[日本語](README.ja.md)
 
-学習の進め方は[画像処理の検証手順](../../docs/method/image-processing-verification.md)、CPUから設定・実行する結合例は[小規模画像処理SoC](../local-image-soc/README.md)を参照してください。
+Receives an 8-bit grayscale image in raster order, forms a 3×3 window from the history of two lines, and outputs the result of the Sobel operation one pixel at a time. As a unit IP tutorial for the "image processing" field, it handles image edges, operation sign and saturation, waiting, frame boundaries, and reset.
 
-## 構成とラインメモリ
+Refer to [Image processing verification](../../docs/method/image-processing-verification.md) for the learning procedure, and [Small image processing SoC](../local-image-soc/README.md) for the example of setting and executing from the CPU.
+
+## Configuration and line memory
 
 ```mermaid
 flowchart LR
-  accTitle: 2ライン分の履歴を使うSobel処理
-  accDescr: 入力画素と2ライン分の履歴からゼロパディングした3×3窓を作り、Sobelの水平・垂直成分の絶対値和を8ビットへ飽和して出力する。出力待ちは上流へ伝わる。
-  I["8ビット画素<br/>valid / ready"] --> L["2ライン分の履歴<br/>2Wバイト"]
-  L --> W["3×3窓<br/>画像外は0"]
-  W --> S["Gx・Gy<br/>絶対値和・飽和"]
-  S --> O["8ビット結果＋last<br/>valid / ready"]
+  accTitle: Sobel processing using history of two lines
+  accDescr: Forms a zero-padded 3×3 window from the input pixel and the history of two lines, saturates the sum of the absolute values of the horizontal and vertical components of the Sobel to 8 bits, and outputs the result. Output waiting propagates upstream.
+  I["8-bit pixel <br/>valid / ready"] --> L["Two lines of history<br/>2W bytes"]
+  L --> W["3×3 window<br/>Zero outside the image"]
+  W --> S["Gx and Gy<br/>Sum absolute values and saturate"]
+  S --> O["8-bit result and last<br/>valid / ready"]
 ```
 
-窓生成には既存の[`conv_window`](../local-conv-window/README.md)を再利用します。ラインメモリは2Wバイトのシフト配列で、直前2列の保持と合わせて窓を作ります。IP内部に画像全体のフレームバッファは置きません。SRAMマクロやFPGAのブロックRAMの推論、読書きポート、read-during-write特性を検証する例ではありません。
+Reuse the existing [`conv_window`](../local-conv-window/README.md) for window generation. The line memory uses a 2W-byte shift array. Together with the saved samples from the preceding two columns, it forms the window. The IP does not store a frame buffer for the entire image internally. This is not an example of verifying SRAM macros, FPGA block RAM inference, read/write ports, or read-during-write characteristics.
 
-![画像座標と3×3窓の対応。内部の窓と、画像外を0にする左上角の窓](../../docs/figures/image-window-padding.svg)
+![Correspondence between image coordinates and the 3×3 window. An interior window and a window at the top-left corner with zero padding outside the image](../../docs/figures/image-window-padding.svg)
 
-座標は（行, 列）です。幅5の例では、中心(1,2)の窓は入力(2,3)まで受理すると揃います。図は窓の座標対応を示し、登録したSobel結果の出力時点は、後述の受理・出力の順序で照合します。
+Coordinates are (row, column). For an image five pixels wide, the window centered on (1,2) is complete when pixel (2,3) has been accepted. The figure shows the window coordinate correspondence; the output timing of the registered Sobel results is cross-checked according to the acceptance and output order described later.
 
-## 演算とストリームの仕様
+## Specifications for computation and the stream.
 
-水平・垂直のカーネルは次の値です。左上から右下へ対応させます。
+The horizontal and vertical kernels have the following values. Map from top-left to bottom-right.
 
 ```text
 Gx = [-1  0  1]       Gy = [-1 -2 -1]
      [-2  0  2]            [ 0  0  0]
      [-1  0  1]            [ 1  2  1]
 
-出力 = min(255, abs(Gx) + abs(Gy))
+output = min(255, abs(Gx) + abs(Gy))
 ```
 
-ここでは平方根や正規化は使いません。成分は符号付きで計算し、絶対値和を求めてから飽和します。中心の係数は両方とも0です。未知値を0へ読み替える仕様ではありません。
+Square root and normalization are not used here. Compute components as signed, calculate the absolute value sum, and then saturate. Both center coefficients are 0. The specification does not treat unknown values as 0.
 
-| 項目 | 契約 |
+| Item | Contract |
 | --- | --- |
-| 入力 | 8ビット画素、左上から行ごとの順序。`in_valid && in_ready`で受理 |
-| 画像端 | 画像の外は0。入力と同じW×H画素を出力 |
-| 出力 | 入力と同じラスター順。最終画素だけ`out_last=1` |
-| 出力待ち | `out_valid && !out_ready`の間はvalid・画素・lastを保持 |
-| フレーム境界 | 窓生成は最終入力後にW+1ステップ排出する。次フレームの入力は受理できるまで待つ |
-| リセット | 処理中の画素と履歴を破棄し、次の入力を新しい画像の左上として扱う |
+| Input | 8-bit pixels, row-by-row order from the top-left. Accepted by `in_valid && in_ready` |
+| Image edge | Pixels outside the image are 0. Output W×H pixels same as input. |
+| Output | Same raster order as the input. Only the last pixel has `out_last=1`. |
+| Waiting for output | During `out_valid && !out_ready`, hold valid, pixel, and last. |
+| Frame boundary. | After the final input, the window generator drains for W+1 steps. Wait until the next frame's input is accepted. |
+| Reset | Discard the pixel being processed and its history, and treat the next input as the top-left of the new image. |
 
-窓を作る時点と、登録したSobel結果が出力される時点には段差があります。スコアボードは受理・出力の順序で照合し、待ちを含む一定のクロック遅延を仮定しません。
+There is a delay between the time the window is created and the time the registered Sobel result is output. The scoreboard performs cross-checking in the order of acceptance and output, and does not assume a constant clock delay including wait states.
 
-## 独立した期待値と観測目標
+## Independent expected values and observation targets
 
-[`model.py`](model.py)は画像全体を配列として持ち、各座標の3×3近傍へカーネルを直接適用します。RTLのラインメモリ・列保持・排出の実装は再現しません。画像全体を保持するのは期待値モデルで、DUTではありません。
+[`model.py`](model.py) holds the entire image as an array and directly applies the kernel to the 3x3 neighborhood of each coordinate. The reference model does not reproduce how the RTL implements line memory, column storage, or draining. The expected-value model holds the entire image, not the DUT.
 
-テストベンチは有効な全出力画素とlastを比較し、待ち中の保持、受理数、出力数、フレーム数を検査します。Pythonも完了件数を照合します。[要求カタログ](requirements.json)は3要求・14目標です。
+The testbench compares all valid output pixels and last, and checks holds during wait, acceptance count, output count, and frame count. Python also cross-checks the completion count. [Requirements catalog](requirements.json) lists 3 requirements and 14 targets.
 
-- 端・角・内部、ゼロ出力・非飽和出力・飽和出力。絶対値和は常に偶数なので、飽和の境界は254（そのまま出力）と256（255へ飽和）です。
-- 入力の空き、入力側へのバックプレッシャ、出力保持、連続フレーム、最終画素。
-- 処理中リセット後の再開。
+- Edges, corners, and interior; zero output, non-saturating output, and saturating output. Since the sum of absolute values is always even, the saturation boundary is 254 (output as-is) and 256 (saturates to 255).
+- Input idle, backpressure on the input side, output hold, continuous frames, and the final pixel.
+- Resumption after reset during processing.
 
-`COVER`はテストベンチが記録する観測目標です。ログから通常実行のヒットを集計し、変異の実行は目標達成へ加えません。ネイティブcovergroup DBやコードカバレッジを計測した結果ではありません。
+`COVER` is the observation target recorded by the testbench. Aggregate hits for Normal runs from the log; mutation runs do not contribute to goal achievement. Not the result of measuring the native covergroup DB or code coverage.
 
-## 構成と試験
+## Configuration and testing
 
-| 構成 | 幅×高さ | 主な狙い |
+| Configuration | Width × height | Primary objective |
 | --- | --- | --- |
-| `w5h4` | 5×4 | 小さい画像で端・角・内部、行末の排出を確認 |
-| `w7h5` | 7×5 | 異なる行長・奇数画素数で履歴とフレーム境界を確認 |
+| `w5h4` | 5×4 | Verify edge, corner, interior, and end-of-line emission with small images |
+| `w7h5` | 7×5 | Verify history and frame boundaries with different line lengths and odd pixel counts |
 
-固定試験は一様画像、明暗の段差、傾斜、インパルス、位置依存の画像に加え、周囲の絶対値和がちょうど254と256になる2つのインパルスを使います。ランダム試験は低コントラストと全8ビット範囲を交互に使い、飽和した値だけで誤りが隠れないようにします。入力の空きと出力待ちは独立に発生させます。
+The fixed tests use uniform images, brightness steps, gradients, impulses, position-dependent images, and two impulses whose surrounding absolute-value sums are exactly 254 and 256. The random tests alternate low contrast and the full 8-bit range so that errors are not hidden by saturated values. Input idle and output wait occur independently.
 
-smokeは1 seed・各4フレーム、nightlyは3 seed・各12フレームのランダム試験です。固定7フレーム、リセット、4変異、構成ごとの目標判定は両方に含みます。JUnitはsmoke 18件／nightly 22件で、ツール確認・入力の版の照合も含む親の判定数です。画素数や要求数へ読み替えません。
+Smoke is a random test with 1 seed and 4 frames each; nightly is a random test with 3 seeds and 12 frames each. Fixed 7 frames, reset, 4 mutations, and target judgments per configuration are included in both. The parent reports 18 smoke and 22 nightly checks in JUnit. Those totals include the tool checks and input-version comparisons. Do not reinterpret as pixel count or request count.
 
-| 変異 | 誤実装 | 検出ラベル |
+| Mutation | Faulty implementation | Detection label |
 | --- | --- | --- |
-| 1 | Sobelの係数2を1にする | `IMAGE_DATA` |
-| 2 | 左端のゼロパディングを外す | `IMAGE_DATA` |
-| 3 | 最終画素フラグを反転する | `IMAGE_LAST` |
-| 4 | 出力待ち中に画素を変える | `IMAGE_HOLD` |
+| 1 | Change the Sobel coefficient 2 to 1. | `IMAGE_DATA` |
+| 2 | Remove zero padding on the left edge. | `IMAGE_DATA` |
+| 3 | Invert the final pixel flag. | `IMAGE_LAST` |
+| 4 | Change pixels while waiting for output. | `IMAGE_HOLD` |
 
-## 実行と証跡
+## Run instructions and evidence
 
-Python 3.10以上、Icarus Verilog、vvpを使います。追加PythonパッケージやRISC-Vコンパイラーは不要です。
+Use Python 3.10 or later, Icarus Verilog, and vvp. No additional Python packages or RISC-V compilers are required.
 
 ```sh
 python3 examples/local-image-sobel/run.py --out artifacts/image-sobel-smoke
@@ -87,6 +89,6 @@ python3 examples/local-image-sobel/run.py --profile nightly --out artifacts/imag
 python3 -m unittest discover -s examples/local-image-sobel/tests -v
 ```
 
-入力・期待画像、ログ、VCD、目標、JUnit、ソースと生成入力のハッシュを保存します。ビルド不能・時間切れ・記録欠落を、変異の検出成功に変換しません。セルフテスト7件は、手計算した画像、符号付き演算と飽和、入力条件、完了件数を確認します。RTLのリグレッションとは別集計です。
+Each run saves the input and expected images, logs, VCD, coverage goals, and JUnit report, together with hashes of the source files and generated inputs. Do not convert build failures, timeouts, or missing records into mutation detection successes. The seven self-tests verify manually calculated images, signed arithmetic and saturation, input conditions, and the number of completed tests. This is a separate aggregation from RTL regression testing.
 
-このIPをSoCで使う場合も同じRTLをコンパイルします。単体の画素の正しさと、メモリ転送・CPU・割り込みまで含む結合の正しさは、[SoC例](../local-image-soc/README.md)で別々に確認します。RGB、任意の画素幅、可変画像サイズのレジスタ設定、異なるパディング、複数クロック、実カメラ入力は対象に含めません。
+When using this IP in an SoC, compile the same RTL. Verify the correctness of individual pixels and the correctness of the combined system including memory transfers, CPU, and interrupts separately in [SoC example](../local-image-soc/README.md). RGB, arbitrary pixel widths, variable image size register settings, different padding, multiple clocks, and real camera inputs are not included.

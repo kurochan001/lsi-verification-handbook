@@ -1,44 +1,46 @@
-# 秘密値によって処理時間が変わらないことをフォーマルに証明する
+# Proving that execution time is independent of secret values
 
-比較を最初の不一致で打ち切ると、何バイト目まで一致したかが処理時間へ現れます。この例は、全バイトを必ず比較する回路を作り、異なる秘密値でも公開信号の値とタイミングが一致することを証明します。[セキュリティ・ライフサイクル](../local-secure-lifecycle/README.md)の権限・ロックの検証に、情報の流れを調べる観点を補います。
+[日本語](README.ja.md)
 
-## 2つの実行を並べて比較する
+If comparison is short-circuited at the first mismatch, the number of matching bytes up to that point becomes visible in the processing time. This example constructs a circuit that always compares all bytes, proving that the values and timing of public signals match even with different secret values. Supplements the perspective of examining information flow for [Security lifecycle](../local-secure-lifecycle/README.md) authority and lock verification.
+
+## Compare two executions side by side.
 
 ```mermaid
 flowchart LR
-  accTitle: 異なる秘密値を持つ2実行の公開信号を比較する
-  accDescr: start・guess・result_ready・resetを共有する2つの比較回路に、独立した秘密値を与える。ready・busy・result_valid・public_statusの一致、固定の完了時刻、受理時の値による比較結果を証明する。比較結果のmatchは明示的に公開を許す。
-  P["共通の公開入力"] --> A["比較回路A"]
-  P --> B["比較回路B"]
-  S0["任意の秘密値A"] --> A
-  S1["任意の秘密値B"] --> B
-  A --> C["公開信号の一致・固定レイテンシ"]
+  accTitle: Compare the public signals of two executions with different secret values.
+  accDescr: Provide independent secret values to two comparison circuits that share start, guess, result_ready, and reset. Prove agreement on ready, busy, result_valid, and public_status, a fixed completion time, and the correct comparison result for the values sampled at acceptance. The match of the comparison result explicitly permits publication.
+  P["Common public input"] --> A["Comparison circuit A"]
+  P --> B["Comparison circuit B"]
+  S0["Arbitrary secret value A"] --> A
+  S1["Arbitrary secret value B"] --> B
+  A --> C["Public signal match and fixed latency"]
   B --> C
 ```
 
-同じ公開入力を持つ2つの回路へ、独立した秘密入力を与えて証明する方法を、自己合成（self-composition）と呼びます。2実行を比較する定時間性の検証は、[Verifying Constant-Time Implementations](https://www.usenix.org/conference/usenixsecurity16/technical-sessions/presentation/almeida)などでも使われています。この例では`rst_n`・`start`・`guess`・`result_ready`を共有し、`secret`だけを独立させます。秘密入力は毎サイクル変わってもよく、安定させる仮定は置きません。
+The method of proving by providing independent secret inputs to two circuits with the same public input is called self-composition. Constant-time verification comparing two executions is also used in [Verifying Constant-Time Implementations](https://www.usenix.org/conference/usenixsecurity16/technical-sessions/presentation/almeida). This example shares `rst_n`, `start`, `guess`, and `result_ready`, and makes only `secret` independent. The secret input may change every cycle; no assumption is made to stabilize it.
 
-回路は`start && ready`で秘密値と比較値を取り込み、1サイクルに1バイトを比較します。受理端から`BYTES`サイクル後に`result_valid`を有効にし、`match`に一致／不一致を出します。不一致の位置によらず、全バイトを処理します。結果は受け取られるまで保持し、処理中・結果保留中のstartを無視します。リセットでは処理を取り消します。
+The circuit captures the secret value and comparison value at `start && ready`, and compares one byte per cycle. Assert `result_valid` exactly `BYTES` cycles after the acceptance edge, with `match` indicating a match or mismatch. All bytes are processed regardless of the mismatch position. The result is held until received, and start during processing or while the result is pending is ignored. Reset cancels the processing.
 
-`match`は、`result_valid`時に公開を許す情報です（declassification）。秘密値によって一致／不一致が違うことは仕様どおりなので、2回路の`match`同士は比較しません。代わりに、それぞれが受理時の秘密値と比較値の等値判定に一致することを、別の期待値で確認します。処理中の`match`は0のままで、途中まで一致したかどうかを出しません。待機中は、最後に公開した結果（リセットの後は0）を保持するだけで、秘密入力に追従しません。
+The example permits disclosure of `match` when `result_valid` occurs (declassification). The specification allows different secrets to yield different match results, so the two circuits’ `match` outputs are not compared with each other. Instead, it is verified with a separate expected value that each matches the equality check of the secret value and the comparison value at acceptance. `match` stays at 0 during processing, revealing no partial match. During the wait state, it only holds the last published result (0 after reset) and does not follow the secret input.
 
-## 証明する性質
+## Properties to prove
 
-| プロパティ | 内容 |
+| Properties | Description |
 | --- | --- |
-| `ap_timing` | 2回路のready・busy・result_validが一致し、独立した固定時間モデルとも一致する |
-| `ap_public` | public_statusが秘密値に依存しない |
-| `ap_match_quiet` | 処理中は、両方の回路の`match`が0である |
-| `ap_match_idle` | 待機中は、両方の回路の`match`が変わらない |
-| `ap_result` | 結果が、それぞれ受理時に取り込んだ2値の等値判定と一致する |
-| `ap_hold` | リセットされない限り、受取り待ちの結果を保持する |
-| `ai_model_bounds` | 証明用の残りサイクル数が0〜BYTESの範囲内にある補助不変条件 |
+| `ap_timing` | The ready, busy, and result_valid signals of the two circuits match, and also match the independent fixed-time model. |
+| `ap_public` | public_status does not depend on the secret value. |
+| `ap_match_quiet` | During processing, the `match`/mismatch signals of both circuits are 0. |
+| `ap_match_idle` | During waiting, both circuits' `match` values remain unchanged |
+| `ap_result` | The results match the equality checks of the two values captured at acceptance |
+| `ap_hold` | Hold the result until it is accepted, unless reset occurs first. |
+| `ai_model_bounds` | Auxiliary invariant that the remaining proof cycles are within the range of 0 to BYTES |
 
-仮定は初回クロックのリセットだけです。以後のリセット・要求・受取り待ちは任意です。coverは一致、不一致、2回路で異なる結果、最初のバイトでの不一致、最後のバイトだけの不一致、受取り待ち、処理中のリセットの7個です。不一致位置のcoverには、受理時に保存した条件を使います。
+The only assumption is that reset is asserted on the first clock. Subsequent resets, requests, and waiting-for-reception are arbitrary The covers are seven: match, mismatch, different results between the two circuits, mismatch at the first byte, mismatch only at the last byte, waiting-for-reception, and reset during processing For the mismatch position cover, use the conditions saved at acceptance
 
-## 実行と誤実装の検出
+## Running the example and detecting implementation faults
 
-[共通フォーマル手順](../local-formal-common/README.md)のオープンソース環境を使います。
+Use the [Shared formal verification procedure](../local-formal-common/README.md) open-source environment.
 
 ```sh
 . artifacts/toolchains/formal-venv/bin/activate
@@ -46,19 +48,19 @@ python3 examples/local-constant-time/run.py
 python3 -m unittest discover -s examples/local-constant-time/tests -v
 ```
 
-構成は`bytes2`・`bytes4`です。各構成で深さ8からのk-inductionによる証明、深さ12のcover、4変異のBMCを実行し、合計12タスク・JUnit 12件です。深さ8までの検査だけでなく、帰納法の完了を要求します。
+The configurations are `bytes2` and `bytes4`. Each configuration runs a k-induction proof starting at depth 8, a cover check at depth 12, and BMC for four mutations. Together the configurations yield 12 tasks and 12 JUnit cases. The proof must complete induction as well as checking through depth 8.
 
-| 変異 | 誤り | 予定した反例 |
+| Mutation | Fault | Planned counterexamples |
 | --- | --- | --- |
-| 1 | 最初の不一致で比較を打ち切る | `ap_timing` |
-| 2 | 処理中の秘密値の1ビットをpublic_statusへ出す | `ap_public` |
-| 3 | 最後のバイトを結果へ反映しない | `ap_result` |
-| 4 | 取り込んだ秘密値ではなく、処理中の入力を読む | `ap_result` |
+| 1 | Stop comparison at the first mismatch | `ap_timing` |
+| 2 | Output 1 bit of the secret value being processed to public_status | `ap_public` |
+| 3 | Do not reflect the last byte in the result | `ap_result` |
+| 4 | Read the input being processed instead of the captured secret value | `ap_result` |
 
-`--demo-bug 1..4`は証明対象にも誤りを入れ、証明がFAILになることを確認します。6セルフテストではIcarusを使い、各不一致位置のレイテンシ、処理中の入力変更とstart、結果の保持、リセット時の取消しと作業レジスタの消去、4変異の検出を照合します。
+`--demo-bug 1..4` introduces errors into the proof targets and confirms that the proof fails. Six Icarus self-tests check latency at each mismatch position, changes to the inputs and start while busy, result retention, cancellation and working-register clearing on reset, and detection of all four mutations.
 
-2026-11-07に、固定版YoWASP Yosys／SBY／Z3で12タスクが成功しました（各SBYタスクの実行時間の合計は約28秒）。Python 3.14.7・Icarus Verilog 14.0開発版で6セルフテストも成功しました。Verilator 5.052で両構成・変異0〜4をlintしています。[SBYのプロパティ記述方法](https://yosyshq.readthedocs.io/projects/sby/en/stable/verilog.html)を参照し、回路と検査ハーネスは本教材向けに作成しました。
+On 2026-11-07, all 12 tasks passed with the pinned YoWASP Yosys, SBY, and Z3 versions. The SBY tasks took about 28 seconds in total. All six self-tests also passed with Python 3.14.7 and the Icarus Verilog 14.0 development build. Linted both configurations and mutations 0–4 with Verilator 5.052. Refer to [SBY property description method](https://yosyshq.readthedocs.io/projects/sby/en/stable/verilog.html); the circuit and verification harness were created for this tutorial.
 
-## 確認範囲
+## Verification scope
 
-この証明の観測対象は、公開ポートのデジタル値とクロックサイクル数です。物理的な消費電力・電磁放射・遅延差、キャッシュ、実機のサイドチャネルを保証するものではありません。また、比較結果の公開、試行回数、鍵の保管、認証プロトコル全体の安全性は別に設計する必要があります。
+The observation targets of this proof are the digital values of the public ports and the number of clock cycles. The proof does not establish resistance to physical side channels such as power consumption, electromagnetic emissions, or timing differences, or to cache-based or other side channels on hardware. Additionally, the disclosure of comparison results, number of trials, key storage, and the overall security of the authentication protocol must be designed separately.

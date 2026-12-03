@@ -1,42 +1,44 @@
-# AXI4-Liteの64ビットから32ビットへの幅変換
+# AXI4-Lite width conversion from 64 to 32 bits
 
-新規の教材用アダプターを、独立した32ビットAXI4-Liteメモリモデルへ接続します。上位のAWとWを別々に保持し、64ビットの読書きを下位32ビットアクセスへ変換します。Pythonのバイトメモリから期待値を作り、下位の実転送、上位応答、メモリ全体を照合します。
+[日本語](README.ja.md)
 
-## 64ビット要求の分割と応答集約
+Connect the new educational adapter to an independent 32-bit AXI4-Lite memory model. Capture upstream AW and W independently and convert each 64-bit read or write into downstream 32-bit accesses. Generate expected values from the Python byte memory, and cross-check lower transfers, upper responses, and the entire memory.
 
-AWとWを個別に保持し、必要な32ビット転送を下位側から順に実行して上位応答へ集約します。
+## Splitting 64-bit requests and aggregating responses
+
+Buffer AW and W individually, execute the required 32-bit transfers sequentially from the lower side, and aggregate them into upper responses.
 
 ```mermaid
 flowchart TD
-  accTitle: 64ビット要求の分割と応答集約
-  accDescr: AWとWを個別に保持し、必要な32ビット転送を下位側から順に実行して上位応答へ集約します。
-  A["64ビット要求：AW・W／AR"] --> H["要求を保持・整列を判定"] --> L["下位32ビットアクセス"] --> U["上位32ビットアクセス"]
-  U --> R["RDATAまたはエラーを集約"] --> B["読出しはR・書込みはBで応答"]
+  accTitle: Splitting 64-bit requests and aggregating responses
+  accDescr: Buffer AW and W individually, execute the required 32-bit transfers sequentially from the lower side, and aggregate them into upper responses.
+  A["64-bit requests: AW, W / AR"] --> H["Buffering requests and determining alignment"] --> L["Lower 32-bit accesses"] --> U["Upper 32-bit access"]
+  U --> R["Aggregate RDATA or errors"] --> B["Reads respond with R, writes respond with B"]
 ```
 
-図は両半分を処理する場合です。全ストローブ0の整列書込みは下位転送なしで完了します。2アクセスは原子的ではありません。
+The figure handles both halves. A strobe-all-zero aligned write completes without lower transfers. Two accesses are not atomic.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 書込み | WSTRBが非ゼロの半分だけを実行 | 不要な半分へのアクセスなし |
-| 片側の下位応答エラー | もう一方も処理してSLVERRを返す | 成功側の書込みは残る |
-| 途中リセット | 保留状態を破棄し、完了分だけ残す | 同じ領域の再読出し |
+| Write | Execute only the half with non-zero WSTRB | No access to the unnecessary half |
+| Lower response error on one side | The other side also processes and returns SLVERR | The successful write remains |
+| Reset in progress | Discard the pending state, keeping only the completed portion | Re-read of the same region |
 
-## 教材の契約
+## Training material contract
 
-- リトルエンディアン、上位8バイト整列、教材メモリ64バイト。読出しは常に2アクセスです。
-- 書込みはWSTRBが非ゼロの半分だけを発行します。全ストローブ0なら下位アクセスなしでOKAYです。非整列はストローブ0でもSLVERRにします。
-- 下位の一方がエラーでももう一方を処理し、上位へSLVERRを返します。成功した側の書込みは残り、ロールバックしません。読出しエラー側のデータは、この下位モデルの仕様として0です。
-- 下位2アクセスは原子的ではありません。上位操作は1件ずつ処理し、先に保留された書込みを優先します。AXI4のバースト、ID、複数未完了操作は扱いません。
-- リセットは保留要求・応答を破棄します。下位メモリの内容は保持します。1番目の応答後に中断する試験では、既に完了した書込みだけが残ることを再読出しで検査します。
+- Little-endian, upper 8-byte aligned, training material memory 64 bytes Reads always take two accesses
+- Writes issue only half of the WSTRB as non-zero. If all strobes are zero, OKAY is acceptable without lower accesses. Unaligned accesses result in SLVERR even if the strobe is zero.
+- Even if one lower access errors, the other is processed, and SLVERR is returned to the upper layer. Writes on the successful side remain and are not rolled back. Data on the read error side is 0 as specified by this lower model.
+- The two downstream accesses are not atomic. The converter processes one upstream operation at a time and gives priority to a write that was already pending. AXI4 bursts, IDs, and multiple in-flight operations are not handled.
+- Resets discard pending requests and responses. The contents of the lower memory are preserved. In tests that abort after the first response, it is verified by re-reading that only already-completed writes remain.
 
-これらは本アダプターの対応範囲・方針です。バス全体の一般規則は[Arm AXI仕様](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c)を参照してください。
+These are the scope and policies of this adapter. Refer to [Arm AXI specification](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c) for general rules of the entire bus.
 
-## 検査・実行
+## Checks and execution
 
-下位AWとWの受付を別々に遅らせ、応答待ち0／2の2構成で実行します。実際の受付エッジに基づく上位AW先行・W先行、ゼロ／片側／疎なストローブ、B/R保持、上下それぞれのエラー、非整列、読書き途中のリセットと復帰、処理中に次の要求が待つ4通りの重なり（書込み中の書込み・読出し、読出し中の書込み・読出し）を含め、各19目標を要求します。すべてのWSTRB値の全数検査ではありません。
+Independently delay acceptance on the downstream AW and W channels. Run two configurations with response wait times of zero and two cycles. It requires 19 targets each, including upper AW-first and W-first based on actual acceptance edges, zero/one-side/sparse strobes, B/R holding, errors on both upper and lower sides, misalignment, resets and recovery during read/write, and four types of overlaps where the next request waits during processing (write during write/read, read during write/read). Not a full enumeration of all WSTRB values.
 
-4種類の変異はデータ上下の入替え、ストローブ無視、エラー隠蔽、停止中RDATAの変化です。読出しにはR、書込みにはBの応答を要求します。下位転送数と応答完了数も照合し、余分なアクセスや未完了を合格にしません。
+The four types of mutations are data upper/lower swap, strobe ignore, error masking, and RDATA change during stop. Reads require an R response, and writes require a B response. The checks compare the number of downstream transfers and completed responses with their expected counts. Extra accesses or incomplete transfers fail the run.
 
 ```sh
 python3 examples/local-width-converter/run.py --out artifacts/width-converter
@@ -44,35 +46,35 @@ python3 examples/local-width-converter/run.py --profile nightly
 python3 -m unittest discover -s examples/local-width-converter/tests -v
 ```
 
-[共通の準備・オプション・証跡](../local-common/README.md)を使います。smokeは各seed 40操作、nightlyは300操作×3 seedに、固定46操作を各実行で追加します。2構成合計JUnitは14／18件です。下位応答データやDUTの内部状態をPythonの期待値へ取り込みません。
+Use [Common preparation, options, and evidence](../local-common/README.md). Smoke adds 40 operations per seed, and nightly adds 300 operations × 3 seeds, plus a fixed 46 operations in each run. The total JUnit count for the two configurations is 14/18. The Python reference model does not use downstream response data or internal DUT state to generate expected results.
 
-## 全体レビューで追加した確認
+## Checks added during the overall review
 
-読出しをBチャネルで返す誤実装が合格してしまうことを再現し、要求種別と応答チャネルの照合を追加しました。逆方向の取り違えも検出します。AW/Wの先行順は要求の開始予定時刻ではなく、VALIDとREADYが同時に成立したエッジから計測します。復帰の目標には、先行する実際の途中リセットと、同じ領域の再読出し成功を要求します。
+Reproduced the issue where an erroneous implementation returning reads on the B channel passes, and added cross-checking between request types and response channels. Also detects errors in the reverse direction. The precedence order of AW/W is measured from the edge where VALID and READY are simultaneously asserted, not from the scheduled start time of the request. The recovery goal requires a preceding actual mid-operation reset and a successful re-read of the same region.
 
-上位のAW・W・ARは、受付エッジの後にアドレス・データ・ストローブを反転した値へ変えます。アダプターが保持した値ではなく入力をそのまま使う誤実装を、下位転送の照合で検出します。非整列のSLVERRの直前には正常なB・R、全ストローブ0のOKAYの直前にはSLVERRの書込みを置き、前回の応答コードが残るだけの誤りも合格にしません。
+The upper AW, W, and AR change to values with inverted address, data, and strobe after the acceptance edge. Detects erroneous implementations that use inputs directly instead of the values held by the adapter, through cross-checking of lower transfers. Place normal B and R responses immediately before the misaligned SLVERR cases, and a write returning SLVERR immediately before the all-zero-strobe OKAY case. This prevents stale response codes from making a faulty implementation pass.
 
-途中書込みの期待メモリは、最初に実行する有効ストローブ側だけを更新します。下位半分のWSTRBが0で上位半分だけを書いた後にリセットする場合も、正しいRTLを誤検出しません。これらを含むセルフテストは9件です。リグレッションの15目標と14／18件のJUnit計画は維持しています。
+The expected memory for mid-operation writes updates only the valid strobe side executed first. The checker raises no false positive on the correct RTL even when reset follows an upper-half-only write with zeros in the lower half of WSTRB. There are 9 self-tests including these. We maintain 15 regression targets and 14/18 JUnit plans.
 
-2026-11-03の[kirimasimでの互換性確認](../../docs/case-study-kirimasim/README.md)では、テストベンチのカウンター更新と`ready`の観測が同じエッジで競合し、通常回路で`WIDTH_SUBDATA`が発生しました。カウンター更新をノンブロッキング代入へ変更し、DUTと下位スレーブが同じ`ready`を観測できるようにしました。kirimasim・Icarusの両方でsmoke／nightly、両構成の全15目標と4種類の変異を再確認し、既存セルフテスト9件も合格しました。
+In the 2026-11-03 [Compatibility verification with kirimasim](../../docs/case-study-kirimasim/README.md), the testbench counter update and the `ready` observation conflicted at the same edge, causing `WIDTH_SUBDATA` in the normal circuit. We changed the counter update to a non-blocking assignment so that the DUT and the lower slave can observe the same `ready`. We reconfirmed all 15 targets and 4 types of mutations for both smoke/nightly runs on kirimasim and Icarus, and the existing 9 self-tests also passed.
 
-## 処理中に次の要求が待つ場面の追加（2026-11-21）
+## Addition of a scenario where the next request waits during processing (2026-11-21)
 
-レビューで、試験の抜けが見つかりました。それまでのテストベンチは、上位の要求を1件ずつ、前の応答が終わってから出していました。そのため、アダプターが処理中に次の要求を受け取ってしまう誤りを見つけられませんでした。
+During review, a test omission was found. The previous testbench issued one request at a time, after the previous response had completed. As a result, it could not detect the error where the adapter received the next request while processing.
 
-1行のベクトルに、同じアドレスへの2件目の操作を持てるようにしました。テストベンチは、アダプターが1件目の要求を受け取った直後から2件目を出し、受け取られるまで保持します。1件目の応答が出た時点で、1件目の下位転送の数と完了数を照合し、その後の下位転送は2件目の内容と照合します。2件目が一度も待たされなかった場合は`WIDTH_OVERLAP`で不合格にします。固定シナリオに10操作を足し、ランダムでも約4割の操作に2件目を付けます。
+It was modified to allow a single vector to hold a second operation to the same address. The testbench issues the second request immediately after receiving the first request from the adapter, and holds it until it is accepted. When the first response is issued, the number and completion count of the first lower-level transfers are cross-checked, and subsequent lower-level transfers are cross-checked against the second request's content. If the second request was never queued, it fails with `WIDTH_OVERLAP`. Add 10 operations to the fixed scenario. In random testing, append a second request to about 40% of the operations.
 
-作業用の写しのRTLで、次の誤りを固定シナリオが検出することを確かめました。
+It was verified that the fixed scenario detects the following error in the working copy of the RTL.
 
-| 誤り | 結果 |
+| Fault | Result |
 | --- | --- |
-| `s_wready`から処理中の条件を外す（処理中のデータを上書き） | `WIDTH_SUBSTRB` |
-| `s_arready`から処理中の条件を外す（受け取ったARを捨てる） | `WIDTH_TIMEOUT` |
-| `m_rready`を反転する（下位のRの受取りが終わる前に上位へ応答） | `WIDTH_SUBCOUNT` |
+| Remove the in-processing condition from `s_wready` (overwrite in-processing data) | `WIDTH_SUBSTRB` |
+| Remove the in-processing condition from `s_arready` (discard received AR) | `WIDTH_TIMEOUT` |
+| Invert `m_rready` (respond to the upper layer before finishing receiving the lower R) | `WIDTH_SUBCOUNT` |
 
-次の2つは、この試験でも合格します。どちらもAXIの規則に反せず、上位から見た結果も変わらないので、検査を足していません。
+Both of the following also pass this test. Neither violates AXI rules, and the results from the upper layer's perspective remain unchanged, so no additional checks are added.
 
-- `s_awready`から処理中の条件を外す：処理中にAWだけを先に受け取って保持します。Wは受け取らないので、処理中の書込みには影響しません。
-- `m_bready`を常に1にする：下位のBは、AWとWの両方を渡した後にしか来ません。その時点でアダプターは必ず応答待ちの状態にいます。
+- Remove the in-processing condition from `s_awready`: receive and hold only AW first during in-processing. W is not received, so it does not affect in-processing writes.
+- Tie `m_bready` high: the downstream B response can arrive only after the AW and W handshakes have both completed. At that point, the adapter is always in a response-waiting state.
 
-下位側の`m_bready`・`m_rready`を出すサイクルそのものは検査していません。確かめているのは、下位の転送の内容・数・完了と、上位の応答です。JUnitの件数（14／18件）とセルフテストの件数（9件）は変わりません。目標は15から19に、固定の操作は36から46になりました。Icarus Verilog 14.0開発版で、2構成のsmokeとnightly（seed 17と5）、smokeのseed 3と99が合格しました。kirimasimでは実行していません。
+The cycles themselves that issue the lower `m_bready` and `m_rready` are not checked. What is verified is the content, count, and completion of the lower transfer, and the upper response. The JUnit count (14/18) and self-test count (9) remain unchanged. The target changed from 15 to 19, and the fixed operations changed from 36 to 46. With the Icarus Verilog 14.0 development version, the two configurations of smoke and nightly (seeds 17 and 5), and smoke seeds 3 and 99 passed. Not executed in kirimasim.

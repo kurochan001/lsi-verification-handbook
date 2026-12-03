@@ -1,93 +1,99 @@
-# ロボティクス・モーション制御の検証
+# Verifying robotics and motion control
 
-ロボティクスでは、センサー入力・制御演算・出力の正しさと、周期・遅延・設定反映・停止の順序を結び付けます。本資料は、[PWM／エンコーダ単体](../../examples/local-motion-io/README.md)から、[1軸の閉ループ制御](../../examples/local-motion-control/README.md)へ進むための案内です。
+[日本語](robotics-verification.ja.md)
 
-## 1. 既存の題材とつなぐ
+Robotics verification connects correct sensor input, control computations, and outputs with cycle times, latency, when settings take effect, and the shutdown sequence. This guide takes you from [PWM/encoder standalone](../../examples/local-motion-io/README.md) to [Single-axis closed-loop control](../../examples/local-motion-control/README.md).
+
+## 1. Connect with existing topics
 
 ```mermaid
 flowchart TD
-  accTitle: センサーから制御、出力、監視へ進む検証の流れ
-  accDescr: センサー入力を復号・同期し、固定小数点で周期的に制御する。出力はPWMとして反映し、プラントからフィードバックする。異常・期限・進捗は監視し、出力抑止と再開の契約を確認する。既存の通信、DSP、画像処理、FDIRを関連付ける。
-  S["SPI・I2C・エンコーダ"] --> SAMPLE["観測位置・時刻"] --> PI["固定小数点・制御周期"]
-  PI --> PWM["PWM・設定反映・空白"] --> PLANT["プラント・負荷"] --> S
-  VISION["画像処理・特徴量"] --> SAMPLE
-  WATCH["期限・異常・進捗監視"] --> PWM
+  accTitle: Verification flow progressing from sensor to control, output, and monitoring
+  accDescr: Decode and synchronize sensor input, and perform periodic control using fixed-point arithmetic. Reflect output as PWM and feed back from the plant. Monitor anomalies, deadlines, and progress, verify contracts for output suppression and resumption. Correlate existing communication, DSP, image processing, and FDIR.
+  S["SPI, I2C, encoders"] --> SAMPLE["Observation points and timestamps"] --> PI["Fixed-point, control period"]
+  PI --> PWM["PWM, setting reflection, blanking"] --> PLANT["Plant, load"] --> S
+  VISION["Image processing, feature quantities"] --> SAMPLE
+  WATCH["Deadline, error, and progress monitoring"] --> PWM
   PI --> WATCH
   S --> WATCH
-  WATCH --> REC["停止保持・原因・明示再開"]
+  WATCH --> REC["Stop hold, cause, and explicit restart"]
 ```
 
-| 学習の段階 | 題材 | 検証の中心 |
+| Learning stages | Topic | Verification center |
 | --- | --- | --- |
-| センサー通信 | [SPI](../../examples/local-spi/README.md)／[I²C](../../examples/local-i2c/README.md) | モード、応答、データと時刻の対応、通信異常 |
-| 計測I/O | [PWM／エンコーダ](../../examples/local-motion-io/README.md) | 相補出力、デッドタイム、原子更新、方向、ノイズ、不正遷移 |
-| 演算 | [固定小数点DSP](../../examples/local-dsp/README.md)／閉ループ例のPI | 符号、丸め、飽和、状態、係数と更新時点 |
-| 視覚 | [画像処理分野](../../examples/README.md#画像処理) | 画素位置、境界、特徴量と結果が届く時刻 |
-| 結合 | [1軸の閉ループ](../../examples/local-motion-control/README.md) | プラントを接続した追従、逆転、負荷、周期・遅延 |
-| 監視と復旧 | [ウォッチドッグ](../../examples/local-timer-watchdog/README.md)／[FDIR](../../examples/local-fdir/README.md) | 期限、取消、原因保持、再開条件 |
+| Sensor communication | [SPI](../../examples/local-spi/README.md) / [I²C](../../examples/local-i2c/README.md) | Mode, response, data and time mapping, communication errors |
+| Measurement I/O | [PWM and encoder](../../examples/local-motion-io/README.md) | Complementary output, dead time, atomic update, direction, noise, illegal transitions |
+| Arithmetic | [Fixed-point DSP](../../examples/local-dsp/README.md) / closed-loop PI example | Sign, rounding, saturation, state, coefficients, and update timing |
+| Visual | [Image processing domain](../../examples/README.md#image-processing) | Pixel position, boundaries, features, and result arrival time |
+| Coupling | [Single-axis closed-loop control](../../examples/local-motion-control/README.md) | Tracking and reversal with the plant connected, applied load, period and latency |
+| Monitoring and recovery | [Watchdog](../../examples/local-timer-watchdog/README.md) / [FDIR](../../examples/local-fdir/README.md) | Timeouts, cancellation, cause retention, and resumption conditions |
 
-QEIが位置・方向・速度を扱い、入力フィルターを備える実例は[Microchipの解説](https://developerhelp.microchip.com/xwiki/bin/view/products/mcu-mpu/dspic/33a/hardware/peripherals/qei/)にあります。相補PWM・デッドタイム・break等は[STのタイマー説明](https://wiki.st.com/stm32mpu/wiki/TIM_internal_peripheral)、停止入力の利用は[ST AN4277](https://www.st.com/content/st_com/en/technical-documents/an4277-how-to-use-pwm-shutdown-for-motor-control-and-digital-power-conversion-on-stm32-mcus-stmicroelectronics.html)が参考になります。本教材は、それらの製品のレジスタ・全機能を再現する実装ではありません。
+An example where QEI handles position, direction, and speed, and includes input filters is in [Microchip explanation](https://developerhelp.microchip.com/xwiki/bin/view/products/mcu-mpu/dspic/33a/hardware/peripherals/qei/). [ST timer description](https://wiki.st.com/stm32mpu/wiki/TIM_internal_peripheral) is useful for complementary PWM, dead time, break, etc., and [ST AN4277](https://www.st.com/content/st_com/en/technical-documents/an4277-how-to-use-pwm-shutdown-for-motor-control-and-digital-power-conversion-on-stm32-mcus-stmicroelectronics.html) is useful for the use of stop inputs. This material is not an implementation that reproduces the registers and all functions of those products.
 
-## 2. 時間の契約を先に決める
+## 2. Establish the timing contract first
 
-| 時点 | 別々に定める内容 |
+| Point in time | Items defined separately |
 | --- | --- |
-| センサー端子 | 位相・極性、有効な最小状態保持時間、ノイズ、不正な同時変化 |
-| サンプリング・復号 | 同期段数、フィルター、位置・速度の計数、折返し、原点 |
-| 制御サンプル | 更新周期、どの位置と目標値を使うか、同時の原点変更 |
-| 制御演算 | 符号・幅・丸め・飽和、レイテンシ、停止や取消 |
-| 出力設定 | shadowへの受理、キャリア境界の反映、境界と同時の書込み |
-| 出力端子 | 実際のパルス、デッドタイム、停止入力による抑止 |
-| プラント | どの出力時刻を使って状態を更新するか、モデルの単位と限界 |
+| Sensor pins | Phase, polarity, minimum valid hold time, noise, and illegal simultaneous transitions |
+| Sampling and decoding | Synchronization stages, filters, position and velocity counting, wrapping, and home position |
+| Control samples | Update period, which position and target values to use, and simultaneous home position changes |
+| Control operations | Sign, width, rounding, saturation, latency, stall, and cancel |
+| Output settings | Acceptance to shadow, reflection of carry boundaries, and simultaneous writes at boundaries |
+| Output pins | Actual pulses, dead time, and suppression by stop inputs |
+| Plant | Which output time is used to update the state, model units, and limits |
 
-「演算が終わった」と「PWM端子へ反映された」は同じ時点ではありません。入力のサンプリングとフィルターも遅延を持ちます。遅延を含めた閉ループで確認し、演算結果の比較だけから制御全体の正しさを判断しません。
+Computation finishes before the result takes effect at the PWM pin. Input sampling and filtering also introduce delays. Verify within a closed loop including delays, and do not judge the correctness of the entire control based solely on the comparison of calculation results.
 
-今回の例は単一クロックです。多クロック、タイムスタンプ、センサーデータの更新停止・古さを扱う実システムでは、データの値と取得時刻、同期後の可視化、欠落・順序・有効期限を追加要求にします。
+The example in this case uses a single clock. In systems with multiple clocks, timestamps, and potentially stale sensor data, specify the data value and capture time, when it becomes visible after synchronization, and how to handle missing, reordered, or expired data.
 
-## 3. 独立した演算期待値とプラント
+<a id="3-独立した演算期待値とプラント"></a>
 
-制御器の数値検証では、偏差、積分、ゲイン、中間積、丸め、飽和の順序を明示します。単に浮動小数点の値へ近いことと、定めた固定小数点ビット列に一致することを分けます。
+## 3. Independent calculation expected values and plant
 
-| 項目 | 今回の例での扱い |
+In numerical verification of controllers, explicitly specify the order of deviation, integration, gain, intermediate products, rounding, and saturation. Distinguish between merely being close to a floating-point value and matching the specified fixed-point bit sequence.
+
+| Item | Handling in this example |
 | --- | --- |
-| PIの期待値 | 有理数でQ4ゲインの値を表し、対称な最近丸めと出力制限を計算 |
-| アンチワインドアップ | 上限を超える側へさらに押す積分更新を取り消す。飽和中と飽和解除後を確認 |
-| PWMの期待値 | 切替え許可時刻とキャリア境界から作る。空白カウンターをそのまま写さない |
-| エンコーダの期待値 | Gray環上の隣接関係から方向を求める |
-| プラント | 仕様を固定した正規化離散モデル。実際のDUTのPWMでTBの状態を更新 |
-| 閉ループの判定 | 全状態比較に加え、指定した追従窓の偏差、運転継続、異常なしを確認 |
+| Expected value of PI | Represent the Q4 gain as an exact rational, apply symmetric rounding to nearest, and clamp the output. |
+| Anti-windup | Cancel the integral update that pushes further beyond the upper limit. Verify during saturation and after saturation release |
+| Expected value of PWM | Create from the switching permission time and carrier boundary. Do not directly copy the blank counter |
+| Expected value of the encoder | Determine direction from the adjacency relationship on the Gray ring |
+| Plant | Normalized discrete model with fixed specifications Update the testbench state with the actual DUT PWM |
+| Closed-loop determination | In addition to comparing all states, verify the deviation within the specified tracking window, continued operation, and absence of anomalies |
 
-TBのモーターへ期待値側のPWMを入力すると、DUTの出力の誤りがフィードバックへ伝わりません。実際の出力でプラントを動かし、その状態も別の期待値と比較します。
+When the expected PWM is input to the testbench motor, errors in the DUT output do not propagate to the feedback Operate the plant with actual outputs and compare its state against other expected values.
 
-プラントは検証用の環境モデルです。簡易式での追従を、実機の摩擦・共振・バックラッシュ・電流制限・遅延等を含む安定性の証明へ広げません。物理的な特性や要求に合わせてモデルと試験を拡張します。
+The plant is an environment model for verification. Do not extend the tracking with simplified equations to a proof of stability including actual machine friction, resonance, backlash, current limits, delays, etc. Extend the model and tests to match physical characteristics and requirements.
 
-## 4. 重点クロスと異常
+## 4. Key coverage crosses and error conditions
 
-[クロス項目の選び方](cross-test-selection-walkthrough.md)に沿って、誤駆動・期限超過・誤再開が起きる組合せを固定ケースで確保します。
+Ensure combinations causing false actuation, timeout, and false restart are fixed cases according to [Selecting coverage crosses](cross-test-selection-walkthrough.md).
 
-| 重点クロス | 確認する条件 |
+| Key cross | Conditions to verify |
 | --- | --- |
-| duty×反映時点×デッドタイム | 0／中間／100%、周期途中、境界同時、極性変更、狭いパルス |
-| エンコーダ×入力間隔×原点 | 正逆方向、短い変化、2ビット遷移、折返し、原点とARM同時、運転中の書込み |
-| 偏差×積分×飽和 | 正負、丸めのタイ、上限近傍、飽和後に目標を戻す、逆転 |
-| 演算×制御周期 | 正常レイテンシ、hold、期限の直前完了、期限エッジの未完了、古い結果の取消 |
-| 停止×ARM×ack×更新 | 停止優先、通知解除だけでは再開しない、明示再開で前回指令を破棄 |
-| 指令×位置変化 | 停止指令中の無変化は正常。大きな指令中の進捗なしは期限で検出 |
-| 目標・負荷×閉ループ | ステップ、正逆転、外力、負荷変動と追従窓 |
-| reset×演算・出力 | 未処理ジョブを取消し、積分・指令・出力を初期化 |
+| duty × reflection timing × dead time | 0 / middle / 100%, mid-cycle, boundary simultaneous, polarity change, narrow pulse |
+| encoder × input interval × home position | forward/reverse direction, short transition, 2-bit transition, wraparound, simultaneous home and ARM, write during operation |
+| deviation × integration × saturation | positive/negative, rounding tie, near upper limit, return target after saturation, reversal |
+| calculation × control cycle | normal latency, hold, completion just before deadline, incomplete at deadline edge, cancellation of stale result |
+| Stop × ARM × ack × update | Stop takes priority. Clearing the notification alone does not restart operation. An explicit resume discards the previous command. |
+| Command × position change | No change during a stop command is normal. Lack of progress during a large command is detected by timeout |
+| Target × load × closed loop | Step, forward/reverse, external force, load variation, and tracking window |
+| reset × operation × output | Cancel pending jobs and reset the integrator, command, and output. |
 
-エンコーダが変化しない理由は、機械が静止している、拘束されている、センサーや配線に異常がある等、複数あります。この例は一定以上の指令での「進捗なし」を検出し、それだけで原因を一意に断定しません。端子・機構・ソフトウェアをまたぐ診断は別に計画します。
+There are multiple reasons why the encoder does not change: the machine is stationary, constrained, or there is an anomaly in the sensor or wiring. This example detects "no progress" at or above a certain command level, but does not uniquely determine the cause based on that alone. Diagnosis spanning terminals, mechanisms, and software will be planned separately.
 
-## 5. 停止の契約を具体化する
+<a id="5-停止の契約を具体化する"></a>
 
-PWMの双方0は、この例では「駆動しない」という論理状態です。機械の瞬時停止を意味せず、慣性や外力による移動はプラントに残します。制動・トルク遮断・位置保持など、実機の要求に合う動作を選びます。
+## 5. Specify the stop contract
 
-停止検出、端子抑止、演算取消、原因とIRQ、ack、再開許可、再開後の最初の指令を、それぞれ観測します。今回の例は明示ARMまで停止を保持し、新しい計算結果が出るまでは中立指令を使います。前回のshadow設定だけが再び出力される状態もチェッカーで拒否します。
+In this example, both PWM outputs at 0 represent the logical state “do not drive.” It does not mean instantaneous machine stop; movement due to inertia or external forces remains in the plant. Select operations that meet the actual machine requirements, such as braking, torque cutoff, and position holding.
 
-## 6. 自動判定と証跡
+Observe each step separately, including stop detection, output-pin inhibition, calculation cancellation, the recorded cause and IRQ, acknowledgment, permission to resume, and the first command after restart. In this example, the controller remains stopped until an explicit ARM command and issues a neutral command until a fresh calculation result is available. The checker also rejects states where only the previous shadow setting is output again.
 
-通常実行では、全サイクルの設定・状態・端子・プラントを比較し、同時出力禁止とデッドタイム、追従窓、制御ジョブの受理・更新・取消・resetを別にも確認します。入力と期待値の幅を検査し、符号付き値を符号拡張して照合します。
+## 6. Automatic judgment and evidence
 
-変異では、同時出力、原子更新の破壊、方向・不正遷移の誤り、アンチワインドアップ省略、期限無視、停止よりARMを優先する誤実装を検出します。コンパイル失敗・時間切れ・別ラベルの失敗を検出へ数えず、変異で通常カバレッジの未達を埋めません。
+During normal execution, compare settings, states, pins, and plant across all cycles, and separately verify simultaneous output prohibition, dead time, tracking window, and acceptance, update, cancellation, and reset of control jobs. Check the widths of the inputs and expected values. Sign-extend signed values before comparing them.
 
-保存するものは、ソース・入力・期待値のハッシュ、構成・seed、全刺激・全期待状態、VCD、ログ、制御ジョブの件数と追従窓の判定です。観測ログによる機能カバレッジ、ネイティブcovergroup DB、コードカバレッジ、フォーマル証明を区別します。[全体リグレッション](../../tools/REGRESSION.md)、[機能カバレッジ](functional-coverage.md)、[追加記録](../../PROVENANCE.md#robotics-20261101)へつなげてください。
+The tests detect mutations that allow simultaneous outputs, break atomic updates, mishandle direction or invalid transitions, omit anti-windup, ignore a deadline or prioritize ARM over stop. Compilation failures, timeouts, and failures with an unrelated label do not count as detections. Mutation runs do not fill gaps in normal coverage.
+
+Save hashes of source, input, and expected values; configuration and seed; all stimuli and all expected states; VCD; logs; number of control jobs; and follow-window judgments. Distinguish between functional coverage from observation logs, native covergroup DB, code coverage, and formal proofs. Link to [Overall regression](../../tools/REGRESSION.md), [Functional coverage](functional-coverage.md), and [Additional records](../../PROVENANCE.md#robotics-20261101).

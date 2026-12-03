@@ -1,164 +1,166 @@
-# CAN 2.0Aのコントローラー3ノードを、ビット単位のモデルと照合する
+# Comparing three CAN 2.0A controller nodes with a bit-level model
 
-CAN（Controller Area Network）は、複数のノードが1本のバスを共有し、識別子の小さいフレームが競合に勝つ通信方式です。フレームの形だけでなく、競合の負け方、誤りの知らせ方、誤りを数えてバスから離れる規則、クロックの違うノードどうしでビットを合わせる仕組みまでが、プロトコルに含まれます。この教材では、標準フォーマット（識別子11ビット）のコントローラーを3つつなぎ、クロックの周波数を少しずつ変えたうえで、バスに現れるビット列と各ノードの報告を、ビット単位の参照モデルと照合します。
+[日本語](README.ja.md)
 
-[オートモーティブLSIの検証手順](../../docs/method/automotive-verification.md)は、CANなどのバス規格を「教材では扱っていない」としています。この例は、その部分のうちCAN 2.0のパートAを扱います。ISO 11898への適合、CAN FD、拡張フォーマット（29ビットの識別子）、物理層（トランシーバー、終端、電気特性）は対象外です。出典は公開されているBosch CAN Specification 2.0で、本文は写していません。節番号は[末尾](#参考にした資料)にまとめ、照合の程度も書きました。
+CAN (Controller Area Network) is a communication method in which multiple nodes share a single bus, and frames with smaller identifiers win contention. The protocol covers the frame format, loss of arbitration, error signaling, error counting and bus-off, and bit synchronization between nodes with different clocks. In this material, three controllers with the standard format (11-bit identifier) are connected, the clock frequencies are varied slightly, and the bit sequences appearing on the bus and the reports from each node are cross-checked against a bit-level reference model.
 
-## 対象回路
+[Verification procedure for automotive LSI](../../docs/method/automotive-verification.md) states that bus standards such as CAN are "not covered in this material". This example covers part A of CAN 2.0 among those parts. Compliance with ISO 11898, CAN FD, extended format (29-bit identifier), and the physical layer (transceivers, termination, electrical characteristics) are out of scope. The source is the publicly available Bosch CAN Specification 2.0, and the body text is not copied. Section numbers are consolidated in [End](#reference-materials), and the degree of matching is also described.
 
-[`can_node.sv`](rtl/can_node.sv)は、送信バッファ1本と受信の出力を持つコントローラーです。バスの値は0がドミナント、1がレセッシブです。
+## Circuit under test
 
-| 端子 | 向き | 内容 |
+[`can_node.sv`](rtl/can_node.sv) is a controller with one transmit buffer and a receive output. On the bus, 0 is dominant and 1 is recessive.
+
+| Pins | Direction | Description |
 | --- | --- | --- |
-| `can_rx`、`can_tx` | 入力、出力 | バスの値と、このノードが出す値 |
-| `tx_valid`、`tx_ready`、`tx_id`、`tx_rtr`、`tx_dlc`、`tx_data` | 入力（`tx_ready`は出力） | 送信要求。`tx_data`は最初のバイトがビット63〜56 |
-| `tx_done` | 出力 | 送信が成功した1クロックのパルス |
-| `rx_valid`、`rx_id`、`rx_rtr`、`rx_dlc`、`rx_data` | 出力 | 受信したフレーム。自分が送ったフレームは出さない |
-| `err_valid`、`err_code` | 出力 | 検出した誤り。1ビット、2スタッフ、3 CRC、4フォーム、5 ACK、6過負荷の条件 |
-| `arb_lost`、`sync_kind` | 出力 | 競合に負けた／同期の種類（1ハード同期、2ビットを伸ばした、3縮めた） |
-| `tec`、`rec`、`mode` | 出力 | 送信・受信のエラーカウンターと状態（0エラーアクティブ、1エラーパッシブ、2バスオフ） |
+| `can_rx`, `can_tx` | Input, output | Bus values and the values output by this node |
+| `tx_valid`, `tx_ready`, `tx_id`, `tx_rtr`, `tx_dlc`, `tx_data` | Input (`tx_ready` is output) | Transmit request. `tx_data` is the first byte, bits 63–56 |
+| `tx_done` | Output | A one-clock pulse indicating successful transmission |
+| `rx_valid`, `rx_id`, `rx_rtr`, `rx_dlc`, `rx_data` | Output | Received frame Does not output frames it transmitted |
+| `err_valid`, `err_code` | Output | Detected error 1 bit, 2 stuffing, 3 CRC, 4 format, 5 ACK, 6 overload condition |
+| `arb_lost`, `sync_kind` | Output | Lost arbitration / synchronization type (1 hard sync, 2 bit extension, 3 bit compression) |
+| `tec`, `rec`, `mode` | Output | Transmit/receive error counters and status (0 error active, 1 error passive, 2 bus off) |
 
-実装した規則は次のとおりです。
+The implemented rules are as follows.
 
-- **フレーム**：SOF、識別子11ビット、RTR、予約2ビット、長さコード4ビット、データ0〜8バイト、CRC 15ビット、CRCデリミター、ACKスロット、ACKデリミター、EOF 7ビット、その後のインターミッション3ビット。長さコードが9以上のデータフレームは8バイトとして扱います。リモートフレームはデータを持ちません。
-- **ビットスタッフ**：SOFからCRC列までは、同じ値が5ビット続いた直後に反転したビットを入れます。挿入したビットも次の5ビットに数えます。CRC列の最後の5ビットが同じ値なら、その後にも入れます。
-- **CRC**：生成多項式は`0x4599`（15ビット）で、SOFからデータの終わりまでの、スタッフを除いたビットにかけます。
-- **競合**：識別子とRTRの送信中に、レセッシブを出してドミナントを読んだ送信側は、誤りとせずに受信へ切り替わり、バスが空いた後に再送します。
-- **誤りの検出**：ビット（出した値と読んだ値の不一致）、スタッフ（同じ値が6ビット）、CRC、フォーム（CRCデリミター・ACKデリミター・EOF・エラーデリミターのドミナント）、ACK（ACKスロットがレセッシブ）。CRCの誤りだけは、ACKデリミターの次のビットからフラグを出します。
-- **誤りの知らせ方**：エラーアクティブのノードはドミナント6ビット、エラーパッシブのノードはレセッシブ6ビットのフラグを出します。パッシブのフラグは、同じ値を6ビット続けて読むまで待ちます。その後はレセッシブを1ビット読むまで待ち、合わせて8ビットのデリミターの後にインターミッションへ進みます。
-- **カウンター**：送信側の誤りは送信カウンターを8増やし、受信側の誤りは受信カウンターを1増やします。受信側がフラグの直後にドミナントを読むと、さらに8増やします。アクティブのフラグの送信中にレセッシブを読むと、8増やしてフラグをやり直します。送信の成功で送信カウンターを1減らします。受信の成功（ACKを出して読めた時点）で、受信カウンターを1減らし、127を超えていれば127にします。
-- **カウンターを増やさない2つの場合**：エラーパッシブの送信側がACKの誤りを検出し、パッシブのフラグの間にドミナントを読まなかった場合。識別子の送信中に、レセッシブのスタッフビットを出してドミナントを読んだ場合。
-- **エラーパッシブとバスオフ**：どちらかのカウンターが128以上でエラーパッシブです。フラグの種類は、その誤りで数える前の状態で決めます。エラーパッシブのノードは、自分が送信側だったフレームの後、インターミッションに続けて8ビット待ってから送ります。送信カウンターが256以上になるとバスから離れ、11ビット連続のレセッシブを128回読むと、カウンターを0にして戻ります。
-- **バスへの参加**：リセットの後は、11ビット連続のレセッシブを読むまで送受信しません。
-- **過負荷の条件**：インターミッションの1・2ビット目、受信側のEOFの最後のビット、デリミターの最後のビットのドミナントには、カウンターを変えずにドミナント6ビットのフラグで応えます。自分から過負荷フレームを要求することはありません。
-- **ビットタイミング**：1クロックを1タイムクォンタムとし、1ビットは`1 + TSEG1 + TSEG2`クォンタムです。`TSEG1`の後でサンプルします。バスが空いているとき、サスペンド中、インターミッションの3ビット目のレセッシブからドミナントへのエッジで、ビットの先頭を合わせます（ハード同期）。それ以外のエッジでは、`SJW`クォンタムまでビットを伸縮します（再同期）。同期は1ビットに1回で、直前のサンプルがレセッシブのときだけです。自分がドミナントを出しているときの遅れたエッジには従いません。
+- **Frame**: SOF, an 11-bit identifier, RTR, two reserved bits, a 4-bit length code, 0–8 data bytes, a 15-bit CRC, the CRC delimiter, the ACK slot, the ACK delimiter, a 7-bit EOF, and a 3-bit intermission. Data frames with a length code of 9 or higher are treated as 8 bytes. Remote frames carry no data.
+- **Bit stuffing**: From SOF through the CRC sequence, insert a bit of the opposite polarity immediately after five consecutive bits of the same value. Inserted bits are counted toward the next five bits. If the last five bits of the CRC field are the same value, insert another after them.
+- **CRC**: The generator polynomial is `0x4599` (15 bits), applied to the bits excluding stuffing from SOF to the end of data.
+- **Contention**: During transmission of the identifier and RTR, the transmitter that outputs recessive and reads dominant switches to reception without error and retransmits after the bus becomes free.
+- **Error detection**: bit errors (driven and sampled bits differ), stuff errors (six identical bits), CRC errors, form errors (a dominant bit in the CRC delimiter, ACK delimiter, EOF, or error delimiter), and ACK errors (a recessive ACK slot). Only CRC errors assert a flag starting from the bit following the ACK delimiter.
+- **Error notification method**: An error-active node asserts a flag of 6 dominant bits, and an error-passive node asserts a flag of 6 recessive bits. Passive flags wait until reading the same value for 6 consecutive bits. Thereafter, wait until reading one bit of recessive, and after a total of 8 bits of delimiter, proceed to the intermission.
+- **Counter**: A transmission-side error increments the transmit counter by 8, and a reception-side error increments the receive counter by 1. If the receiver reads dominant immediately after the flag, it increments by 8 further. If recessive is read during transmission of the active flag, increment by 8 and retransmit the flag. On successful transmission, decrement the transmit counter by 1. On successful reception (when ACK is sent and read), decrement the receive counter by 1, and if it exceeds 127, set it to 127.
+- **Two cases where the counter is not incremented**: An error-passive transmitter detects an ACK error and sees no dominant bit during its passive error flag. When a recessive stuffing bit is transmitted and a dominant bit is read during identifier transmission.
+- **Error-passive and bus-off**: When either counter is 128 or greater, it is in the error-passive state. The type of flag is determined by the state before counting that error. An error-passive node waits for 8 bits during the intermission following the last frame it transmitted, then transmits. At a transmit error count of 256 or more, the node goes bus-off. It returns with the counter reset to zero after 128 occurrences of 11 consecutive recessive bits.
+- **Bus participation**: After reset, do not transmit or receive until reading 11 consecutive recessive bits.
+- **Overload condition**: Respond to dominant bits in the first and second bits of the intermission, the last bit of the receiver's EOF, and the last bit of the delimiter with a dominant 6-bit flag without changing the counter. The controller never initiates an overload frame on its own.
+- **Bit timing**: One clock is one time quantum, and one bit is `1 + TSEG1 + TSEG2` quanta. Sample after `TSEG1`. Align the start of the bit to a recessive-to-dominant edge when the bus is idle, during suspension, or on the third bit of intermission (hard synchronization). On other edges, it stretches or shrinks bits up to the `SJW` (resynchronization). The receiver synchronizes at most once per bit, and only when the previous sample was recessive. It does not follow delayed edges when it is driving dominant.
 
-仕様と違う点、実装していない点は次のとおりです。
+Differences from the specification and unimplemented features are as follows.
 
-- フラグの後にドミナントが長く続いたときの追加のカウント（14ビット目、以後8ビットごと）は実装していません。
-- 送信側が、CRCデリミター・ACKデリミター・EOFでレセッシブを出してドミナントを読んだ場合は、フォームの誤りとして報告します（仕様の分類ではビットの誤りにも当たります）。カウンターの増え方は同じです。
-- 送信バッファは1本で、成功するまで保持します。送信の取消し、受信フィルター、受信バッファのあふれ、時刻の記録はありません。
-- バスオフからの復帰は、条件がそろうと自動で行います。ソフトウェアからの要求は待ちません。
+- It does not implement the additional count when dominant persists for a long time after the flag (at the 14th bit, and every 8 bits thereafter).
+- If the transmitter sends a recessive bit in the CRC delimiter, ACK delimiter, or EOF and reads back a dominant bit, it reports a form error. Under the specification's classification this is also a bit error. The counter increments in the same manner.
+- There is one transmit buffer, which holds the data until transmission succeeds. No transmission cancellation, receive filters, receive buffer overflow, or timestamping.
+- Recovery from bus-off occurs automatically when conditions are met. Bus-off recovery does not wait for a software request.
 
-## 検証環境
+## Verification environment
 
-[`can_tb.sv`](tb/can_tb.sv)は、3つのノードをワイヤードANDのバスにつなぎます。
+[`can_tb.sv`](tb/can_tb.sv) connects three nodes to a wired-AND bus.
 
-- **クロック**：3つのノードのクロックは、周期が少しずつ違います。`skew8`は基準・0.8 %遅い・0.8 %速い、`skew5-late`は0.5 %遅い・0.5 %速い・基準です。位相もそろえていません。
-- **バスの検査**：テストベンチは、どのノードの読み方にも頼らず、バスのエッジの間隔を公称のビット時間で割って丸め、「ドミナントが何ビット、レセッシブが何ビット」という並び（ラン）に直します。これをモデルの予想と1つずつ比べます。2つのノードの出力が入れ替わるときの、1ビットに満たない切れ目は無視します。32ビット以上のランだけは、長さの1/32までの差を認めます（バスオフからの復帰の約1,400ビットなど。クロックの差0.8 %より大きく取っています）。
-- **ノードの報告の検査**：受信したフレーム、誤りの種類、競合に負けた位置、送信の成功数を、ノードごとに順番どおりに比べます。場面の終わりには、聞かれなかった報告が残っていないこと、カウンターと状態がモデルと同じであることを確かめます。
-- **乱し方**：3種類です。バスをドミナントにする、1つのノードが読む値だけをドミナントにする、同じくレセッシブにする。場面の最初のドミナントから数えたビット番号で指定し、そのビットの先頭から0.1ビット後に始めて1ビット分（指定があれば複数ビット分）続けます。0.1ビットは、ノードの入力の同期段の遅れに合わせた値です。
-- **ノードの切離し**：ノードのリセットを保持して、バスにいない状態を作ります（ACKを返す相手がいない場面）。
+- **Clock**: The clocks of the three nodes have slightly different periods. `skew8`: reference, 0.8% slow, 0.8% fast; `skew5-late`: 0.5% slow, 0.5% fast, reference. The phases are not aligned either.
+- **Bus inspection**: The testbench converts the bus edge intervals into a sequence of "how many dominant bits, how many recessive bits" (runs) by dividing by the nominal bit time and rounding, without relying on how any node reads the bus. Compare this one by one with the model's expectations. Ignore gaps smaller than 1 bit when the outputs of the two nodes swap. Only runs of at least 32 bits allow a difference of up to 1/32 of their length. An example is the roughly 1,400 bits needed to recover from bus-off. This tolerance exceeds the 0.8% clock difference.
+- **Inspection of node reports**: for each node, compare received frames, error types, bit positions at which arbitration was lost, and successful transmission counts, in order. At the end of each scenario, check for unconsumed reports and compare every node's counters and state with the model.
+- **Mutation methods**: There are three types. Make the bus dominant, make only the value read by one node dominant, or make it recessive. Specify by the bit number counted from the first dominant bit of the scenario, starting 0.1 bit after the beginning of that bit and continuing for 1 bit (or multiple bits if specified). 0.1 bit is a value aligned with the delay of the synchronization stage at the node input.
+- **Node disconnection**: Hold the node reset to create a state where it is not on the bus (a scenario where no one responds with ACK).
 
-乱す位置は公称の時間で決めるので、最後のバスのエッジから12ビットを超える位置は、スクリプトを作るときに拒否します。クロックの差0.8 %で12ビット進むと、ずれは約0.1ビットです。サンプル点までの余裕（0.2ビット以上）に収まります。
+The disturbance position is determined by the nominal time, so positions exceeding 12 bits from the last bus edge are rejected when creating the script. With a clock difference of 0.8%, advancing by 12 bits results in a shift of approximately 0.1 bits. It falls within the margin to the sample point (0.2 bits or more).
 
-テストベンチは、次の3点でノードの内部を読みます。
+The testbench reads the node's internal state at the following three points.
 
-- カバレッジの条件（スタッフビットを読んだ、サスペンド中である、など）。
-- 「フレームの先頭が来うる状態でのエッジは、再同期ではなくハード同期になる」という検査（`CAN_SYNC`）。
-- 競合に負けた位置の記録。
+- Coverage conditions (e.g., staff bit read, suspended state).
+- Check that "edges in a state where a frame header can arrive are hard-sync rather than re-sync" (`CAN_SYNC`).
+- Record of the position lost in the contention.
 
-## 期待値：ビット単位のモデル
+## Expected values: bit-level model
 
-[`model.py`](model.py)は、3つのノードとバスを、1ビットを1ステップとして進めます。各ノードが出す値を決め、バスの値（全員の論理積）を求め、各ノードが自分の読んだ値で状態を進めます。クロック、タイムクォンタム、同期の概念はありません。RTLは、周波数の違う3つのクロックと再同期で、同じビット列に行き着かなければなりません。
+[`model.py`](model.py) advances three nodes and the bus, one bit per step. Determine the values each node outputs, compute the bus value (logical AND of all nodes), and advance each node's state using the value it read. There are no concepts of clock, time quantum, or synchronization. The RTL must reach the same bit sequence using three clocks of different frequencies and resynchronization.
 
-モデルが予想するのは、場面ごとのバスのラン、各ノードの報告の列、場面の終わりのカウンターと状態です。乱した場面も、乱したビットをモデルに与えて同じ規則で進めます。
+The model predicts the bus run for each scenario, the sequence of reports from each node, and the counter and state at the end of the scenario. For corrupted scenarios, provide the corrupted bits to the model and advance using the same rules.
 
-独立といえる点と、いえない点を分けておきます。
+Separate the points that can be considered independent from those that cannot.
 
-- **独立な点**：書き方が違います。モデルはビットの列をリストで持ち、CRCは列全体から計算し直します。RTLは1ビットずつのレジスタです。バスの検査は、ノードの受信結果ではなく、テストベンチが測ったランで行います。CRCは、シフトレジスタの式と、多項式の筆算（割り算）の2通りで計算して一致を確かめています。識別子0・データなしのフレームのビット列は、手で求めた並びと比べています。
-- **独立でない点**：モデルとRTLは、同じ人が同じ仕様の読み方で書いています。仕様の読み違いは両方に入ります。外部の実装や、公開のフレーム例、適合試験とは照合していません。
+- **Independent points**: The notation is different. The model holds a list of bit sequences, and the CRC is recalculated from the entire sequence. The RTL consists of one-bit registers. Bus checks are performed using the rows measured by the testbench, not the node reception results. The CRC is calculated in two ways—using the shift register equation and polynomial long division (division)—to verify consistency. The bit sequence of the frame with identifier 0 and no data is compared with the manually derived sequence.
+- **Non-independent points**: The model and RTL are written by the same person using the same interpretation of the specification. Misinterpretations of the specification occur in both. The example has not been checked against external implementations, published example frames, or conformance tests.
 
-## 場面
+## Scenario
 
-固定の場面は2つのケースに分かれ、合わせて35個あります。どの目標も、乱数の場面に頼らず、固定の場面だけで届きます。
+The fixed scenarios are divided into two cases, totaling 35. All targets are met using only fixed scenarios, without relying on random scenarios.
 
-`protocol`（27場面、約2,800ビット）：
+`protocol` (27 scenarios, approximately 2,800 bits):
 
-| 内容 | 場面 |
+| Description | Scenario |
 | --- | --- |
-| フレーム | 8バイト、0バイト、リモート、長さコード12、CRC列の後のスタッフ、同じノードから3本続けて |
-| 競合 | 3ノード同時（識別子で2ノードが順に負ける）、同じ識別子のデータとリモート、送信中に別のノードへ要求、要求を2本持つノード |
-| 誤り（どれも再送まで確かめる） | 送信側が自分のドミナントを読み違える、受信側がスタッフビットを読み落とす、受信側のCRCの誤り、CRCデリミター・ACKデリミター・EOFの3ビット目・EOFの最後（受信側と送信側） |
-| 過負荷の条件 | インターミッションの1ビット目と2ビット目。3ビット目のドミナントはフレームの開始として扱う |
-| フラグとデリミター | 送信側のフラグを乱す、受信側のフラグを乱す、エラーデリミターの2ビット目と最後のビット |
-| カウンターを増やさない場合 | 識別子の中のレセッシブのスタッフビットをドミナントにする |
-| そのほか | 送信側がSOFを読めない |
+| Frame | 8 bytes, 0 bytes, remote, length code 12, stuffing after the CRC field, 3 consecutive transmissions from the same node |
+| Contention | 3 nodes simultaneously (2 nodes lose sequentially by identifier), data with the same identifier and remote, request to another node during transmission, node with 2 requests |
+| Errors (none verified up to retransmission) | The transmitter misreads its own dominant bit, the receiver misses a stuff bit, the receiver detects a CRC error, and errors occur in the CRC delimiter, ACK delimiter, third EOF bit, or final EOF bit (receiver and transmitter). |
+| Overload condition | The 1st and 2nd bits of the intermission Treat the dominant bit at the 3rd bit position as the start of the frame |
+| Flag and delimiter | Disrupt the transmitter's flag, disrupt the receiver's flag, the 2nd bit and the last bit of the error delimiter |
+| When the counter is not incremented | Change the recessive stuff bit in the identifier to dominant |
+| Others | The transmitter cannot read SOF |
 
-`confinement`（8場面、約4,600ビット）：
+`confinement` (8 scenarios, approximately 4,600 bits)
 
-| 内容 | 場面 |
+| Description | Scenario |
 | --- | --- |
-| バスへの参加 | エラーフラグの終わりで離したノードは、次の送信までにレセッシブを10ビットしか読めない。その送信にはACKを返さず、次のエラーフラグの後の11ビットで参加する |
-| ACKなし | 相手のいない送信側は、16回でエラーパッシブになり、128で止まる。サスペンドを挟んで送り続け、相手が戻ると成功して127になる |
-| 受信側が1つだけ | その受信側がCRCの誤りを持つと、誰もACKを返さない |
-| バスオフ | 送信側の読み違いを32回続けて256にする。レセッシブ11ビット×128回の後に戻り、保持していたフレームを送る |
-| 受信側のエラーパッシブ | 受信側のフラグを16ビット乱して128を超えさせる。次の誤りではパッシブのフラグを出し、ほかのノードのフレームを壊さない。正常な受信で127に戻る |
+| Bus participation | A node that releases the bus at the end of the error flag can sample only 10 recessive bits before the next transmission. The node does not acknowledge that transmission. It joins after observing 11 recessive bits following the next error flag. |
+| No ACK | A transmitter with no counterpart becomes error passive after 16 attempts and stops at 128. It continues transmitting across the suspend and succeeds, becoming 127 when the counterpart returns. |
+| Only one receiver | If that receiver has a CRC error, no one returns an ACK |
+| Bus-off | Repeat 32 consecutive misreads on the transmitter side to reach 256. After returning from 128 recessive 11-bit sequences, transmit the held frame |
+| Receiver error passive | Disturb the receiver's error flag for 16 bit times to drive its error counter above 128. On the next error, output a passive flag without corrupting other nodes' frames. Returns to 127 with normal reception |
 
-乱数の場面（`random-seed<N>`）は、1〜3ノードが1〜2本ずつ要求し、6割の場面で乱しを1つ入れます。乱す位置と種類は乱数で選び、モデルで先に試して、エラーパッシブやバスオフに入るものは選び直します。smokeは1 seed・10場面、nightlyは3 seed・各20場面です。
+In each random scenario (`random-seed<N>`), one to three nodes request one or two frames each. Inject a single disturbance in 60% of the scenarios. The position and type of disturbance are selected by random number; those that enter error passive or bus-off are reselected after being tested in the model first. Smoke uses 1 seed and 10 scenarios; nightly uses 3 seeds and 20 scenarios each.
 
-握手については、次の2つを固定の場面に入れています。要求のないまま`tx_ready`が出ている状態と、バッファが埋まっている間に次の要求を出し続ける状態です。
+For handshaking, the following two are included in fixed scenarios. A state where `tx_ready` is asserted without any request, and a state where subsequent requests are continuously issued while the buffer is full.
 
-## 検査ラベル
+## Check label
 
-| ラベル | 内容 |
+| Label | Description |
 | --- | --- |
-| `CAN_RUN` | バスのランの値または長さが、モデルと違う |
-| `CAN_RX`、`CAN_ERR`、`CAN_LOST`、`CAN_DONE` | 受信フレーム、誤りの種類、競合に負けた位置、送信の成功数が違う、または届かない |
-| `CAN_STATE` | 場面の終わりのカウンターまたは状態が違う |
-| `CAN_END` | 聞かれなかった報告やランが残っている、要求が残っている、バスがドミナントのまま |
-| `CAN_SYNC` | 自分のドミナントの遅れたエッジでビットを伸ばした／フレームの先頭が来うる状態で再同期になった |
-| `CAN_RESET`、`CAN_UNKNOWN` | リセット中の出力が規定と違う／出力やバスがX |
-| `CAN_TIMEOUT` | 予想したランが、4,000ビット待っても現れない（検査の不一致とは別のラベル） |
+| `CAN_RUN` | The bus run value or length differs from the model |
+| `CAN_RX`, `CAN_ERR`, `CAN_LOST`, `CAN_DONE` | Differences in received frames, error types, positions lost in contention, number of successful transmissions, or non-delivery |
+| `CAN_STATE` | The counter or state at the end of the scenario is different |
+| `CAN_END` | Unrequested reports or runs remain, requests remain, the bus remains dominant |
+| `CAN_SYNC` | Extended bits on its own delayed dominant edge / resynchronized in a state where a frame header could arrive |
+| `CAN_RESET`, `CAN_UNKNOWN` | Output during reset differs from the specification / output or bus is X |
+| `CAN_TIMEOUT` | The expected run does not appear even after waiting 4,000 bits (a label distinct from test mismatch) |
 
-## 要求と目標
+## Requirements and goals
 
-[`requirements.json`](requirements.json)は8要求・36目標です。2つの構成のどちらでも、通常の実行で36目標すべてに届くことを求めます。
+[`requirements.json`](requirements.json) lists 8 requirements and 36 targets. In both configurations, it requires reaching all 36 targets in normal execution.
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| `CAN-FRAME` | 0バイト、8バイト、長さコード9以上、リモート、続けて送る |
-| `CAN-STUFF` | ドミナントのスタッフ、レセッシブのスタッフ、CRC列の後のスタッフ |
-| `CAN-ARBITRATION` | 識別子で負ける、RTRで負ける、3ノードの競合、負けた後の再送 |
-| `CAN-ERROR` | 5種類の誤り、過負荷の条件、フラグの送信中の誤り、識別子の中のスタッフの誤り、誤りの後の再送 |
-| `CAN-COUNTERS` | 送信の成功で減る、受信の成功で減る、127へ戻る、フラグの直後のドミナントで8増える、ACKの誤りで増えない |
-| `CAN-CONFINEMENT` | エラーパッシブ、パッシブのフラグ、サスペンド、バスオフ、復帰 |
-| `CAN-TIMING` | ハード同期、ビットを伸ばす、ビットを縮める |
-| `CAN-HOST` | 要求のない状態、バッファが埋まっている間の要求 |
+| `CAN-FRAME` | 0 bytes, 8 bytes, length code 9 or higher, remote, continuous transmission |
+| `CAN-STUFF` | Dominant stuffing, recessive stuffing, and stuffing after the CRC field |
+| `CAN-ARBITRATION` | Losing by identifier, losing by RTR, contention among three nodes, and retransmission after losing |
+| `CAN-ERROR` | Five types of errors, overload conditions, errors during flag transmission, stuffing errors in the identifier, and retransmission after an error |
+| `CAN-COUNTERS` | Decreases on successful transmission, decreases on successful reception, resets to 127, increases by 8 on a dominant bit immediately after the flag, and does not increase on an ACK error |
+| `CAN-CONFINEMENT` | Error passive, passive flag, suspend, bus off, and recovery |
+| `CAN-TIMING` | Hard synchronization, bit stretching, and bit shrinking |
+| `CAN-HOST` | State without a request, and requests while the buffer is full |
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-`MUTATION`で10種類の誤りを選びます。それぞれを、その誤りが現れる固定のケースで実行し、予定したラベルで不合格になることを、2つの構成で確かめます（20件）。
+Select 10 types of errors with `MUTATION`. For each, execute in a fixed case where the error manifests and verify that it fails with the expected label in two configurations (20 items).
 
-| 番号 | 誤り | ケース | ラベル |
+| ID | Fault | Case | Label |
 | --- | --- | --- | --- |
-| 1 | 送信側が、同じ値を6ビット送ってからスタッフする | `protocol` | `CAN_RUN` |
-| 2 | CRCの多項式が1ビット違う（送信と受信の両方） | `protocol` | `CAN_RUN` |
-| 3 | CRCが合わなくてもACKを返す | `confinement` | `CAN_RUN` |
-| 4 | 競合に負けても送り続ける | `protocol` | `CAN_RUN` |
-| 5 | 送信の誤りで8ではなく1増やす | `protocol` | `CAN_STATE` |
-| 6 | エラーパッシブでもアクティブのフラグを出す | `confinement` | `CAN_RUN` |
-| 7 | サスペンドしない | `confinement` | `CAN_RUN` |
-| 8 | 再同期しない（ハード同期だけ） | `protocol` | `CAN_RUN` |
-| 9 | 受信の成功で受信カウンターを減らさない | `protocol` | `CAN_STATE` |
-| 10 | レセッシブ11ビットを1回読んだだけでバスオフから戻る | `confinement` | `CAN_RUN` |
+| 1 | The transmitter sends the same value for 6 bits before stuffing. | `protocol` | `CAN_RUN` |
+| 2 | The CRC polynomial differs by 1 bit (both in transmission and reception). | `protocol` | `CAN_RUN` |
+| 3 | Returns an ACK even if the CRC does not match. | `confinement` | `CAN_RUN` |
+| 4 | Continues to transmit even after losing a contention. | `protocol` | `CAN_RUN` |
+| 5 | Increments by 1 instead of 8 due to a transmission error. | `protocol` | `CAN_STATE` |
+| 6 | Outputs an active flag even in error passive state. | `confinement` | `CAN_RUN` |
+| 7 | Does not suspend. | `confinement` | `CAN_RUN` |
+| 8 | Does not resynchronize (hardware synchronization only) | `protocol` | `CAN_RUN` |
+| 9 | Does not decrement the receive counter on successful reception | `protocol` | `CAN_STATE` |
+| 10 | Returns from bus-off after reading recessive 11 bits only once | `confinement` | `CAN_RUN` |
 
-2番は、3つのノードが同じ誤った多項式を使うので、ノードどうしの通信は成立します。見つけるのは、モデルが予想したバスのビット列との比較です。3番は、ほかの受信側がACKを返す3ノードの場面では現れません。受信側が1つだけの場面で見つかります。8番は、クロックに差があるこの環境だから見つかります。
+Item 2: Communication between nodes succeeds because all three nodes use the same incorrect polynomial Detection is performed by comparing with the bus bit sequence expected by the model Fault 3 does not appear in the three-node scenario because another receiver returns an ACK. Detected in scenarios with only one receiver Item 8: Detected in this environment due to clock differences
 
-## 構成と件数
+## Configuration and counts
 
-| 構成 | `TSEG1`／`TSEG2`／`SJW` | サンプル点 | クロックの差 |
+| Configuration | `TSEG1` / `TSEG2` / `SJW` | Sample points | Clock difference |
 | --- | --- | --- | --- |
-| `skew8` | 13／6／4 | 70 % | ノード1が0.8 %遅い、ノード2が0.8 %速い |
-| `skew5-late` | 14／5／3 | 75 % | ノード0が0.5 %遅い、ノード1が0.5 %速い |
+| `skew8` | 13 / 6 / 4 | 70 % | Node 1 is 0.8% slower, Node 2 is 0.8% faster |
+| `skew5-late` | 14 / 5 / 3 | 75 % | Node 0 is 0.5% slower, Node 1 is 0.5% faster |
 
-どちらも1ビット20クォンタムです。再同期で吸収できるクロックの差の目安は、よく引用される式`SJW ÷ (2 × 10 × 1ビットのクォンタム数)`で、順に1.0 %と0.75 %です。試験の差はその内側です。この式そのものは、仕様の本文と照合していません。
+Both are 1 bit per 20 quanta. The commonly cited formula `SJW ÷ (2 × 10 × time quanta per bit)` estimates the clock-frequency mismatch that resynchronization can absorb. It gives 1.0% and 0.75%, respectively. The test difference is within that range. This expression itself is not cross-checked against the specification body.
 
-JUnitは、smokeが28件、nightlyが32件です。1構成あたり、固定2、乱数1（nightlyは3）、変異10、要求と目標の判定1です。
+JUnit reports 28 smoke cases and 32 nightly cases. Per configuration: 2 fixed, 1 random (3 for nightly), 10 mutations, and 1 for requirement and target judgment.
 
-## 実行
+## Run the example
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Run the commands from the repository root with Python 3.10 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-can/run.py --out artifacts/local-can
@@ -167,41 +169,43 @@ python3 examples/local-can/run.py --configuration skew8 --demo-bug 5 --out artif
 python3 -m unittest discover -s examples/local-can/tests
 ```
 
-`--demo-bug 1..10`は通常のケースにも誤りを入れ、終了コード1になることを確かめるためのものです。出力先には、`manifest.json`、ケースごとの`vectors.txt`・`simulation.log`・`wave.vcd`・`result.json`、`coverage.json`、`summary.json`、`junit.xml`が残ります。波形には、バス、3つのノードの出力と読む値、乱し、各ノードの報告を入れています。クロックとノードの内部は入れていません。
+`--demo-bug 1..10` is for injecting errors into normal cases and verifying that the exit code becomes 1. The output destination retains `manifest.json`, `vectors.txt`, `simulation.log`, `wave.vcd`, `result.json` per case, `coverage.json`, `summary.json`, and `junit.xml`. The waveform includes the bus, values read from the outputs of three nodes, noise, and reports from each node. The clock and internal nodes are not included.
 
-セルフテストは22件です。モデルの単体（CRCの2通りの計算、手で求めたビット列、スタッフの往復、競合の順、ACKなしで128に止まること、32回でバスオフになり128回の後に戻ること、カウンターの規則）、計画（seedの再現、変異とケースの対応、行と件数の一致、遠すぎる乱しの拒否）、実RTLでの全構成の実行と証跡、期待値を1か所変えたときに決まったラベルで不合格になること、を確かめます。
+There are 22 self-tests. Model unit tests check two CRC computations, hand-derived bit sequences, bit-stuffing and destuffing, arbitration order, the counter stopping at 128 without ACK, bus-off after 32 occurrences and recovery after 128, and the counter rules. Plan tests check seed reproducibility, mutation-to-case mapping, row counts, and rejection of excessive perturbations. Runs on the actual RTL check all configurations and their evidence. Changing one expected value must produce the designated failure label.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- **再同期ジャンプ幅による制限は確かめていません。** 位相のずれを`SJW`で打ち切らず全部詰める誤りを入れても、すべての実行が合格します（下の確認記録）。バスのランは公称のビット時間に丸めて比べるので、1〜2クォンタムの違いは見えません。ビットの途中にエッジを作る乱しは、1ビット単位のモデルと合わなくなるので用意していません。
-- ビットタイミングの検査は、2つの構成とクロックの差0.8 %・0.5 %の範囲です。許容できる差の限界、サンプル点の最適さ、ノイズによるエッジは確かめていません。伝搬遅延はありません（3ノードは遅延0でつながり、入力の同期段の2クロックだけです）。
-- モデルとRTLは同じ人が書いています。外部の実装、公開のフレーム例、ISO 16845の適合試験とは照合していません。CAN 2.0への適合や相互接続性の確認ではありません。
-- 乱しは1ビット単位で、場面あたり1〜2個が中心です。フラグの後にドミナントが続く場合の追加のカウントは実装しておらず、その場面もありません。
-- 過負荷フレームは反応として出すだけです。過負荷フレームが2回を超えて続く場合は確かめていません。
-- エラーパッシブの受信側が、パッシブのフラグの後に誤りを重ねる場面、バスオフの間のドミナント（11ビットの数え直し）は、固定の場面にありません。
-- 単一クロック領域の同期回路で、リセットは非同期です。リセット解除の同期、クロックの停止、低電力のスリープと起床は扱いません。
-- 車載の手順書が挙げるLIN、車載Ethernet、CAN FDは扱っていません。
+- **We have not verified the restriction by resynchronization jump width.** All runs pass even if a mutation corrects the entire phase error without limiting the correction to `SJW` (see the recorded results below). Bus runs are rounded to nominal bit times for comparison, so differences of 1 to 2 quanta are not visible. Perturbations that create edges in the middle of a bit are not prepared because they would not match the 1-bit unit model.
+- Bit-timing tests cover the two configurations with the specified 0.8% and 0.5% clock offsets. We have not verified the limit of allowable difference, the optimality of sample points, or edges caused by noise. The three nodes have zero wire delay. The only delay modeled is the two clocks in the input synchronizer.
+- The model and RTL were written by the same person. The results have not been checked against an external implementation, published example frames, or the ISO 16845 conformance tests. This is not a verification of conformance to CAN 2.0 or interoperability.
+- Corruptions are injected one bit at a time, with one or two per scenario being the center. Additional counting for scenarios where a dominant bit follows a flag is not implemented, and such scenarios are absent.
+- Overload frames are only output as a response. Runs with more than two consecutive overload frames have not been checked.
+- The directed scenarios omit a second error after an error-passive receiver sends a passive error flag, and a dominant bit during bus-off that restarts the 11-bit count.
+- In a single-clock-domain synchronous circuit, the reset is asynchronous. It does not handle reset deassertion synchronization, clock stop, or low-power sleep and wake-up.
+- It does not handle LIN, automotive Ethernet, and CAN FD listed in the automotive procedure.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、Python 3.13、Icarus Verilog 14.0開発版（`ca6b8d3`）で実行しました。macOS arm64での結果で、Linuxとkirimasimでは実行していません。
+Executed on 2026-11-21 with Python 3.13 and Icarus Verilog 14.0 development version (`ca6b8d3`). Results are from macOS arm64; not executed on Linux or kirimasim.
 
-- smoke（seed 17・3、`skew5-late`だけのseed 99）とnightly（seed 17〜19、41〜43）が合格しました。JUnitは28件と32件、目標は2構成とも36／36です。変異10種類は、2構成で20件とも予定のラベルで検出しました。
-- セルフテスト22件が合格しました。
-- RTLは、Verilator 5.052の`--lint-only -Wall`で、既定と`skew5-late`のパラメーター、`MUTATION` 1・4・8のどれも警告0件です。`tools/check_tb_races.py`は候補0件です。
-- 最初の実行で、モデルとRTLは固定の場面のすべてで一致しました。その後に足した検査で変えたのは、テストベンチとモデルの側（ノードを離す時刻の数え方）で、RTLの規則は変えていません。
+- Smoke (seeds 17 and 3, seed 99 for `skew5-late` only) and nightly (seeds 17–19, 41–43) passed. JUnit has 28 and 32 items; the target is 36/36 for both configurations. All 20 items of the 10 mutation types were detected with the expected labels in both configurations.
+- 22 self-tests passed.
+- The RTL produced zero warnings with Verilator 5.052 `--lint-only -Wall`, for the default and `skew5-late` parameters, and for any of `MUTATION` 1, 4, and 8. `tools/check_tb_races.py` has zero candidates.
+- In the initial run, the model and RTL matched in all fixed scenarios. Subsequent checks modified only the testbench and model side (counting the time nodes detach); the RTL rules were not changed.
 
-既存の変異とは別に、作業用の写しのRTLへ小さな誤りを16個入れ、smokeの全ケースにかけました。
+In addition to existing mutations, 16 small errors were injected into the working copy of the RTL and applied to all smoke cases.
 
-| 結果 | 入れた誤り |
+| Result | Injected errors |
 | --- | --- |
-| 最初から不合格（12個） | 127へ戻す値を126にする、受信の通知をEOFの最後にする、過負荷の条件をインターミッションの1ビット目だけにする、デリミターの最後のビットもフォームの誤りにする、フラグの直後のドミナントで送信側も8増やす、ACKの誤りの例外をなくす、RTRを競合の範囲から外す、識別子の中のスタッフの誤りも数える、サスペンドを7ビットにする、CRC列の後のスタッフを見ない、フラグを乱されても数え直さない、送信側もEOFの最後を過負荷の条件にする |
-| 検査や場面を足して不合格になった（3個） | 自分のドミナントの遅れたエッジにも従う（`CAN_SYNC`を追加）、インターミッションの3ビット目でハード同期しない（同）、参加の条件を10ビットにする（参加の場面を追加） |
-| 合格のまま（1個） | 位相のずれを`SJW`で打ち切らない |
+| Failed from the start (12) | Restore the counter to 126 instead of 127, signal reception at the end of EOF, restrict the overload condition to the first bit of intermission, treat the last delimiter bit as a form error too, add 8 to the transmitter’s count as well for a dominant bit immediately after a flag, remove the ACK-error exception, exclude RTR from arbitration, count a stuff error in the identifier as well, shorten suspension to 7 bits, ignore stuffing after the CRC sequence, skip restarting the count when a flag is disturbed, and let the transmitter use the end of EOF as an overload condition too |
+| Added checks and scenarios, resulting in 3 failures | Follow the delayed edge of the node's own dominant output (added `CAN_SYNC`), omit hard synchronization on the third intermission bit (same check), or allow joining after 10 bits (added a joining scenario) |
+| Remains passing (1 item) | Do not truncate phase shift with `SJW` |
 
-合格のまま残った1個は、動作に差が出ない誤りではありません。上の「確認範囲と残る制限」の最初の項目のとおり、この環境では見えない誤りです。
+The one surviving mutation does change observable behavior. As stated in the first item of the above "verification scope and remaining restrictions," this is an error that cannot be seen in this environment.
 
-## 参考にした資料
+<a id="参考にした資料"></a>
 
-- Robert Bosch GmbH, CAN Specification Version 2.0, 1991年。パートAを対象にしました。フレームの形式（3節）、符号化とビットスタッフ（5節）、誤りの検出と知らせ方（6節）、カウンターとバスオフ（7節）、ビットタイミング（8節）を参考にしています。節番号は手元の記憶によるもので、この作業の中で仕様の本文と突き合わせてはいません（未照合）。規則の文面は写さず、上の「対象回路」に自分の言葉で書きました。
-- 再同期で吸収できるクロックの差の式は、CANのビットタイミングの解説で広く引用されるものです。出典の文書は特定しておらず、未照合です。
+## Reference materials
+
+- Robert Bosch GmbH, CAN Specification Version 2.0, 1991. Targeted Part A. Referenced frame format (Section 3), encoding and bit stuffing (Section 5), error detection and notification (Section 6), counters and bus-off (Section 7), and bit timing (Section 8). The section numbers were recalled from memory and have not been checked against the specification text. Did not copy the rule text; wrote it in my own words for the above 'target circuit'.
+- The formula for clock difference absorbable by resynchronization is widely cited in CAN bit timing explanations. The source document has not been identified, so the claim remains unchecked.

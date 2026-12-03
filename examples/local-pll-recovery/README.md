@@ -1,43 +1,45 @@
-# PLLのロック待ち・クロック停止検出・復帰
+# PLL lock acquisition, clock-stop detection, and recovery
 
-PLLをクロックと `LOCKED` の動作モデルで表し、そのPLLを使う回路の起動と復帰を検証します。AONは「常時動作する監視用クロック」の略です。AON側でPLLを監視し、下流の動作許可とリセットを制御します。[クロック停止とリセットの教材](../local-clock-reset/README.md)から、独立したクロックの監視へ進めます。
+[日本語](README.ja.md)
 
-ロック後の周期・パルス幅・ジッターは、[PLLクロックの測定実習](../local-pll-clock-quality/README.md)で確認できます。
+Model the PLL with the clock and `LOCKED` behavioral models, and verify the startup and recovery of the circuit using the PLL. AON is an abbreviation for "always-on monitoring clock". The AON monitors the PLL and controls downstream operation enablement and reset. Continue from [Clock stop and reset teaching materials](../local-clock-reset/README.md) to monitoring with an independent clock.
 
-## クロックとリセットの契約
+Use [PLL clock measurement exercise](../local-pll-clock-quality/README.md) to check period, pulse width, and jitter after lock.
 
-1. AON側へ `pll_locked` を2段で同期し、連続してHighを観測した回数が `LOCK_CYCLES` に達するまで待ちます。
-2. クロックが進んでいることは、別に確認します。AON側が1件ずつ `probe` を反転して要求し、PLL側がローカルの立上りを使って `ack` を返します。要求と応答はそれぞれ2段で同期します。
-3. ロック条件と応答確認の両方が成立すると、AON側の `clock_permit` がHighになります。下流の `work_reset_n` はその後のPLLクロック2エッジ目で解除します。
-4. ロック喪失を同期して観測するか、`TIMEOUT` 回のAONエッジで応答が返らなければ動作許可を落とします。下流リセットのアサートは非同期なので、PLL側のエッジを待ちません。応答が期限の判定と同じエッジで見えた場合は、応答を優先します。
-5. クロック停止による `clock_missing` は、次の応答を確認したときにクリアします。ロックとクロック活動が揃えば自動で復帰します。応答回路はシステムリセットで初期化し、下流がリセット中でも応答できます。
+## Clock and reset contract
 
-PLL側がAON側より速い場合でも、要求が1件ずつなので、単純に毎エッジ反転する信号を間引いて観測する問題を避けられます。正常時のタイムアウト値は、クロック比の上限と同期段の往復遅延に合わせます。本例の10nsのAONに対して、PLLの周期は34ns／4ns、`LOCK_CYCLES` は5／7、`TIMEOUT` は24／16サイクルです。監視回路自体のシステムリセットにも、各ローカルクロックでの同期解除を使います。
+1. Synchronize `pll_locked` to the AON side in two stages and wait until the number of consecutive High observations reaches `LOCK_CYCLES`.
+2. Clock progression is verified separately. The always-on domain toggles `probe` for each request. The PLL domain returns `ack` on a local rising edge. Requests and responses are each synchronized in two stages.
+3. When both the lock condition and response confirmation are satisfied, `clock_permit` on the AON side goes High. The downstream `work_reset_n` is deasserted on the second PLL clock edge thereafter.
+4. If lock loss is observed synchronously, or if no response is returned within `TIMEOUT` AON edges, the operation permit is dropped. Since the downstream reset assertion is asynchronous, it does not wait for a PLL edge. If the response is observed at the same edge as the deadline determination, the response takes priority.
+5. Clear the `clock_missing` raised by a stopped clock when the next response is confirmed. It recovers automatically when lock and clock activity are aligned. The response circuit is initialized by the system reset and can respond even while the downstream is in reset.
 
-## 何を検証するか
+Even if the PLL side is faster than the AON side, because requests are handled one by one, it avoids the problem of thinning out and observing a signal that simply toggles every edge. Set the normal timeout value to match the upper limit of the clock ratio and the round-trip delay of the synchronization stage. For the 10ns AON in this example, the PLL period is 34ns/4ns, `LOCK_CYCLES` is 5/7, and `TIMEOUT` is 24/16 cycles. The monitor's own system reset also deasserts synchronously to each local clock.
 
-Pythonがクロック供給・ロック入力・期待状態を時系列で作ります。TBはPLLクロックを独立して発振させ、停止要求後は予定されたエッジでLowに止めます。AON側の観測時に、出力と期待状態を比較します。下流リセットの解除エッジはPLLクロックと別に観測し、許可後の2回目の立上りと一致することを確認します。
+## What to verify
 
-- クロックが動いてもロックがなければ起動しないこと、短いロック通知では解除せず、十分なロックで起動することを確認します。
-- ロックだけを落としてPLLクロックを動かし続ける場合と、`LOCKED` をHighのままPLLクロックを止める場合を区別します。後者では、固定試験で停止入力から `TIMEOUT+4` AONサイクル以内に停止検出と下流リセットを照合します。
-- 再ロック・クロック再開・停止中のシステムリセット後に、下流の小さなワークロードが再開することを確認します。ランダム試験では停止とロック喪失の順序や期間を変えます。
-- ロックの確認期間省略、ロック喪失無視、タイムアウト無視、下流リセットの同期解除省略を意図的に入れ、対応した判定で検出します。
+Python generates the clock supply, lock input, and expected states as a time series. The TB oscillates the PLL clock independently and, after the stop request, holds it Low at the scheduled edge. During observation on the AON side, the output is compared with the expected state. The deassertion edge of the downstream reset is observed separately from the PLL clock, and it is confirmed to match the second rising edge after permission.
 
-## 実行と波形
+- Verify that a running clock alone cannot start the circuit, a short lock pulse does not release reset, and a sustained lock allows startup.
+- It distinguishes between the case where only the lock is dropped while the PLL clock continues to run, and the case where the PLL clock is stopped while `LOCKED` remains High. In the latter case, a fixed test cross-checks the stop detection and downstream reset within `TIMEOUT+4` AON cycles from the stop input.
+- Verify that a small downstream workload resumes after relock, after clock restart, and after a system reset while the clock is stopped. Random tests vary the order and duration of stop and loss-of-lock events.
+- Four mutations skip the lock qualification interval, ignore loss of lock, ignore timeout, or bypass synchronous deassertion of the downstream reset. Each is detected by its corresponding check.
+
+## Running the example and reading waveforms
 
 ```sh
 python3 examples/local-pll-recovery/run.py --out artifacts/pll-smoke
 python3 examples/local-pll-recovery/run.py --profile nightly --seed 42 --out artifacts/pll-nightly
 ```
 
-[pll_guard.sv](rtl/pll_guard.sv)は監視とリセット制御、[pll_guard_tb.sv](tb/pll_guard_tb.sv)は動作モデルと自己判定、[model.py](model.py)は固定・ランダムの試験条件、[requirements.json](requirements.json)は3要求・9目標です。smoke／nightlyのJUnitは14／18件です。例えば `slow-pll-boundaries/wave.vcd` で `pll_clk`、`pll_locked`、`probe`、`ack`、`clock_missing`、`clock_permit`、`work_reset_n` を順に追えます。
+[pll_guard.sv](rtl/pll_guard.sv) implements monitoring and reset control, [pll_guard_tb.sv](tb/pll_guard_tb.sv) supplies the behavioral model and checks, [model.py](model.py) specifies directed and random test conditions, and [requirements.json](requirements.json) lists three requirements and nine coverage goals. The smoke/nightly JUnit counts are 14/18. For example, in `slow-pll-boundaries/wave.vcd`, you can sequentially trace `pll_clk`, `pll_locked`, `probe`, `ack`, `clock_missing`, `clock_permit`, and `work_reset_n`.
 
-ランナーとモデルのセルフテストは7件です。固定シナリオが9目標を1回ずつ持つことと各行の整合、ランダムな区間の構成とseedの再現、計画の名前とラベル、全構成の実行と証跡、`--demo-bug`の終了コード、期待値を書き換えたときにテストベンチが不合格にすることを確かめます。2026-11-21のレビューで、この例にセルフテストがないことが分かり、追加しました。
+There are 7 self-tests for the runner and the model. Verify that each of the 9 goals in the fixed scenario occurs once and matches each row, the composition and seed reproducibility of random intervals, the plan names and labels, execution and evidence for all configurations, the exit code of `--demo-bug`, and that the testbench fails when expected values are rewritten. The review on 2026-11-21 revealed that this example lacked self-tests, so they were added.
 
 ```sh
 python3 -m unittest discover -s examples/local-pll-recovery/tests
 ```
 
-PLL本体の発振・周波数追従はTBがシナリオとして与えます。ジッター、位相ノイズ、ロック時間の物理的な妥当性、特定マクロの再初期化手順、CDC/RDC制約と実装後タイミングは別の確認です。個々のPLLを使う場合は、ロック喪失後のリセット要否も対象マクロの仕様に従います。 [AMDのロック確認例](https://docs.amd.com/r/en-US/pg046-aurora-8b10b/Step-3-MMCM-Lock-Check)
+The PLL core's oscillation and frequency tracking are provided by the testbench as a scenario. Physical validity of jitter, phase noise, and lock time, re-initialization procedures for specific macros, and CDC/RDC constraints and post-implementation timing are separate checks. When using individual PLLs, whether a reset is required after loss of lock also follows the specifications of the target macro.  [AMD lock verification example](https://docs.amd.com/r/en-US/pg046-aurora-8b10b/Step-3-MMCM-Lock-Check)
 
-使用したシミュレータと検証結果は[実行記録](../../PROVENANCE.md#pll-adc-pwm)を参照してください。
+Refer to [Run record](../../PROVENANCE.md#pll-adc-pwm) for the simulator used and the verification results.

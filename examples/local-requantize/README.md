@@ -1,111 +1,113 @@
-# INT32→INT8の再量子化で2段階の丸めと上下限を検証する
+# Checking two-stage rounding and limits in INT32-to-INT8 requantization
 
-INT8推論では、行列演算のINT32累算値を次の層の入力となるINT8へ戻します。この再量子化（requantization）では、チャネルごとの倍率・シフト量・ゼロ点を使い、2回丸めてから上下限で制限します。この教材では、丸め規則を出典から書き下し、タイ（ちょうど中間）とその前後を全シフト量で検査します。設定を書き換えたときに処理中のデータへ影響しないことと、パイプラインの空き段の扱いも確認します。
+[日本語](README.ja.md)
 
-## 2回の丸めと上下限
+In INT8 inference, the INT32 accumulation values of matrix operations are converted back to INT8, which serves as the input to the next layer. In this requantization, per-channel scale, shift amount, and zero point are used to round twice and then clamp to the upper and lower limits. In this material, rounding rules are transcribed from the source, and ties (exactly halfway) and their surroundings are checked for all shift amounts. It is also confirmed that changing settings does not affect data currently being processed, and the handling of empty pipeline stages is verified.
+
+## Two-rounding and upper/lower limit clamping
 
 ```mermaid
 flowchart LR
-  accTitle: 再量子化の計算順序
-  accDescr: INT32の入力に倍率を掛けて2の31乗で割り、正の無限大方向のタイ規則で丸める。次に2のs乗で割り、0から遠い方向のタイ規則で丸める。ゼロ点を足してから上下限で制限する。
-  X["x：INT32累算値"] --> T["t = x×m / 2^31<br/>タイは+∞方向"]
-  T --> Q["q = t / 2^s<br/>タイは0から遠い方向"]
-  Q --> U["u = q + zp<br/>広い幅のまま"]
-  U --> Y["y = uを上下限へ制限<br/>out_sat = 制限したか"]
-  P["チャネルごとのm・s・zp<br/>受理時に取り込む"] --> T
+  accTitle: Requantization calculation order
+  accDescr: Multiply the INT32 input by the scale, divide by 2^31, and round using the tie-to-positive-infinity rule. Next, divide by 2^s and round using the tie-away-from-zero rule. Add the zero point and then clamp to the upper and lower limits.
+  X["x: INT32 accumulator value"] --> T["t = x×m / 2^31<br/>Round ties toward +∞"]
+  T --> Q["q = t / 2^s<br/>Round ties away from zero"]
+  Q --> U["u = q + zp<br/>Keep the full width"]
+  U --> Y["y = u clamped to the lower and upper limits<br/>out_sat indicates whether clamping occurred"]
+  P["Per-channel m, s, and zp<br/>Capture on acceptance"] --> T
   P --> Q
   P --> U
 ```
 
-図は計算の順序です。RTLでは3段のパイプラインに分かれ、各段は空いていれば前段の値を受け取ります。
+The figure shows the order of computation. The RTL has three pipeline stages. A stage accepts the previous stage’s value when it has space.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 1段目のタイ | 負の値も+∞方向（例：-1.5→-1） | s=0での出力 |
-| 2段目のタイ | 0から遠い方向（例：-1.5→-2） | 全32通りのsでの出力 |
-| 上下限の外 | 広い幅のまま比較してから8ビットへ | `out_data`・`out_sat` |
-| 設定の書換え | 受理済みの値には旧設定を使う | 同じエッジ・処理中の書換え |
+| 1st stage timing | Negative values also towards +∞ (e.g., -1.5 → -1) | Output at s=0 |
+| 2nd stage timing | Away from zero (e.g., -1.5 → -2) | Output for all 32 combinations of s |
+| Outside the upper and lower limits | Compare with wide width, then to 8 bits | `out_data` and `out_sat` |
+| Setting rewrite | Use the old setting for accepted values | Rewrite during the same edge processing |
 
-## 丸め規則とその出典
+## Rounding rules and their sources
 
 ```text
-t = round(x × m / 2^31)      タイは+∞方向
-q = round(t / 2^s)           タイは0から遠い方向
+t = round(x × m / 2^31)      Round ties toward +∞
+q = round(t / 2^s)           Round ties away from zero
 u = q + zp
 y = min(max(u, ACT_MIN), ACT_MAX)
 ```
 
-- `x`は符号付き32ビット、倍率`m`は0〜2^31-1（Q31形式で0以上1未満）、`s`は0〜31、`zp`は符号付き8ビットです。
-- この2つの丸めは、TensorFlow Liteの整数量子化で使われる[gemmlowpの固定小数点関数](https://github.com/google/gemmlowp/blob/master/fixedpoint/fixedpoint.h)、`SaturatingRoundingDoublingHighMul`と`RoundingDivideByPOT`の丸め方を書き下したものです。
-  - 1段目は、積に`2^30`（負なら`1-2^30`）を足して`2^31`で割り、0方向へ切り捨てます。結果として、タイは正負とも+∞方向へ丸まります。
-  - 2段目は、余りがしきい値を超えたら1を足します。しきい値は、余りの最大値の半分に、負の値なら1を加えたものです。結果として、タイは0から遠い方向へ丸まります。
-- `m`を0以上に限るので、元の関数が飽和させる「両方が-2^31の積」は起きません。
-- この教材はgemmlowpやTensorFlow Liteのコードを実行して比べたものではありません。規則を教材の仕様として固定し、RTLとPythonを別々に実装しています。
+- `x` is signed 32-bit, `m` is 0 to 2^31-1 (Q31 format, 0 or more and less than 1), `s` is 0 to 31, `zp` is signed 8-bit.
+- These two rounding methods are the rounding methods for [gemmlowp fixed-point functions](https://github.com/google/gemmlowp/blob/master/fixedpoint/fixedpoint.h), `SaturatingRoundingDoublingHighMul`, and `RoundingDivideByPOT` used in TensorFlow Lite integer quantization.
+  - The first stage adds `2^30` (or `1-2^30` if negative) to the product, divides by `2^31`, and truncates toward zero. As a result, ties round toward +∞ in both positive and negative directions.
+  - The second stage adds 1 if the remainder exceeds the threshold. The threshold is half the maximum value of the remainder, plus 1 if negative. As a result, ties round away from zero.
+- `m` is constrained to be nonnegative, so the original function’s saturating case, where both operands are -2^31, cannot occur.
+- This material was not verified by executing and comparing gemmlowp or TensorFlow Lite code. The rule is fixed as the specification for this material, and the RTL and Python are implemented separately.
 
-2回丸めるため、正確な値`x×m/2^(31+s)`を1回だけ丸めた結果とは一致しないことがあります。例えば`x=5, m=2^30, s=1`は、1段目で`2.5→3`、2段目で`1.5→2`となりますが、正確な値`1.25`を1回丸めると1です。期待値は「数学的に最も近い値」ではなく、仕様が定める丸めの手順に従わせます。
+Because it rounds twice, it may not match the result of rounding the exact value `x×m/2^(31+s)` only once. For example, `x=5, m=2^30, s=1` becomes `2.5→3` in the first step and `1.5→2` in the second step, but rounding the exact value `1.25` once yields 1. The expected value must follow the rounding procedure specified by the specification, not the "mathematically nearest value."
 
-`m=2^30`（0.5）、`zp=0`での計算例を示します。値はPythonの期待値モデルで求めました。
+An example of calculation using `m=2^30` (0.5) and `zp=0` is shown. The values were obtained using Python's expected value model.
 
-| x | s | x×m/2^31 | t（1段目） | t/2^s | q（2段目） | 正確な値を1回丸めた場合 |
+| x | s | x×m/2^31 | t (first step) | t/2^s | q (second step) | When rounding the exact value once |
 | --- | --- | --- | --- | --- | --- | --- |
 | 3 | 0 | 1.5 | 2 | 2 | 2 | 2 |
-| -3 | 0 | -1.5 | -1（+∞方向） | -1 | -1 | -2 |
-| 5 | 1 | 2.5 | 3 | 1.5 | 2 | 1（1.25） |
-| -12 | 2 | -6 | -6 | -1.5 | -2（0から遠い方向） | -2 |
+| -3 | 0 | -1.5 | -1 (toward +∞) | -1 | -1 | -2 |
+| 5 | 1 | 2.5 | 3 | 1.5 | 2 | 1 (1.25) |
+| -12 | 2 | -6 | -6 | -1.5 | -2 (away from 0) | -2 |
 
-2行目と3行目が、1回だけ丸めるモデルでは誤った期待値になる例です。1行目と4行目は、どちらの方法でも同じ結果になります。
+Rows 2 and 3 are examples where a model that rounds only once yields incorrect expected values. Rows 1 and 4 yield the same result regardless of the method.
 
-## 入出力と制御
+## Input/Output and Control
 
-| 信号 | 内容 |
+| Signal | Description |
 | --- | --- |
-| `cfg_valid`・`cfg_ch`・`cfg_mult`・`cfg_shift`・`cfg_zp` | チャネルの設定を書きます。常に受け付けます |
-| `in_valid`・`in_ch`・`in_x`・`in_ready` | 値を受理します |
-| `out_valid`・`out_ready`・`out_data`・`out_sat` | 結果を出します。待たされている間は値を保持します |
+| `cfg_valid`, `cfg_ch`, `cfg_mult`, `cfg_shift`, `cfg_zp` | Specify the channel settings. Always accepted |
+| `in_valid`, `in_ch`, `in_x`, `in_ready` | Accepts the value |
+| `out_valid`, `out_ready`, `out_data`, `out_sat` | Produces the result. Holds the value while waiting. |
 
-- **設定の取り込み**：受理したエッジで、そのチャネルの`m`・`s`・`zp`をデータと一緒に取り込みます。同じエッジに書いた設定は、そのエッジで受理した値には使いません。処理中に書き換えても、受理済みの値には影響しません。
-- **空き段の利用**：3段の各段は、空いているか次段へ渡せるときに前段の値を受け取ります。出力が待たされていても前に空き段があれば入力を受理し、3段すべてが埋まると`in_ready=0`になります。
-- **リセット**：処理中の値を捨て、全チャネルの設定を0に戻します。設定0のチャネルは0を出力します。
+- **Setting capture**: At the accepted edge, captures `m`, `s`, and `zp` of that channel along with the data. Settings written at the same edge are not used for the value accepted at that edge. Rewriting during processing does not affect already accepted values.
+- **Utilization of empty stages**: Each of the three stages receives the previous stage's value when it is empty or able to pass to the next stage. Even if the output is waiting, it accepts an input if there is an empty stage ahead; when all three stages are full, `in_ready=0`.
+- **Reset**: Discard values being processed and reset the configuration of every channel to 0. Channels with setting 0 output 0.
 
-構成は`ch2-full`（2チャネル、上下限-128〜127）と`ch4-narrow`（4チャネル、上下限-20〜100）です。
+The configurations are `ch2-full` (2 channels, lower/upper limits -128 to 127) and `ch4-narrow` (4 channels, lower/upper limits -20 to 100).
 
-## 独立した期待値
+## Independent expected results
 
-Pythonは、丸めを有理数の整数演算で計算します。`(2a+b)//(2b)`でタイを+∞方向へ、絶対値を使った同じ式でタイを0から遠い方向へ丸めます。RTLの補正値・切り捨て・マスク・しきい値の手順は使いません。セルフテストでは、gemmlowpと同じ整数の手順を別に書き、極値と2万件の乱数で両者の一致を確かめます。
+Python calculates rounding using integer arithmetic on rational numbers. `(2a+b)//(2b)` rounds ties toward +∞ and, using the same formula with absolute values, rounds ties away from 0. The Python reference model does not reuse the RTL's sequence of corrections, truncations, masks, and threshold comparisons. The self-test implements the same integer procedure as gemmlowp independently and checks agreement on extreme values and 20,000 random cases.
 
-テストベンチは毎サイクル、`in_ready`・`out_valid`、待たされている間の保持、有効な出力の値と`out_sat`を照合します。カバレッジの分類では、入力と自分で記録した設定から1段目と2段目のタイを判定します。目標への加算は、その値の結果を照合した時点で行います。
+The testbench cross-checks `in_ready`, `out_valid`, the held value while waiting, the valid output value, and `out_sat` every cycle. The coverage model identifies rounding ties in stages 1 and 2 from the inputs and its own record of the configuration. Addition to the target is performed at the point of cross-checking the result of that value.
 
-## 固定シナリオとランダム刺激
+## Directed scenarios and randomized stimulus
 
-固定シナリオは次の順に実行します。
+The fixed scenario executes in the following order.
 
-1. リセット直後の設定0での計算
-2. `m=2^30, s=0`で、1段目の正負のタイ（±1、±3、±5）
-3. 2回丸めの例`x=5, m=2^30, s=1`
-4. `s=1〜31`の全シフト量で、2段目の正負のタイとその±1
-5. 上下限の1つ外・ちょうど・1つ内側、32ビットの最大値・最小値、ゼロ点-128と127
-6. 受理と同じエッジでの設定の書込み、処理中の書換え
-7. 連続投入、出力待ち中の受理、全段が埋まった状態での停止
-8. 処理中のリセット
+1. Calculation with setting 0 immediately after reset.
+2. In `m=2^30, s=0`, the positive and negative ties of the first stage (±1, ±3, ±5).
+3. Example of two-rounding `x=5, m=2^30, s=1`.
+4. With all shift amounts in `s=1〜31`, the positive and negative ties of the second stage and their ±1.
+5. One outside the upper and lower limits, exactly at the limit, one inside, the maximum and minimum values of 32 bits, and the zero points -128 and 127.
+6. Writing of settings at the same edge as acceptance, and rewriting during processing.
+7. Continuous injection, acceptance while waiting for output, and stopping when all stages are full
+8. Reset during processing
 
-ランダム刺激は、設定と入力を乱数で選び、出力待ち・設定の書換え・まれなリセットを混ぜます。入力の多くは出力範囲の近くに来るよう、設定から逆算して選びます。
+Random stimulus selects settings and inputs using random numbers, mixing output-waiting, setting rewriting, and rare resets. Most inputs are derived from the settings so that their outputs fall near the range limits.
 
-[要求カタログ](requirements.json)は5要求・19目標です。両構成とも、固定シナリオだけで19目標に達します。
+[Requirements catalog](requirements.json) lists 5 requirements and 19 targets. Both configurations reach 19 targets with fixed scenarios alone.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | 1段目の負のタイを0から遠い方向へ丸める | REQ_DATA |
-| 2 | 2段目の負のタイを+∞方向へ丸める | REQ_DATA |
-| 3 | ゼロ点を足した値を8ビットに縮めてから上下限を判定する | REQ_DATA |
-| 4 | 後段で、取り込んだ値ではなく現在の設定を読む | REQ_DATA |
+| 1 | Round the negative tie of the first stage away from zero | REQ_DATA |
+| 2 | Round the negative tie of the second stage toward +∞ | REQ_DATA |
+| 3 | Add the zero point, reduce the value to 8 bits, and then determine the upper and lower limits | REQ_DATA |
+| 4 | In the subsequent stage, read the current setting rather than the captured value | REQ_DATA |
 
-200値・seed 17〜19のランダム刺激だけで実行すると、変異3・4はすべてのseedで検出できます。変異2は一部のseedでしか検出できず、変異1はどのseedでも検出できません。
+With only 200 random stimuli using seeds 17–19, mutations 3 and 4 are detected for all seeds. Mutation 2 is detected only for some seeds, and mutation 1 is not detected for any seed.
 
-ランダム刺激にも1段目の負のタイは1〜9件含まれます。しかし、2段目の丸めや上下限で差が消え、出力には現れません。固定シナリオは`s=0`でタイを直接出力へ出すので、両構成とも18件で差が見えます。セルフテストでこの前提を確認しています。
+The random stimuli also include 1 to 9 negative ties in the first stage. However, the difference is eliminated by rounding or limits in the second stage and does not appear in the output. The fixed scenario `s=0` outputs the tie directly to the output, so the difference is visible with 18 cases for both configurations. This assumption is verified in the self-test.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-requantize/run.py --out artifacts/requantize
@@ -113,10 +115,10 @@ python3 examples/local-requantize/run.py --profile nightly --out artifacts/requa
 python3 -m unittest discover -s examples/local-requantize/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。smokeは200値×1 seed、nightlyは2000値×3 seedを固定シナリオとは別に実行します。JUnitは各構成7／9件、全体14／18件で、セルフテストは9件です。
+Use [Shared procedure](../local-common/README.md). Smoke runs 200 values × 1 seed, and nightly runs 2000 values × 3 seeds, separately from the fixed scenario. JUnit has 7/9 cases per configuration and 14/18 cases overall, and the self-test has 9 cases.
 
-## 確認範囲
+## Verification scope
 
-2026-10-30にPython 3.14.7、Icarus Verilog 14.0開発版で、両構成のsmoke／nightly、19目標、4種類の変異、セルフテスト9件が成功しました。Verilator 5.052の`--lint-only -Wall`で出る警告は、符号付きの幅拡張と定数の切り詰め（`WIDTHEXPAND`・`WIDTHTRUNC`）、64ビット中間値の未使用上位ビット（`UNUSEDSIGNAL`）だけです。
+On 2026-10-30, with Python 3.14.7 and Icarus Verilog 14.0 development version, smoke/nightly for both configurations, 19 targets, 4 types of mutations, and 9 self-tests succeeded. The warnings issued by Verilator 5.052 with `--lint-only -Wall` are limited to signed width extension and constant truncation (`WIDTHEXPAND`, `WIDTHTRUNC`), and unused upper bits of 64-bit intermediate values (`UNUSEDSIGNAL`).
 
-倍率とシフト量を浮動小数点のスケールから求める処理、非対称な量子化の精度評価、チャネル数の多い実装の面積や動作周波数は扱いません。左シフト（倍率が1を超える場合）も対象外です。
+It does not handle processing that derives scale factor and shift amount from floating-point scale, precision evaluation of asymmetric quantization, or area and operating frequency of implementations with a large number of channels. Left shifts (when the scale factor exceeds 1) are also excluded.

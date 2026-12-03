@@ -1,55 +1,59 @@
-# LBIST：疑似ランダム刺激・署名圧縮・エイリアシングを検証する
+# Verifying LBIST pseudorandom stimulus, signature compaction, and aliasing
 
-4入力・4出力の小さな組合せ回路に、8ビットLFSRのPRPGと8ビットMISRを接続した教材です。16／32パターンの実行、署名比較、開始・終了・中断、通常出力の隔離を確認します。[DFTの検証手順](../../docs/method/dft-verification.md)から、[内部スキャン・ATPG](../local-scan-atpg/README.md)、[MBIST](../local-mbist/README.md)、[JTAG](../local-jtag-tap/README.md)との役割の違いも確認できます。
+[日本語](README.ja.md)
 
-この例は組合せ回路へ直接パターンを与える簡略な並列LBISTです。スキャン挿入やシフト／キャプチャのクロック制御を実装する例ではありません。製品のLBISTにある準備・終了シーケンスと署名確認の考え方は、[TIのLBIST資料](https://software-dl.ti.com/mcu-plus-sdk/esd/AM243X/10_01_00_32/exports/docs/api_guide_am243x/SDL_LBIST_PAGE.html)を参照しています。製品のレジスタや回路は転載していません。
+This is a teaching example that connects an 8-bit LFSR PRPG and an 8-bit MISR to a small combinational circuit with 4 inputs and 4 outputs. Check the 16- and 32-pattern runs, signature comparison, start, completion and abort, and isolation of normal outputs. From [DFT verification procedure](../../docs/method/dft-verification.md), you can also confirm the differences in roles from [Internal scan and ATPG](../local-scan-atpg/README.md), [MBIST](../local-mbist/README.md), and [JTAG](../local-jtag-tap/README.md).
 
-## 1. 刺激と応答の流れ
+This example is a simplified parallel LBIST that directly applies patterns to a combinational circuit. This is not an example that implements scan insertion or shift/capture clock control. The concepts of preparation/termination sequences and signature verification found in product LBIST refer to [TI's LBIST documentation](https://software-dl.ti.com/mcu-plus-sdk/esd/AM243X/10_01_00_32/exports/docs/api_guide_am243x/SDL_LBIST_PAGE.html). Product registers and circuits are not reproduced.
+
+## 1. Stimulus and response flow
 
 ```mermaid
 flowchart LR
-  accTitle: 小規模な並列LBISTの刺激と署名
-  accDescr: 非ゼロseedのPRPGで組合せ回路を動かし、4ビットの実応答をMISRへ圧縮する。制御回路が規定パターン数と完了時の署名比較を管理する。
-  P["8bit PRPG<br/>非ゼロseed"] --> D["4入力・4出力<br/>組合せDUT"]
-  D --> M["8bit MISR<br/>実応答を圧縮"]
-  M --> R["規定回数の完了後<br/>期待署名と比較"]
+  accTitle: Stimulus and signature of small-scale parallel LBIST
+  accDescr: Drive the combinational circuit with a PRPG using a non-zero seed, and compress the 4-bit actual response into a MISR. The control circuit manages the specified number of patterns and signature comparison upon completion.
+  P["8-bit PRPG<br/>Nonzero seed"] --> D["Four inputs and four outputs<br/>Combinational DUT"]
+  D --> M["8-bit MISR<br/>Compact the actual responses"]
+  M --> R["After the specified number of iterations<br/>Compare with the expected signature"]
 ```
 
-- PRPGの更新は`{q[6:0], q[7]^q[5]^q[4]^q[3]}`です。下位4ビットをDUTへ与えます。非ゼロの255状態を巡回し、ゼロは抜け出せないので開始時に拒否します。
-- MISRの更新は`((s << 1) & 0xff) ^ (s[7] ? 0x1d : 0) ^ response`です。4本の応答を下位4ビットへ並列に入れます。初期署名は0です。
-- 各busyサイクルで、更新前のPRPGをDUTへ与え、その応答を署名に取り込みます。最後の応答を含む次署名と、開始時に保持した期待署名を比較します。
-- 同じ多項式でも、ビット順・初期値・入力位置・更新回数が異なれば署名は変わります。この定義を使う回路だけの期待値です。
+- PRPG update is `{q[6:0], q[7]^q[5]^q[4]^q[3]}`. Provide the lower 4 bits to the DUT. The generator cycles through 255 nonzero states. Zero is rejected as an initial state because the generator cannot leave it.
+- MISR update is `((s << 1) & 0xff) ^ (s[7] ? 0x1d : 0) ^ response`. Parallelize the 4 response bits into the lower 4 bits. The initial signature is 0.
+- For each busy cycle, provide the pre-update PRPG to the DUT and incorporate its response into the signature. Compare the next signature, which includes the final response, with the expected signature held at start.
+- Even with the same polynomial, the signature changes if the bit order, initial value, input position, or number of updates differ. This is the expected value for circuits using only this definition.
 
-独立したPythonモデルは、DUTを16入力の真理値表、PRPGとMISRをビットのリストで表します。RTLの中間配線を写さず、応答・PRPG・署名・受理数を毎サイクル照合します。seed 1の期待署名は16パターンで`0x62`、32パターンで`0x04`です。
+The independent Python model represents the DUT by a truth table covering 16 input patterns and the PRPG and MISR by lists of bits. It does not map intermediate RTL wires; instead, it cross-checks the response, PRPG, signature, and acceptance count every cycle. The expected signature for seed 1 is `0x62` for 16 patterns and `0x04` for 32 patterns.
 
-## 2. 制御とテストモードの契約
+## 2. Control and test mode contract
 
-| 条件 | 期待する動作 |
+| Condition | Expected behavior |
 | --- | --- |
-| test_mode=0のstart | 開始しない。通常入力に対する機能出力を返す |
-| test_mode=1、アイドル、非ゼロseedのstart | seedと期待署名を保持し、busy=1。署名・件数・以前の結果をクリア |
-| ゼロseedのstart | 開始しない。seed_error=1。正常な次のstartで解除 |
-| busy中のstart・設定変更 | 進行を維持し、保持したseed・期待署名を変更しない |
-| 規定回数の応答取り込み | busy=0、done=1。最後の応答を含む署名を比較してfailedを設定 |
-| 完了後、次startまで | done・署名・failed・件数を保持 |
-| 実行中のリセット・test_mode解除 | 未完了の試験を中断し、done・署名・状態をクリア。中断を合格完了へ数えない |
-| test_mode=1 | 通常出力は0へ隔離。解除すると通常入力の組合せ出力へ戻る |
+| start with test_mode=0 | Do not start. Returns functional output for normal input |
+| test_mode=1, idle, start with non-zero seed | Holds the seed and expected signature, with busy=1 Clears the signature, count, and previous results |
+| Start with zero seed | Do not start. seed_error=1. Cleared by the next normal start |
+| Start and setting changes during busy | Maintains progress without changing the held seed or expected signature |
+| Capture responses for the specified number of times | busy=0, done=1. Compare the signature including the last response and set failed |
+| After completion, until the next start | Retain done, signature, failed, and count |
+| Reset and deassert test_mode during execution | Abort incomplete tests and clear done, signature, and status Do not count aborts as passed completions |
+| test_mode=1 | Isolate normal outputs to 0 When released, it returns to the combinational output of normal inputs. |
 
-リセットはアクティブLowの同期リセットです。パターン数は構成に固定し、開始の次のクロックから16／32回を数えます。通常入力とテスト入力の切替はデジタルな選択であり、クロック切替・物理的なグリッチを検査するものではありません。
+The reset is an active-low synchronous reset. The number of patterns is fixed by configuration, and counting starts from 16 or 32 cycles after the start. The normal/test input selector is digital. Clock switching and physical glitches are outside the check.
 
-## 3. 故障とエイリアシング
+<a id="3-故障とエイリアシング"></a>
 
-指定した4出力それぞれのsa0／sa1、計8個の単一縮退故障を注入します。seed 1の両構成で、無故障時と異なる最終署名になり、RTLのfailedが立つことを確認します。`COUNT detected_faults=8`は、完了時の実際のfailedを故障IDごとに数えた値です。対象はこの8個で、内部の全ノード・端子・配線・スキャンセルを列挙した故障集合ではありません。
+## 3. Faults and Aliasing
 
-別の診断ケースでは、最初の応答のbit 0、次の応答のbit 1だけを反転します。このMISRでは最初の差`0x01`が次の更新で`0x02`となり、2回目の差`0x02`と打ち消し合います。**応答は2回異なるのに、最終署名が一致してfailed=0となります。** 実際の応答差2回と最終署名の両方をRTLで確認し、エイリアシングを再現できた診断として記録します。
+Inject sa0/sa1 for each of the specified 4 outputs, totaling 8 single stuck-at faults. With seed 1 in both configurations, confirm that the final signature differs from the fault-free case and that the RTL failed flag is set. `COUNT detected_faults=8` is the value obtained by counting the actual failed instances at completion for each fault ID. The target is these eight; it is not a fault set enumerating all internal nodes, terminals, wires, and scan cells.
 
-この2回の反転は、8個の永久的な縮退故障とは異なる限定した応答誤りモデルです。診断ケースの観測は通常ケースの17目標へ加算しません。`failed=0`を「全故障なし」や「製造故障の検出率100%」へ読み替えません。エイリアシング確率も、この例からは評価しません。
+In another diagnostic case, only bit 0 of the first response and bit 1 of the next response are inverted. In this MISR, the first difference `0x01` becomes `0x02` in the next update, canceling out the second difference `0x02`. **The responses differ twice, yet the final signature matches, resulting in failed=0.** is recorded as a diagnostic case where aliasing was reproduced by confirming both the two differing response differences and the final signature in the RTL.
 
-`fault_*`と`response_xor`は検証専用の故障注入ポートです。実チップのテストアクセス方式や、実機で任意の故障を注入できることを示しません。
+These two inversions constitute a limited response error model, distinct from the eight permanent stuck-at faults. Observations from the diagnostic case are not added to the 17 targets of the normal case. Do not interpret `failed=0` as 'no faults' or '100% detection rate for manufacturing faults'. Aliasing probability is also not evaluated from this example.
 
-## 4. 実行と検出力の確認
+`fault_*` and `response_xor` are fault injection ports for verification only. This does not demonstrate the test access method for actual chips or the ability to inject arbitrary faults on actual hardware.
 
-Python 3.10以上、Icarus Verilogの`iverilog`・`vvp`を使い、リポジトリのルートで実行します。出力先は毎回新しくします。
+## 4. Confirmation of execution and detection capability
+
+Use Python 3.10 or later, `iverilog` and `vvp` of Icarus Verilog, and run at the repository root. Use a new output directory for each run.
 
 ```sh
 python3 examples/local-lbist/run.py --out artifacts/lbist-smoke
@@ -58,19 +62,19 @@ python3 tools/run_regression.py --example local-lbist --out artifacts/lbist-camp
 python3 -m unittest discover -s examples/local-lbist/tests -v
 ```
 
-| 変異 | 誤実装 | 期待する検出ラベル |
+| Mutation | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | PRPGを進めない | `LBIST_SEQUENCE` |
-| 2 | MISR更新へ余分な1ビットを入れる | `LBIST_SIGNATURE` |
-| 3 | 1パターン早く完了する | `LBIST_CONTROL` |
-| 4 | 署名が不一致でもfailedを立てない | `LBIST_RESULT` |
+| 1 | Do not advance the PRPG. | `LBIST_SEQUENCE` |
+| 2 | Insert an extra 1 bit into the MISR update. | `LBIST_SIGNATURE` |
+| 3 | Completes one pattern earlier. | `LBIST_CONTROL` |
+| 4 | Do not set failed even if the signature does not match | `LBIST_RESULT` |
 
-通常の固定ケースには、無故障の3 seed、誤った期待署名、8故障、実行中の再開始と設定変更、途中中断と再実行を含めます。ランダム区間は追加で4回、nightlyは20回×3 seedの試験を実行します。`--iterations`はこの追加試験数です。固定ケースと診断を減らしません。
+Include three fault-free seeds, an incorrect expected signature, eight faults, restarts and configuration changes during execution, and mid-execution abortion and re-execution in the normal fixed cases. The random interval runs the test four additional times, and nightly runs it 20 times × 3 seeds. `--iterations` is this additional test count. Do not reduce the fixed cases and diagnostics.
 
-2構成のJUnit合計はsmoke 16件／nightly 20件です。17目標は構成ごとに通常実行だけで達成します。[共通ランナー](../local-common/README.md)で、終了コード・ラベル・件数・カバレッジ・入力ハッシュ・波形を照合します。
+The JUnit totals for the two configurations are 16 for smoke and 20 for nightly. Normal runs reach all 17 targets in each configuration. With [Shared runner](../local-common/README.md), cross-check the exit code, label, count, coverage, input hash, and waveform.
 
-10セルフテストは、全非ゼロseedの255周期、固定した6個の署名、全16入力×無故障／8故障のRTL照合、両構成でのエイリアシング、4変異を確認します。通常出力の隔離を外す誤りと、最後の応答の前に署名比較する誤りを、テストベンチが拒否することも確認します。
+The ten self-tests check the period of 255 for every nonzero seed, six fixed signatures, RTL responses for all 16 inputs in the fault-free case and for each of eight faults, aliasing in both configurations, and four mutations. It also verifies that the testbench rejects the error of removing isolation of normal outputs and the error of performing signature comparison before the final response.
 
-## 5. 対象外と製品への展開
+## 5. Exclusions and Deployment to Products
 
-実スキャン挿入、複数チェーン・圧縮器・phase shifter、Xマスキング、テストポイント挿入、OCCとat-speed capture、遷移・ブリッジ故障、テスト電力、ATE形式への変換は含みません。[DFTの手順](../../docs/method/dft-verification.md)で、製品側の故障集合・実装・タイミング・復帰条件へ展開してください。
+It does not include real scan insertion, multiple chains, compressors, phase shifters, X masking, test point insertion, OCC and at-speed capture, transition and bridge faults, test power, or conversion to ATE format. In [DFT verification workflow](../../docs/method/dft-verification.md), expand to the product-side fault set, implementation, timing, and recovery conditions.

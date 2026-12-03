@@ -1,63 +1,65 @@
-# March C−のMBISTとデジタル故障注入
+# March C− MBIST and digital fault injection
 
-1ビットのメモリセル8／16個を使い、March C−の各読書き、最初の不一致アドレス、試験完了と操作数を検証します。通常機能のECCとは異なり、記憶セルへの故障とテストアルゴリズムの検出を扱う教材です。
+[日本語](README.ja.md)
 
-## 試験回路と独立モデル
+Use 8 or 16 1-bit memory cells to verify each read/write of March C−, the first mismatch address, test completion, and operation count. Unlike normal ECC functionality, this is instructional material handling faults in memory cells and detection by test algorithms.
+
+## Test circuit and independent model
 
 ```mermaid
 flowchart TD
-  accTitle: Marchアルゴリズムと故障メモリの照合
-  accDescr: RTLコントローラーの実操作を予定列と比較し、故障モデルの読出しを与えて結果を確認する。
-  P["Python：仕様のMarch操作列・故障モデル"] --> E["予定操作・最初の失敗を計算"]
-  C["RTL MBISTコントローラー"] --> M["SVの故障メモリモデル"] --> C
-  C --> V["実操作・失敗位置・完了を比較"]
+  accTitle: Cross-checking March algorithm and fault memory
+  accDescr: Compare actual RTL controller operations with the planned sequence, provide fault model reads, and verify results.
+  P["Python: Planned March operation sequence and fault model"] --> E["Calculate planned operations and first failure"]
+  C["RTL MBIST controller"] --> M["SV fault memory model"] --> C
+  C --> V["Compare actual operations, failure locations, and completion"]
   E --> V
 ```
 
-| 順序 | アドレス方向 | セルごとの操作 |
+| Order | Address direction | Operation per cell |
 | --- | --- | --- |
-| 1 | 昇順 | w0 |
-| 2 | 昇順 | r0、w1 |
-| 3 | 昇順 | r1、w0 |
-| 4 | 降順 | r0、w1 |
-| 5 | 降順 | r1、w0 |
-| 6 | 昇順 | r0 |
+| 1 | Ascending order | w0 |
+| 2 | Ascending order | r0, w1 |
+| 3 | Ascending order | r1, w0 |
+| 4 | Descending order | r0, w1 |
+| 5 | Descending order | r1, w0 |
+| 6 | Ascending order | r0 |
 
-r0／r1は期待値0／1の読出し、w0／w1は書込みです。Nセルで10N回、メモリreadyによる待ちは操作数に含めません。不一致後も全操作を続け、最初の失敗位置を保持します。startはアイドル時だけ受理し、doneは次startまたはリセットまで保持します。試験はメモリ内容を破壊します。
+r0/r1 are reads with expected values 0/1, w0/w1 are writes. For 10N operations on N cells, waits due to memory ready are not included in the operation count. Continue all operations after a mismatch and retain the first failure location. Accept start only when idle, and hold done until the next start or reset. The test destroys memory contents.
 
-## 最初の不一致を記録して全操作を続ける
+## Record the first mismatch and continue all operations.
 
-1回の試行で注入する故障の種類は一つです。victimは対象セル、aggressorは別名化の対応先または結合故障を起こすセルを表します。
+Only one type of fault is injected per trial. The victim represents the target cell, and the aggressor represents the cell targeted for aliasing or causing a coupling fault.
 
-| fault | 注入モデル | 変える動作 | 照合する内容 |
+| fault | Injection model | Changed behavior | Content to cross-check |
 | --- | --- | --- | --- |
-| 0 | 故障なし | 通常の1ビット読書き | 全操作が一致し、failed=0 |
-| 1 | 0／1固着 | victimをkindの値へ固定 | 独立モデルが求めた不一致と最初の番地 |
-| 2 | 遷移故障 | victimでkindから反対値への遷移を阻止 | 0→1または1→0の書込み後の読出し |
-| 3 | 別名化 | victimへの読書きをaggressorへ振り分け | 番地間の干渉と最初の不一致 |
-| 4 | 反転結合 | aggressorへの0→1書込みでvictimを反転 | 指定した結合モデルの独立予測との一致 |
+| 0 | No faults | Normal 1-bit read/write | All operations match, failed=0 |
+| 1 | 0/1 stuck-at | Fix victim to the value of kind | Discrepancy found by the independent model and the first address |
+| 2 | Transition fault | Prevent transition from kind to the opposite value in victim | Read after write of 0→1 or 1→0 |
+| 3 | Aliasing | Redirect read/write to victim to aggressor | Interference between addresses and first mismatch |
+| 4 | Inverted coupling | Invert victim with 0→1 write to aggressor | Match with independent prediction of specified coupling model |
 
 ```mermaid
 flowchart TD
-  accTitle: MBISTの失敗記録と完了の判定
-  accDescr: 読出しの最初の不一致を保持し、故障検出後も予定された10N操作を最後まで続ける。
-  S["start受理：失敗記録クリア"] --> Q["次のMarch操作を提示"]
+  accTitle: MBIST failure record and completion determination
+  accDescr: Retain the first read mismatch and continue with the scheduled 10N operations to completion even after fault detection.
+  S["start accepted: clear failure record"] --> Q["Present the next March operation"]
   Q --> R{"req_ready=1？"}
-  R -->|いいえ：同じ操作を保持| Q
-  R -->|はい| O["操作・番地・書込み値を予定列と照合"]
-  O --> M["最初の読出し不一致ならfailed・fail_addrを保存<br/>記録済みなら最初の失敗を保持"]
-  M --> L{"予定の最終操作？"}
-  L -->|いいえ| Q
-  L -->|はい| D["done：10N操作・failed・fail_addrを照合"]
+  R -->|No: retain the same operation| Q
+  R -->|Yes| O["Cross-check operation, address, and write value against the scheduled sequence"]
+  O --> M["On the first read mismatch, record failed and fail_addr<br/>If a failure is already recorded, retain the first failure"]
+  M --> L{"Is it the scheduled final operation?"}
+  L -->|No| Q
+  L -->|Yes| D["done: cross-check 10N operations, failed, and fail_addr"]
 ```
 
-故障メモリで不一致が起きることと、検証が失敗することは別です。独立モデルどおりの故障検出なら通常試験は合格です。通知抑止などのRTL変異は、別のネガティブテストでチェッカーが拒否することを要求します。
+A mismatch occurring in a faulty memory and a verification failure are separate. If fault detection follows the independent model, the normal test passes. Separate negative tests require the checker to reject each faulty RTL variant, including one that suppresses notification.
 
-## 故障モデルと判定
+## Fault model and judgment
 
-SVのモデルは、選んだセルの0／1固着、片方向への遷移阻止、2番地の別名化、選んだaggressorの0→1書込みによるvictim反転を注入します。結合故障はこの特定のモデルで、すべての結合故障を表しません。Pythonもセル配列へ故障を適用し、最初に不一致となるアドレスを独立に求めます。
+The SystemVerilog model injects stuck-at-0 and stuck-at-1 faults in selected cells, blocks transitions in one direction, aliases two addresses, and flips a victim cell when a chosen aggressor is written from 0 to 1. The example models one specific coupling fault. Other forms of coupling fault fall outside its scope. Python also applies faults to the cell array and independently determines the first address that results in a mismatch.
 
-SVではコントローラーの各受理操作を、Pythonの予定列と照合します。エラー通知だけでなく、10N操作、方向・番地・書込み値、first-fail、途中リセットからの再実行も要求します。試験中のstartは無視し、完了後もdoneを保持してbusyと要求を止めること、失敗した試験の後にリセットせず再startすると失敗記録が消えることも照合します。9目標、失敗通知抑止・失敗番地破損・書込み値破損・早すぎる完了の4種類の変異です。注入故障は通常の検証対象、変異は検証環境の検出力確認として分けます。
+In SV, each accepted operation of the controller is cross-checked against the planned sequence in Python. In addition to error notifications, it also requires 10N operations, direction, address, write value, first-fail, and re-execution from a mid-operation reset. Ignore start during testing, and after completion, keep done asserted while stopping busy and requests; also cross-check that re-starting a failed test without resetting clears the failure record. There are nine targets and four mutation types: suppressing the failure indication, corrupting the failure address, corrupting write data and completing too early. Injected faults are treated as the normal verification target, while mutations are separated to confirm the detection capability of the verification environment.
 
 ```sh
 python3 examples/local-mbist/run.py --out artifacts/mbist
@@ -65,4 +67,4 @@ python3 examples/local-mbist/run.py --profile nightly
 python3 -m unittest discover -s examples/local-mbist/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。smoke20試行、nightly120試行×3 seedに固定8試行を加えます。JUnit14／18件、確認5件。March C−の参考は[Microchip AN1229](https://ww1.microchip.com/downloads/en/AppNotes/01229B.pdf)です。アルゴリズムの一般的な記法を参考に新規作成し、製品ライブラリは転載しません。実SRAM、ワード指向への変換、ATPG、製造故障全体の検出率、機能安全認証の評価は含みません。
+Use [Shared procedure](../local-common/README.md). smoke20 runs, and nightly runs 120 times with 3 seeds, adding 8 fixed runs. 14/18 JUnit cases, five checks. The March C- reference is [Microchip AN1229](https://ww1.microchip.com/downloads/en/AppNotes/01229B.pdf). These examples were written from scratch using standard algorithmic notation. They do not reproduce a product library. It does not include real SRAM, word-oriented conversion, ATPG, detection rates for all manufacturing faults, or evaluation of functional safety certification.

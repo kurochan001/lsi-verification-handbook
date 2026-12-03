@@ -1,104 +1,106 @@
-# 畳み込み用ラインバッファの端・角・フレーム境界を検証する
+# Verifying edges, corners, and frame boundaries in a convolution line buffer
 
-画像を1画素ずつラスター順に受け取り、3×3畳み込み用の窓を切り出す回路の教材です。CNNの推論回路では、窓の生成と積和を分けることが多く、この例は窓の生成だけを扱います。窓の値は単純でも、誤りが出やすいのは画像の端と角、ストライド、フレームの終わりの排出、連続するフレームの境目です。
+[日本語](README.ja.md)
 
-同じRTLを再利用する[ラインメモリ付きSobel IP](../local-image-sobel/README.md)と、CPUから動かす[画像処理SoC](../local-image-soc/README.md)もあります。[画像処理の検証手順](../../docs/method/image-processing-verification.md)から、窓生成・画素演算・SoC結合の順に進めます。
+This is a tutorial for a circuit that receives an image pixel by pixel in raster order and extracts a 3x3 convolution window. In CNN inference circuits, window generation and multiply-accumulate operations are often separated; this example handles only window generation. Even if the window values are simple, errors are likely to occur at image edges and corners, with strides, at the end of frame flushing, and at boundaries between consecutive frames.
 
-## ラインバッファで窓を作る
+There is [Sobel IP with line memory](../local-image-sobel/README.md) that reuses the same RTL, and [Image-processing SoC](../local-image-soc/README.md) that is driven from a CPU. Proceed from [Image processing verification](../../docs/method/image-processing-verification.md) in the order of window generation, pixel operation, and SoC integration.
+
+## Generate a window using a line buffer
 
 ```mermaid
 flowchart LR
-  accTitle: ラインバッファによる3×3窓の生成
-  accDescr: 新しい画素と、W画素前・2W画素前の画素を1列にまとめ、直前の2列と合わせて3×3の窓にする。画像の外にあたる位置を0にし、ストライドに合う中心だけを出力する。
-  I["受理した画素<br/>排出中は0"] --> L["2W段のシフトレジスタ<br/>W画素前・2W画素前を取り出す"]
-  I --> C["新しい1列（3画素）"]
+  accTitle: Generation of a 3x3 window using a line buffer
+  accDescr: Collect a new pixel and pixels W positions ago and 2W positions ago into a single column, and combine them with the previous two columns to form a 3x3 window. Set positions outside the image to 0 and output only the center that matches the stride.
+  I["Output 0 while the accepted pixel <br/> is being drained."] --> L["Extract 2W pixels before and 2W pixels before from a 2W-stage shift register <br/>."]
+  I --> C["A new column (3 pixels)"]
   L --> C
-  C --> P["直前の2列とあわせて3×3"]
-  P --> M["画像の外を0にする"]
-  M --> S{"中心がストライドに合う"}
-  S -->|はい| O["窓・最終フラグを出力"]
+  C --> P["Combined with the previous 2 columns to form a 3x3 window"]
+  P --> M["Set outside the image to 0"]
+  M --> S{"The center matches the stride"}
+  S -->|Yes| O["Output the window and final flag"]
 ```
 
-中心が画素kの窓は、画素k+W+1が届いた時点でそろいます。そのため、1回の処理で完成する窓は最大1つです。フレームの最後の画素の後、W+1回の排出処理で、残りの窓をパディングの0から作ります。排出中は次のフレームの画素を待たせます。
+The window centered on pixel k is ready when pixel k+W+1 arrives. Therefore, at most one window is completed per processing cycle. After the last pixel of the frame, the remaining windows are formed from zero padding over W+1 drain operations. During draining, pixels of the next frame are held.
 
-![幅5・高さ4の画像から取り出す3×3窓と、左上角のゼロパディング](../../docs/figures/image-window-padding.svg)
+![3x3 windows extracted from an image of width 5 and height 4, with zero padding at the top-left corner](../../docs/figures/image-window-padding.svg)
 
-座標は（行, 列）です。中心(1,2)の窓は入力(2,3)まで受理すると揃い、左上角では画像外の5要素が0になります。左図は画像座標の全体像で、DUT内にフレーム全体を置く構成を示してはいません。待ちが入ると、窓が揃うまでのクロック数は延びます。
+Coordinates are (row, column). The window centered at (1,2) is ready upon accepting input up to (2,3), and the five elements outside the image at the top-left corner become 0. The left figure shows the overall image coordinates and does not indicate a configuration where the entire frame is placed within the DUT. When waiting occurs, the number of clocks until the window is complete increases.
 
-`w5h4-s1`（幅5、高さ4）での、処理の番号ごとに届く画素とそろう窓の中心を示します。座標は（行, 列）です。
+`w5h4-s1` (width 5, height 4) indicates the center of the window aligned with the arriving pixels for each processing number. Coordinates are (row, column).
 
-| 処理の番号 | 届く画素 | そろう窓の中心 |
+| Processing number | Arriving pixels | Center of the aligned window |
 | --- | --- | --- |
-| 0〜5 | (0,0)〜(1,0) | なし |
+| 0〜5 | (0,0)〜(1,0) | None |
 | 6 | (1,1) | (0,0) |
 | 7〜9 | (1,2)〜(1,4) | (0,1)〜(0,3) |
-| 10 | (2,0) | (0,4)：右端の窓は次の行の先頭でそろう |
+| 10 | (2,0) | (0,4): The rightmost window aligns at the beginning of the next row |
 | 11〜19 | (2,1)〜(3,4) | (1,0)〜(2,3) |
-| 20〜25 | 排出（画素なし） | (2,4)、(3,0)〜(3,4) |
+| 20〜25 | Ejection (no pixels) | (2,4), (3,0)〜(3,4) |
 
-最後の6つの窓は、画素が届かない排出の処理でそろいます。排出を1回減らす変異3では、最後の(3,4)の窓が出ません。
+The last six windows are completed by processing that ejects because pixels do not arrive. Mutation 3 omits one drain step, so the final window at (3,4) is missing.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 端と角 | 画像の外を0にする（same padding） | 9画素すべて |
-| ストライド2 | 行・列が偶数の中心だけを出す | 窓の数と最終フラグ |
-| フレームの終わり | W+1回の排出で残りの窓を出す | 排出中の`in_ready` |
-| 連続フレーム | 前のフレームの画素を次の窓へ混ぜない | 2フレーム目以降の窓 |
-| 出力待ち | 窓を保持し、排出も止める | 保持・停止中の進み方 |
+| Edges and corners | Set pixels outside the image to 0 (same padding) | All 9 pixels |
+| Stride 2 | Output only the center of rows and columns that are even | Number of windows and final flag |
+| End of frame | Drain W+1 times to emit the remaining windows | `in_ready` during drain |
+| Continuous frames | Do not mix pixels from the previous frame into the next window | Windows from the second frame onward |
+| Waiting for output | Hold the window and also stop draining | Progress during hold and stop |
 
-## 仕様
+## Specification
 
-| 構成 | 幅W | 高さH | ストライド | 1フレームの窓 |
+| Configuration | Width W | Height H | stride | one-frame window |
 | --- | --- | --- | --- | --- |
 | `w5h4-s1` | 5 | 4 | 1 | 20 |
-| `w7h5-s2` | 7 | 5 | 2 | 12（4列×3行） |
+| `w7h5-s2` | 7 | 5 | 2 | 12 (4 columns × 3 rows) |
 
-- 画素は8ビットで、`in_valid && in_ready`で受理します。
-- 出力`out_window`は、中心の上・中・下の行を順に、各行の左・中・右の画素を並べた72ビットです。`out_last`はフレームの最後の窓に付きます。
-- 出力を待たされている間は窓を保持し、入力の受理と排出の処理をどちらも止めます。
-- リセットは処理中のフレームを捨て、ラインバッファを0にします。
+- Pixels are 8 bits, and `in_valid && in_ready` is accepted.
+- The output `out_window` is 72 bits, formed by arranging the left, center, and right pixels of the top, middle, and bottom rows in order. `out_last` is attached to the last window of the frame.
+- While the output is stalled, hold the window, accept no input, and suspend draining.
+- Reset discards the frame in progress and clears the line buffers to 0.
 
-ストライド2の構成で幅と高さを奇数にしたのは、右端と下端にも中心が来るようにするためです。偶数の幅では、右端に中心が来ません。
+The stride-2 configuration uses odd width and height so that the center falls at the right edge and bottom edge as well. With even width, the center does not fall at the right edge.
 
-## 独立した期待値
+## Independent expected results
 
-Pythonは受け取ったフレームを配列に保存し、中心(r, c)の9画素を、画像の外なら0として直接切り出します。シフトレジスタや列の組み立ては写しません。共有するのは「画素k+W+1で中心kの窓を出し、フレームの後にW+1回排出する」という時間の約束だけです。
+Python stores the received frame in an array and directly extracts the 9 pixels at the center (r, c), using 0 for pixels outside the image. The reference model does not copy the shift registers or the logic that assembles columns. The only shared assumption is the timing contract: emit the window centered on pixel k at pixel k+W+1 and drain W+1 times after the frame.
 
-テストベンチは毎サイクル、`in_ready`・`out_valid`、出力待ちの間の保持、有効な窓の9画素と`out_last`を照合します。テストベンチは窓の数を自分で数えて中心の位置を求め、端・角・内部の目標に加算します。
+The testbench cross-checks `in_ready`, `out_valid`, the hold between output waits, the 9 pixels of a valid window, and `out_last` every cycle. The testbench counts windows independently, derives the center position, and credits the appropriate edge, corner, or interior coverage goal.
 
-## 固定シナリオとランダム刺激
+## Directed scenarios and randomized stimulus
 
-固定シナリオは次の順に実行します。
+The fixed scenario executes in the following order.
 
-1. リセット直後の1フレーム目
-2. 排出を待って始まる2フレーム目（出力待ちと入力の空きを含む）
-3. 排出中の出力待ち
-4. 連続する3フレーム目
-5. 4フレーム目の途中でのリセット
-6. リセット後のフレーム
+1. The first frame immediately after reset
+2. The second frame starting after draining (including output wait and input availability)
+3. Output wait during draining
+4. Three consecutive third frames
+5. Reset during the fourth frame
+6. Frame after reset
 
-各フレームの画素は0以外の異なる値で、255と1を含みます。混ざった画素や位置のずれが値に表れるようにするためです。ランダム刺激は、乱数の画素によるフレームを、入力の空き・出力待ち・まれなリセットと組み合わせます。
+The pixels in each frame have distinct non-zero values, including 255 and 1. This is to ensure that mixed pixels and positional shifts are reflected in the values. Random stimulus combines frames of random pixels with input idle, output wait, and rare resets.
 
-[要求カタログ](requirements.json)は4要求・17目標です。両構成とも、固定シナリオだけで17目標に達します。
+[Requirements catalog](requirements.json) lists four requirements and 17 targets. Both configurations reach 17 targets with fixed scenarios alone.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | 左端を0にせず、前の行の右端の画素を使う | CONV_DATA |
-| 2 | 右端を0にせず、次の行の左端の画素を使う | CONV_DATA |
-| 3 | 排出を1回少なくする | CONV_CONTROL |
-| 4 | 出力待ちの間も排出を進める | CONV_HOLD（`w5h4-s1`）／CONV_CONTROL（`w7h5-s2`） |
+| 1 | Do not set the left edge to 0; use the right-edge pixel of the previous row. | CONV_DATA |
+| 2 | Do not set the right edge to 0; use the left-edge pixel of the next row. | CONV_DATA |
+| 3 | Reduce the number of emissions by one. | CONV_CONTROL |
+| 4 | Proceed with emission during output wait. | CONV_HOLD (`w5h4-s1`) / CONV_CONTROL (`w7h5-s2`) |
 
-変異4では、同じ誤りでも構成によって最初に破れる検査が変わります。ストライド1では、出力待ちの間の排出が保持中の窓を上書きし、保持の検査で止まります。ストライド2では、排出の多くが窓を出さないので、排出が早く終わって`in_ready`が早く1になり、制御の検査が先に失敗します。
+In mutation 4, the first check to fail differs by configuration even for the same error. With stride 1, emission during output wait overwrites the held window, causing the hold check to stop. With stride 2, most drain steps produce no window. Draining finishes early, `in_ready` goes high too soon, and the control check fails first.
 
-## 検出できない変異
+## Undetectable mutants
 
-上端と下端の0埋めを外しても、この設計では結果が変わりません。画像の上の行にあたる値は、前のフレームのW+1回の排出か、リセットで入った0です。下の行にあたる値も、排出中に流し込む0です。つまり、この2つの0埋めは出力に影響しない等価変異です。セルフテストで、固定シナリオとランダム刺激の両方で合格することを確かめています。
+Even if the zero-padding at the top and bottom edges is removed, the result of this design does not change. Values for the row above the image are zeros introduced by the previous frame’s W+1 drain steps or by reset. Values for the row below the image are also zeros shifted in while draining. In other words, these two zero-paddings are equivalent mutants that do not affect the output. Self-tests verify passing under both fixed scenarios and random stimuli.
 
-等価変異は、どんな刺激でも検出できません。検出できない変異が残ったら、刺激を増やす前に、その変異が出力を変えうるかを確認します。ただし、この等価性は「排出で0を流す」「リセットで0にする」という設計の性質に依存します。どちらかを変えると、上端・下端の0埋めが必要になります。
+Equivalent mutants cannot be detected by any stimulus. If undetected mutations remain, verify whether the mutation can change the output before increasing the stimulus. However, this equivalence depends on design properties such as "driving 0 on drain" and "resetting to 0." Changing either requires zero-padding at the upper and lower bounds.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-conv-window/run.py --out artifacts/conv-window
@@ -106,10 +108,10 @@ python3 examples/local-conv-window/run.py --profile nightly --out artifacts/conv
 python3 -m unittest discover -s examples/local-conv-window/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。`--iterations`はランダムなフレームの数で、smokeは6フレーム×1 seed、nightlyは40フレーム×3 seedです。JUnitは各構成7／9件、全体14／18件で、セルフテストは7件です。
+Use [Shared procedure](../local-common/README.md). `--iterations` is the number of random frames; smoke is 6 frames × 1 seed, nightly is 40 frames × 3 seeds. JUnit has 7/9 cases per configuration, 14/18 cases overall, and 7 cases for self-tests.
 
-## 確認範囲
+## Verification scope
 
-2026-10-30にPython 3.14.7、Icarus Verilog 14.0開発版で、両構成のsmoke／nightly、17目標、4種類の変異、セルフテスト7件が成功しました。Verilator 5.052の`--lint-only -Wall`では警告はありません。
+On 2026-10-30 with Python 3.14.7 and Icarus Verilog 14.0 development version, smoke/nightly for both configurations, 17 targets, 4 types of mutations, and 7 self-test cases succeeded. There are no warnings in Verilator 5.052 with `--lint-only -Wall`.
 
-窓の生成だけを扱い、積和、複数チャネル、5×5以上のカーネル、反射などの0以外のパディング、大きな画像でのメモリの使い方は扱いません。行列の積和は[シストリックアレイの例](../local-systolic-array/README.md)を参照してください。
+Only window generation is handled; dot products, multiple channels, kernels of 5x5 or larger, non-zero padding such as reflection, and memory usage for large images are not handled. Refer to [Systolic array example](../local-systolic-array/README.md) for matrix dot products.

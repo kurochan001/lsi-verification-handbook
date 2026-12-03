@@ -1,24 +1,28 @@
-# 検証環境をまとめて準備・診断する
+# Setting up and diagnosing the verification environment
 
-[`setup_environment.py`](setup_environment.py)は、専用Python環境・固定版パッケージ・公式UVM・OSS CAD Suiteを新しいディレクトリへ準備し、最後に実行環境を診断します。[`check_environment.py`](check_environment.py)は既存環境の診断だけを行います。いずれもOSのパッケージ管理やシェルの設定は変更しません。
+[日本語](ENVIRONMENT.ja.md)
 
-## 1. 必要な範囲を選ぶ
+[`setup_environment.py`](setup_environment.py) prepares a dedicated Python environment, pinned packages, official UVM, and OSS CAD Suite in a new directory, then checks the resulting environment. [`check_environment.py`](check_environment.py) runs diagnostics on an existing environment. Both scripts leave OS package management and shell settings intact.
 
-| プロファイル | Python | 準備・診断する範囲 |
+## 1. Choose the scope
+
+| Profile | Python | Components prepared and checked |
 | --- | --- | --- |
-| `docs` | 3.10以上 | Markdown・PyYAML、Git、Node.js 22以上・npm、固定版Mermaidの構文解析 |
-| `smoke` | 3.10以上 | 標準ライブラリ用venv、Icarus 14系、Verilator 5.052、C++20・C11、make |
-| `full` | 3.13以上 | 上記全部、SystemRDL・cocotb・Z3、専用フォーマルvenv、公式UVM、固定版OSS CAD Suite、OpenSTA 3.1.0、LLVM、SystemC 2.3.4、ngspice 47共有ライブラリー |
+| `docs` | 3.10 or later | Markdown, PyYAML, Git, Node.js 22 or later, npm, and syntax parsing with pinned Mermaid |
+| `smoke` | 3.10 or later | Standard-library venv, Icarus 14.x, Verilator 5.052, C++20 and C11, and make |
+| `full` | 3.13 or later | All of the above, plus SystemRDL, cocotb, Z3, a dedicated formal venv, official UVM, pinned OSS CAD Suite, OpenSTA 3.1.0, LLVM, SystemC 2.3.4, and the ngspice 47 shared library |
 
-全例の準備には`full`を使います。Pythonパッケージの版とネイティブツールのソース版は[`environment.json`](environment.json)、インストール対象は[文書用](docs-requirements.txt)・[シミュレーション用](simulation-requirements.txt)・[フォーマル用](../examples/local-fifo-formal/tools-requirements.txt)に固定しています。OS・コンパイラー・すべての推移依存まで固定したコンテナではありません。
+Use `full` to prepare all examples. [`environment.json`](environment.json) pins Python package versions and native tool source revisions. [Documentation packages](docs-requirements.txt), [Simulation packages](simulation-requirements.txt), and [Formal verification packages](../examples/local-fifo-formal/tools-requirements.txt) specify the packages to install. The environment does not pin the OS, compilers, and every transitive dependency in a container.
 
-[kirimasimを使った実行](../docs/case-study-kirimasim/README.md)には、別途用意したkirimasimバイナリーを指定します。上記プロファイルはkirimasimの導入・構築・診断を含みません。実測した版と対応範囲は実行記録を参照してください。
+Provide a separately installed kirimasim binary for [Running with kirimasim](../docs/case-study-kirimasim/README.md). The profiles above do not install, build, or diagnose kirimasim. See the run records for measured versions and supported features.
 
-[公開CPU・IP・VIPの参照例](../docs/method/open-source-dv-environments.md)は、上流を読むための案内です。`full`プロファイルには、そのフルDVのシミュレーター・ISS・全依存の準備を含めません。HPDcacheのSystemC経路には、本リポジトリが準備するSystemCに加えてSCV等も必要です。[OpenTitanの計画ツール](../examples/reference-opentitan-dv/README.md#商用ツールを使わない小演習)、[PicoRV32のIcarus演習](../examples/reference-picorv32/README.md#小演習表示を自動判定へつなぐ)、[LiteDRAMのPython／Migen演習](../examples/reference-litedram/README.md#外部hdlシミュレーターを使わない小演習)は、それぞれの手動手順を参照してください。Corundumは固定版の古いcocotb等、CaliptraのUVM経路は商用VIP等の条件もあるため、共通環境で一括実行できるとは扱いません。
+[Public CPU, IP, and VIP reference examples](../docs/method/open-source-dv-environments.md) guides readers through the upstream projects. The `full` profile does not install the simulators, ISSs, or all dependencies for their full DV environments. The HPDcache SystemC flow also requires SCV and other dependencies in addition to the SystemC installation supplied here. Follow the separate instructions for [OpenTitan testplan tool](../examples/reference-opentitan-dv/README.md#a-small-exercise-that-does-not-use-commercial-tools), [PicoRV32 Icarus exercise](../examples/reference-picorv32/README.md#small-exercise-connect-the-display-to-automatic-judgment), and [LiteDRAM Python/Migen exercise](../examples/reference-litedram/README.md#small-exercises-that-do-not-use-an-external-hdl-simulator). Corundum requires an older pinned cocotb and other dependencies, and the Caliptra UVM flow requires commercial VIP, among other tools. The common environment does not claim to run all these flows together.
 
-## 2. OS側の依存を用意する
+<a id="2-os側の依存を用意する"></a>
 
-文書だけならPython・Git・Node.js・npmを用意し、次節へ進めます。全例ではC/C++コンパイラー、make、LLVMとネイティブEDAツールも必要です。CIはUbuntu 24.04を基準に、次の開発用パッケージからソースビルドします。
+## 2. Prepare operating system dependencies
+
+For documentation alone, install Python, Git, Node.js, and npm, then continue to the next section. Running all examples also requires C and C++ compilers, make, LLVM, and native EDA tools. CI builds from source on Ubuntu 24.04 using the following development packages.
 
 ```sh
 sudo apt-get update
@@ -27,39 +31,39 @@ sudo apt-get install -y autoconf automake bison cmake flex g++ gcc gperf \
 python3 tools/build_native.py --profile full --jobs 2 --out artifacts/toolchains/native
 ```
 
-[`build_native.py`](build_native.py)はIcarus・Verilator・CUDD・OpenSTA・SystemCの登録済みGitコミットをチェックアウトし、`--out`配下でビルドして`install/`へインストールします。各段階のコマンド・時間上限・ログ・実際のコミットを残し、版不一致やビルド失敗を拒否します。`smoke`ならIcarusとVerilatorだけを構築します。ソース取得にはネットワークが必要です。外部ツールのソース・ライセンスはこの出力先へ保存され、リポジトリには取り込みません。
+[`build_native.py`](build_native.py) checks out the registered Git commits for Icarus, Verilator, CUDD, OpenSTA, and SystemC, builds under `--out`, and installs to `install/`. Each step records its command, timeout, log, and actual commit. A version mismatch or failed build fails the run. `smoke` builds only Icarus and Verilator. Fetching the sources requires network access. The output directory contains the external tool sources and licenses. The repository does not vendor them.
 
-CUDDは古いAutomakeの版を参照する生成済みファイルを含むため、`autoreconf -fi`で現在のAutoconf・Automake・Libtoolに合わせて再生成します。
+CUDD ships generated files that refer to an old Automake version. Run `autoreconf -fi` to regenerate them for the current Autoconf, Automake, and Libtool.
 
-macOSではXcode Command Line ToolsとGit・Python・Node.jsを準備し、Icarus／Verilator／LLVMは使用する配布物の版を確認してください。Homebrewで別の版が入った場合、診断を通すために版チェックを外さず、登録コミットからの構築や専用のインストール先を使います。OpenSTAのmacOSでの構築例は[STAの手順](../examples/local-sta/README.md)にあります。Linux用の上記`apt-get`はmacOSでは実行しません。
+On macOS, install the Xcode Command Line Tools, Git, Python, and Node.js, and check the versions of the Icarus, Verilator, and LLVM distributions you use. If Homebrew supplies a different version, retain the version check and build the registered commit or use a separate installation prefix. See [STA instructions](../examples/local-sta/README.md) for an example of building OpenSTA on macOS. The Linux `apt-get` command above does not apply to macOS.
 
-## 3. 専用環境を作る
+## 3. Create a dedicated environment
 
-リポジトリのルートから、存在しない出力先を指定します。
+From the repository root, specify an output directory that does not yet exist.
 
 ```sh
-# 文書のみ
+# Documentation only
 python3 tools/setup_environment.py --profile docs --out artifacts/toolchains/docs
 artifacts/toolchains/docs/python/bin/python tools/check_docs.py --out artifacts/docs-check
 
-# SPICE協調用の共有ライブラリーを別途準備する
+# Prepare the SPICE co-simulation shared library separately
 python3 tools/setup_ngspice.py --out artifacts/toolchains/ngspice
 
-# 全例：事前にネイティブツールを用意した場合
+# All examples with native tools already installed
 python3.13 tools/setup_environment.py --profile full \
   --tool-bin artifacts/toolchains/native/install/bin \
   --ngspice-home artifacts/toolchains/ngspice/install --out artifacts/toolchains/full
 ```
 
-`--python`でvenv作成元のPythonを選べます。`--tool-bin`は繰り返し指定でき、診断する子プロセスのPATHへ追加します。既存のOpenSTAなど、別のインストール先のbinも指定できます。macOSのLLVMは配布先の`bin`も追加します。
+Use `--python` to select the Python interpreter that creates the virtual environment. Repeat `--tool-bin` to add directories to the PATH of diagnostic subprocesses. You can also supply bin directories from other installations, such as an existing OpenSTA installation. On macOS, add the LLVM distribution's `bin` directory as well.
 
-`--ngspice-home`で導入済みの固定版を再利用します。省略時は新しい出力先の`ngspice/install/`へ構築し、診断のPATHへ追加します。全例実行の際は、その`bin`も`--tool-bin`へ渡してください。
+Use `--ngspice-home` to reuse an existing installation of the pinned version. If omitted, the script builds under `ngspice/install/` in the new output directory and adds it to the diagnostics PATH. When running all examples, also pass its `bin` directory through `--tool-bin`.
 
-`full`の出力は、`python/`がシミュレーション・文書用、`formal/`がフォーマル用、`uvm/1800.2-2020.3.2/`が公式UVMです。UVMは既存の[準備ツール](../examples/local-uvm/setup_uvm.py)でアーカイブのSHA-256を確認し、診断時にも[`uvm-source-sha256.json`](uvm-source-sha256.json)で全ソース・LICENSE・NOTICEを照合します。変更・欠落・追加されたソースは失敗です。Accellera側の配布が取得できない、または別の内容を返す場合は、ブラウザーなどで取得したアーカイブを`--uvm-archive`で渡せます。その場合もSHA-256の照合は必須です。照合に失敗したときは、受け取った内容のハッシュ・バイト数・先頭の形式（gzipかHTMLか）を表示するので、配布元の変更か、取得の失敗かを切り分けられます。
+For `full`, the outputs are `python/` for simulation and documentation, `formal/` for formal verification, and `uvm/1800.2-2020.3.2/` for official UVM. For UVM, [Setup tool](../examples/local-uvm/setup_uvm.py) verifies the archive SHA-256. Diagnostics also verify all source files, LICENSE, and NOTICE against [`uvm-source-sha256.json`](uvm-source-sha256.json). Modified, missing, or additional source files fail the check. If the Accellera distribution is unavailable or returns different content, pass an archive obtained through a browser or another method using `--uvm-archive`. The SHA-256 check also applies to a supplied archive. On a mismatch, the checker reports the received hash, size in bytes, and header format (gzip or HTML) to help distinguish a changed release from a failed download.
 
-準備にはpip・npm・公式UVM・OSS CAD Suiteの取得先への通信が必要です。`npm ci --ignore-scripts`はロックファイルに従い、文書用の`tools/docs/node_modules/`へ配置します。同じ作業ツリーで準備と文書検査を同時実行しないでください。
+Setup requires access to the pip, npm, official UVM, and OSS CAD Suite distribution sources. `npm ci --ignore-scripts` follows the lockfile and installs into `tools/docs/node_modules/` for documentation checks. Run setup and documentation checks at separate times in the same working tree.
 
-## 4. 診断結果を読む
+## 4. Read the diagnostic results
 
 ```sh
 artifacts/toolchains/full/python/bin/python tools/check_environment.py --profile full \
@@ -70,51 +74,57 @@ artifacts/toolchains/full/python/bin/python tools/check_environment.py --profile
   --tool-bin artifacts/toolchains/ngspice/install/bin --out artifacts/environment-recheck
 ```
 
-診断では、名前がPATH上にあるだけでなく、版の実行、Pythonパッケージの読み込みと版、C++20・C11の構文コンパイル、Mermaid図の構文解析を確認します。Icarus 14系・Verilator 5.052等の対応範囲は診断コードに明示しています。CIでのソース版はさらにコミットで固定します。Verilatorの配布元ごとに異なるビルド識別文字列もログへ保持します。
+Diagnostics execute version checks, import Python packages and check their versions, compile C++20 and C11 syntax probes, and parse Mermaid diagrams. They check more than the presence of a command on PATH. The diagnostic code specifies the supported ranges, including Icarus 14.x and Verilator 5.052. CI additionally pins the source commits. Logs retain the complete Verilator build identifier, which varies by distribution.
 
-`manifest.json`は予定チェックと入力ハッシュ、`summary.json`は完了と合否、`junit.xml`は結果表示用です。`tools.json`と各ログで実際の版・起動先・不足時の案内を確認できます。`--timeout`は子コマンドごとの有限の上限です。時間切れ・起動失敗・依存の準備失敗は合格になりません。途中失敗後も元の出力は残し、新しい`--out`で再試行します。準備後の`next-command.txt`にも、別の診断出力先を使うコマンドを保存します。
+`manifest.json` records planned checks and input hashes, `summary.json` records completion and pass/fail status, and `junit.xml` provides results for display. Use `tools.json` and the individual logs to inspect actual versions, executable locations, and instructions for missing dependencies. `--timeout` sets a finite limit for each child command. Timeouts, launch failures, and dependency setup failures cannot pass. After a partial failure, keep the original output and retry with a new `--out`. After setup, `next-command.txt` also records a command that uses a separate diagnostic output directory.
 
-環境診断の合格は回路検証の合格ではありません。準備後に[全例の実行](REGRESSION.md)と[セルフテスト](QUALITY.md#セルフテスト)を実行し、予定範囲と結果を確認してください。[CIの運用](CI.md)も同じ入口を使います。
+Passing the environment diagnostics alone does not establish that the design passed verification. After setup, run [Running all examples](REGRESSION.md) and [Self-tests](QUALITY.md#self-tests) and check the results against the planned scope. [CI operation](CI.md) uses the same entry points.
 
-## OSS CAD Suiteの固定版
+<a id="oss-cad-suiteの固定版"></a>
 
-[自動ミューテーション](../examples/local-auto-mutation/README.md)と[期限なしの進行証明](../examples/local-liveness/README.md)は、ネイティブYosys・SBY・MCY・ABCを使います。[YosysHQ公式配布](https://github.com/YosysHQ/oss-cad-suite-build)の2026-10-31版を[`oss_cad.json`](oss_cad.json)へ固定し、Linux x64とmacOS arm64を対象にします。他のOS・CPUを別のバイナリーへ読み替えません。
+## Pinned OSS CAD Suite
+
+[Automated mutation testing](../examples/local-auto-mutation/README.md) and [Unbounded progress proof](../examples/local-liveness/README.md) use native Yosys, SBY, MCY, and ABC. [`oss_cad.json`](oss_cad.json) pins the 2026-10-31 release of [Official YosysHQ distribution](https://github.com/YosysHQ/oss-cad-suite-build) for Linux x64 and macOS arm64. No alternative binaries are selected for other operating systems or architectures.
 
 ```sh
-# 単独で準備する。公式アーカイブを取得し、内容も照合する
+# Set it up independently. Download the official archive and verify its contents
 python3 tools/setup_oss_cad.py --out artifacts/toolchains/oss
 
-# 導入済みの固定版を再利用してfull環境を作る
+# Create a full environment using an existing pinned installation
 python3.13 tools/setup_environment.py --profile full \
   --oss-home artifacts/toolchains/oss/oss-cad-suite \
   --tool-bin artifacts/toolchains/native/install/bin \
   --ngspice-home artifacts/toolchains/ngspice/install --out artifacts/toolchains/full
 
-# 既存インストールの内容だけを再確認する
+# Recheck only the contents of an existing installation
 python3 tools/setup_oss_cad.py --check artifacts/toolchains/oss/oss-cad-suite
 ```
 
-`full`で`--oss-home`を省くと、新しい出力先の`oss/oss-cad-suite/`へ導入します。指定した場合はその配置を変更せず、固定版の内容を確認します。`--archive`で手元の配布アーカイブを指定しても、SHA-256の照合は必須です。
+For `full`, omitting `--oss-home` installs the suite under `oss/oss-cad-suite/` in the new output directory. When you specify an installation, setup verifies its pinned contents in place. An archive supplied locally through `--archive` must also pass SHA-256 verification.
 
-アーカイブのSHA-256に加え、展開後の全ファイルのハッシュ・シンボリックリンク先・実行ビットから作るハッシュを照合します。追加・欠落・変更も失敗です。ツール起動時は`PYTHONDONTWRITEBYTECODE=1`を設定し、同梱Pythonがインストール先のキャッシュを書き換えないようにします。変更を見逃すための除外設定にはしません。
+In addition to the archive SHA-256, setup checks a digest calculated from all extracted file hashes, symbolic link targets, and executable bits. Added, missing, or modified entries fail verification. Tool subprocesses set `PYTHONDONTWRITEBYTECODE=1` to prevent the bundled Python from writing bytecode caches inside the installation. The integrity check has no exclusion to hide such modifications.
 
-例と全体ランナーには`--oss-home`を渡します。このbinを通常のPATHの先頭へ追加すると、既存例に必要なIcarus・Verilatorの版を置き換えるため避けてください。ツール本体と各ライセンスは出力先だけに保存し、リポジトリへ再配布しません。macOS arm64版には`live`用のsuproveがないため、本例は[正確な有限状態変換とPDR](../examples/local-liveness/README.md#証明方式)を使います。
+Pass `--oss-home` to the examples and regression runner. Keep this bin directory out of the front of the normal PATH so it does not replace the Icarus and Verilator versions required by other examples. Tool binaries and their licenses stay in the output directory and are not redistributed in this repository. The macOS arm64 distribution has no suprove for `live`, so the example uses [Exact finite-state transformation and PDR](../examples/local-liveness/README.md#proof-method).
 
-[FPGA専用回帰](../examples/manual-fpga-icebreaker/README.md)では同じ固定配布物のIcarus、Yosys、nextpnr-ice40、icepackを利用します。[専用ランナー](run_fpga.py)のプロセス内だけでOSS CAD SuiteのbinをPATHへ追加し、実行の前後で配布物の内容を照合します。共通回帰のツール版は置き換えません。
+[FPGA regression](../examples/manual-fpga-icebreaker/README.md) uses Icarus, Yosys, nextpnr-ice40, and icepack from the same pinned distribution. [Dedicated runner](run_fpga.py) adds the OSS CAD Suite bin directory to PATH only within its process and verifies the distribution's contents before and after the run. The common regression continues to use its own tool versions.
 
-## SystemCとSoCLibの例
+<a id="systemcとsoclibの例"></a>
 
-[SoCLibを使うVCI例](../examples/local-vci-soclib/README.md)は、Accellera公式の[SystemC 2.3.4](https://github.com/accellera-official/systemc/tree/5fc1469339775b54b1fcc2020ac744a58be5b50e)を使います。`build_native.py --profile full`は固定コミットからC++17・POSIXスレッド・静的ライブラリーとして構築し、`install/include/`、`install/lib/libsystemc.a`、`install/bin/lsi-systemc-config`へ配置します。`--tool-bin .../install/bin`を診断・全例実行へ渡してください。`smoke`環境の構築には含めません。
+## SystemC and SoCLib example
 
-SoCLibコード中のGNU拡張に合わせ、例は`-std=gnu++17`でコンパイルします。SystemC側のC++規格も17でそろえています。`lsi-systemc-config --prefix`は配置先、`--version`は構築対象の版を返します。full診断ではこの表示に加え、実ライブラリーをリンクしたSystemCプログラムの起動と版も確認します。
+[VCI example using SoCLib](../examples/local-vci-soclib/README.md) uses the official Accellera [SystemC 2.3.4](https://github.com/accellera-official/systemc/tree/5fc1469339775b54b1fcc2020ac744a58be5b50e) distribution. `build_native.py --profile full` builds the pinned commit as a C++17 static library using POSIX threads. It installs files at `install/include/`, `install/lib/libsystemc.a`, and `install/bin/lsi-systemc-config`. Pass `--tool-bin .../install/bin` to the diagnostics and full regression. The `smoke` setup omits this build.
 
-SoCLibのCABA部品は必要なソースをリポジトリへ収録しており、旧Python版のSoCLibツールやCPU用クロスコンパイラーは使いません。収録部品のLGPLと、外部ビルドするSystemCのApache-2.0を区別します。例の実行では、使用したSystemCヘッダー・ライブラリー・設定コマンドの全対象ハッシュを保存し、変更・欠落・追加を再照合します。
+The example compiles with `-std=gnu++17` for the GNU extensions in the SoCLib source. SystemC also builds in C++17 mode. `lsi-systemc-config --prefix` reports the installation prefix and `--version` reports the configured build version. Full diagnostics also link and run a SystemC program against the actual library and check its version.
 
-## ngspiceとSPICE協調例
+The repository includes the required SoCLib CABA sources. This example does not use the older Python-based SoCLib tools or a CPU cross-compiler. The included components use the LGPL. The externally built SystemC uses Apache-2.0. The example records hashes for all SystemC headers, libraries, and configuration commands it uses and checks for changed, missing, or added entries.
 
-[SPICEとRTLの例](../examples/local-spice-cosim/README.md)は、[公式Git](https://git.code.sf.net/p/ngspice/ngspice)のngspice 47を共有ライブラリーとして構築します。版とフラグは[ngspice.json](ngspice.json)、初期化互換修正は[パッチの説明](patches/README.md)に固定しています。既存のIcarus・Verilator・SystemCのビルドとは別の出力・キャッシュを使います。
+<a id="ngspiceとspice協調例"></a>
 
-Linuxでは上記のAutoconf・Automake・Libtool・Bison・Flex・Cコンパイラー・makeを使います。macOSではCommand Line ToolsとHomebrew版を準備し、古いOS標準Bisonより先にPATHへ置きます。
+## ngspice and the SPICE co-simulation example
+
+[SPICE and RTL example](../examples/local-spice-cosim/README.md) builds ngspice 47 from [Official Git repository](https://git.code.sf.net/p/ngspice/ngspice) as a shared library. [ngspice.json](ngspice.json) pins the version and flags. [Patch notes](patches/README.md) documents the initialization compatibility fix. It uses separate build output and caches from Icarus, Verilator, and SystemC.
+
+On Linux, use the Autoconf, Automake, Libtool, Bison, Flex, C compiler, and make installations listed above. On macOS, install the Command Line Tools and Homebrew tools. Put the Homebrew Bison before the older system Bison on PATH.
 
 ```sh
 brew install autoconf automake libtool bison flex
@@ -125,23 +135,24 @@ python3 tools/setup_ngspice.py --check artifacts/toolchains/ngspice/install \
   --out artifacts/ngspice-recheck
 ```
 
-上の`brew`行はmacOS用です。LinuxではOS依存の準備を済ませて`setup_ngspice.py`を実行します。`--tool-bin`も繰り返し指定でき、指定したBison・Flex等をビルド用のPATHへ追加できます。ソース取得にはネットワークが必要です。
+The `brew` command above is for macOS. On Linux, install the OS dependencies and run `setup_ngspice.py`. Repeat `--tool-bin` to add specific Bison, Flex, or other tool installations to the build PATH. Fetching the sources requires network access.
 
-ソースコミット、差分、適用前後の内容を照合し、GUI・readline・CIDER・OpenMPを使わない共有ライブラリーを構築します。XSPICEは有効な構成ですが、この教材の回路はR・Cと独立電圧源です。実行時にPDKやユーザーの`.spiceinit`を読み込む必要はありません。
+Setup verifies the source commit, patch, and contents before and after applying it, then builds a shared library without GUI, readline, CIDER, or OpenMP. XSPICE is enabled in the build. The exercise circuit uses a resistor, a capacitor, and an independent voltage source. The run does not require a PDK or the user's `.spiceinit`.
 
-`install/bin/lsi-ngspice-config --prefix`で配置先、`--version`で構築対象を確認できます。診断では表示だけでなく、実際のAPI初期化、設定ファイル抑止、RC過渡解析と解析解の一致を確認します。`install/share/lsi-ngspice/build.json`が版・パッチ・ファイルハッシュの記録です。欠落・変更・対象ライブラリーの追加は検査失敗になります。
+Use `install/bin/lsi-ngspice-config --prefix` to check the installation prefix and `--version` to check the configured build version. Diagnostics initialize the actual API, check that user configuration is suppressed, run an RC transient analysis, and compare it with the analytical solution. `install/share/lsi-ngspice/build.json` records the version, patch, and file hashes. Missing or modified files and unexpected additional target libraries fail the check.
 
-full環境へ組み込む際は`setup_environment.py --profile full --ngspice-home .../install`を指定できます。`check_environment.py`と`run_regression.py`へは`--tool-bin .../install/bin`を追加します。例単独なら`--ngspice-config .../install/bin/lsi-ngspice-config`でも指定できます。
+Use `setup_environment.py --profile full --ngspice-home .../install` to include an existing installation in the full environment. Add `--tool-bin .../install/bin` to both `check_environment.py` and `run_regression.py`. For the standalone example, you can also use `--ngspice-config .../install/bin/lsi-ngspice-config`.
 
-ngspice本体と各ライセンスは外部の出力先へ保持し、バイナリーをGit管理には含めません。元コードを含む互換差分のModified BSD表示は[ngspice-47-LICENSE](patches/ngspice-47-LICENSE)へ保持しています。
+The ngspice binaries and licenses stay in the external output directory. Git does not track the binaries. [ngspice-47-LICENSE](patches/ngspice-47-LICENSE) preserves the Modified BSD notice for the compatibility patch, which includes original source code.
 
-## RISC-Vの公開の試験プログラム
+<a id="risc-vの公開の試験プログラム"></a>
 
-[公開の試験プログラムの例](../examples/local-riscv-official-tests/README.md)は、riscv-testsとriscv-test-envの固定コミットのアーカイブを取得し、SHA-256を[固定情報](../examples/local-riscv-official-tests/riscv_tests.json)と照合します。取得物はリポジトリへ転載せず、`artifacts/`以下に置きます。
+## Public RISC-V test programs
+
+[Public test program example](../examples/local-riscv-official-tests/README.md) downloads the pinned riscv-tests and riscv-test-env commit archives and checks their SHA-256 digests against [Pinned versions and hashes](../examples/local-riscv-official-tests/riscv_tests.json). The downloaded content stays under `artifacts/` and is not republished in the repository.
 
 ```sh
 python3 examples/local-riscv-official-tests/setup_riscv_tests.py --out artifacts/toolchains/riscv-tests
 ```
 
-統合ランナーはこの既定の場所を使います。取得していない状態でこの例を実行すると、準備のコマンドを案内して不合格で終わります。ビルドには、既に必須としている`llvm-mc`と、前処理用のCコンパイラー（clang、なければ`cc`）を使います。リンカーは使わず、この例の簡易リンクが配置と再配置を行います。LLVMの版は固定せず、実行時の版を証跡に記録します。
-
+The integrated runner uses this default location. If the downloads are missing, the example reports the setup command and exits with failure. The build uses the already required `llvm-mc` and a C compiler for preprocessing (clang, falling back to `cc`). A small linker supplied by the example handles placement and relocation without using an external linker. The LLVM version is unpinned. The run records the actual version in its evidence.

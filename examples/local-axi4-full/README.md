@@ -1,89 +1,91 @@
-# AXI4のWRAP・FIXED・狭い転送・排他アクセス・256ビートを検証する
+# AXI4 WRAP and FIXED bursts, narrow and exclusive transfers, and 256-beat bursts
 
-[AXI4の例](../local-axi4/README.md)が対象外にしている機能を、別のRTLで検証します。WRAPとFIXEDのバースト、狭い転送、サイズに整列していない開始アドレス、排他アクセス、256ビートのバースト、4KiB境界です。ビートごとのアドレスとバイトレーンは、PythonのモデルがRTLとは別の書き方で求め、テストベンチが全ビートを照合します。バスの検証の全体は[バスプロトコルの検証手順](../../docs/method/bus-protocol-verification.md)にあります。
+[日本語](README.ja.md)
 
-## 何をどこで比べるか
+Verify features excluded from [AXI4 example](../local-axi4/README.md) using a different RTL. WRAP and FIXED bursts, narrow transfers, start addresses not aligned to size, exclusive access, 256-beat bursts, and 4KiB boundaries. The Python model computes the address and byte lane per beat in a different way from the RTL, and the testbench cross-checks all beats. The overall bus verification is in [Bus protocol verification guide](../../docs/method/bus-protocol-verification.md).
+
+## What to compare and where
 
 ```mermaid
 flowchart LR
-  accTitle: 要求の行から期待値を作り全ビートを比べる流れ
-  accDescr: Pythonの計画が要求を順に適用してビートごとの期待値を作り、テストベンチが要求を出して応答の全ビートを比べます。
-  P["Pythonの計画：バイト配列と予約の表"] -->|"要求とビートごとの期待値"| T["テストベンチ"]
-  T -->|"AW・W・AR"| D["AXI4メモリ（RTL）"]
-  D -->|"B・R"| T
-  T --> C["ID・応答・LAST・データ・レーンを照合"]
+  accTitle: The flow of creating expected values from the request row and comparing all beats
+  accDescr: The Python plan applies requests in order to create per-beat expected values, and the testbench issues requests and compares all beats of the response.
+  P["Python plan: byte array and reserved table"] -->|&quot,Requests and per-beat expectations&quot,| T["Testbench"]
+  T -->|&quot,AW, W, AR&quot,| D["AXI4 memory (RTL)"]
+  D -->|&quot,B, R&quot,| T
+  T --> C["Cross-check ID, response, LAST, data, and lanes"]
 ```
 
-| 機能 | 期待する動作 | 主な照合 |
+| Function | Expected behavior | Primary cross-checks |
 | --- | --- | --- |
-| WRAP | 長さ2・4・8・16。容器（ビート幅×ビート数に整列した範囲）の上端から下端へ折り返す | 書いた後に容器全体をINCRで読む。逆も行う |
-| FIXED | 全ビートが同じ番地。最後に書いたビートが残り、隣の番地は変わらない | 隣を含めてINCRで読む |
-| 狭い転送・非整列 | 各ビートが運ぶのは、ビートの番地から、その番地を含む容器の終わりまで | 読出しは有効レーンの値と、それ以外のレーンが0であること |
-| 256ビート | ビート数とLASTの位置を保つ | 全ビートの値とLAST |
-| 4KiB境界 | ちょうど境界で終わる要求は実行。またぐ要求はSLVERRで、書き込まない | 応答と、拒否後の読み戻し |
-| 排他アクセス | 排他読出しがIDごとの予約を作り、同じ形の排他書込みだけがEXOKAYで実行される | 応答と、失敗時に書かれていないこと |
+| WRAP | Lengths 2, 4, 8, 16. Wrap from the upper end to the lower end of the container (a range aligned to beat width × beat count) | Read the entire container with INCR after writing. Perform the reverse as well. |
+| FIXED | All beats target the same address. The last written beat remains, and the adjacent address is unchanged. | Read with INCR, including the adjacent address. |
+| Narrow transfers and misalignment. | Each beat carries data from the beat's address to the end of the container that includes that address. | Reads must have valid values in the active lane and zero in all other lanes |
+| 256 beats | Maintain the beat count and LAST position | Values of all beats and LAST |
+| 4 KiB boundary | Requests ending exactly at the boundary are executed Requests crossing the boundary return SLVERR and are not written | Responses and read-backs after rejection |
+| Exclusive access | Exclusive read creates a reservation per ID, and only exclusive writes of the same form are executed with EXOKAY | Responses, and nothing written on failure |
 
-## 対象の仕様
+## Target specification
 
-[`axi4_full_ram.sv`](rtl/axi4_full_ram.sv)は、32ビットデータ・13ビットのバイトアドレス・8KiB・2ビットIDのメモリです。書込みと読出しは、それぞれ1件ずつ処理します。処理中は次のアドレスを受けません（複数の未完了は[AXI4の例](../local-axi4/README.md)が扱います）。
+[`axi4_full_ram.sv`](rtl/axi4_full_ram.sv) is a 32-bit data, 13-bit byte address, 8KiB, 2-bit ID memory. Writes and reads are processed one each. It does not accept the next address during processing ([AXI4 example](../local-axi4/README.md) handles multiple in-flight requests).
 
-- **バースト**：FIXED（1〜16ビート）、INCR（1〜256ビート）、WRAP（2・4・8・16ビート、開始アドレスはサイズに整列）。サイズは1・2・4バイトです。
-- **ビートのアドレス**：INCRは、最初のビートだけ開始アドレスそのもので、2ビート目からは容器の先頭に整列します。FIXEDは毎回同じ番地です。WRAPは、開始アドレスを含む「ビート幅×ビート数」の範囲の中を進み、上端の次は下端です。
-- **バイトレーン**：1ビートが運ぶのは、ビートの番地から容器の終わりまでのバイトです。書込みは、そのレーンのうちWSTRBが1のバイトだけを更新します。レーンの外のWSTRBは無視します。読出しは、レーンの外を0にして返します。この2つは教材独自の仕様です。
-- **拒否する要求**：8バイト以上のサイズ、予約されたバースト種別、WRAPの不正な長さと非整列の開始、FIXEDの17ビート以上、4KiB境界をまたぐINCRには、SLVERRを返します。書込みはデータを全ビート受け取って捨て、読出しは要求されたビート数だけ0を返します。メモリの終わりは4KiB境界なので、範囲外へ出る要求は境界またぎとして拒否されます。
-- **WLAST**：数えたビートの位置とWLASTが合わないと、SLVERRを返します。それまでのビートは書込み済みで、元へは戻しません。
-- **リセット**：非同期にかかり、メモリと予約を消します。メモリを0にするのは教材独自の仕様です。
+- **Bursts**: FIXED (1–16 beats), INCR (1–256 beats), WRAP (2, 4, 8, 16 beats, start address aligned to size). The sizes are 1, 2, and 4 bytes.
+- **Beat address**: In an INCR burst, only the first beat uses the starting address as supplied. From the second beat onward, the address is aligned to the start of the transfer-size container. FIXED: The address is the same every time. WRAP: It proceeds within the range of "beat width × beat count" including the start address, and after the upper end, it goes to the lower end.
+- **Byte lanes**: A beat carries the bytes from its address through the end of its transfer-size container. A write updates only the bytes where WSTRB is 1 among those lanes. WSTRB outside the lanes is ignored. Reads return zero outside the lane. These two are specifications unique to this educational material.
+- **Requests to reject**: Returns SLVERR for sizes of 8 bytes or more, reserved burst types, invalid lengths and unaligned starts for WRAP, 17 or more beats for FIXED, and INCR crossing a 4 KiB boundary. Writes receive and discard all beats; reads return zero for the requested number of beats. The memory end is at a 4 KiB boundary, so requests going out of bounds are rejected as crossing the boundary.
+- **WLAST**: Returns SLVERR if the counted beat position does not match WLAST. Beats up to that point are written and are not rolled back.
+- **Reset**: Asserts asynchronously and clears memory and reservations. Setting memory to zero is a specification unique to this educational material.
 
-排他アクセスは、次の規則です。IDがマスターの代わりで、予約はIDごとに1つです。
+Exclusive access follows the following rules. The ID serves as the master identifier, and there is one reservation per ID.
 
-| 操作 | 動作 |
+| Operation | Behavior |
 | --- | --- |
-| 排他読出し（ARLOCK=1） | 16ビート以下・合計バイト数が2のべき乗・開始アドレスが合計バイト数に整列、の形なら予約を作り、全ビートにEXOKAYを返す。形が合わない要求は通常の読出し（OKAY）で、そのIDの予約を消す |
-| 排他書込み（AWLOCK=1） | そのIDの予約が残っていて、アドレス・ビート数・サイズ・バースト種別が排他読出しと同じなら、実行してEXOKAYを返す。違えば書かずにOKAYを返す。成否によらず、そのIDの予約を使い切る |
-| 実行された書込み | 通常・排他を問わず、書込みが触れうるバイト範囲に重なる予約を、全IDについて消す。範囲はWSTRBによらず、バーストのアドレスだけで決める |
-| 通常の読出し | 予約に影響しない |
+| Exclusive read (ARLOCK=1) | If the format meets the criteria of 16 beats or fewer, a total byte count that is a power of two, and a start address aligned to the total byte count, create a reservation and return EXOKAY for all beats. Requests that do not meet the format are treated as normal reads (OKAY), and the reservation for that ID is cleared. |
+| Exclusive write (AWLOCK=1) | If the reservation for that ID remains and the address, beat count, size, and burst type match an exclusive read, execute it and return EXOKAY. Otherwise, do not write and return OKAY. The attempt consumes the reservation for that ID whether it succeeds or fails. |
+| The executed write. | Regardless of normal or exclusive, clear reservations overlapping the byte range that a write can touch, for all IDs. The range is determined solely by the burst address, regardless of WSTRB. |
+| A normal read. | Does not affect the reservation. |
 
-排他の判定はアドレスを受けた時点、予約の消去は最後のデータビートの時点です。読みと書きが時間的に重なる場合の扱いは、RTLでは「同じサイクルなら消去が勝つ」と決めていますが、この例の試験は読みと書きを重ねないので確かめていません。
+The exclusive-access decision is made when the address is accepted. The reservation is cleared at the final data beat. For simultaneous reads and writes, the RTL gives clear priority. This example's tests never overlap a read and a write, so they do not check that rule.
 
-仕様の根拠は[Arm AMBA AXI and ACE Protocol Specification（IHI 0022E）](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c)の、バーストのアドレス構造・データのバイトレーン・排他アクセスを扱う章です。式や表は写さず、自分の言葉で書いています。節番号と細部（WRAPの条件、排他アクセスの制限）は規格の本文と1つずつ照合していません。拒否する要求への応答、レーンの外の扱い、失敗した排他書込みが予約を使い切ることは、規格が決めていないか、実装に任せている部分をこの教材で決めたものです。
+The basis for the specification is [Arm AMBA AXI and ACE Protocol Specification (IHI 0022E)](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c), specifically the chapters covering burst address structure, byte lanes of data, and exclusive access. Equations and tables are not copied; they are written in my own words. Section numbers and details (WRAP conditions, exclusive access restrictions) have not been cross-checked one-to-one with the standard's text. Responses to rejected requests, handling of out-of-lane cases, and exhausted reservations from failed exclusive writes are decisions made in this material for parts not specified by the standard or left to implementation.
 
-## 独立した期待値
+## Independent expected results
 
-[`run.py`](run.py)の`Plan`は、バイト配列と予約の表を持ち、要求を行の順に適用します。RTLは「前のビートの番地から次の番地を求める」「レーンをマスクで求める」という書き方で、範囲の重なりは両端の比較で判定します。モデルは次のように別の形で書いています。
+The `Plan` of [`run.py`](run.py) has a table of byte arrays and reservations, and applies requests in row order. The RTL determines range overlaps by comparing both endpoints, using the notation 'derive the next address from the previous beat's address' and 'derive lanes with a mask'. The model is written in a different form as follows.
 
-- ビートkの番地を、開始アドレスとkから直接求めます（INCRは容器の番号、WRAPは範囲内の剰余）。
-- 1ビートが運ぶバイトを、バイトアドレスの並びとして列挙します。
-- 予約との重なりは、バイトアドレスの集合の共通部分で判定します。
+- Compute the address of beat k directly from the start address and k. INCR uses the index of the aligned transfer unit. WRAP uses a remainder within the wrap range.
+- The bytes carried by one beat are enumerated as a sequence of byte addresses.
+- Overlaps with reservations are determined by the intersection of byte address sets.
 
-モデルの番地とレーンは、セルフテストが手計算の値と照合します。同じ人が同じ仕様の理解で書いているので、規格の読み違いは共有しえます。
+The model's addresses and lanes are cross-checked by the self-test against manually calculated values. Since the same person wrote it with the same understanding of the specification, misinterpretations of the standard may be shared.
 
-## テストベンチ
+## Testbench
 
-[`axi4_full_tb.sv`](tb/axi4_full_tb.sv)は、ベクトルの1行を1つの要求または1ビートとして読みます。信号の観測とプロトコルの検査は、すべて1つのタスク（`tick`）の中にあり、クロック同期のブロックと刺激が競合しない書き方です。
+[`axi4_full_tb.sv`](tb/axi4_full_tb.sv) reads one row of the vector as one request or one beat. Signal observation and protocol checking are all within a single task (`tick`), written so that clock-synchronized blocks and stimuli do not conflict.
 
-- **応答の照合**：BのIDと応答、RのID・LAST・応答・データを全ビートで比べます。比較は4値（`!==`）で、有効なビートにXがあれば不合格です。
-- **常時の検査**：保持中のB／Rが変わらないこと、処理中に次のアドレスを受けないこと、データの受付がデータの期間だけであること、応答が要求より先に出ないこと。
-- **処理中の要求**：行の`chain`の印で、次の要求のアドレスを、今の要求のデータや応答の間ずっと出し続けます。受理されるのは今の要求が終わった後です。
-- **アドレスより先のデータ**：行の`w_first`の印で、最初のデータを先に出し、アドレスまで待たされることを確かめます。
-- **冒頭**：書込みバーストの途中と読出しの保持中のリセット、BとRの両方が保持中のリセットを行い、メモリが消えたことを読んで確かめます。
-- **時間切れ**：各待ちは600クロックで打ち切り、検査とは別のラベル（`AXF_TIMEOUT`）で終わります。
+- **Response matching**: Compares B's ID and response, and R's ID, LAST, response, and data across all beats. Comparisons use 4-state logic (`!==`); if X is present in a valid beat, it is a failure.
+- **Normal-case checking**. B and R must stay stable while held. The interface must not accept another address while busy, accept data outside the data phase, or issue a response before its request.
+- **Request in progress**: When a row carries the `chain` marker, keep presenting the next request address throughout the data and response phases of the current request. It is accepted only after the current request finishes.
+- **Data beyond the address**: When a row carries the `w_first` marker, present the first data beat early and check that it must wait until the address arrives.
+- **Beginning**: Reset during a write burst, while a read response is being held, and while both B and R responses are being held. Read back the memory to check that it was cleared.
+- **Timeout**: Limit each wait to 600 clocks and end it with a distinct label (`AXF_TIMEOUT`) so it can be distinguished from a checker failure.
 
-失敗のラベルは、`AXF_DATA`（有効レーンの値）、`AXF_LANE`（レーンの外が0でない）、`AXF_LAST`、`AXF_ID`、`AXF_RESP`（OKAYとSLVERRの食い違い）、`AXF_EXCL`（EXOKAYが関わる食い違い）、`AXF_HANDSHAKE`、`AXF_PROTOCOL`、`AXF_RESET`、`AXF_TIMEOUT`、`AXF_INPUT`です。
+The failure labels are `AXF_DATA` (valid lane value), `AXF_LANE` (lane outside is not 0), `AXF_LAST`, `AXF_ID`, `AXF_RESP` (mismatch between OKAY and SLVERR), `AXF_EXCL` (mismatch involving EXOKAY), `AXF_HANDSHAKE`, `AXF_PROTOCOL`, `AXF_RESET`, `AXF_TIMEOUT`, and `AXF_INPUT`.
 
-## 試験
+## Tests
 
-固定シナリオ（`boundaries`）は2,556行で、書込み100件・読出し107件、書込み1,120ビート・読出し1,225ビートです。SLVERRは18件、EXOKAYは28件です。どの目標にも固定シナリオだけで届きます。
+The fixed scenario (`boundaries`) has 2,556 lines, with 100 write transactions and 107 read transactions, 1,120 write beats and 1,225 read beats. There are 18 SLVERRs and 28 EXOKAYs. The fixed scenario alone reaches all targets.
 
-- **WRAP**：4つの長さそれぞれで、容器の途中から・最上段からの書込みと読出し。ハーフワードとバイトのWRAPも行います。容器の直後に目印の語を置き、折り返さずにはみ出す誤りが見えるようにしています。
-- **書いた形と違う形で読む**：WRAPやFIXEDや狭い転送で書いた後は、ワードのINCRで読みます。同じ形で読むと、アドレスの進め方の誤りが書込みと読出しで打ち消し合うためです。
-- **境界**：4KiB境界でちょうど終わる4ビートと256ビート、1ビート越える要求、1バイトだけ越える要求、非整列でちょうど最後のバイトまでの要求、メモリの終わり。
-- **拒否の規則**：規則ごとに、その規則だけに反する要求を書込みと読出しで1つずつ出し、後でメモリが変わっていないことを読みます。
-- **排他**：成功、2回目の失敗、失敗した試みの後の失敗、他のIDの書込みによる失敗、隣接する書込み（上・下、バイト・FIXED・WRAP・非整列）では消えないこと、1バイトだけ重なる書込み（上端・下端）で消えること、アドレス・ビート数・サイズ・バースト種別が1つだけ違う書込みの失敗、予約を持たないIDの試み、2つのIDの競争、形の合わない排他読出し3種類、複数ビート、WRAPの排他、通常の読出しでは消えないこと、リセットで消えること。
-- **握手**：要求のないサイクル、処理中に出し続ける次の要求（書込み・読出し）、アドレスより先のデータ、BとRの待ち。
+- **WRAP**: Writes and reads from the middle and top of the container for each of the four lengths. It also performs WRAP for halfwords and bytes. A marker word is placed immediately after the container so that wrap-around errors that exceed the boundary are visible.
+- **Read in a different format than written**: After writing with WRAP, FIXED, or narrow transfers, read with word-sized INCR transfers. When read in the same form, errors in the address advancement cancel each other out between writes and reads.
+- **Boundary** covers four-beat and 256-beat bursts that end exactly at a 4 KiB boundary, requests that cross by one beat or by a single byte, an unaligned request ending at the last byte, and the end of memory.
+- **Rules for rejection**: For each rule, issue one write request and one read request that violate only that rule, and later read to verify that the memory has not changed.
+- **Exclusion**: Success, failure on the second attempt, failure after a failed attempt, failure caused by a write with a different ID, persistence in the presence of adjacent writes (upper/lower, byte/FIXED/WRAP/unaligned), clearing by a write overlapping by only 1 byte (upper/lower), failure of a write differing by only one of address, beat count, size, or burst type, attempts with an ID that has no reservation, competition between two IDs, three types of mismatched exclusive reads, multiple beats, exclusive WRAP, persistence in normal reads, and clearing by reset.
+- **Handshake** covers idle cycles, holding a new read or write request active while busy, write data arriving before the address, and B and R backpressure.
 
-ランダム試験は、通常の要求、排他の試み（狭い番地の範囲に集めて、一致と衝突が起きやすくしています）、拒否される要求、空きサイクル、リセットを混ぜます。smokeは60操作×1 seed、nightlyは400操作×3 seedです。`checks`は行数です。
+Random tests mix normal requests, exclusivity attempts (concentrated in a narrow address range to make matches and conflicts likely), rejected requests, idle cycles, and resets. Smoke is 60 operations × 1 seed; nightly is 400 operations × 3 seeds. `checks` is the number of lines.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-axi4-full/run.py --out artifacts/local-axi4-full-smoke
@@ -91,57 +93,57 @@ python3 examples/local-axi4-full/run.py --profile nightly --out artifacts/local-
 python3 -m unittest discover -s examples/local-axi4-full/tests
 ```
 
-共通オプションは[共通ランナーの説明](../local-common/README.md)にあります。構成は`full`の1つです。JUnitはsmoke 10件／nightly 12件（固定1＋ランダム1／3＋変異7＋合否判定1）です。
+Common options are in [Common runner description](../local-common/README.md). The configuration is one of `full`. JUnit has 10 smoke tests and 12 nightly tests (fixed 1 + random 1/3 + mutation 7 + pass/fail judgment 1).
 
-## 要求と目標
+## Requirements and goals
 
-[要求カタログ](requirements.json)は8要求・64目標です。目標は`COVER`ログによる簡易な機能カバレッジで、行の検査が合格した後にだけ出します。
+[Requirements catalog](requirements.json) lists 8 requirements and 64 targets. Targets are simple functional coverage from the `COVER` log, output only after line checks pass.
 
-| 要求 | 内容 | 目標 |
+| Requirement | Description | Goals |
 | --- | --- | ---: |
-| AXF-BURST | 3種類のバーストのアドレス、WRAPの4つの長さと折返し | 15 |
-| AXF-NARROW | 狭い転送と非整列のレーン、ストローブ | 8 |
-| AXF-LENGTH | 1ビートと256ビート | 3 |
-| AXF-BOUNDARY | 4KiB境界のちょうどと越え | 5 |
-| AXF-ERROR | 拒否の規則ごとの応答と、書かないこと | 11 |
-| AXF-EXCLUSIVE | 排他アクセスの成功と失敗の各条件 | 13 |
-| AXF-HANDSHAKE | 処理中の要求、保持、アドレスより先のデータ | 6 |
-| AXF-RESET | 途中と保持中のリセット | 3 |
+| AXF-BURST | Addresses for all three burst types, all four supported WRAP lengths, and wraparound behavior | 15 |
+| AXF-NARROW | Narrow transfers and unaligned lanes, strobes | 8 |
+| AXF-LENGTH | 1 beat and 256 beats | 3 |
+| AXF-BOUNDARY | Exactly at and crossing 4 KiB boundaries | 5 |
+| AXF-ERROR | Responses per rejection rule, and no writes | 11 |
+| AXF-EXCLUSIVE | Success and failure conditions for exclusive accesses | 13 |
+| AXF-HANDSHAKE | In-flight requests, holds, and data beyond addresses | 6 |
+| AXF-RESET | Reset in progress and during hold | 3 |
 
-## 変異
+## Mutation
 
-| 番号 | 誤り | 検出するラベル |
+| ID | Fault | Detection label |
 | ---: | --- | --- |
-| 1 | WRAPが折り返さない | `AXF_DATA` |
-| 2 | FIXEDが番地を進める | `AXF_DATA` |
-| 3 | 非整列の読出しが、開始より下のバイトも返す | `AXF_LANE` |
-| 4 | 通常の書込みが予約を消さない | `AXF_EXCL` |
-| 5 | 読出しのビート数の比較が7ビット幅（256ビートが128で終わる） | `AXF_LAST` |
-| 6 | 4KiB境界の検査がない | `AXF_RESP` |
-| 7 | 狭いINCRが番地を4ずつ進める | `AXF_DATA` |
+| 1 | WRAP not wrapping | `AXF_DATA` |
+| 2 | FIXED advances the address | `AXF_DATA` |
+| 3 | Unaligned reads return bytes below the start | `AXF_LANE` |
+| 4 | Normal writes do not clear reservations | `AXF_EXCL` |
+| 5 | The read beat count comparison is 7 bits wide (256 beats ending at 128) | `AXF_LAST` |
+| 6 | No check for 4 KiB boundaries | `AXF_RESP` |
+| 7 | Narrow INCR advances the address by 4 | `AXF_DATA` |
 
-7種類とも、固定シナリオが予定のラベルで検出します。`--demo-bug 1..7`は、通常の試験にも誤りを入れて終了コード1になることを確かめるためのものです。
+For all seven types, the fixed scenario is detected with the expected label `--demo-bug 1..7` injects an error into the normal test path so that the runner itself can be checked for exit code 1.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 書込みと読出しは各1件ずつで、複数の未完了、応答の順序の入替え、Rの交互配置はありません。読みと書きを時間的に重ねた試験もありません。
-- 排他アクセスは、このメモリの中の予約の表だけです。インターコネクトをまたぐ監視、複数のスレーブ、AXI3のロック転送は扱いません。ソフトウェア側の使い方は[LR／SCとAMOの例](../local-riscv-atomic/README.md)が別の回路で扱います。
-- 排他の合計バイト数の上限（128バイト）は、32ビットデータ・16ビート以下では届かないので、検査していません。
-- レーンの外の読出しデータを0にすること、レーンの外のWSTRBを無視することは、この教材の仕様です。規格はどちらも不定または要求元の責任としています。
-- AxCACHE・AxPROT・AxQOS・AxREGION・USERはポートを省略しています。64ビット以上のデータ幅、ACE、AXI5は対象外です。
-- 規格の節番号と細部は本文と照合していません。AXI4への適合を示すものではありません。
-- フォーマルの証明はありません。確かめたのは、固定シナリオとランダム試験が通った範囲です。
+- Only one write or one read can be outstanding in its direction. The example excludes multiple outstanding transfers, response reordering, and R-channel interleaving. There are no tests that temporally overlap reads and writes.
+- Exclusive access is limited to the reservation table in this memory. Interconnect-crossing monitoring, multiple slaves, and AXI3 lock transfers are not handled. Software-side usage is handled by [LR/SC and AMO example](../local-riscv-atomic/README.md) in a separate circuit.
+- The test does not exercise the 128-byte limit on an exclusive transaction. With 32-bit data and at most 16 beats, the transaction cannot reach that limit.
+- In this example, read data outside the selected byte lanes is zero and WSTRB bits outside those lanes are ignored. The standard considers both to be undefined or the responsibility of the requester.
+- AxCACHE, AxPROT, AxQOS, AxREGION, and USER ports are omitted. Data widths of 64 bits or more, ACE, and AXI5 are out of scope.
+- Clause numbers and details of the standard have not been cross-checked against the main text. This does not demonstrate conformance to AXI4.
+- No formal proofs are provided. The verified scope is limited to the range where fixed scenarios and random tests passed.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13.15、Icarus Verilog 14.0開発版（`ca6b8d3`）で、smokeとnightly（既定のseed 17〜19）、別の5 seedのsmoke、セルフテスト13件が合格しました。Verilator 5.052の`--lint-only --Wall`は、変異0〜7のすべてで警告0件です。`check_tb_races.py`は、このテストベンチについて候補0件です。Linuxとkirimasimでは実行していません。
+On 2026-11-21, smoke and nightly (default seeds 17–19), smoke with five other seeds, and 13 self-tests passed on macOS arm64, Python 3.13.15, and the Icarus Verilog 14.0 development version (`ca6b8d3`). `--lint-only --Wall` of Verilator 5.052 produced zero warnings for all mutations 0 through 7. `check_tb_races.py` is a candidate for this testbench: 0 items. This example has not been run on Linux or with kirimasim.
 
-できあがった後に、既存の変異とは別に、RTLの写しへ小さな誤りを1か所ずつ入れてsmokeにかけました。30個のうち、最初の固定シナリオが検出したのは27個です。残った3個は試験の抜けだったので、固定シナリオへ行を足しました。
+After completion, I injected one small error at a time into a copy of the RTL, separately from existing mutations, and ran smoke tests. Of the 30, the initial fixed scenario detected 27. The remaining 3 were missed by the test, so I added lines to the fixed scenario.
 
-| 残った誤り | 抜けていた場面 | 足した行 |
+| Remaining errors | Missed scenarios | Added lines |
 | --- | --- | --- |
-| WRAPが1つ早く折り返す | バイト幅のWRAP（次の番地が容器の最後のバイトに一致する場合だけ差が出る） | バイトのWRAPの書込みと読出し |
-| 失敗した排他書込みが予約を使い切らない | 失敗した試みの後に、正しい排他書込みを出す場面 | 形の違う排他書込みの後の排他書込み |
-| リセットが予約を消さない | リセット後に残った予約と一致する要求（全項目が0） | 番地0・1バイト・FIXEDの排他読出し、リセット、同じ形の排他書込み |
+| WRAP wraps one cycle early | Byte-width WRAP (differences occur only when the next address matches the last byte of the container) | Byte WRAP writes and reads |
+| Failed exclusive writes do not exhaust reservations | A scenario where a correct exclusive write is issued after a failed attempt | An exclusive write following an exclusive write of a different format |
+| A reset does not clear reservations | A request matching the reservation remaining after reset (all fields are 0) | Exclusive read at address 0, 1 byte, FIXED; reset; exclusive write of the same format |
 
-足した後は、30個すべてを固定シナリオが検出します。ランダムのsmoke（60操作、seed 17）だけでは13個で、境界や1項目だけ違う要求は固定シナリオに頼っています。誤りの一覧は、排他の一致条件を1つずつ外す4個、予約の範囲の両端、形の検査の3条件、整列・レーン・折返しの位置、4KiBの1ずれ、FIXEDの17ビート、握手の3個などです。
+After adding, the fixed scenarios detect all 30. Random smoke alone (60 operations, seed 17) hits only 13 targets. Directed scenarios cover the boundaries and requests that differ in just one field. The error list includes four cases of removing mutual exclusion conditions one by one, both ends of the reserved range, three shape-check conditions, alignment/lane/turnaround positions, a 1-unit offset for 4KiB, 17 beats for FIXED, and three handshake cases.

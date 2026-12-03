@@ -1,44 +1,46 @@
-# 解析・収束・結合・UVMの7例をまとめて実行する
+# Running seven analysis, closure, integration, and UVM examples together
 
-次のローカル例を順に起動し、子の終了状態・予定件数・全チェックの完了と合格を要求します。
+[日本語](README.ja.md)
 
-1. [失敗した操作列の自動縮小](../local-failure-reduction/README.md)
-2. [カバレッジによる刺激調整](../local-coverage-feedback/README.md)
-3. [AXI4-Liteの64→32ビット幅変換](../local-width-converter/README.md)
-4. [APBアクセス保護・設定ロック](../local-access-control/README.md)
-5. [ECC付きメモリとスクラビング](../local-ecc-memory/README.md)
-6. [クロック停止・再開とリセット制御](../local-clock-reset/README.md)
-7. [SystemVerilog UVMとRAL](../local-uvm/README.md)
+Run the following local examples in sequence. Each child process must exit successfully, report the planned number of cases, and pass every check through completion.
 
-## 解析・4回路・UVMの集約
+1. [Automatically minimizing a failing operation sequence](../local-failure-reduction/README.md)
+2. [Coverage-guided stimulus adjustment](../local-coverage-feedback/README.md)
+3. [AXI4-Lite 64-to-32-bit width conversion](../local-width-converter/README.md)
+4. [APB access protection and configuration lock](../local-access-control/README.md)
+5. [Memory with ECC and scrubbing](../local-ecc-memory/README.md)
+6. [Clock stop and restart and reset control](../local-clock-reset/README.md)
+7. [SystemVerilog UVM and RAL](../local-uvm/README.md)
 
-coreで解析と4回路を、uvmでUVM例を選び、allでは全7例を起動します。
+## Aggregation of analysis, 4 circuits, and UVM
+
+In core, select analysis and 4 circuits; in uvm, select the UVM example; in all, launch all 7 examples.
 
 ```mermaid
 flowchart TD
-  accTitle: 解析・4回路・UVMの集約
-  accDescr: coreで解析と4回路を、uvmでUVM例を選び、allでは全7例を起動します。
-  P["local-workflow-regression"] --> C["core：6例"]
-  C --> A["失敗の縮小・刺激調整"]
-  C --> R["幅変換・保護・ECCメモリ・クロック"]
-  P --> U["uvm：APBのUVM・RAL"]
-  A --> E["子ごとの詳細試行と結果"]
+  accTitle: Aggregation of analysis, 4 circuits, and UVM
+  accDescr: In core, select analysis and 4 circuits, in uvm, select the UVM example, in all, launch all 7 examples.
+  P["local-workflow-regression"] --> C["core: 6 examples"]
+  C --> A["Failure minimization and stimulus adjustment"]
+  C --> R["Width conversion, protection, ECC memory, and clock"]
+  P --> U["uvm: APB UVM and RAL"]
+  A --> E["Details and results per child"]
   R --> E
   U --> E
-  E --> G["親7件の合否判定で完了・成功を照合"]
+  E --> G["Completion and success cross-checked against the pass/fail determination of 7 parent items"]
 ```
 
-探索中のRTL実行数は別の記録です。親の7件と子83／111件を重複加算しません。
+The number of RTL executions during exploration is a separate record. Do not double-count the 7 parent items and the 83/111 child items.
 
-| 直下の子の区分 | smoke JUnit | nightly JUnit |
+| Classification of direct children | smoke JUnit | nightly JUnit |
 | --- | --- | --- |
-| 4回路・8構成 | 56件 | 72件 |
-| 縮小・刺激調整 | 6＋8件 | 6＋16件 |
-| UVM | 13件 | 17件 |
+| 4 circuits, 8 configurations | 56 items | 72 tests |
+| Reduced stimulus adjustment | 6 + 8 items | 6 + 16 items |
+| UVM | 13 items | 17 items |
 
-## 実行
+## Run the example
 
-共通にPython 3.10以上とIcarusを使います。UVMにはVerilator 5.052、C++20ビルド環境、別途準備したUVM 2020-3.2が必要です。
+Commonly use Python 3.10 or later and Icarus. UVM requires Verilator 5.052, a C++20 build environment, and separately prepared UVM 2020-3.2.
 
 ```sh
 python3 examples/local-uvm/setup_uvm.py --out /tmp/lsi-uvm-library
@@ -50,22 +52,22 @@ python3 examples/local-workflow-regression/run.py \
   --profile nightly --out artifacts/workflow-nightly
 ```
 
-UVMの準備前には`--stage core`で残る6例、UVMだけなら`--stage uvm --uvm-home ...`を指定できます。選んだ範囲だけの合格であり、未選択の例を合格に数えません。`--child-timeout`は子リグレッション1本ごとの上限秒数です。通常のUVMビルドは1回で両待ち構成・全変異を作ります。
+Before UVM preparation, specify `--stage core` for the remaining 6 examples; if only UVM, specify `--stage uvm --uvm-home ...`. This is a pass only for the selected range, and unselected examples are not counted as passes. `--child-timeout` sets the time limit in seconds for each child regression. One normal UVM build covers both wait-state configurations and all mutations.
 
-## 件数と確認範囲
+## Count and scope of verification
 
-親JUnitは7件の集約時の合否判定、子JUnitの合計はsmoke 83件／nightly 111件です。内訳は4回路・8構成56／72件、縮小6件、刺激調整8／16件、UVM 13／17件です。探索中のRTL実行数は各子の`executions.json`へ別に保存します。親と子、既存の同じ回路のリグレッションを二重計上しません。
+The parent JUnit has an aggregated pass/fail decision for 7 items; the sum of child JUnit tests is 83 smoke / 111 nightly. The breakdown is 56/72 items for 4 circuits and 8 configurations, 6 reduced items, 8/16 items for stimulus adjustment, and 13/17 items for UVM. The number of RTL executions during exploration is saved separately to `executions.json` for each child. We count each child result once, even when both the parent and a pre-existing regression report the same circuit.
 
-新規4回路の目標は各構成ごとに幅変換19、アクセス保護14、ECCメモリ11、クロック・リセット10です。刺激調整は既存Streamの11、UVMは9目標です。故障モデルと前提・対象外は各READMEに記載しています。100%はそれぞれの教材カタログの達成です。
+The targets for the four new circuits are 19 for width conversion, 14 for access protection, 11 for ECC memory, and 10 for clock and reset, per configuration. Stimulus adjustment targets 11 for existing Streams and 9 for UVM. Fault models and assumptions/exclusions are documented in each README. 100% represents the achievement rate for each instructional catalog.
 
-各出力先の`manifest.json`、子ログと実行記録、子の`summary.json`・`junit.xml`・詳細証跡を照合します。未知の異常終了、空の計画、未完了、ネガティブテストだけで得たカバーを成功にしません。
+Cross-check the `manifest.json` of each output destination, child logs and execution records, and the `summary.json`, `junit.xml`, and detailed evidence of the child. Unexpected termination, an empty plan, or an incomplete run cannot pass. Coverage from negative tests alone cannot qualify a normal run.
 
 ```sh
 python3 -m unittest discover -s examples/local-workflow-regression/tests -v
 ```
 
-追加のセルフテストは、幅変換9・他3回路各5、縮小5、刺激調整4、UVM判定5、共通証跡9、集約4の計51件です。UVMの判定テストはコンパイルを行わず、実際のUVM実行は上のリグレッションで別に確認します。
+The additional self-tests total 51 items: 9 for width conversion, 5 each for the other three circuits, 5 for reduction, 4 for stimulus adjustment, 5 for UVM judgment, 9 for common evidence, and 4 for aggregation. The UVM verdict tests do not compile the environment. The regression above separately verifies actual UVM execution.
 
-2026-10-27にPython 3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052、Accellera UVM 2020-3.2で全7例のsmoke／nightlyと追加時点の40テストが成功しました。各子のマニフェストのソースSHA-256が実行時のソースと一致することも確認しました。過去の190テストは追加分へ重複集計していません。全体レビューで幅変換のリグレッションテスト4件を加え、さらに集約結果IDの確認1件を加えて45件になりました。2026-11-12に共通証跡の確認を3件から9件へ増やし、現在のセルフテストは51件です。
+On 2026-10-27, all 7 examples of smoke/nightly tests and 40 additional tests at the specified time points succeeded with Python 3.14.7, Icarus Verilog 14.0 development version, Verilator 5.052, and Accellera UVM 2020-3.2. We also confirmed that the source SHA-256 recorded in each child manifest matched the files used during that run. The earlier 190 tests are excluded from the additional-test count. Four regression tests for width conversion were added in the overall review, and one check for aggregation result IDs was further added, bringing the total to 45 tests. On 2026-11-12, the number of common evidence checks was increased from 3 to 9, and the current self-tests total 51 tests.
 
-一覧形式の子結果には空でない一意のチェックIDを要求し、ID欠落・重複、不正な結果要素を拒否します。
+Child results in list format require non-empty unique check IDs, and reject missing IDs, duplicates, and invalid result elements.

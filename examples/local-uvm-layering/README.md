@@ -1,166 +1,170 @@
-# UVMでsequenceを階層化し、lock・grab・優先度の動作を確かめる
+# Checking lock, grab, and priority in layered UVM sequences
 
-上位のパケットを下位のバス転送へ変換するsequenceの階層化と、同じバスsequencerを取り合うsequenceの間の調停を扱う教材です。固定版のVerilator 5.052とAccellera UVM 2020-3.2（`UVM_NO_DPI`）で実行します。
+[日本語](README.ja.md)
 
-確かめることは3つです。
+This is a tutorial that handles sequence layering that converts upper-layer packets into lower-layer bus transfers, and arbitration between sequences competing for the same bus sequencer. Executed with the fixed Verilator 5.052 and Accellera UVM 2020-3.2 (`UVM_NO_DPI`).
 
-- 上位sequencerのパケットを、下位のsequenceが1つずつ取り出してバス転送の列にする方式で、フレームが混ざらないこと。
-- `lock`で囲んだ2回の転送の組が、割り込み処理に分けられないこと。割り込み処理は`grab`で、既に待っている`lock`の要求より先に実行されること。
-- `set_arbitration`で厳密な優先度のモードにしたときだけ、sequenceの優先度が効くこと。
+There are three things to verify.
 
-[複数agentの協調例](../local-uvm-coordination/README.md)のvirtual sequenceは、複数のsequencerで別々のsequenceを同時に始めるものです。この例の階層化は、1つのsequencerのitemを別のsequencerのsequenceが消費する接続で、役割が違います。違いは[4節](#4-virtual-sequenceとの違い)にまとめます。UVMの構成の考え方は[UVM検証の手順](../../docs/method/uvm-verification.md)にあります。
+- With the method of the lower-layer sequence extracting packets from the upper-layer sequencer one by one to form a bus transfer sequence, frames must not mix.
+- Interrupt handling must not interleave a transfer between the two transfers enclosed by `lock`. The interrupt handler uses `grab` and must run ahead of already pending `lock` requests.
+- Sequence priority takes effect only when `set_arbitration` is set to strict priority mode.
 
-## 1. 対象の回路
+The virtual sequence of [Example of coordination among multiple agents](../local-uvm-coordination/README.md) starts different sequences simultaneously on multiple sequencers. The hierarchy in this example uses connections where an item of one sequencer is consumed by a sequence of another sequencer, and their roles differ. The differences are summarized in [Section 4](#4-differences-from-a-virtual-sequence). The concept of UVM configuration is in [UVM verification procedure](../../docs/method/uvm-verification.md).
 
-[`frame_port.sv`](rtl/frame_port.sv)は、8ビット幅のレジスタを持つ架空の回路です。`req`が1のクロックで1回の転送を行い、次のクロックで`ack`と読出し値を返します。出力はすべてレジスタから出ます。
+## 1. Target circuit
 
-| 番地 | 名前 | 動作 |
+[`frame_port.sv`](rtl/frame_port.sv) is a fictitious circuit with an 8-bit wide register. `req` performs one transfer in one clock cycle, and returns the read value with `ack` in the next clock cycle. All outputs come from the register.
+
+| Address | Name | Behavior |
 | --- | --- | --- |
-| 0 | CTRL | ビット0の書込みでフレーム開始、ビット1の書込みでフレーム終了。読むとフレームの途中かどうか |
-| 1 | DATA | フレームの途中だけ、1バイトを足す。読むと今のバイト数 |
-| 2 | INDEX | 間接読出しの選択（0〜3） |
-| 3 | VALUE | 読出し専用。INDEXが0なら最後のフレームの長さ、1なら合計、2ならフレーム数、3なら違反の数 |
-| 4 | STATUS | 割り込みの要因。ビット0はフレーム終了、ビット1は`alarm`入力、ビット2は違反。1を書いたビットだけ消える |
-| 5 | ENABLE | 要因ごとの割り込み許可 |
+| 0 | CTRL | Frame start on bit 0 write, frame end on bit 1 write. Reads whether the frame is in progress. |
+| 1 | DATA | Adds 1 byte only when the frame is in progress. Reads the current byte count. |
+| 2 | INDEX | Indirect read selection (0 to 3). |
+| 3 | VALUE | Read-only. If INDEX is 0, the length of the last frame; if 1, the total; if 2, the number of frames; if 3, the number of violations. |
+| 4 | STATUS | Interrupt cause. Bit 0 is frame end, bit 1 is `alarm` input, bit 2 is violation. Only the bits set to 1 are cleared |
+| 5 | ENABLE | Interrupt enable per cause |
 
-フレームが終わると、`frame_valid`を1クロック出し、先頭バイト・長さ・合計（256を法とする和）を出力します。フレームの途中での開始、途中でない終了とバイト書込みは違反です。読出し値は、そのクロックで起きる変化の前の値です。要因の発生と同じビットのクリアが同じクロックに重なったときは、要因が残ります。
+When the frame ends, `frame_valid` is asserted for one clock cycle, and the first byte, length, and total (sum modulo 256) are output. Starting in the middle of a frame, ending when not in the middle, and writing bytes are violations. The read value is the value before the change occurring at that clock cycle. When clearing the same bit as the cause occurrence overlaps in the same clock cycle, the cause remains.
 
-VALUEを正しく読むには、INDEXの書込みとVALUEの読出しを、ほかのINDEXの書込みに割り込まれずに続ける必要があります。これが、`lock`で守る対象です。フレームの書込み（CTRLとDATA）はINDEXに関係しないので、フレームの途中に割り込み処理が入っても壊れません。
+To read VALUE correctly, the write to INDEX and the read of VALUE must continue without being interrupted by writes to other INDEXes. This is what `lock` protects. Frame writes (CTRL and DATA) are independent of INDEX, so interrupt processing in the middle of a frame does not corrupt the data.
 
-## 2. テストベンチの構成
+## 2. Testbench configuration
 
 ```mermaid
 flowchart TB
-  U["urgentのsequence<br/>優先度200"] --> US["上位sequencer<br/>itemはパケット"]
-  B["bulkのsequence<br/>優先度100"] --> US
-  US -->|"get_next_item"| T["変換のsequence<br/>開始・バイト・終了へ展開"]
-  T --> BS["バスsequencer<br/>itemは1回の転送"]
-  P["組のsequence<br/>lockでINDEXとVALUEを囲む"] --> BS
-  I["割り込み処理のsequence<br/>grab"] --> BS
+  U["urgent sequence <br/> priority 200"] --> US["Upper sequencer <br/> item is a packet"]
+  B["bulk sequence <br/> priority 100"] --> US
+  US -->|&quot,get_next_item&quot,| T["Conversion sequence <br/> expands into start, byte, and end"]
+  T --> BS["Bus sequencer <br/> item is a single transfer"]
+  P["Group sequence <br/> locks to enclose INDEX and VALUE"] --> BS
+  I["Interrupt-service sequence<br/>grab"] --> BS
   BS --> D["driver"] --> DUT["frame_port"]
   DUT --> M["monitor"] --> S["scoreboard"]
-  D -->|"どのsequenceの転送か"| S
+  D -->|&quot,Which sequence's transfer&quot,| S
 ```
 
-- **上位**：パケット（ポート、通し番号、1〜4バイトのペイロード）を流すsequenceが、ポートごとに1つあります。上位sequencerにdriverはつなぎません。
-- **変換**：[`layer_seq`](tb/layer_pkg.sv)がバスsequencerの上で動き、上位sequencerから`get_next_item`でパケットを1つ取り、フレーム開始、先頭バイト（ポートと通し番号）、ペイロード、フレーム終了の転送にして、終わってから`item_done`を返します。パケットを1つずつ扱うので、2つのポートのフレームは混ざりません。
-- **組**：INDEXを書いてVALUEを読む[`pair_seq`](tb/layer_pkg.sv)は、全体を`lock`と`unlock`で囲みます。2回の転送の間に、待ちのクロックを入れられます。
-- **割り込み処理**：[`isr_seq`](tb/layer_pkg.sv)は`irq`を待ち、`grab`してからSTATUSを読み、要因に応じてVALUEを読み、読んだ値をSTATUSへ書いて消し、`ungrab`します。
-- **筋書き**：[`layer_vseq`](tb/layer_pkg.sv)がvirtual sequenceです。自分のitemは持たず、2つのsequencerでsequenceを始め、`alarm`入力を決めた時点で動かします。
+- **Upper layer**: Each port has one sequence that sends packets containing a port, sequence number, and one to four payload bytes. Do not connect a driver to the upper sequencer.
+- **Conversion**: [`layer_seq`](tb/layer_pkg.sv) runs on the bus sequencer. It takes one packet from the higher-level sequencer with `get_next_item` and converts it to transfers for frame start, header byte (port and sequence number), payload, and frame end. Only when these finish does it return `item_done`. Since packets are handled one by one, frames for the two ports do not mix.
+- **Group**: [`pair_seq`](tb/layer_pkg.sv) writes INDEX and reads VALUE, enclosing the entire pair in `lock` and `unlock`. Wait clocks can be inserted between two transfers.
+- **Interrupt processing**: [`isr_seq`](tb/layer_pkg.sv) waits for `irq`, takes `grab`, reads STATUS, and reads VALUE according to the interrupt cause. It writes the value read back to STATUS to clear the cause, then performs `ungrab`.
+- **Scenario**: [`layer_vseq`](tb/layer_pkg.sv) is the virtual sequence. The virtual sequence has no items of its own. It launches sequences on two sequencers and drives the `alarm` input at the designated points.
 
-driverは、転送ごとに「どのsequenceが出したか」の印を付けて記録します。この印はピンには出ないので、monitorがピンから作った転送と1件ずつ突き合わせてから使います。
+The driver records a mark indicating which sequence issued each transfer. This mark is not output to pins, so it is used after cross-checking each transfer created by the monitor from the pins one by one.
 
-テストベンチは立下りエッジで駆動し、立下りエッジで読みます。monitorが読むのは、DUTのレジスタ出力と、インターフェースが立上りエッジで写し取った入力（`tap_*`）だけです。driverが値を変えるのと同じ時刻に、その信号を別の部品が読むことはありません。
+The testbench both drives and samples signals on falling clock edges. The monitor reads only the DUT register output and the input sampled by the interface on the rising edge (`tap_*`). No other component reads that signal at the same time the driver changes the value.
 
-## 3. 固定版のUVMでのlock・grab・優先度の動作
+## 3. Lock, grab, and priority behavior in the fixed version of UVM
 
-実装の前に、小さな試作で各機能が固定版のVerilatorとUVMで動くかを確かめました。動かなかった機能はありません。観測した動作は次のとおりで、固定版のライブラリの`src/seq/uvm_sequencer_base.svh`の`m_lock_req`・`grant_queued_locks`・`m_choose_next_request`を読んだ内容と合っています。IEEE 1800.2-2020の本文の節番号とは照合していません（未照合）。
+Before implementation, we verified with a small prototype that each function works with the fixed version of Verilator and UVM. There were no functions that did not work. The observations below agree with `m_lock_req`, `grant_queued_locks`, and `m_choose_next_request` in `src/seq/uvm_sequencer_base.svh` of the pinned library. Not cross-checked against the clause numbers in the body of IEEE 1800.2-2020 (unmatched).
 
-| 機能 | 固定版で観測した動作 |
+| Function | Behavior observed in the fixed version |
 | --- | --- |
-| 仲裁の既定（`UVM_SEQ_ARB_FIFO`） | 要求が届いた順に選ぶ。sequenceの優先度は見ない |
-| `UVM_SEQ_ARB_STRICT_FIFO` | 待っている要求のうち、優先度が最も高いものを選ぶ。同じ優先度なら届いた順 |
-| `UVM_SEQ_ARB_WEIGHTED`・`RANDOM`・`STRICT_RANDOM` | エラーなく動く。選択は乱数によるので、この例の判定には使わない |
-| `start`の優先度の引数 | `get_priority`で読め、厳密なモードの選択に使われる。省略時は100 |
-| `lock` | ほかのsequenceがlockを持っていなければ、通常の要求が先に待っていても、すぐに得られる。持たれていれば、待ち行列の後ろで待つ |
-| `grab` | 待ち行列の先頭に入る。ほかのsequenceがlockを持っている間は待ち、外れると、先に待っていた`lock`の要求より前に得られる |
-| 既に選ばれた転送 | driverが`get_next_item`で受け取った転送は、後から`lock`や`grab`が来ても取り消されず、最後まで実行される |
-| 階層化 | sequenceの中から、別のsequencerの`get_next_item`と`item_done`を呼べる |
+| Arbitration default (`UVM_SEQ_ARB_FIFO`) | Selects in the order requests arrive. Does not consider sequence priorities |
+| `UVM_SEQ_ARB_STRICT_FIFO` | Selects the one with the highest priority among pending requests. If priorities are the same, selects in the order they arrived |
+| `UVM_SEQ_ARB_WEIGHTED`, `RANDOM`, and `STRICT_RANDOM` | Operates without errors. Selection is random, so do not use this example for judgment |
+| Priority argument of `start` | Used by `get_priority` and for strict mode selection Defaults to 100 |
+| `lock` | If no other sequence holds a lock, it is acquired immediately even if a normal request is waiting If held, wait at the back of the queue |
+| `grab` | Enter the front of the queue Wait while another sequence holds the lock. Once released, gain access ahead of earlier waiting `lock` requests |
+| Already-selected transactions | Transactions received by the driver via `get_next_item` are not canceled even if `lock` or `grab` is called later, and are executed to completion. |
+| Layering | From a sequence, `get_next_item` and `item_done` of another sequencer can be called. |
 
-つまり、この版では、誰もlockを持っていないときの`lock`と`grab`の速さは同じです。差が出るのは、lockを持つsequenceがいて、ほかにも`lock`の要求が待っているときだけです。「`lock`は、先に待っている通常の要求がすべて終わってから得られる」という説明を見かけますが、固定版の実装はそうなっていません。ほかのシミュレーターや版では確かめていません。
+In this version, `lock` and `grab` take the same time when no sequence holds the lock. A difference appears only when one sequence holds the lock and other `lock` requests are already waiting. Although you may see explanations stating that `lock` is obtained only after all normally waiting requests have completed, the fixed version's implementation does not work that way. I have not verified this with other simulators or versions.
 
-## 4. virtual sequenceとの違い
+<a id="4-virtual-sequenceとの違い"></a>
 
-| | virtual sequence | 階層化 |
+## 4. Differences from a virtual sequence
+
+| | virtual sequence | Layering |
 | --- | --- | --- |
-| 役割 | 複数のsequencerでsequenceを始め、時点をそろえる | 上位のitemを下位のitemの列へ変換する |
-| itemの流れ | 自分のitemは持たない | 上位sequencerのitemを、下位のsequenceが`get_next_item`で消費する |
-| 上位の仲裁 | 行わない | 上位sequencerが、パケットの単位で仲裁する |
-| この例での使い方 | 筋書き（`layer_vseq`） | 変換（`layer_seq`） |
+| Role | Start sequences on multiple sequencers and synchronize the timing | Convert a higher-level item into a sequence of lower-level items |
+| Item flow | Does not hold its own items | Lower-level sequences consume higher-level sequencer items using `get_next_item` |
+| Higher-level arbitration | Not performed | The upper sequencer arbitrates in units of packets. |
+| Usage in this example | Scenario (`layer_vseq`) | Conversion (`layer_seq`) |
 
-階層化をやめて、ポートごとのsequenceがフレームの転送を直接バスsequencerへ出すと、仲裁は転送の単位になり、2つのポートのフレームが混ざります。この例では、`+FLAT=1`でその構成に切り替え、scoreboardが「フレームの途中の開始」として検出することを確かめます。階層化しない構成でも、フレームごとに`lock`で囲めば混ざらないはずですが、その場合、パケットの順は`lock`を待つ順序で決まり、sequenceの優先度は効きません。この構成は実行していません。
+If hierarchy is removed and per-port sequences directly issue frame transfers to the bus sequencer, arbitration occurs in units of transfers, and frames from the two ports mix. In this example, `+FLAT=1` switches to that configuration, and the scoreboard verifies detection of "start in the middle of a frame." Even in a non-hierarchical configuration, wrapping each frame with `lock` should prevent mixing; however, in that case, packet order is determined by the order of waiting for `lock`, and sequence priorities are ineffective. This configuration has not been executed.
 
-## 5. 筋書きと期待値
+## 5. Scenario and expected values
 
-1回の実行は、次の段階を順に行います。段階の境目では、パケット・割り込み・scoreboardの待ちがすべて空になるのを待ちます。
+A single execution proceeds through the following stages in order. At the boundaries between stages, wait until all packet, interrupt, and scoreboard waits are empty.
 
-| 段階 | 内容 | 確かめること |
+| Stage | Description | What to check |
 | --- | --- | --- |
-| 待ち合わせ | 2つのポートが、全パケットを同時に上位sequencerへ出す | 優先度の高いポートのパケットが、すべて先に届く |
-| 組の途中の割り込み | 組の2回の転送の間を6クロック空け、その間に`alarm`を入れる | 割り込み処理が、組が終わるまで待つ |
-| lockとgrabの順 | sequence Hがlockして4回転送する間に、sequence Lが`lock`を要求し、その後で`alarm`を入れる | Hの次に割り込み処理、最後にLの順になる |
-| 処理中の要因 | フレーム終了の処理でSTATUSを読んだ直後に`alarm`を入れる | 後から来た要因が消されずに残り、もう1回処理される |
-| クリアと同時の要因 | `alarm`の処理でSTATUSへ書くのと同じクロックに、もう一度`alarm`を入れる | 2回目の要因が残り、もう1回処理される |
-| 混在 | 2つのポートのパケット、組、`alarm`を、乱数で決めた間隔で同時に流す（smokeは3回、nightlyは12回） | 上の規則がすべて保たれる |
-| 待ち合わせ（2回目） | 乱数で決めた数のパケットで、もう一度 | 同上 |
+| Synchronization | Both ports simultaneously send all packets to the upper sequencer. | Packets from the higher-priority port all arrive first. |
+| An interrupt in the middle of a group. | Leave 6 clocks idle between the two transfers of the group, inserting `alarm` during that time. | Interrupt processing waits until the group finishes. |
+| Order of lock and grab | While sequence H is locked and transfers four times, sequence L requests `lock` and then inserts `alarm` | Interrupt processing occurs after H, followed by L |
+| Factor being processed | Insert `alarm` immediately after reading STATUS during frame-end processing | The later cause remains pending, survives clearing, and is serviced again |
+| Factor simultaneous with clear | Insert `alarm` again on the same clock cycle as writing to STATUS during `alarm` processing | The second cause remains pending and is serviced again |
+| Mixed | Stream packets, groups, and `alarm` from the two ports simultaneously at random intervals (smoke runs 3 times, nightly runs 12 times) | All the above rules are maintained |
+| Wait (second time) | Once again with a random number of packets | As above |
 
-入力は[`run.py`](run.py)がseedから作り、`plan.txt`に保存します。SystemVerilogの`randomize()`は使いません。
+The input is created from the seed by [`run.py`](run.py) and saved to `plan.txt`. SystemVerilog's `randomize()` is not used.
 
-期待値は3つの方法で、UVMのscoreboardとは別に持ちます。
+Expectations are maintained separately from the UVM scoreboard using three methods.
 
-- **サイクルモデル**：`run.py`の`Port`は、1節の仕様から書いたPythonのモデルです。全クロックの入力を与えて、DUTの全出力と毎クロック比べます。
-- **パケットの計画**：段階ごとに届くはずのフレームを計画から求め、バスのピンから組み立てたフレーム、DUTのフレーム出力と比べます。待ち合わせの段階は全体の順序、ほかの段階はポートごとの順序を比べます。
-- **転送の列の規則**：driverが付けた印とピンの記録を1件ずつ対応させてから、次を調べます。
-  - VALUEの読出しの直前の転送が、同じsequenceのINDEXの書込みであること。
-  - `irq`が1の間に、割り込み処理以外の転送が続く回数が5回以下であること。
-  - lockとgrabの順の段階で、転送の出し手がH、割り込み処理、Lの順であること。
-  - 処理中の要因とクリアと同時の要因の段階で、STATUSの読出しが2回あり、2回目に`alarm`が残っていること。
+- **Cycle model**: The `Port` of `run.py` is a Python model written from the specifications in Section 1. Apply inputs for all clocks and compare with all DUT outputs on a per-clock basis.
+- **Packet plan**: Determine the frames that should arrive at each stage from the plan, and compare them with the frames assembled from bus pins and the DUT's frame outputs. Compare the overall order for synchronization stages, and the per-port order for other stages.
+- **Rules for transfer sequences**: After mapping each marker attached by the driver to a pin record one-to-one, check the following.
+  - The transfer immediately before reading VALUE is a write at INDEX of the same sequence.
+  - While `irq` is high, at most five consecutive transfers may belong to work other than interrupt handling.
+  - In the sequence of lock and grab, the transfer initiator is H, interrupt processing, L in that order.
+  - At the stage of the in-progress cause and the simultaneous clear, STATUS is read twice, and `alarm` remains at the second read.
 
-「5回以下」は、この例で最も長いlock（4回の転送）に、既に選ばれていた転送1回を足した数です。手元の実行で観測した最大は3回でした。
+"5 or fewer" is the count obtained by adding one already-selected transfer to the longest lock in this example (4 transfers). The maximum observed in the local execution was 3.
 
-scoreboardも、同じ規則をUVMの中で調べます。違反を見つけると、次のラベルを出して止まります。
+The scoreboard also checks the same rules within UVM. When a violation is found, it stops after printing the next label.
 
-| ラベル | 意味 |
+| Label | Meaning |
 | --- | --- |
-| `LAYER_BUS` | driverの転送とピンの観測が違う、または`ack`がない |
-| `LAYER_FRAME` | バスの上で、フレームの途中の開始、開始のない終了・バイトがあった |
-| `LAYER_DATA` | DUTのフレーム出力が、バスのバイトから求めた値と違う |
-| `LAYER_TRANSLATE` | フレームが、上位のパケットと違う |
-| `LAYER_PRIORITY` | 優先度の高いパケットが待っているのに、低いパケットが先に届いた |
-| `LAYER_ATOMIC` | VALUEを読む前に、別のsequenceがINDEXを書いた |
-| `LAYER_VALUE` | VALUEの読出し値が、バスで見たフレームから求めた値と違う |
-| `LAYER_LATENCY` | 割り込みが出ているのに、ほかの転送が6回以上続いた |
-| `LAYER_IRQ` | 要因の数と処理の数が合わない、または要因が処理されないまま待ちが尽きた |
-| `LAYER_COUNTS` | パケット・組・`alarm`のどれかが実行されなかった、または計画が余った |
+| `LAYER_BUS` | The driver's transfer and pin observation differ, or `ack` is absent |
+| `LAYER_FRAME` | On the bus, a start occurred in the middle of a frame, or there was an end without a start or a byte |
+| `LAYER_DATA` | The DUT's frame output differs from the value derived from the bus bytes |
+| `LAYER_TRANSLATE` | The frame differs from the upper-layer packet |
+| `LAYER_PRIORITY` | A lower-priority packet arrived before a higher-priority packet that was waiting |
+| `LAYER_ATOMIC` | Another sequence wrote to INDEX before reading VALUE |
+| `LAYER_VALUE` | The read value of VALUE differs from the value derived from the frame seen on the bus |
+| `LAYER_LATENCY` | Interrupts were asserted, yet other transfers continued for six or more cycles |
+| `LAYER_IRQ` | The number of factors does not match the number of processed items, or factors remained pending until timeouts expired |
+| `LAYER_COUNTS` | One of the packet, group, or `alarm` was not executed, or the plan had surplus items |
 
-## 6. 要求と目標
+## 6. Requirements and goals
 
-[`requirements.json`](requirements.json)は6要求・12目標です。目標は、ログから`run.py`が判定します。通常の実行のすべてで、12目標の全部に届くことを求めます。
+[`requirements.json`](requirements.json) lists 6 requirements and 12 targets. The targets are determined by `run.py` from the log All executions must reach all twelve targets
 
-| 要求 | 内容 | 目標 |
+| Requirement | Description | Goals |
 | --- | --- | --- |
-| LAYER-001 | パケットが順序と内容を保ってフレームになり、混ざらない | 両ポートのフレーム、混在の段階での同時進行 |
-| LAYER-002 | 待ちがあるとき、優先度の高いポートが先 | 待ち合わせの段階で両ポートに待ちがある |
-| LAYER-003 | INDEXとVALUEの組が分けられない | 割り込みが出ている間にlock中の転送がある、間を空けた組が守られる |
-| LAYER-004 | 割り込み処理は待っているlockより先で、遅れは5回以下。フレームの途中でも実行できる | grabがlockを追い越す、フレームの途中の割り込み処理 |
-| LAYER-005 | 要因が失われない | `alarm`の処理、フレーム終了の処理、処理中の要因、クリアと同時の要因 |
-| LAYER-006 | DUTの全出力がサイクルモデルと一致 | 全クロックの比較 |
+| LAYER-001 | Packets form frames while preserving order and content, without mixing | Frames from both ports operate concurrently during the mixed phase |
+| LAYER-002 | When there is waiting, the higher-priority port goes first | At the waiting stage, both ports have waiting |
+| LAYER-003 | The pair of INDEX and VALUE cannot be separated | While an interrupt is pending, there is a locked transfer; pairs with gaps are preserved |
+| LAYER-004 | Interrupt processing occurs before the waiting lock, with a delay of 5 or fewer Execution is possible even in the middle of a frame | A grab overtakes a lock; interrupt processing in the middle of a frame |
+| LAYER-005 | Causes are not lost | Processing of `alarm`, frame-end processing, in-progress causes, and causes simultaneous with clear |
+| LAYER-006 | All DUT outputs match the cycle model | Comparison of all clocks |
 
-## 7. 意図した誤りで検出力を確かめる
+## 7. Verify detection capability with intentional errors
 
-RTLの変異は`MUTATION`パラメーターで4種類です。5つの変種を1回のビルドに含め、`+MUTATION`で選びます。
+RTL mutations are four types of `MUTATION` parameters. Include five variants in a single build and select with `+MUTATION`.
 
-| 変異 | 内容 | 検出するラベル | 止まる段階 |
+| Mutation | Description | Detection label | Stopping stage |
 | --- | --- | --- | --- |
-| 1 | フレーム開始で合計を0に戻さない | `LAYER_DATA` | 待ち合わせ |
-| 2 | STATUSへの書込みで、書いた値に関係なく全ビットを消す | `LAYER_IRQ` | 処理中の要因 |
-| 3 | 間接読出しの2番と3番が入れ替わる | `LAYER_VALUE` | 組の途中の割り込み |
-| 4 | 要因の発生とクリアが重なると、要因が消える | `LAYER_IRQ` | クリアと同時の要因 |
+| 1 | Do not reset the total to zero at frame start | `LAYER_DATA` | Synchronization |
+| 2 | Clear all bits on writes to STATUS, regardless of the written value | `LAYER_IRQ` | Factor being processed |
+| 3 | Indirect reads of entries 2 and 3 are swapped | `LAYER_VALUE` | An interrupt in the middle of a group. |
+| 4 | When the occurrence and clearing of a factor overlap, the factor is cleared | `LAYER_IRQ` | Factor simultaneous with clear |
 
-テストベンチ側の誤った構成も、4種類を実行します。どれもRTLは正常です。
+The testbench also executes four types of incorrect configurations. All of them are normal RTL.
 
-| 名前 | 切り替える構成 | 検出するラベル | 止まる段階 |
+| Name | Switching configuration | Detection label | Stopping stage |
 | --- | --- | --- | --- |
-| `lock-off` | 組のsequenceが`lock`を使わない（`+LOCK_OFF=1`） | `LAYER_ATOMIC` | 組の途中の割り込み |
-| `isr-uses-lock` | 割り込み処理が`grab`の代わりに`lock`を使う（`+ISR_LOCK=1`） | `LAYER_LATENCY` | lockとgrabの順 |
-| `fifo-arbitration` | 上位sequencerを既定のモードのままにする（`+ARB_FIFO=1`） | `LAYER_PRIORITY` | 待ち合わせ |
-| `no-layering` | 階層化をやめ、ポートごとにフレームを直接出す（`+FLAT=1`） | `LAYER_FRAME` | 待ち合わせ |
+| `lock-off` | The sequence pair does not use `lock` (`+LOCK_OFF=1`) | `LAYER_ATOMIC` | An interrupt in the middle of a group. |
+| `isr-uses-lock` | Interrupt processing uses `lock` instead of `grab` (`+ISR_LOCK=1`) | `LAYER_LATENCY` | Order of lock and grab |
+| `fifo-arbitration` | Leave the upper sequencer in its default mode (`+ARB_FIFO=1`) | `LAYER_PRIORITY` | Synchronization |
+| `no-layering` | Stop hierarchical structuring and output frames directly per port (`+FLAT=1`) | `LAYER_FRAME` | Synchronization |
 
-`isr-uses-lock`は、3節の動作のとおり、lockを待つ要求がほかにないときは`grab`と区別できません。lockとgrabの順の段階で初めて、割り込み処理がLの後になり、検出されます。
+`isr-uses-lock` cannot be distinguished from `grab` when there are no other requests waiting for the lock, as per the operation in Section 3. Only at the stage of the lock and grab order does interrupt processing occur after L and get detected.
 
-## 8. 実行
+## 8. Run the example
 
-[検証環境の準備](../../tools/ENVIRONMENT.md)で用意したUVMライブラリの場所を`--uvm-home`に渡します。
+Pass the location of the UVM library prepared using [Preparation of the verification environment](../../tools/ENVIRONMENT.md) to `--uvm-home`.
 
 ```sh
 python3 examples/local-uvm-layering/run.py \
@@ -170,32 +174,32 @@ python3 examples/local-uvm-layering/run.py --profile nightly \
 python3 -m unittest discover -s examples/local-uvm-layering/tests -v
 ```
 
-構成は1つです。smokeは1 seedで混在の段階が3回、JUnitは11件です（ビルド1、通常1、変異4、テストベンチの誤った構成4、要求と目標1）。nightlyは3 seedで混在の段階が12回ずつ、JUnitは13件です。`--seed`で最初のseedを変えられます。`--demo-bug 1`〜`4`は、通常の実行のRTLをその変異に替えるもので、全体の終了コード1が期待値です。`--out`は新しいディレクトリを指定します。
+There is one configuration. smoke has 3 mixed stages with 1 seed, and JUnit has 11 items (Build 1, Normal 1, Mutation 4, Testbench Misconfiguration 4, Requirement and Target 1). nightly has 12 mixed stages with 3 seeds each, and JUnit has 13 items. `--seed` allows changing the first seed. `--demo-bug 1` to `4` replace the RTL for normal execution with their mutations; the expected overall exit code is 1. `--out` specifies a new directory.
 
-保存する証跡は、マニフェスト（入力のハッシュ、seed、計画）、ツールの版、UVMライブラリのファイルごとのハッシュ、ビルドのログ、実行ごとの`plan.txt`・ログ・波形・`result.json`、`coverage.json`（要求と目標）、`summary.json`、`junit.xml`です。
+The evidence to be saved includes the manifest (input hash, seed, plan), tool version, per-file hash of the UVM library, build log, per-execution `plan.txt`, log, waveform, `result.json`, `coverage.json` (requirements and targets), `summary.json`, and `junit.xml`.
 
-セルフテストは16件で、シミュレーターを使いません。計画の再現性、サイクルモデル（フレームの組立て、違反、要因とクリアの重なり、読出しの時点）、手で書いた予定表から作ったログの受理、ログの改変（優先度の逆転、組の分断、lockの後ろに回った割り込み処理、失われた要因、出力値・段階・件数・印の書換え）の拒否、UVMのエラーと版の検査、要求表と目標の対応、ランナーの引数の検査を確かめます。
+There are 16 self-tests, which do not use a simulator. The checks cover plan reproducibility, the cycle model (frame assembly, violations, interrupt sources coinciding with clears, and read timing), and acceptance of logs derived from a hand-written schedule. They reject edited logs with inverted priorities, split pairs, interrupt service delayed behind a lock, lost interrupt sources, or altered outputs, stages, counts, or markers. They also check UVM errors and versions, requirement-to-goal mappings, and runner arguments.
 
-## 9. 確認範囲と残る制限
+## 9. Verification scope and limitations
 
-- lock・grab・仲裁の動作は、固定版のVerilator 5.052とAccellera UVM 2020-3.2で観測したものです。ほかのシミュレーターや版では実行していません。3節の表は実装の観測で、IEEE 1800.2-2020の本文とは照合していません。
-- 順序の判定は、要求が待ち行列に入る時点をクロックで分けた筋書きに限っています。同じ時刻に届いた要求の順は、待ち合わせの段階の「2つのポートが同時に出す」場合だけを使い、厳密な優先度のモードではその順に結果が依存しないことを利用しています。既定のモードでの順（`fifo-arbitration`）は、開始した順に依存します。
-- 乱数を使う仲裁のモードは、試作でエラーなく動くことを見ただけで、分布は確かめていません。`UVM_SEQ_ARB_USER`、`is_relevant`と`wait_for_relevant`、sequenceの`kill`の途中でのlockの解放は扱っていません。
-- 階層は2段で、上位1つに下位1つです。下位の応答を上位へ戻す経路、複数の下位への振り分け、上位のmonitorの再構成（下位の転送からパケットを組み立てて上位のanalysis portへ出す部品）は、scoreboardの中の組立てで代用しています。
-- 割り込み処理の遅れは、転送の回数で数えています。時間（クロック数）の上限は判定していません。
-- DUTは教材用の架空の回路です。実行中のリセット、`ack`を待たせるバス、複数の割り込み線は扱っていません。フレームの長さは8ビットで、255バイトを超えるフレームは試していません。
-- 機能カバレッジはcovergroupではなく、ログから判定する12目標です。
-- kirimasimでは実行していません。UVMを使うので、Icarusだけで動く例の自動選択には入りません。
+- The behaviors of lock, grab, and arbitration were observed with fixed versions of Verilator 5.052 and Accellera UVM 2020-3.2. They have not been executed with other simulators or versions. The table in Section 3 is based on implementation observations and has not been cross-checked against the body of IEEE 1800.2-2020.
+- Ordering is limited to scenarios where requests are clocked at the time they enter the queue. The order of requests arriving at the same time relies only on the 'two ports output simultaneously' case at the synchronization stage, and in strict priority mode, it utilizes the fact that results do not depend on that order. The ordering in default mode (`fifo-arbitration`) depends on the start order.
+- The arbitration mode using random numbers has only been verified to run without errors in the prototype; the distribution has not been confirmed. The example excludes `UVM_SEQ_ARB_USER`, `is_relevant` and `wait_for_relevant`, and lock release when a sequence is interrupted by `kill`.
+- The hierarchy has two levels, with one upper and one lower. The path for returning lower-level responses to the upper level, distribution to multiple lower levels, and reconstruction of the upper-level monitor (a component that assembles packets from lower-level transfers and outputs them to the upper-level analysis port) are substituted with assembly within the scoreboard.
+- Delays in interrupt processing are counted by the number of transfers. The upper limit of time (clock counts) has not been verified.
+- The DUT is a fictional circuit for educational purposes. The example excludes reset during execution, a bus that delays `ack`, and multiple interrupt lines. The frame length is 8 bits, and frames exceeding 255 bytes have not been tested.
+- Functional coverage consists of 12 targets judged from logs rather than covergroup.
+- Not executed in kirimasim. Because UVM is used, it is not included in the automatic selection of examples that run solely on Icarus.
 
-## 10. 確認記録
+## 10. Verification record
 
-2026-11-21に、macOS arm64、Python 3.13.15、Verilator 5.052、Accellera UVM 2020-3.2（`UVM_NO_DPI`）で実行しました。
+Executed on 2026-11-21 with macOS arm64, Python 3.13.15, Verilator 5.052, and Accellera UVM 2020-3.2 (`UVM_NO_DPI`).
 
-- smoke（seed 17）：JUnit 11件が合格。通常の実行は9段階、846クロック、399回の転送、29フレーム、`alarm` 12回、割り込み処理40回、組80回。
-- nightly（seed 17〜19）：JUnit 13件が合格。通常の実行は各18段階で、1,970〜2,317クロック、920〜1,101回の転送。
-- 別のseed（0、1、100、5000、99999、2147483000）のnightlyも合格。
-- 変異4種類とテストベンチの誤った構成4種類は、すべて予定のラベルで、7節の表の段階で止まりました。
-- `--demo-bug 1`は、通常の実行と要求の判定が不合格になり、終了コード1でした。
-- セルフテスト16件が合格。RTLは`verilator --lint-only -Wall`で、変異0〜4のすべてが警告0件。`tools/check_tb_races.py`は候補0件。
+- smoke (seed 17): 11 JUnit tests passed. Normal execution: 9 stages, 846 clocks, 399 transfers, 29 frames, `alarm` 12 times, interrupt handling 40 times, group 80 times.
+- Nightly (seeds 17–19): 13 JUnit tests passed. Normal execution: 18 stages each, 1,970–2,317 clocks, 920–1,101 transfers.
+- Nightly runs with other seeds (0, 1, 100, 5000, 99999, 2147483000) also passed.
+- All four mutations and four incorrect testbench configurations stopped at the stages in the table in Section 7 with the expected labels.
+- `--demo-bug 1` resulted in failed normal execution and requirement checks, with exit code 1.
+- 16 self-tests passed. RTL with `verilator --lint-only -Wall`: all mutations 0–4 had zero warnings. `tools/check_tb_races.py` has 0 candidates.
 
-ビルドは1回で、手元では初回が約40秒、実行は全部で数秒です。
+The build runs once; locally, the first run takes about 40 seconds, and subsequent runs take only a few seconds.

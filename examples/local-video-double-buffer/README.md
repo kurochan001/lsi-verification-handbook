@@ -1,42 +1,44 @@
-# 別クロックの描画と表示をつなぐダブルバッファ
+# Double buffering across rendering and display clock domains
 
-RGB画像を2面のRAMへ保存し、書込みクロックで描画しながら、別のピクセルクロックで前の画像を表示します。描画済みの面だけをフレーム先頭で表示へ渡し、フレーム途中で新旧画像が混ざるティアリングを防ぎます。[FIFO型の画像パイプライン](../local-video-async/README.md)から、フレーム単位の蓄積へ進む例です。[4教材の入口](../local-memory-common/README.md)も参照してください。
+[日本語](README.ja.md)
 
-## 2面の所有権を渡します
+Stores RGB images in two RAM banks, drawing with the write clock while displaying the previous image with a separate pixel clock. Passes only the drawn bank to the display at the start of each frame, preventing tearing caused by mixing old and new images mid-frame. An example progressing from [FIFO-type image pipeline](../local-video-async/README.md) to frame-unit accumulation. See also [Entry point for the four lessons](../local-memory-common/README.md).
 
-最初はBank 0へ入力画素を順に書き込みます。フレーム末尾まで受理したら、そのbankとフレーム番号を固定し、要求toggleを反転します。表示側は要求を2段同期して受け取り、次の`x=0, y=0`で表示面を切り替え、応答toggleを返します。この地点は有効画素のフレーム先頭であり、VSYNCのアサートエッジそのものではありません。
+## Transfers ownership of the two banks.
 
-書込み側は応答を2段同期して確認するまで次のフレームを受け付けません。応答後は、表示が終わった古い面へ次の画像を書きます。描画側と表示側が同じ面を所有しないことをTBでも確認します。
+Initially, input pixels are written sequentially to Bank 0. Upon accepting data up to the end of the frame, fixes that bank and frame number, and inverts the request toggle. The display side receives the request through two-stage synchronization, switches the display bank in the next `x=0, y=0`, and returns the response toggle. This point is the start of a frame of valid pixels, not the VSYNC assertion edge itself.
 
-次の画像が間に合わないときは、完成済みの前フレームをもう一度表示します。固定表示のカウンターと同期信号は停止しません。起動直後の完成画像がない期間は黒です。遅い入力に対して未完成の画像を読み始めないことが、画素単位FIFO方式との学習上の違いです。
+The write side does not accept the next frame until it confirms the response synchronized through two stages. After the response, the next image is written to the old plane that has finished displaying. The testbench also confirms that the drawing side and the display side do not own the same plane.
 
-## パケット・RAM・リセット
+If the next image is not ready in time, the completed previous frame is displayed again. The fixed display counter and synchronization signals do not stop. The period immediately after startup with no completed image is black. The fact that an incomplete image is not read for slow input is the pedagogical difference from the pixel-unit FIFO method.
 
-入力は1転送1画素のRGB888、SOF、EOL、16bitのフレーム番号です。`in_valid && in_ready`の書込み立上りで受理します。待機中は全パケットを保持します。SOFは先頭、EOLは各行末に必要で、フレーム番号はフレーム内で同じ値にします。不一致は`protocol_error`をラッチし、不正フレームを公開せず以降の受付を止め、協調リセットを必要とします。通常回帰は正しいパケットを使い、セルフテストで不正なSOF／EOLも確認します。
+## Packet RAM and reset
 
-RAMは2面×`WIDTH*HEIGHT`画素で、独立クロックの同期書込み・同期読出しです。表示のRGB・DE・HSYNC・VSYNC・有効フレーム情報を同じピクセルエッジで登録し、遅延を揃えます。`frame_id`と`frame_valid`は教材の判定・観測用出力です。物理インターフェースのエンコードは行いません。
+The input is one pixel per transfer, RGB888, SOF, EOL, and a 16-bit frame number. Accept on a rising write-clock edge when `in_valid && in_ready` holds. Hold all packets while waiting. SOF is required at the start, EOL at the end of each line, and the frame number must be the same value within the frame. Latch `protocol_error` on mismatch, do not expose the invalid frame, stop accepting subsequent packets, and require a coordinated reset. Normal regression uses correct packets, and self-test also checks for invalid SOF/EOL.
 
-リセットは全体へ非同期アサートし、各ドメインで2段同期して解除します。相手側の解除完了も同期してから転送・表示タイミングを開始します。部分描画・未処理の要求・応答・表示面の有効状態を破棄し、新しいSOFから始めます。RAM配列は保持しますが、以前の面を有効化しません。片側リセットでの継続は対象外です。
+The RAM has two banks of `WIDTH*HEIGHT` pixels, with synchronous write and synchronous read on independent clocks. Register the display RGB, DE, HSYNC, VSYNC, and valid frame information on the same pixel edge to align delays. `frame_id` and `frame_valid` are output signals for instructional judgment and observation. Do not perform encoding on the physical interface.
 
-## 画像サイズ・タイミング・供給条件
+Assert reset asynchronously to the entire system, and deassert it by synchronizing through two stages in each domain. Synchronize the completion of deassertion on the other side before starting transfer and display timing. Discard partial drawing, unprocessed requests, responses, and the valid state of the display plane, and start from the new SOF. Reset preserves the RAM contents and leaves the previous frame buffer invalid. Continuation with a single-side reset is out of scope.
 
-標準例は8×4画素です。水平フロントポーチ2、同期幅1、バックポーチ1、垂直フロントポーチ1、同期幅1、バックポーチ1です。HSYNC／VSYNCはアクティブLow、DEはアクティブHighです。有効領域外のRGBは黒です。TBはブランキングも含む全ピクセルクロックを検査します。
+## Image Size, Timing, and Supply Conditions
 
-標準のピクセル周期20nsでは、1フレームは`(8+2+1+1)*(4+1+1+1)=84`クロック、1.68µsです。有効画素は32個なので、表示に必要な平均供給量は`32/1.68µs ≒ 19.05M画素/秒`です。書込み周期7nsの最大受付能力は約142.86M画素/秒ですが、実際は画像の完成・所有権の返却・入力bubbleで待ちます。RAM容量は`2*8*4*3=192`バイトです。
+The standard example is 8x4 pixels. Horizontal front porch is 2, sync width is 1, back porch is 1; vertical front porch is 1, sync width is 1, back porch is 1. HSYNC/VSYNC are active low, and DE is active high. RGB outside the valid area is black. TB checks all pixel clocks, including blanking.
 
-回帰は8×4・7ns/20ns、7×3・29ns/17ns、1×1・11ns/19nsの3構成で、各ピクセルクロックの初期位相もずらします。2番目のフレーム完了後には、約2表示フレーム分の上限付き入力休止を入れます。平均供給が足りない期間も前フレームを繰り返して表示できることを確認します。新しい画像を毎表示フレーム必ず供給する要求とは区別します。
+At the standard pixel period of 20ns, one frame is `(8+2+1+1)*(4+1+1+1)=84` clocks, or 1.68µs. Since there are 32 valid pixels, the average supply rate required for display is `32/1.68µs ≒ 19.05Mpixels/s`. The maximum acceptance capacity at a write cycle of 7 ns is approximately 142.86 M pixels/second, but in practice, waits occur due to image completion, ownership return, and input bubbles. The RAM capacity is `2*8*4*3=192` bytes.
 
-入力が停止できるvalid/ready方式なので、完成フレームを落とさず順に表示できます。停止できないカメラなどを接続する場合は、別途キュー容量やフレーム破棄方針が必要です。2面だけで任意の供給速度差を無限に蓄積することはできません。
+There are three configurations: 8×4 at 7 ns/20 ns, 7×3 at 29 ns/17 ns, and 1×1 at 11 ns/19 ns, and the initial phase of each pixel clock is also shifted. After the second frame completion, an upper-capped input pause of approximately two display frames is inserted. It is confirmed that the previous frame can be repeated and displayed during periods where the average supply is insufficient. This is distinguished from the requirement to always supply a new image every display frame.
 
-## 独立した判定と保存画像
+Since the input uses a valid/ready scheme that allows stopping, completed frames can be displayed sequentially without being dropped. When connecting devices such as cameras that cannot stop, separate queue capacity and frame discard policies are required. Two frame buffers cannot absorb an arbitrary difference in producer and consumer rates indefinitely.
 
-[model.py](model.py)がPythonの整数演算で4フレームのRGB画像を作ります。TBは実際に受理した入力を`trace.csv.accepted`へ、表示した全クロックを`trace.csv`へ保存します。Pythonは入力受理の個数・順序・パケットと、独立した座標カウンターから求めたDE／HSYNC／VSYNC、全有効画素を比較します。DUTの表示アドレスを正解にしません。
+## Independent judgment and saved images
 
-フレーム番号を付け替えるだけでは合格しません。フレーム先頭でだけ切り替わること、番号が欠落・逆転しないこと、画像全体がその番号の参照画像と一致すること、4枚すべてが表示されることを要求します。途中リセット前は別の番号と画像を使い、リセット後の4枚は65～68です。旧画像や未完成画像の混入を検出します。
+[model.py](model.py) creates a 4-frame RGB image using Python integer arithmetic. The TB saves the actually accepted inputs to `trace.csv.accepted` and all displayed clocks to `trace.csv`. Python compares the number and order of accepted inputs, packets, DE/HSYNC/VSYNC derived from an independent coordinate counter, and all valid pixels. The DUT's display address is not treated as the correct answer.
 
-各ケースに`expected-65.ppm`～`expected-68.ppm`と`actual-65.ppm`～`actual-68.ppm`を保存します。画像の目視は補助で、画素比較が合否です。不一致はseed、サイクル、フレーム、座標、期待／実測RGB、クロック条件、サイズを`comparison.json`へ記録します。
+Simply swapping frame numbers does not constitute passing. It requires that switching occurs only at the start of a frame, that numbers do not skip or reverse, that the entire image matches the reference image for that number, and that all four frames are displayed. Before the mid-operation reset, use different numbers and images; the four images after the reset are 65–68. Detects the inclusion of old or incomplete images.
 
-4種類の変異は、フレーム途中の切り替え、行ストライドの誤り、所有権応答前の次フレーム受付、切り替え先頭だけ古い面を読む誤りです。[要求と目標](requirements.json)では通常到達と別に検出します。
+Save `expected-65.ppm`–`expected-68.ppm` and `actual-65.ppm`–`actual-68.ppm` for each case. Visual inspection of images is auxiliary; pixel comparison determines pass/fail. Record mismatches, including seed, cycle, frame, coordinates, expected/measured RGB, clock conditions, and size, into `comparison.json`.
+
+The four types of mutations are: switching in the middle of a frame, incorrect row stride, accepting the next frame before the ownership response, and an error where only the switching start reads from the old buffer. In [Requirements and goals](requirements.json), detect separately from normal reachability.
 
 ```sh
 python3 examples/local-video-double-buffer/run.py --out artifacts/double-buffer-smoke
@@ -45,10 +47,10 @@ python3 examples/local-video-double-buffer/run.py --waves --out artifacts/double
 python3 -m unittest discover -s examples/local-video-double-buffer/tests -v
 ```
 
-smokeは3構成×1 seed、nightlyは3構成×3 seedで、各ケースを20表示フレーム分実行します。JUnitは12／18件、セルフテストは5件です。PPMと波形は`fast-writer/seed17/`などにあります。VCDでは`request_toggle`、`ack_toggle`、`write_bank`、`show_bank`、`x/y`、表示出力を追います。描画完了と表示開始には待ち時間があり、固定の入力→出力遅延を仮定しません。
+smoke runs 3 configurations × 1 seed, and nightly runs 3 configurations × 3 seeds, executing each case for 20 display frames. JUnit reports 12 smoke cases and 18 nightly cases. There are five self-tests. PPM and waveforms are in `fast-writer/seed17/`, etc. In VCD, trace `request_toggle`, `ack_toggle`, `write_bank`, `show_bank`, `x/y`, and display output. There is a delay between drawing completion and display start; do not assume a fixed input-to-output delay.
 
-## ファイルと確認範囲
+## Files and verification scope
 
-[video_double_buffer.sv](rtl/video_double_buffer.sv)がRAMと所有権・表示制御、[video_double_buffer_tb.sv](tb/video_double_buffer_tb.sv)が別クロックの入力と表示記録、[model.py](model.py)が画像生成・比較、[run.py](run.py)が回帰です。リセット同期は[同期RAM型FIFOの部品](../local-sync-ram-fifo/rtl/memory_reset_sync.sv)を再利用します。
+[video_double_buffer.sv](rtl/video_double_buffer.sv) handles RAM ownership and display control, [video_double_buffer_tb.sv](tb/video_double_buffer_tb.sv) handles input and display recording on a different clock, [model.py](model.py) handles image generation and comparison, and [run.py](run.py) handles regression. Reuse [Component of synchronous-RAM-type FIFO](../local-sync-ram-fifo/rtl/memory_reset_sync.sv) for reset synchronization.
 
-2026-11-20にIcarus Verilog 14.0開発版でsmoke／nightlyを実行しています。[実行記録](../../PROVENANCE.md#memory-integration-four)に正確な版と結果を記載します。bank番号とフレーム番号は、要求から応答まで安定させる複数bitのメールボックスです。実装時はCDC静的解析、同期FFの扱い、安定データの到着・保持制約、RAMの衝突条件・合成結果・STAを別途確認します。RTLのPASSはメタスタビリティ耐性の証明ではありません。DDR、PLL、HDMI、実RAMマクロ、他シミュレータでの実行は未確認です。
+Smoke and nightly were executed on 2026-11-20 with the Icarus Verilog 14.0 development version. Record the exact version and results in [Run record](../../PROVENANCE.md#memory-integration-four). Bank and frame numbers are multi-bit mailboxes that are stabilized from request to response. During implementation, CDC static analysis, handling of synchronizing FFs, arrival and hold constraints for stable data, RAM collision conditions, synthesis results, and STA are verified separately. RTL PASS does not prove metastability tolerance. Execution with DDR, PLL, HDMI, actual RAM macros, and other simulators has not been verified.

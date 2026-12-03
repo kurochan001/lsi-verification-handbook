@@ -1,31 +1,33 @@
-# SHA-256のパディング・ブロック連鎖・反復演算を検証する
+# SHA-256 padding, block chaining, and round computation
 
-SHA-256を、0〜119バイトのメッセージを受け取る小さな回路として実装した例です。[RFC 6234の4.1・5.1・6.1・6.2節](https://www.rfc-editor.org/rfc/rfc6234.html#section-4.1)のアルゴリズムを参照し、期待する256ビットのダイジェストはPython標準ライブラリの`hashlib.sha256`で求めます。RFCの参照実装コードは取り込んでいません。
+[日本語](README.ja.md)
 
-## 回路とインターフェース
+An example implementation of SHA-256 as a small circuit that accepts messages of 0 to 119 bytes. Refer to the algorithm in [Sections 4.1, 5.1, 6.1, and 6.2 of RFC 6234](https://www.rfc-editor.org/rfc/rfc6234.html#section-4.1), and obtain the expected 256-bit digest using `hashlib.sha256` from the Python standard library. The reference implementation code from the RFC is not included.
+
+## Circuit and interface
 
 ```mermaid
 flowchart LR
-  accTitle: SHA-256の入力からダイジェストまで
-  accDescr: 長さを受理し、宣言したバイト数を収集してパディングする。1または2ブロックを圧縮し、ダイジェストを受理されるまで保持する。
-  C["長さを受理"] --> L["バイトを収集"] --> P["パディング"]
-  C -- "空メッセージ" --> P
-  P --> B["512ビットブロックを圧縮"]
-  B -- "第2ブロックへ連鎖" --> B
-  B --> D["ダイジェストを保持"]
+  accTitle: From SHA-256 input to digest
+  accDescr: Accepts the length, collects the declared number of bytes, and pads. Compresses 1 or 2 blocks and holds the digest until it is accepted.
+  C["Accept length"] --> L["Collect bytes"] --> P["Padding"]
+  C -- "Empty message" --> P
+  P --> B["Compress 512-bit block"]
+  B -- "Chain to second block" --> B
+  B --> D["Hold digest"]
 ```
 
-`cmd_valid && cmd_ready`で7ビットの`length`を取り込み、その後`byte_valid && byte_ready`で正確にそのバイト数を受け取ります。バイトはメッセージの先頭から入力します。長さは要求受理時に固定し、処理中のコマンド入力は参照しません。入力に終端信号はなく、宣言した長さで終わります。
+On `cmd_valid && cmd_ready`, capture the 7-bit `length`. Then accept exactly that number of bytes on `byte_valid && byte_ready`. Input bytes from the beginning of the message The length is fixed upon acceptance of the request, and command inputs during processing are not referenced. There is no termination signal in the input; it ends with the declared length.
 
-長さ0ではバイト入力を待たず、長さ120〜127では入力を受け取らず`error=1, digest=0`を返します。有効な要求では`error=0`です。結果は`digest_valid && digest_ready`まで保持し、結果を保持している間は次の要求を受け付けません。リセットは同期・Low有効で、入力途中・演算途中・結果保持中の処理を取り消します。
+For a length of 0, it does not wait for byte input; for lengths 120 to 127, it does not accept input and returns `error=1, digest=0`. For a valid request, it is `error=0`. The result is held until `digest_valid && digest_ready`, and while holding the result, it does not accept the next request. Reset is synchronous and active-low, canceling processing during input, computation, and result holding.
 
-0〜55バイトは1ブロック、56〜119バイトは2ブロックになります。`0x80`、ゼロ、64ビットのビット長を付加し、長さとワードの並びはビッグエンディアンです。第2ブロックは第1ブロックの圧縮結果を初期値に使います。
+0 to 55 bytes constitute one block, and 56 to 119 bytes constitute two blocks. It appends `0x80`, zeros, and the 64-bit bit length, with the length and word order being big-endian. The second block uses the compression result of the first block as its initial value.
 
-`round1`は1サイクル1ラウンド、`round2`は2ラウンドです。どちらもブロック当たり64ラウンドを処理します。制御は入力収集・パディング・ブロック開始・反復演算に分かれ、メッセージスケジュールは組合せ回路で展開します。面積や動作周波数の最適化を目的とした構成ではありません。対応する`ROUNDS`は1と2です。
+`round1` is one round per cycle, and `round2` is two rounds. Both process 64 rounds per block. Control is divided into input collection, padding, block start, and iterative operations, and the message schedule is unrolled in combinational logic. This is not a configuration aimed at optimizing area or operating frequency. The corresponding `ROUNDS` are 1 and 2.
 
-## 実行と判定
+## Running the example and interpreting results
 
-Python 3.10以上とIcarus Verilogを用い、リポジトリのルートで実行します。
+Use Python 3.10 or later and Icarus Verilog, and run from the repository root.
 
 ```sh
 python3 examples/local-sha256/run.py
@@ -33,26 +35,26 @@ python3 examples/local-sha256/run.py --profile nightly
 python3 -m unittest discover -s examples/local-sha256/tests -v
 ```
 
-固定シナリオは空メッセージ・`abc`・55／56・63／64／65・119バイト、長さ超過、入力の間欠供給、演算中の入力変更、結果の保持、途中リセットを含み、各構成で15目標に到達します。ランダムケースでは長さ・内容・入力間隔・結果の待ちを変えます。RTLを実行し、受理信号と結果が有効になる時刻を制御モデルと、ダイジェストを`hashlib`と比較します。
+Fixed scenarios include an empty message, `abc`, 55/56, 63/64/65, 119 bytes, length overflow, intermittent input supply, input changes during operation, result retention, and mid-operation reset, reaching 15 targets in each configuration. In random cases, length, content, input interval, and result wait time are varied. Execute the RTL and compare the time when the accept signal and result become valid with the control model, and compare the digest with `hashlib`.
 
-| 変異 | 誤り | 検出ラベル |
+| Mutation | Fault | Detection label |
 | --- | --- | --- |
-| 1 | 先頭ラウンドの加算結果を1ずらす | `SHA_DIGEST` |
-| 2 | ビット長の格納位置を逆のバイト順にする | `SHA_DIGEST` |
-| 3 | 第2ブロックで初期ハッシュ値へ戻る | `SHA_DIGEST` |
-| 4 | 結果が受理される前にダイジェストを変える | `SHA_DIGEST` |
+| 1 | Shift the addition result of the first round by one. | `SHA_DIGEST` |
+| 2 | Reverse the byte order of the bit-length storage location. | `SHA_DIGEST` |
+| 3 | Return to the initial hash value in the second block. | `SHA_DIGEST` |
+| 4 | Change the digest before the result is accepted. | `SHA_DIGEST` |
 
-セルフテスト7件には、空メッセージと`abc`の既知のダイジェスト、ブロック境界の前後、長さ超過からの復帰、入力・演算途中のリセットを含みます。通常ケースへの`--demo-bug 1..4`が失敗することも確認します。JUnitはsmoke 14件／nightly 18件です。証跡と合格条件は[共通手順](../local-common/README.md)を参照してください。
+The seven self-tests include known digests for the empty message and `abc`, before and after block boundaries, recovery from length overflow, and reset during input and computation. Also verify that the `--demo-bug 1..4` fails for the normal case. JUnit has 14 smoke tests and 18 nightly tests. Refer to [Shared procedure](../local-common/README.md) for evidence and pass criteria.
 
-2026-10-31に両構成のsmoke／nightly、7セルフテスト、全構成・変異0〜4のVerilator lint、両構成のYosysによる読込み・`proc; opt; check -assert`を確認しました。
+On 2026-10-31, smoke/nightly for both configurations, 7 self-tests, Verilator lint for all configurations and mutations 0–4, and read and `proc; opt; check -assert` for both configurations were confirmed.
 
-## 確認範囲
+## Verification scope
 
-バイト境界のメッセージを最大2ブロックに限定します。任意長のストリーミング、ビット単位の入力、HMAC、鍵管理、セキュアブートへの統合、暗号モジュールの認証は扱いません。データパスの機能検証であり、電力・電磁放射等のサイドチャネル耐性を示すものではありません。[定時間比較のフォーマル例](../local-constant-time/README.md)とは検証する性質が異なります。
+Limit byte-aligned messages to a maximum of two blocks. The example excludes arbitrary-length streaming, bit-granular input, HMAC, key management, secure-boot integration, and cryptographic module certification. This is a functional verification of the datapath and does not demonstrate side-channel resistance such as power or electromagnetic radiation. This differs from [Formal example of constant-time comparison](../local-constant-time/README.md) in the properties being verified.
 
-## ネイティブ機能カバレッジ
+## Native functional coverage
 
-[Verilatorによる計測例](../local-functional-coverage/README.md)で、実際のcoverpoint・crossとDBを確認できます。各構成17 binの全ヒットと、独立したイベント集計との件数一致を要求します。既存の`COVER`目標とは別の計測計画です。
+In [Measurement examples using Verilator](../local-functional-coverage/README.md), actual coverpoints, crosses, and the DB can be confirmed. Requires all hits across 17 bins per configuration and a count match with independent event aggregation. This is a measurement plan separate from the existing `COVER` targets.
 
 ```sh
 python3 examples/local-functional-coverage/run.py --example sha256

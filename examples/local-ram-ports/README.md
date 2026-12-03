@@ -1,12 +1,14 @@
-# RAMのポート構成とWord／Byteアドレスの検証
+# Verifying RAM port configurations and word/byte addressing
 
-Single port、1 Read/1 Write、True dual portのSystemVerilog実行例です。ポートの使い分けだけでなく、**WordアドレスとByteアドレスの変換、Byte enable、同一番地の衝突、同期読み出しのタイミング**を自己判定します。[アドレスマップ](../local-address-map/README.md)や[ロード・ストア](../local-load-store/README.md)と併せて使えます。
+[日本語](README.ja.md)
 
-次の教材として、[ECC付き部分書込み・画像ダブルバッファ・同期RAM型FIFO・非整列アクセスの4例](../local-memory-common/README.md)を用意しています。
+This is a SystemVerilog execution example for single port, 1 Read/1 Write, and true dual port. Not only port usage differentiation, but **Word address and byte address conversion, byte enable, same-address conflicts, synchronous read timing** self-verifies. Can be used together with [Address map](../local-address-map/README.md) and [Loads and stores](../local-load-store/README.md).
 
-## 実行方法
+The following instructional material, [Four examples: ECC partial write, image double buffer, synchronous RAM-type FIFO, and unaligned access](../local-memory-common/README.md), is provided.
 
-Python 3、Icarus Verilog、vvpを使い、リポジトリのルートから実行します。外部Pythonパッケージは不要です。出力先は毎回新しくします。
+## How to run
+
+Use Python 3, Icarus Verilog, and vvp, and run from the repository root. No external Python packages are required. Use a new output directory for each run.
 
 ```sh
 python3 examples/local-ram-ports/run.py --out artifacts/ram-ports-smoke
@@ -15,60 +17,60 @@ python3 examples/local-ram-ports/run.py --waves --out artifacts/ram-ports-wave
 python3 -m unittest discover -s examples/local-ram-ports/tests -v
 ```
 
-smokeは38件、nightlyは62件のJUnit判定です。標準12構成ごとの通常試験と目標の到達、12種類の誤実装の検出、ツール、ソースの更新有無を確認します。通常試験には固定ケースとseed付き乱数を含み、nightlyはランダム部を96→384サイクル、seedを1→3個へ増やします。固定ケースはどちらでも省略しません。
+Smoke tests consist of 38 JUnit assertions, and nightly tests consist of 62 JUnit assertions. Verify the normal tests and target reachability for each of the 12 standard configurations, detection of 12 types of erroneous implementations, and whether the tools and source have been updated. Normal tests include fixed cases and seeded random sequences; nightly increases the random portion from 96 to 384 cycles and the number of seeds from 1 to 3. Fixed cases are not omitted in either case.
 
-## 3種類のRAMを区別します
+## Distinguish between the 3 types of RAMs.
 
-| 構成 | この例の意味 | 1クロックで可能な操作 |
+| Configuration | Meaning of this example | Operations possible in 1 clock |
 | --- | --- | --- |
-| Single port RAM、1RW | Aに読み書き共用の1ポートがあります | 読み出しか書き込みのどちらか1操作です |
-| 1 Read/1 Write RAM、1R1W、Simple dual port | Aは書き込み専用、Bは読み出し専用です | 異なる番地への1書き込みと1読み出しを同時に行えます |
-| True dual port RAM、2RW | A・Bの両方で読み書きできます | 2読み出し、異なる番地への2書き込み、1読み出し＋1書き込みが可能です |
+| Single port RAM, 1RW | Port A has 1 port for shared read and write | It is either 1 read operation or 1 write operation |
+| 1 Read/1 Write RAM, 1R1W, Simple dual port | A is write-only, B is read-only. | One write and one read to different addresses can be performed simultaneously. |
+| True dual port RAM, 2RW | Both A and B support read and write operations. | Two reads, two writes to different addresses, and one read plus one write are supported. |
 
-「Dual port」「2PRAM」「2P」はプロジェクトやマクロで意味が異なるため、**各ポートのR/W能力を確認します**。本教材では上表の意味で使います。初版はすべて共通クロックです。ポート数とクロック数は別の軸であり、Dual portだから非同期とは限りません。異なるクロックで使う例は[非同期FIFO](../local-async-fifo/README.md)や[画像パイプライン](../local-video-async/README.md)を参照してください。
+The meanings of "Dual port", "2PRAM", and "2P" vary by project or macro, so **Verify the R/W capability of each port**. This textbook uses them with the meanings in the table above. All initial versions use a single clock. The number of ports and the number of clocks are independent axes; dual port does not necessarily mean asynchronous. For examples using different clocks, refer to [Asynchronous FIFO](../local-async-fifo/README.md) or [Image pipeline](../local-video-async/README.md).
 
 ```mermaid
 flowchart LR
-  accTitle: WordとByteの要求をRAMのワード番号へ変換する
-  accDescr: AとBの要求はアドレスの単位、整列、全範囲を検査してからワード番号へ変換する。ポート能力と衝突を確認し、選択したRAM構成へ渡す。参照モデルは独立したバイト配列を使う。
-  A["A/B要求<br/>Word番号 または Byteアドレス"] --> D["全アドレスで範囲・整列検査<br/>RAMワード番号へ変換"]
-  D --> C["ポート能力・衝突の確認"]
+  accTitle: Convert Word and Byte requests to RAM word numbers.
+  accDescr: Check the address units, alignment, and full range of A and B requests, then convert to word numbers. Verify port capabilities and conflicts, then pass to the selected RAM configuration. The reference model uses independent byte arrays.
+  A["A/B requests <br/> Word number or byte address"] --> D["Check range and alignment on the full address <br/> Convert to a RAM word index"]
+  D --> C["Verify port capabilities and conflicts"]
   C --> S["Single port / 1R1W / 2RW"]
-  S --> Q["同期読み出し・応答・エラー"]
-  I["同じ要求列"] --> M["Pythonの独立バイト配列"]
-  M --> V["毎サイクル照合"]
+  S --> Q["Synchronous read, response, and error"]
+  I["Same request sequence"] --> M["Python independent byte array"]
+  M --> V["Cross-check every cycle"]
   Q --> V
 ```
 
-## 作成したファイル
+## Created files
 
-| ファイル | 役割 |
+| File | Role |
 | --- | --- |
-| [ram_sp.sv](rtl/ram_sp.sv) | 読み書き共用1ポートです。書き込み中は読み出し出力を保持します |
-| [ram_1r1w.sv](rtl/ram_1r1w.sv) | 独立した書き込みポートと読み出しポートです |
-| [ram_tdp.sv](rtl/ram_tdp.sv) | 両ポートで読み書きでき、同じワードへの有効な二重書き込みを拒否します |
-| [ram_address_adapter.sv](rtl/ram_address_adapter.sv) | Word／Byte変換、整列・範囲検査、Byte enableを扱います |
-| [ram_ports_top.sv](rtl/ram_ports_top.sv) | 共通の要求・応答形式でRAM構成を選び、未対応操作を拒否します |
-| [ram_ports_tb.sv](tb/ram_ports_tb.sv) | 入力・応答、読み出し遅延、保持、衝突、全サイクルのデータを検査します |
-| [model.py](model.py) | 独立したバイト配列モデルと固定／ランダム刺激を生成します |
-| [run.py](run.py)／[requirements.json](requirements.json) | 4要求・22目標、構成ごとの到達、変異、JUnitと証跡を管理します |
-| [test_ram.py](tests/test_ram.py) | 既知値、誤実装、弱い読み戻し試験の限界、Xと遅延の検出を確認します |
+| [ram_sp.sv](rtl/ram_sp.sv) | Single port shared for read and write Holds read output during writes |
+| [ram_1r1w.sv](rtl/ram_1r1w.sv) | Has independent write and read ports |
+| [ram_tdp.sv](rtl/ram_tdp.sv) | Supports read/write on both ports and rejects valid dual writes to the same word |
+| [ram_address_adapter.sv](rtl/ram_address_adapter.sv) | Handles Word/Byte conversion, alignment, range checking, and byte enable |
+| [ram_ports_top.sv](rtl/ram_ports_top.sv) | Selects RAM configuration with a common request/response format and rejects unsupported operations |
+| [ram_ports_tb.sv](tb/ram_ports_tb.sv) | Checks input/response, read latency, hold, collisions, and data for all cycles |
+| [model.py](model.py) | Generates independent byte array models and fixed/random stimuli |
+| [run.py](run.py) / [requirements.json](requirements.json) | Tracks four requirements, 22 goals, per-configuration hits, mutations, JUnit results, and evidence |
+| [test_ram.py](tests/test_ram.py) | Verify known values, misimplementation, limits of weak readback tests, and detection of X and delays. |
 
-## インターフェースと初期化
+## Interface and initialization
 
-ラッパーは比較用にA・Bの共通要求を持ちます。`KIND=0/1/2`がそれぞれ1RW／1R1W／2RWです。Single portのB、1R1WのA読み出し・B書き込みは、エラー応答だけを返し、RAMにはアクセスしません。共通ラッパーが2要求を持つことと、RAM本体のポート数を混同しません。
+The wrapper has common requests for A and B for comparison. `KIND=0/1/2` are 1RW, 1R1W, and 2RW, respectively. Single-port B, 1R1W A read and B write return only error responses and do not access the RAM. Do not confuse the common wrapper having two requests with the number of ports in the RAM core.
 
-各要求は`valid/write/word/addr/wdata/strb`です。`ready=rst_n`で、立ち上がり直前の`valid && ready`を受理し、そのエッジのNBA更新後に`rsp_valid`と応答を出します。読み出しデータも登録出力です。連続サイクルで要求でき、応答側のバックプレッシャーは設けません。受信側は各サイクルの応答を取り込みます。
+Each request is `valid/write/word/addr/wdata/strb`. Accept `valid && ready` just before the rising edge with `ready=rst_n`, and issue a response with `rsp_valid` after the NBA update at that edge. Read data is also a registered output. Requests can be made in consecutive cycles, and no backpressure is imposed on the response side. The receiver captures the response each cycle.
 
-書き込み・エラー・idleでは読み出し出力を保持します。`rsp_valid`は書き込み応答やエラー応答にも立ちます。要求がないサイクルは`rsp_valid/error/collision`を0にし、過去のエラーを残しません。未整列、範囲外、ポート能力に反するアクセスは状態を変えません。
+Read outputs are held during write, error, and idle. `rsp_valid` also asserts for write responses and error responses. `rsp_valid/error/collision` is set to 0 in cycles with no request, and does not retain past errors. Unaligned, out-of-bounds, and access violating port capabilities do not change state.
 
-リセットは同期・アクティブLowです。応答と読み出し出力は0に戻しますが、**RAMの配列はリセットしません**。電源投入直後の内容は未規定です。試験では全ワードを既知値で書いてから読み、Python側も未初期化バイトの比較を禁止します。処理中のリセットに重ねた書き込みは無効とし、初期化済み内容が保持されることを再読出しで確認します。
+The reset is synchronous and active-low. The response and read-data outputs return to 0. **The RAM array is not reset**. The contents immediately after power-on are unspecified. The test writes known values to all words and then reads them back, and the Python side also prohibits comparison of uninitialized bytes. Writes overlaid on a reset in progress are invalid, and it is confirmed via re-read that the initialized contents are retained.
 
 <a id="word-byte"></a>
 
-## WordとByteのアドレスを対応付けます
+## Map Word and Byte addresses.
 
-各要求の`word=1`はRAMのネイティブWord番号、`word=0`はByteアドレスです。通常の製品バスでは単位をインターフェース仕様で固定します。このフラグは同じRAMを両方の視点で試すための教材用ラッパーです。Byteアドレス側だけが`BASE_ADDR`を使います。
+For each request, `word=1` is the RAM's native word number, and `word=0` is the byte address. On a normal product bus, the unit is fixed by the interface specification. This flag is a teaching wrapper for testing the same RAM from both perspectives. Only the byte address side uses `BASE_ADDR`.
 
 ```text
 bytes_per_word = DATA_W / 8
@@ -76,96 +78,96 @@ Byte address  = BASE_ADDR + Word index * bytes_per_word
 Word index    = (Byte address - BASE_ADDR) / bytes_per_word
 ```
 
-| 構成 | ワード数／容量 | Word番号 | 許可するByteアドレスの先頭／末尾 | 範囲直後 |
+| Configuration | Number of words / capacity | Word number | Start/end of allowed byte addresses | Immediately after the range |
 | --- | --- | --- | --- | --- |
-| 32 bit × 16 words | 16／64 bytes | 0〜15 | 0x100／0x13C、4バイト刻みです | 0x140です |
-| 64 bit × 8 words | 8／64 bytes | 0〜7 | 0x100／0x138、8バイト刻みです | 0x140です |
-| 32 bit × 13 words | 13／52 bytes | 0〜12 | 0x100／0x130、4バイト刻みです | 0x134です |
+| 32 bit × 16 words | 16 / 64 bytes | 0〜15 | 0x100/0x13C, in 4-byte steps | 0x140 |
+| 64 bit × 8 words | 8 / 64 bytes | 0〜7 | 0x100/0x138, in 8-byte steps | 0x140 |
+| 32 bit × 13 words | 13 / 52 bytes | 0〜12 | 0x100/0x130, in 4-byte steps | 0x134 |
 
-たとえばByteアドレス`0x108`は、32ビットRAMならWord番号2、64ビットRAMならWord番号1です。32ビットで正しかった「常に2ビット右シフト」を64ビットにも使うと誤ります。
+For example, byte address `0x108` is word number 2 for 32-bit RAM and word number 1 for 64-bit RAM. Applying the correct "always shift right by 2 bits" for 32-bit to 64-bit causes an error.
 
-この例のByte側は、**ワード境界に整列した転送＋Byte enable**です。`0x101`のような未整列アドレスを、自動的に丸めたり別ワードへ分割したりはしません。部分書き込みは、整列したワードのアドレスと、そのワード内の`strb`で指定します。任意のByteアドレスからのバイト／ハーフワード操作は[ロード・ストア例](../local-load-store/README.md)で扱います。
+The byte side of this example is **Transfer aligned to word boundary + Byte enable**. An unaligned address such as `0x101` is neither rounded down nor split into accesses to separate words. Partial writes are specified by the aligned word address and the `strb` within that word. See [Load/store example](../local-load-store/README.md) for byte and halfword operations starting at arbitrary byte addresses.
 
-Byte enableのbit 0は`wdata[7:0]`、bit 1は`wdata[15:8]`に対応するlittle endianの契約です。たとえばWord 2へ`0x11223344`を書いた後、同じWordへ`wdata=0x00AA0000, strb=0b0100`を与えると`0x11AA3344`になります。非選択バイトは保持し、`strb=0`は正常な無変更書き込みです。
+The little-endian contract maps byte enable bit 0 to `wdata[7:0]` and bit 1 to `wdata[15:8]`. For example, write `0x11223344` to word 2, then apply `wdata=0x00AA0000, strb=0b0100` to the same word. The result is `0x11AA3344`. Unselected bytes are held, and `strb=0` represents a normal unchanged write.
 
-範囲は**アドレス全体で検査してから**RAMの狭いインデックスを有効にします。16ワードRAMだからと先に下位4ビットへ切ると、範囲外のWord 16がWord 0へ折り返します。13ワード構成では4ビットのアドレス線があっても、Word 13〜15を使えるとは扱いません。
+Enable the narrow RAM index only **After checking the entire address range,**. Keeping only the low four address bits before checking the range of a 16-word RAM makes out-of-range word 16 wrap to word 0. In a 13-word configuration, even with 4-bit address lines, Words 13 to 15 are not treated as usable.
 
-32ビット16ワードのWord番号を4ビットへ切り詰める場合、ベース0x100の減算忘れが折り返しで隠れることもあります。ベース0x108の固定構成を加え、その相殺を避けて検査します。セルフテストでは、減算忘れがベース0x100で生き残り、0x108で検出されることも実演します。
+When truncating the 32-bit 16-word Word number to 4 bits, forgetting to subtract the base 0x100 may be hidden by wraparound. Add a fixed configuration with base 0x108 and verify to avoid cancellation. The self-test also demonstrates that forgetting to subtract the base survives at base 0x100 and is detected at 0x108.
 
-## 同一番地と同時アクセスの契約
+## Contract for same address and simultaneous access
 
-1R1Wと2RWでは、片方が読み、他方が同じワードへ有効な書き込みを行う場合を比較します。`RDW_MODE`は次の意味です。
+For 1R1W and 2RW, compare cases where one performs a read and the other performs a valid write to the same word. `RDW_MODE` has the following meaning.
 
-| 値 | 読み出し結果 | 検査の要点 |
+| Value | Read results | Key points of the check |
 | --- | --- | --- |
-| 0：READ_FIRST | そのエッジの書き込み前のワードです | 過去の出力値ではなく、対象番地の旧値を返します |
-| 1：WRITE_FIRST | Byte enableを適用した更新後のワードです | 未選択バイトは旧値なので、生の`wdata`をそのまま返す実装は誤りです |
-| 2：NO_CHANGE | 直前の読み出し出力を保持します | 別番地の直前値を使い、READ_FIRSTとの違いを検出します |
+| 0: READ_FIRST | It is the word before the write at that edge | It returns the old value of the target address, not the past output value |
+| 1: WRITE_FIRST | It is the word after the update with byte enable applied | Unselected bytes retain their old values, so returning the raw `wdata` gives the wrong result |
+| 2: NO_CHANGE | It holds the immediately preceding read output | It uses the immediately preceding value of a different address to detect the difference from READ_FIRST |
 
-読書き衝突は`a_read_collision/b_read_collision`で示します。NO_CHANGEの衝突時は、応答があっても要求番地の新しい値ではありません。利用側は衝突フラグとモードを見て再読出し等を行います。ゼロマスクの書き込みは値を変えないため、読書き衝突には数えません。
+Read-write collisions are indicated by `a_read_collision/b_read_collision`. In the case of a NO_CHANGE collision, the response does not contain the new value of the requested address. The user checks the collision flag and mode to perform a re-read, etc. A zero-mask write does not change the value, so it is not counted as a read-write collision.
 
-2RWの同じワードへの二重書き込みは、両方のマスクが非ゼロなら**両方を拒否し、両ポートにエラーを返し、内容を保持**します。非重複のByte enableでも拒否します。片方がゼロマスクなら有効な側だけを反映します。これは教材の保護契約で、実マクロが同じ番地の二重書き込みを自動拒否するという意味ではありません。
+A double write to the same word in 2RW is handled by **Reject both, return errors to both ports, and retain the content** if both masks are non-zero. Reject even with non-overlapping byte enables. If one side is zero-mask, reflect only the valid side. This is a pedagogical protection contract and does not mean that the actual macro automatically rejects double writes to the same address.
 
-異なる番地への同時読み書き、2読み出し、2書き込みも別に確認します。同じ番地の2読み出しは許可します。Single portは1回の操作を読みか書きで選ぶため、同一ポートへ同時に独立した読書き要求を出す構成ではありません。
+Simultaneous read/write to different addresses, two reads, and two writes are also verified separately. Two reads to the same address are permitted. A single port selects either a read or a write for one operation, so it is not configured to issue independent read and write requests to the same port simultaneously.
 
-## 不具合を検出する試験
+## Test for detecting defects
 
-PythonモデルはRAMを**バイトの配列**として保持します。Word番号はバイト位置へ乗算し、Byte側はベースとの差を使い、RTLのビット切り出しや右シフトをコピーしません。現在のDUT内容を期待値に使いません。
+The Python model holds RAM as **Array of bytes**. Convert word indices to byte positions by multiplication. For byte addresses, subtract the base address. This avoids copying the bit slices or right shifts in the RTL. The current DUT content is not used as the expected value.
 
-- 全ワードをWord番号側から異なる値で初期化し、Byte側で全域を読み、逆順にWord側でも読みます。逆向きの書き込みと別ポートからの読出しも行います。
-- 先頭・末尾・隣接ワード、アドレスの各ビットが異なる組、32／64ビット、非2のべき乗深さ13を使います。
-- 全Byteレーン、ゼロ／全マスク、非選択バイト、隣接ワードの保持、全0／全1／交互ビットを確認します。
-- 未整列・ベース未満・末尾直後・高位アドレスの書き込みを拒否し、**エラー表示だけでなく再読出しで副作用も検査**します。
-- 同一番地の読書きと3モード、二重書き込み拒否、別番地の同時アクセス、未対応ポート操作を確認します。
-- 入力は立ち下がりに変更し、次の立ち上がり前にも応答が変わらないことを検査します。NBA後1 nsで応答を照合し、同期読み出しを組み合わせ読み出しに変えた負例も検出します。
-- リセット中の要求無効化、内容の保持、idle中の出力保持、seed付き乱数と最後の全域再読出しを行います。
+- Initialize all words with different values from the Word-number side, read the entire range from the Byte side, and also read from the Word side in reverse order. Perform reverse writes and reads from a different port.
+- Use pairs where the head, tail, adjacent words, and address bits differ, 32/64 bits, and a non-power-of-two depth of 13.
+- Verify all Byte lanes, zero/all masks, unselected bytes, retention of adjacent words, and all-0/all-1/alternating bits.
+- Reject unaligned writes, writes below the base, writes immediately after the end, and writes to high addresses, and **In addition to error display, also check for side effects through re-reads**.
+- Verify read/write to the same address and three modes, rejection of double writes, simultaneous access to different addresses, and unsupported port operations.
+- Change the inputs on the falling edge and check that the response remains stable until the next rising edge. The testbench compares the response 1 ns after the nonblocking assignments settle. It also detects the faulty variant that replaces synchronous reads with combinational reads.
+- The tests check that reset suppresses requests and preserves stored data, and that the output holds while idle. They also use seeded random stimulus and finish by reading back the entire address range.
 
-### 同じ経路の読み戻しだけでは隠れる場合があります
+### Read-back through the same path alone may hide errors.
 
-Byte側だけがWord番号0と1を入れ替える誤りを考えます。その誤った変換で書き、同じ変換で読むと、同じ場所を往復するためデータが一致し得ます。全ワードをByte側だけで初期化して読む弱い試験では、この誤実装が生き残ることをセルフテストで実演します。
+Consider an error where only the Byte side swaps Word numbers 0 and 1. Writing with that incorrect conversion and reading with the same conversion causes data to traverse the same location back and forth, so the data may match. A weak test that initializes and reads all words only via the Byte side demonstrates that this incorrect implementation survives via self-test.
 
-続いて、ネイティブWord番号で初期化しByte側で読む通常試験を与えると、不一致を検出します。ログの`EXPECTED_LIMITATION symmetric_address_permutation_survives_self_readback`は、RAMが正しいという意味ではなく、弱い試験の限界を確認した結果です。通常の変異検出とは分けます。
+Subsequently, a normal test that initializes with native Word numbers and reads via the Byte side is provided, detecting mismatches. The log's `EXPECTED_LIMITATION symmetric_address_permutation_survives_self_readback` does not mean the RAM is correct; it is the result of confirming the limits of a weak test. Separate from normal mutation detection.
 
-### 意図的な誤実装
+### Deliberate implementation faults
 
-| MUTATION | 誤実装 | 検出するラベル |
+| MUTATION | Faulty implementation | Detection label |
 | --- | --- | --- |
-| 1 | ByteアドレスをWord番号へ変換せず使用します | `RAM_DATA`です |
-| 2 | Wordサイズの変換を二重に行います | `RAM_DATA`です |
-| 3 | 64ビットでも固定で2ビット右シフトします | `RAM_DATA`です |
-| 4 | 未整列チェックを省略します | `RAM_STATUS`です |
-| 5 | 範囲外を狭いインデックスへ折り返して受理します | `RAM_STATUS`です |
-| 6 | エラーを返しながらRAMを更新します | `RAM_DATA`です |
-| 7 | Byte enableのレーン順を逆にします | `RAM_DATA`です |
-| 8 | Byte enableを無視して全バイトを更新します | `RAM_DATA`です |
-| 9 | WRITE_FIRSTでも旧値を返します | `RAM_DATA`です |
-| 10 | 同一番地の二重書き込みを拒否しません | `RAM_STATUS`です |
-| 11 | Byte側だけのWord番号を一対一で入れ替えます | `RAM_DATA`です |
-| 12 | Byte側のBASE_ADDR減算を省略します | `RAM_DATA`です |
+| 1 | Use byte addresses without converting them to word numbers. | `RAM_DATA` |
+| 2 | Perform word-size conversion twice. | `RAM_DATA` |
+| 3 | Always shift right by 2 bits, even for 64-bit values. | `RAM_DATA` |
+| 4 | Omit unaligned checks. | `RAM_STATUS` |
+| 5 | Wrap out-of-range accesses to narrow indices and accept them. | `RAM_STATUS` |
+| 6 | Update the RAM while returning an error. | `RAM_DATA` |
+| 7 | Reverse the byte enable lane order | `RAM_DATA` |
+| 8 | Ignore byte enables and update all bytes | `RAM_DATA` |
+| 9 | Return old values even with WRITE_FIRST | `RAM_DATA` |
+| 10 | Do not reject double writes to the same address | `RAM_STATUS` |
+| 11 | Swap the word numbers for byte-only access one-to-one | `RAM_DATA` |
+| 12 | Omit BASE_ADDR subtraction for the byte side | `RAM_DATA` |
 
-変異は検証の検出力を見るフックです。通常構成は`MUTATION=0`を使います。変異が残る、コンパイルだけ失敗する、時間切れになる、別ラベルで終了する場合は検出成功にしません。Xを含む読み出しも`!==`で不一致とし、通常比較をすり抜けさせません。セルフテストにはXデータと同期遅延の負例も含みます。
+Mutations are hooks to observe the verification detection capability. Use `MUTATION=0` for the normal configuration. Mutations that remain, compile-only failures, timeouts, and exits with a different label are not counted as detection successes. Reads containing X are also treated as mismatches by `!==` to prevent them from slipping through normal comparisons. Self-tests include negative cases for X data and synchronous delays.
 
-## 構成・証跡・波形
+## Configuration, evidence, and waveforms
 
-標準12構成は、32ビット×16ワードのSingle portと1R1W／2RWの各3モード、64ビット×8ワードの3構成、32ビット×13ワードの2RW、ベース0x108の2RWです。Single portには読書き衝突モードを適用しません。各構成で必要な目標だけを集計し、実行できない2ポート操作をSingle portの未達として数えません。
+The 12 standard configurations cover 32-bit × 16-word memories (single-port, plus three modes each for 1R1W and 2RW), three 64-bit × 8-word configurations, a 32-bit × 13-word 2RW configuration, and a 2RW configuration with base address 0x108. The read-write conflict mode is not applied to the single port. Aggregate only the required targets for each configuration, and do not count unexecutable two-port operations as single-port misses.
 
 ```sh
 python3 examples/local-ram-ports/run.py --width 64 --depth 12 --base 0x800 --seed 123 \
   --waves --out artifacts/ram-ports-custom
 ```
 
-主構成の幅は32／64、深さは4〜256、ベースは8バイト整列の0x8〜0x8000です。固定のwide構成、深さ13構成、ベース0x108構成も残します。`--help`に全引数があります。
+The main configuration width is 32/64, depth is 4 to 256, and base is 0x8 to 0x8000 aligned to 8 bytes. Keep the fixed wide configuration, depth-13 configuration, and base-0x108 configuration. `--help` has all arguments.
 
-各ケースへ`vectors.txt`、`manifest.json`、`simulation.log`、`result.json`、`--waves`時の`trace.vcd`を保存します。ベクトルには要求とPythonの期待値、試験段階が含まれます。最上位にはソースハッシュ、ツール版、JUnit、通常ケースだけの目標到達を保存します。これはログによる機能目標で、ネイティブcovergroup DB、コードカバレッジ、物理RAMの故障カバレッジではありません。
+Save `trace.vcd` for each case when `vectors.txt`, `manifest.json`, `simulation.log`, `result.json`, and `--waves` are used. Vectors include requests, Python expected values, and test stages. At the top level, save the source hash, tool version, JUnit, and goal reachability for normal cases only. This is a log-based functional goal, not a native covergroup DB, code coverage, or physical RAM fault coverage.
 
-波形は、たとえば`tdp-write-first-w32-d16/seed17/trace.vcd`を開き、要求の`a/b_word`・`addr`・`strb`、内部`a/b_index`、応答の`rsp_valid/error/rdata`、衝突フラグを比較します。`phase`は0が初期化、1がWord／Byte対応、2がByte enable、3が境界・範囲、4が同時アクセス、5がリセット、6が乱数、7が全域再読出しです。
+For waveforms, for example, open `tdp-write-first-w32-d16/seed17/trace.vcd` and compare the request's `a/b_word`, `addr`, `strb`, internal `a/b_index`, response's `rsp_valid/error/rdata`, and collision flags. `phase`: 0 is initialization, 1 is Word/Byte support, 2 is Byte enable, 3 is boundary/range, 4 is concurrent access, 5 is reset, 6 is random, 7 is full re-read.
 
-失敗時は`CHECK_FAIL`と、テスト名・seed・行番号・段階・構成・幅・深さ・モード・両ポートの要求・マスク・期待値・実測値・フラグを英語で表示し、非ゼロ終了します。全予定行数と読書き・エラー・衝突・リセットの件数も照合し、比較0件や途中終了をPASSにしません。
+On failure, display `CHECK_FAIL` along with the test name, seed, line number, stage, configuration, width, depth, mode, requests for both ports, mask, expected value, measured value, and flag in English, and exit with a non-zero status. Also cross-check the total number of scheduled lines and the counts for reads/writes, errors, collisions, and resets; do not treat zero comparisons or premature termination as PASS.
 
-## 実行確認と対象外
+## Execution confirmation and exclusions
 
-2026-11-19にIcarus Verilog／vvp 14.0 (devel、`s20260301-411-gca6b8d376`)で、通常12構成、読書き衝突の3モード、12種類の変異、smoke／nightlyを実行しています。10件のセルフテストには既知値・保持・衝突・再現性、弱い読み戻し試験とその補強、ベースアドレスによる相殺、Xと非同期読み出しの検出を含みます。
+As of 2026-11-19, Icarus Verilog/vvp 14.0 (devel, `s20260301-411-gca6b8d376`) is used to run 12 configurations, 3 modes for read/write collisions, 12 types of mutations, and smoke/nightly tests. The 10 self-tests include known values, hold, collision, reproducibility, weak read-back tests and their reinforcement, cancellation by base address, and detection of X and asynchronous reads.
 
-この例は共通クロックのRTL機能モデルです。Byteアドレスの任意の非整列分割、独立クロックの衝突窓、非同期リセット、ECC、MBIST、SRAMのセル故障、実マクロへのマッピング、STA、配置配線、実機は対象外です。他のシミュレータでTBを実行した結果とも扱いません。
+This example is an RTL functional model with a common clock. Excluded are arbitrary non-aligned splits of byte addresses, collision windows for independent clocks, asynchronous resets, ECC, MBIST, SRAM cell faults, mapping to actual macros, STA, placement and routing, and silicon. Results of running the TB with other simulators are also not treated as covered.
 
-実マクロではポート能力、Byte enableの粒度、read-during-write、同一番地の禁止条件、クロック条件、初期値をデータシートで確認します。WRITE_FIRSTの転送や二重書き込み拒否には周辺ロジックが必要な場合もあり、このRTLが指定SRAMやFPGAメモリへそのまま推論されるとは保証しません。[AlteraのRAM構成の説明](https://docs.altera.com/r/docs/683423/25.1.1/stratix-10-embedded-memory-user-guide/on-chip-memory-ram-and-rom-fpga-ips)と[AMDのメモリ推論の説明](https://docs.amd.com/r/2022.2-English/ug901-vivado-synthesis/Inference-Capabilities)も参照し、製品ごとの仕様と合成結果を確認してください。
+In actual macros, verify port capabilities, byte enable granularity, read-during-write behavior, same-address prohibition conditions, clock conditions, and initial values in the datasheet. WRITE_FIRST forwarding and rejection of simultaneous writes may require extra logic. Whether this RTL infers the intended SRAM or FPGA memory depends on the target. Also refer to [Altera RAM configuration description](https://docs.altera.com/r/docs/683423/25.1.1/stratix-10-embedded-memory-user-guide/on-chip-memory-ram-and-rom-fpga-ips) and [AMD memory inference description](https://docs.amd.com/r/2022.2-English/ug901-vivado-synthesis/Inference-Capabilities) to verify product-specific specifications and synthesis results.

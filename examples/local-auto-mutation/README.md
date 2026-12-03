@@ -1,34 +1,36 @@
-# MCYによる誤実装の自動生成とテストの検出力比較
+# Generating mutants with MCY and comparing fault detection
 
-2ビットの割り込み保留回路から、YosysHQ MCYで誤実装候補を自動生成します。同じ候補を弱いテスト・強化したテスト・非有界の機能等価性証明で評価し、未検出と機能的に等価な変更を区別します。
+[日本語](README.ja.md)
 
-[ミューテーション検証の手法](../../docs/method/mutation-verification.md)を実際の自動生成キャンペーンで試す例です。既存例の手作業で埋め込んだ`MUTATION`切替えとは別に、MCYが合成モデルの信号や演算へ変更を加えます。
+From a 2-bit interrupt pending circuit, automatically generate misimplementation candidates using YosysHQ MCY. Evaluate the same candidates with weak tests, strengthened tests, and unbounded functional equivalence proofs to distinguish undetected changes from functionally equivalent modifications.
 
-## 仕様と比較範囲
+An example of trying [Mutation verification methodology](../../docs/method/mutation-verification.md) in an actual automated generation campaign. In addition to manually embedded `MUTATION` switching in existing examples, MCY modifies signals and operations of the synthesized model.
 
-- 立上りエッジでイベントを保留し、W1Cでクリアする。同時ならイベントを優先する。
-- マスクはIRQ出力だけを制御し、保留状態は消さない。
-- 同期リセットで保留を0へ戻す。
-- 機能出力は`pending`と`irq`。`debug_hint`は仕様上未規定の診断用出力で、比較対象から除く。
+## Specification and comparison scope
 
-診断用カウンターへの変更などが、機能出力について等価な候補になります。未規定という条件を実製品へ無条件に持ち込まず、比較対象の除外理由をレビューしてください。
+- Latch events on the rising edge and clear them with W1C. Prioritize events if simultaneous.
+- The mask controls only the IRQ output and does not clear the pending state.
+- Synchronous reset returns pending to 0.
+- Functional outputs are `pending` and `irq`. The specification leaves the diagnostic output `debug_hint` unspecified, so the comparison excludes it.
+
+Changes to the diagnostic counter, etc., become equivalent candidates for the functional outputs. Do not unconditionally carry the unspecified condition into the actual product; review the reason for excluding the comparison target.
 
 ```mermaid
 flowchart TD
-  accTitle: 同じ自動生成候補を三つの方式で評価する
-  accDescr: 元の回路が両テストを通ることを確認し、MCYの各候補を弱いテスト、強いテスト、機能等価性証明へ渡す。生の結果と保存証跡を照合して分類する。
-  G["元の回路が両テストに合格"] --> M["MCY<br/>固定seedで候補を生成"]
-  M --> W["弱いテスト"]
-  M --> S["強化したテスト"]
-  M --> E["ABC PDR<br/>機能等価性証明"]
-  W --> A["SQLiteの生結果・生成RTL・ログを照合"]
+  accTitle: Evaluate the same automatically generated candidates using three methods.
+  accDescr: Confirm that the original circuit passes both tests, and pass each MCY candidate to weak testing, strong testing, and functional equivalence proof. Cross-check raw results with saved evidence to classify.
+  G["The original circuit passes both tests."] --> M["MCY<br/>Generate candidates with a fixed seed"]
+  M --> W["Weak test"]
+  M --> S["Enhanced test"]
+  M --> E["ABC PDR<br/>Prove functional equivalence"]
+  W --> A["Cross-check SQLite raw results, generated RTL, and logs."]
   S --> A
   E --> A
 ```
 
-## 実行
+## Run the example
 
-Python 3.13以上、Icarus 14系、[固定版OSS CAD Suite](../../tools/ENVIRONMENT.md#oss-cad-suiteの固定版)が必要です。商用ライセンスは使いません。
+Python 3.13 or later, Icarus 14.x, and [Pinned OSS CAD Suite](../../tools/ENVIRONMENT.md#pinned-oss-cad-suite) are required. Commercial licenses are not used.
 
 ```sh
 python3 tools/setup_oss_cad.py --out artifacts/toolchains/oss
@@ -37,32 +39,32 @@ artifacts/toolchains/full/python/bin/python examples/local-auto-mutation/run.py 
   --profile nightly --seed 17 --out artifacts/auto-mutation
 ```
 
-MCYの生成数はsmoke 32件、nightly 96件です。そのうち1件はMCYが必ず加える無変更の設計（`mutate -mode none`）で、3評価の対照です。変更を加える候補はsmoke 31件、nightly 95件になります。各件で以下を実行します。
+MCY generates 32 designs for smoke and 96 for nightly. One of them is an unmodified design (`mutate -mode none`) that MCY always adds, serving as a baseline for three evaluations. The number of candidates for modification becomes 31 for smoke and 95 for nightly. Execute the following for each case.
 
-| 評価 | 内容 | 結果の意味 |
+| Evaluation | Description | Meaning of results |
 | --- | --- | --- |
-| 弱いテスト | イベントなしの33比較 | 保持やマスクの一部だけを観測する |
-| 強化したテスト | 全4保留状態×reset有無×イベント4通り×clear4通り×mask4通り。各条件をreset・状態設定・対象操作の3段階で再生、計1536比較 | この仕様の全512状態遷移と出力を比較する |
-| 機能等価性 | 同じ初期reset・任意入力で元の回路と`pending`・`irq`を比較、SBY＋ABC PDR | PASSならこのモデルと観測範囲で非有界に等価。FAILなら不一致の反例を要求する |
+| Weak test | 33 comparisons with no events | Observing only part of holds or masks |
+| Enhanced test | All four pending states × reset asserted or deasserted × four event patterns × four clear patterns × four mask patterns. Reproduce each condition in 3 stages: reset, state setting, and target operation, for a total of 1536 comparisons. | Compare all 512 state transitions and outputs of this specification. |
+| Functional equivalence. | Compare the original circuit with `pending` and `irq` under the same initial reset and arbitrary inputs, using SBY + ABC PDR. | PASS establishes unbounded equivalence for this model at its specified observation points. If FAIL, require a counterexample of the mismatch. |
 
-## 分類と合格条件
+## Classification and pass criteria.
 
-| 分類 | 条件 | 検出率への扱い |
+| Category | Condition | Handling of detection rate |
 | --- | --- | --- |
-| 等価 | 等価性PASS、両テストPASS | 分母から除外 |
-| 検出 | 等価性FAIL、テストが予定の比較でFAIL | 分子・分母へ含める |
-| 未検出 | 等価性FAIL、テストPASS | 分母だけへ含める |
-| 判定の矛盾 | 等価性PASSなのにテストFAIL | キャンペーン失敗。期待値・比較範囲等を調べる |
-| 未完了 | 時間切れ・コンパイル失敗・証跡不足等 | キャンペーン失敗。検出には数えない |
+| Equivalent | Equivalence PASS, both tests PASS | Excluded from denominator |
+| Detected | Equivalence FAIL, test FAILs in the expected comparison | Included in numerator and denominator |
+| Undetected | Equivalence FAIL, test PASS | Include in the denominator only |
+| Contradiction in judgment | Test FAIL despite equivalence PASS | Campaign failed. Examine expected values, comparison ranges, etc. |
+| Incomplete | Timeout, compilation failure, insufficient evidence, etc. | Campaign failed. Not counted as detected |
 
-検出率は`検出した非等価候補数 / 判定が完了した非等価候補数`です。等価性不明を等価扱いにして除外しません。無変更の対照は等価でなければならず、等価候補・分母の数に入れません。正常回路が両テストに合格し、全候補の3評価が完了し、無変更の対照を除いて等価候補が存在し、弱いテストの未検出が強化したテストでは残らないことを要求します。実行ファイルがない対照ケースも実行し、検出ではなくERRORになることを確認します。
+Detection rate is `detected non-equivalent candidates / non-equivalent candidates with a completed verdict`. Do not treat equivalence-unknown as equivalent and exclude it. The unmodified control must be equivalent and must not be included in the count of equivalent candidates or the denominator. It requires that the normal circuit passes both tests, that all three evaluations of all candidates are completed, that equivalent candidates exist excluding the unmodified control, and that undetected items in the weak test do not remain in the enhanced test. Execute control cases with no executable file and confirm that they result in ERROR rather than detection.
 
-100%は生成した有限の候補集合に対する数値です。未知の不具合や仕様の誤りまで検出できるという結論には使えません。MCY内部の等価性タスク数も、全体ランナーの「証明専用例のタスク数」へ合算しません。
+100% is a value for the finite set of candidates generated. It cannot be used to conclude that unknown defects or specification errors are detected. The number of equivalence tasks inside MCY is not added to the runner's "number of tasks for proof-only cases."
 
-## 証跡
+## Evidence
 
-`mutation-report.json`に無変更の対照、候補ID・生成命令・3評価・分類・分母・検出率を保存します。`project/database/db.sqlite3`と`project/evidence/ID/`には生成RTL、ハッシュ、入力列、比較ログ、等価性のプロパティ一覧・反例を残します。MCYの一時フォルダーが消えた後も監査できます。
+Save the unmodified control, candidate ID, generation command, three evaluations, classification, denominator, and detection rate to `mutation-report.json`. `project/database/db.sqlite3` and `project/evidence/ID/` retain the generated RTL, hash, input sequence, comparison log, and list of equivalence properties and counterexamples. Auditing is possible even after the MCY temporary folder is deleted.
 
-元回路・生成候補・予定候補数・各3評価の一意性・未処理キュー0件・結果とタグの一致を確認します。実行前後で固定ツールの内容とリポジトリの入力ハッシュも照合します。
+Check the original circuit, the generated candidates and their expected count, the uniqueness of the three evaluations for each candidate, an empty work queue, and agreement between results and tags. Also cross-check the content of the fixed tool and the repository input hash before and after execution.
 
-参照：[MCYの方法論](https://yosyshq.readthedocs.io/projects/mcy/en/latest/methodology.html)、[MCYのテスト設定](https://yosyshq.readthedocs.io/projects/mcy/en/latest/testsetup.html)。
+See [MCY methodology](https://yosyshq.readthedocs.io/projects/mcy/en/latest/methodology.html) and [MCY test configuration](https://yosyshq.readthedocs.io/projects/mcy/en/latest/testsetup.html).

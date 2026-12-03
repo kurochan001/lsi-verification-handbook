@@ -1,72 +1,74 @@
-# 生成RTLとUVM RALをフロントドアアクセスで接続する
+# Connecting generated RTL and UVM RAL with frontdoor access
 
-[SystemRDL例](../local-register-spec/README.md)の生成器・原本・独立契約を再利用し、生成したAPB RTLと生成RALをAPBバスインターフェース経由で接続します。既存例の属性照合に加え、フロントドアアクセス、ミラー比較、独立したスコアボードを動かすローカル教材です。
+[日本語](README.ja.md)
 
-## 構成と判定
+Reuse the [SystemRDL example](../local-register-spec/README.md) generator, source, and independent contract to connect the generated APB RTL and generated RAL via the APB bus interface. In addition to attribute matching of existing examples, this is a local exercise that runs front-door access, mirror comparison, and an independent scoreboard.
+
+## Configuration and judgment
 
 ```mermaid
 flowchart TD
-  accTitle: 生成したRTLとRALのバス接続
-  accDescr: 同じ原本から生成したRTLとRALをバスへ接続し、別の契約とスコアボードでも照合する。
-  S["SystemRDL原本"] --> G["RTL・RALを生成"]
-  G --> R["生成RAL"] --> A["既存のアダプター・エージェント"] --> D["生成APB RTL"]
-  D --> M["既存のモニター"] --> B["独立したスコアボード"]
-  C["手書きの独立契約"] --> V["生成メタデータを照合"]
+  accTitle: Bus connection between generated RTL and RAL
+  accDescr: Connect the RTL and RAL generated from the same source to the bus, and also cross-check using a different contract and scoreboard.
+  S["SystemRDL source"] --> G["Generate RTL and RAL"]
+  G --> R["Generated RAL"] --> A["Existing adapter and agent"] --> D["Generated APB RTL"]
+  D --> M["Existing monitor"] --> B["Independent scoreboard"]
+  C["Handwritten independent contract"] --> V["Cross-check generated metadata"]
   G --> V
 ```
 
-RALの一致だけで合格にせず、手書きのCONFIG=8ビット・reset 0x12、ID=0x52444c31、4ビットPENDINGのモデルでDUTの応答とエッジ後の状態を比較します。SETUP・待ち中の更新も毎クロック検査します。
+Do not pass based on RAL match alone; compare DUT response and post-edge state with a handwritten model of CONFIG=8-bit, reset 0x12, ID=0x52444c31, and 4-bit PENDING. Updates during SETUP and wait states are also checked on every clock.
 
-| 操作 | RAL側 | 独立した確認 |
+| Operation | RAL side | Independent verification |
 | --- | --- | --- |
-| CONFIG読書き | frontdoor＋auto prediction＋mirror UVM_CHECK | アドレス・応答・8ビット保持・状態 |
-| イベントとW1C | 操作終了後に仕様モデルから明示的predictし、バス経由の読出し | イベント優先と保持・クリア |
-| リセット | DUT駆動とRAL resetを別々に実行 | 初期値と復帰後のバス経由の読出し |
-| RO書込み・未定義番地 | raw sequenceでAPBアクセスを実行 | エラー応答・無副作用 |
+| CONFIG read/write | frontdoor＋auto prediction＋mirror UVM_CHECK | Address, response, 8-bit retention, state |
+| Events and W1C | Explicitly predict from the specification model after operation completion, then read via the bus | Event priority, retention, and clear |
+| Reset | Execute DUT drive and RAL reset separately | Initial value and bus read after restoration |
+| RO write and undefined address | Execute APB access with a raw sequence | Error response and no side effects |
 
-APBの待ちサイクル数0／2の各構成で、通常実行ごとに9項目のカバレッジ目標の達成を必須とします。smokeは固定12トランザクション＋12回のCONFIG書込み・ミラー照合、nightlyは80回×3 seedです。データ列はseed付きの固定アルゴリズムで、SVの制約付きrandomizeではありません。
+For each APB wait cycle configuration of 0 or 2, achieving the nine coverage targets for every normal run is mandatory. Smoke consists of 12 fixed transactions plus 12 CONFIG writes and mirror cross-checking; nightly consists of 80 runs × 3 seeds. The data sequence uses a fixed algorithm with a seed, not SystemVerilog constrained randomize.
 
-## イベントで変わるPENDINGを確認する順序
+## Verify the order in which PENDING changes via events
 
-PENDINGはバス操作以外でも変わるため、イベントを止めて状態が落ち着いてから、独立したスコアボードの予測値をRALへ渡します。図はW1Cとイベントを重ねる固定ケースの流れです。APBの待ちサイクルは省略しています。
+Since PENDING changes not only via bus operations, stop the event, wait for the state to settle, and then pass the independent scoreboard's predicted value to the RAL. The figure shows the flow of a fixed case where W1C and the event overlap. APB wait cycles are omitted.
 
 ```mermaid
 sequenceDiagram
-  accTitle: ハードウェアイベント後のRAL予測とバス経由の読出し
-  accDescr: W1Cとイベントを重ね、独立モデルからミラー値を予測した後にfrontdoorで読み戻す。
-  participant T as テスト
+  accTitle: RAL prediction after the hardware event and readout via the bus
+  accDescr: Overlap W1C with the event, predict the mirrored value from the independent model, and then read back via the frontdoor.
+  participant T as Test
   participant R as UVM RAL
   participant D as APB RTL
-  participant S as 独立したスコアボード
-  T->>D: events=3を提示
-  T->>R: PENDINGへW1Cの3を書込み
-  R->>D: エージェント経由でAPB書込み
-  D-->>S: モニター経由で通知<br/>アクセス・イベント・状態
-  Note over D,S: クリアとイベントの競合<br/>イベント優先
-  T->>D: events=0にして更新を止める
-  T->>R: スコアボードの予測値でpredict
+  participant S as Independent scoreboard
+  T->>D: Present events=3
+  T->>R: Write 3 of W1C to PENDING
+  R->>D: APB write via the agent
+  D-->>S: Notifications via the monitor <br/> access, event, and status
+  Note over D,S: Clear coincides with an event <br/> The event takes priority
+  T->>D: Stop updates by setting events=0
+  T->>R: Predict using the scoreboard's predicted value
   T->>R: mirror(UVM_CHECK, UVM_FRONTDOOR)
-  R->>D: APB読出し
-  D-->>R: 実レジスタ値
-  Note over R,S: ミラー照合と独立した状態照合の両方を確認
+  R->>D: APB read
+  D-->>R: Actual register value
+  Note over R,S: Verify both mirror matching and independent state matching
 ```
 
-| 判定層 | 期待値・入力の出所 | 主に見つける誤り |
+| Judgment layer | Origin of expected values and inputs | Errors primarily found |
 | --- | --- | --- |
-| 生成メタデータと独立契約 | 手書きの`contract.json` | フィールド幅・初期値・アクセス属性の生成誤り |
-| RALのフロントドアアクセス・ミラー照合 | RALの予測値とAPBバス経由の読出し | アダプターの接続やミラー値の不一致 |
-| 独立したスコアボード | 観測した操作・イベントと手書きの状態更新規則 | 応答・保持値・W1C優先順位の誤り |
-| ランナーの最終判定 | 転送件数・目標・UVMのseverityと警告ID | 検査の未実行・件数不足・予期しない警告 |
+| Generated metadata and independent contracts | Handwritten `contract.json` | Generation errors in field width, initial values, and access attributes |
+| RAL front-door access and mirror cross-checking | RAL predicted values and reads via the APB bus | Adapter connection and mirror value mismatches |
+| Independent scoreboard | Observed operations and events and manually written state update rules | Errors in response, held values, and W1C priority |
+| Runner's final judgment | Transfer count, target, UVM severity, and warning ID | Unexecuted checks, insufficient count, and unexpected warnings |
 
-## ネガティブテストとUVMの警告
+## Negative tests and UVM warnings
 
-生成RTLのreset・マスク・W1C優先順位の3種類の変異を、予定したSTATE／PENDINGチェッカーで検出します。正常RTLへ誤ったミラー値を与える診断では、UVM_CHECKの不一致とレポートフェーズでの不合格を要求します。これはRTL変異の検出率へ含めません。
+Detect three types of mutations in the generated RTL's reset, mask, and W1C priority using the planned STATE/PENDING checkers. In diagnostics that provide incorrect mirror values to normal RTL, require mismatches in UVM_CHECK and failures in the report phase. This is not included in the RTL mutation detection rate.
 
-PENDINGはハードウェア更新可能なのでvolatileのまま使います。UVM 2020-3.2のmirrorから出る`UVM/FLD/GET_MIRRORED_VAL/VOL`の警告3件と、既存DPIなし構成の`NO_DPI_USED`・`NO_VISIT_CHECK`各1件、計5件だけを許可します。ERROR／FATALは通常実行で0件を要求し、未知の警告や件数差は失敗です。volatileの警告を避けるために属性を非volatileへ変えません。
+PENDING is hardware-updateable, so it remains volatile. Only allow 3 warnings of `UVM/FLD/GET_MIRRORED_VAL/VOL` from the UVM 2020-3.2 mirror, 1 each of `NO_DPI_USED` and `NO_VISIT_CHECK` in the existing configuration without DPI, for a total of 5. ERROR/FATAL requires 0 occurrences in a normal run; unknown warnings or count discrepancies are failures. Do not change the attribute to non-volatile to avoid volatile warnings.
 
-## 実行
+## Run the example
 
-Python 3.10以上、Verilator 5.052、C++20環境、[外部UVM 2020-3.2](../local-uvm/README.md)、[SystemRDL用Python環境](../local-register-spec/README.md)を用意します。
+Prepare Python 3.10 or later, Verilator 5.052, a C++20 environment, [External UVM 2020-3.2](../local-uvm/README.md), and [Python environment for SystemRDL](../local-register-spec/README.md).
 
 ```sh
 python3 examples/local-generated-ral/run.py \
@@ -77,4 +79,4 @@ python3 examples/local-generated-ral/run.py --profile nightly \
 python3 -m unittest discover -s examples/local-generated-ral/tests -v
 ```
 
-JUnitは15／19件、セルフテストは2件です。生成物・独立契約・ライブラリsrcのハッシュ、ツール版、ビルド、ログ、転送件数、VCDを保存します。各通常実行の全目標到達を要求し、ネガティブテストの観測を加算しません。外部UVMソースはリポジトリへ転載しません。多フィールド・RC・汎用RAL生成・全APB適合性は対象外です。
+JUnit reports 15/19 cases. There are 2 self-tests. Save the hashes of the generated files, independent contract, and library source, along with tool versions, build results, logs, transfer counts, and VCD waveforms. Require full goal coverage for each normal run, and do not add observations from negative tests. Do not repost external UVM source code to the repository. Multi-field, RC, generic RAL generation, and full APB conformance are out of scope.

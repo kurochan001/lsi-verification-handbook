@@ -1,93 +1,95 @@
-# RISC-Vのパイプラインを、命令セットシミュレーターと1命令ずつ比べる
+# Comparing a RISC-V pipeline against an ISS one instruction at a time
 
-CPUの検証で広く使われる、命令セットシミュレーター（ISS）との逐次比較の教材です。5段パイプラインのRV32Iコアが退出させた命令を、Pythonで書いたISSが同じプログラムを実行した記録と、1命令ずつ順に比べます。ISSは命令セットの定義だけを実装し、パイプラインを知りません。誤りが出やすいのは、命令の間のデータ依存、ロードの直後の使用、分岐による取消し、データメモリの待ちが重なるところです。固定の命令列と、制約付きのランダムな命令列の両方を使います。
+[日本語](README.ja.md)
 
-## 退出した命令を順に比べる
+This is a tutorial for sequential comparison with an instruction set simulator (ISS), widely used in CPU verification. The instructions retired by a 5-stage RV32I core are compared one by one with the record of the same program executed by a Python-written ISS. The ISS implements only the instruction set definition and is unaware of the pipeline. Bugs tend to surface when inter-instruction dependencies, load-use hazards, branch squashes, and data-memory stalls overlap. Both a fixed instruction sequence and a constrained random instruction sequence are used.
+
+## Sequential comparison of retired instructions
 
 ```mermaid
 flowchart LR
-  accTitle: ISSとの逐次比較の構成
-  accDescr: 固定の命令列とランダムな命令列をアセンブルし、ISSで実行して退出の記録を作る。記録には依存関係から求めた網羅の印と、各データアクセスの待ちサイクル数を付ける。テストベンチは命令とデータをメモリに読み込んでコアを動かし、退出した命令を記録と順に比べる。
-  G["固定の命令列<br/>ランダムな命令列"] --> A["アセンブラ"]
-  A --> I["ISS<br/>命令ごとの退出記録"]
-  A --> M["命令メモリ"]
-  I --> E["期待する退出の列<br/>網羅の印・待ちサイクル"]
-  M --> C["5段パイプラインのコア"]
-  E --> T["テストベンチ<br/>退出ごとに順に照合"]
+  accTitle: Configuration for sequential comparison with the ISS
+  accDescr: Assemble fixed and random instruction sequences, execute them in the ISS, and create a retirement record. The trace includes coverage marks derived from dependencies and the number of wait cycles for each data access. The testbench loads instructions and data into memory to drive the core, then compares the retired instructions in order against the trace.
+  G["Fixed instruction sequences<br/>Random instruction sequences"] --> A["Assembler"]
+  A --> I["ISS<br/>Retirement trace for each instruction"]
+  A --> M["Instruction memory"]
+  I --> E["Expected retirement sequence<br/>Coverage markers and wait cycles"]
+  M --> C["5-stage pipeline core"]
+  E --> T["Testbench<br/>Compare each instruction in retirement order"]
   C --> T
 ```
 
-比べるのは、命令が退出したときの、命令の番地と命令語、書き込んだレジスタと値、ロード・ストアの番地とデータです。パイプラインの中のタイミングはISSと異なるので、比べません。分岐の後に取り込んで取り消した命令は退出しないので、記録にも現れません。
+At retirement, compare the instruction address and full instruction word, the destination register and value written, and load/store addresses and data. Do not compare pipeline timing, as it differs between the ISS and the target. Instructions fetched after a branch and then squashed never retire, so they do not appear in the trace.
 
-## 対象のコア
+## Target core
 
-[`rv32i_core.sv`](rtl/rv32i_core.sv)は、IF・ID・EX・MEM・WBの5段のパイプラインです。この例の命令列は、RV32Iの整数命令のうち、ワード単位のロード・ストア、分岐、ジャンプ、演算の32命令を使います。EBREAKで停止します。命令メモリ（16384語）とデータメモリ（256語）は分かれていて、データメモリは応答を待たせることがあります。このコアには、[分岐予測器の例](../local-branch-predictor/README.md)が使う`PREDICT`パラメーターと性能カウンター、[ロード・ストアの例](../local-load-store/README.md)が使うバイト・ハーフワードのアクセス、[例外・割り込みの例](../local-riscv-traps/README.md)が使う`TRAPS`パラメーター（機械モードのCSR、例外、外部割り込み、MRET）、[特権モードとPMPの統合の例](../local-riscv-priv/README.md)が使う`PRIV`パラメーター（M／Uモード、PMP、割り込みの拡張）、[デバッグの例](../local-riscv-debug/README.md)が使う`DEBUG`パラメーター（デバッグモード、1命令実行）もあります。`TRAPS=1`のときの不正な命令の判定には、[命令デコーダの例](../local-riscv-decoder/README.md)で証明したデコーダを使うので、そのRTLもコンパイルします。この例は既定の`PREDICT=0`・`TRAPS=0`・`PRIV=0`・`DEBUG=0`で実行し、カウンターは照合しません。コアの変異5〜27は、それらの例と、コアを組み込んだSoCの例（変異17）の誤実装です。
+[`rv32i_core.sv`](rtl/rv32i_core.sv) is a 5-stage pipeline: IF, ID, EX, MEM, WB. The instruction sequence in this example uses 32 RV32I integer instructions: word-load/store, branch, jump, and arithmetic. It halts on EBREAK. Instruction memory (16384 words) and data memory (256 words) are separate; data memory may delay responses. The core also supports [Branch predictor example](../local-branch-predictor/README.md)'s `PREDICT` parameter and performance counters, byte and halfword accesses for [Load/store example](../local-load-store/README.md), and [Exception and interrupt example](../local-riscv-traps/README.md)'s `TRAPS` parameter for machine-mode CSRs, exceptions, external interrupts, and MRET. [Example of privilege mode and PMP integration](../local-riscv-priv/README.md) uses `PRIV` for M/U modes, PMP, and interrupt extensions. [Debug example](../local-riscv-debug/README.md) uses `DEBUG` for debug mode and single stepping. With `TRAPS=1`, illegal-instruction detection uses the decoder proved in [Instruction decoder example](../local-riscv-decoder/README.md), so the build includes that decoder's RTL. This example runs with default `PREDICT=0`, `TRAPS=0`, `PRIV=0`, `DEBUG=0` settings and does not cross-check counters. Core mutations 5–27 are misimplementations of those examples and the SoC example incorporating the core (mutation 17).
 
-| 状況 | 対処 |
+| Status | Handling |
 | --- | --- |
-| 直前の命令の結果を使う | EX/MEMから転送する |
-| 2つ前の命令の結果を使う | MEM/WBから転送する。両方にあれば新しい方を使う |
-| 3つ前の命令の結果を使う | レジスタファイルが、同じサイクルに書き込む値をそのまま渡す |
-| ロードの直後に、その結果を使う | 1サイクル空けて、MEM/WBから転送する |
-| 分岐の成立・ジャンプ | EXで判定し、後続の2命令を取り消す |
-| データメモリの待ち | 全段を止め、WBには空きを入れる |
-| x0への書込み | 捨てる。転送もしない |
+| Use the result of the previous instruction | Forward from EX/MEM |
+| Use the result of the instruction two cycles ago | Forward from MEM/WB If both are available, use the newer one |
+| Use the result of the instruction three cycles ago | The register file passes the value being written in the same cycle directly |
+| Immediately after a load, use its result | Insert a one-cycle stall and forward from MEM/WB |
+| Branch resolution and jump | Resolve the branch in EX and squash the next two instructions |
+| Data memory wait | Stall all stages and insert a bubble into WB |
+| Write to x0 | Discard. No forwarding either |
 
-データメモリの待ちには、注意が必要な点が1つあります。待ちの最初のサイクルにWBにあった命令は、そのサイクルで退出し、次のサイクルには転送元がなくなります。そのため、EXの命令は、待っている間に転送された値を保持し直します。
+There is one point to be careful about regarding data memory waits. The instruction present in WB during the first wait cycle retires in that cycle, and the forwarding source disappears in the next cycle. Therefore, the instruction in EX retains the forwarded value during the wait.
 
-| サイクル | WB | MEM | EX |
+| Cycle | WB | MEM | EX |
 | --- | --- | --- | --- |
-| t | `addi x24, x0, 77`（退出） | `lw x25, 12(x10)`（待ち） | `add x26, x24, x4`：x24をWBから転送 |
-| t+1 | 空き | `lw x25, 12(x10)`（待ち） | `add x26, x24, x4`：tで保持した値を使う |
+| t | `addi x24, x0, 77` (retirement) | `lw x25, 12(x10)` (wait) | `add x26, x24, x4`: Forward x24 from WB |
+| t+1 | Availability | `lw x25, 12(x10)` (wait) | `add x26, x24, x4`: Use the value held in t |
 
-## ISSと退出の記録
+## ISS and Retirement Trace
 
-[`iss.py`](iss.py)には、アセンブラ、ISS、命令列の生成を置いています。ISSは、RISC-Vの非特権仕様の定義どおりに1命令ずつ実行し、番地0からEBREAKまでの退出を記録します。パイプラインの段や転送は一切持ちません。
+[`iss.py`](iss.py) contains the assembler, ISS, and instruction sequence generator. The ISS executes one instruction at a time according to the RISC-V unprivileged specification and records instruction retirements from address 0 through EBREAK. It has no pipeline stages or forwarding.
 
-ISSとアセンブラが誤っていると、比較は誤ったものを正解にします。そこでセルフテストで、アセンブラが作る命令語をLLVMの`llvm-mc`（RV32向け）の出力と照合し、ISSの結果を手で計算した値と比べます。
+If the ISS and assembler are incorrect, the comparison will treat incorrect results as correct. The self-test checks the assembler's instruction words against LLVM's `llvm-mc` output for RV32 and compares the ISS results against values calculated by hand.
 
-テストベンチ[`core_tb.sv`](tb/core_tb.sv)は、退出があるたびに、次に期待する記録と比べます。
+The testbench [`core_tb.sv`](tb/core_tb.sv) compares against the next expected trace entry each time a retirement occurs.
 
-| 検査ラベル | 内容 |
+| Check label | Description |
 | --- | --- |
-| `ISS_FLOW` | 命令の番地か命令語が違う（制御の流れがずれた） |
-| `ISS_DATA` | 書き込んだレジスタ・値、ロード・ストアの番地・データが違う |
-| `ISS_END` | 退出の数が違う、停止しない、サイクルの上限を超えた |
-| `ISS_MEM` | 停止したときのデータメモリが、ISSが残したメモリと違う。後のロードが読まないストアの誤りも見える |
-| `ISS_X` | 退出や停止の信号が不定値 |
+| `ISS_FLOW` | The instruction address or instruction word differs (the control flow has deviated). |
+| `ISS_DATA` | Written register/value, load/store address/data mismatch |
+| `ISS_END` | Retirement count differs, does not stop, exceeds cycle limit |
+| `ISS_MEM` | Data memory at stop differs from memory left by the ISS Errors in stores not read by subsequent loads are also visible |
+| `ISS_X` | Retirement or stop signals are undefined |
 
-## 固定の命令列とランダムな命令列
+## Directed and randomized instruction sequences
 
-固定の命令列は、32命令すべてと次の内容を順に含みます。
+The fixed instruction sequence contains all 32 instructions and the following content in order
 
-1. 境界値（0x80000000、0xffffffff、0x7fffffff）を使った演算命令
-2. 距離1・2・3の依存と、同じレジスタへの2つの書込みのうち新しい方の転送
-3. x0への書込みと、その直後のx0の読出し
-4. ロードの直後の使用、ロードした値のストア、ストアとロードの往復、ロードした値での分岐
-5. 待っているロード・ストアをはさんだ転送（上の表の場面）
-6. 6種類の分岐のそれぞれの成立・不成立と、取り消される命令
-7. JALと、直前に書いたレジスタを基底にしたJALR（飛び先の最下位ビットを0にする場合を含む）
-8. 3回まわるループ（後ろへの分岐が2回成立する）
-9. 直前の命令、または2つ前の命令が書いたレジスタを基底にしたロードとストア
+1. Arithmetic instructions using boundary values (0x80000000, 0xffffffff, 0x7fffffff)
+2. Dependencies at distances 1, 2, and 3, and forwarding of the newer write among two writes to the same register
+3. Write to x0 and read of x0 immediately after
+4. Use immediately after a load, store of the loaded value, round-trip of store and load, branch on the loaded value
+5. Forwarding across a pending load/store (scenario in the table above)
+6. Taken and not-taken outcomes for each of the six branch instructions, and the instructions squashed after a branch
+7. JAL and JALR using a register written immediately before as the base (including cases where the least significant bit of the target address is set to 0)
+8. Loop that iterates three times (backward branch is taken twice)
+9. Load and store using a register written by the immediately preceding instruction or the instruction two before as the base
 
-データアクセスは順に0〜3サイクル待たせ、上の5の場面では2サイクル以上待たせます。
+Data accesses are delayed by 0 to 3 cycles sequentially, and in scenario 5 above, delayed by 2 or more cycles.
 
-ランダムな命令列は、[riscv-dv](https://github.com/chipsalliance/riscv-dv)のような命令生成器の考え方を小さく写したものです。分岐とジャンプは前方だけにして、必ず終わるようにします。x10はデータ領域の基底に固定し、ほかの命令はx1〜x9を使います。半分の確率で直近3命令が書いたレジスタを読み、依存を多く作ります。x0への書込みも4%混ぜます。データアクセスの25%は1〜3サイクル待たせます。
+Random instruction sequences are a small-scale reflection of the concept of an instruction generator like [riscv-dv](https://github.com/chipsalliance/riscv-dv). Restrict branches and jumps to forward-only and ensure they always terminate. Fix x10 to the base of the data area, and use x1–x9 for other instructions. With 50% probability, read registers written by the previous three instructions to create many dependencies. Mix in 4% writes to x0. Delay data accesses by 1–3 cycles in 25% of cases.
 
-退出の記録には、ISSの実行順から求めた依存の印（距離、ロードの直後の使用、分岐の成否など）を付けます。分岐の成否は、次の命令の番地ではなく、ISSが評価した条件で決めます。待っているアクセスをはさんだ転送の印は、転送元がジャンプでなく、転送する値が書込み前の値と異なる場合だけ付けます。ジャンプの直後は後続の命令が取り消されて転送が起きず、値が同じなら転送を誤っても結果に現れないためです。テストベンチは、記録と一致した退出の印を目標に加算します。データメモリの待ちは、テストベンチが自分で観測します。[要求カタログ](requirements.json)は4要求・16目標で、固定の命令列だけで16目標に達します。
+Attach dependency markers derived from the ISS execution order (distance, use immediately after a load, branch outcome, etc.) to the retirement trace. Determine branch outcomes based on the conditions evaluated by the ISS, not on the address of the next instruction. Mark a transfer with a waiting access only if the transfer source is not a jump and the transferred value differs from the value before the write. The instructions immediately following a jump are squashed, so no forwarding takes place. If the candidate values are equal, incorrect forwarding can also leave the observed result unchanged. The testbench credits a coverage goal for a retirement tag only when the observed retirement matches the trace. The testbench observes data memory waits itself. The [Requirements catalog](requirements.json) defines 4 requirements and 16 goals. The directed instruction stream alone hits all 16.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | x0に宛てた結果も転送する | `ISS_DATA` |
-| 2 | ロードの直後の使用で、1サイクル空けない | `ISS_DATA` |
-| 3 | JALRの飛び先を、転送前のレジスタ値で計算する | `ISS_FLOW` |
-| 4 | データメモリの待ちの間、EXが転送された値を保持し直さない | `ISS_DATA` |
+| 1 | Also transfer results destined for x0. | `ISS_DATA` |
+| 2 | In use immediately after a load, do not leave a cycle empty. | `ISS_DATA` |
+| 3 | Calculate the JALR branch target using the register value before the transfer. | `ISS_FLOW` |
+| 4 | The EX stage does not re-hold the forwarded value during data memory stalls. | `ISS_DATA` |
 
-seed 17〜19のランダムな命令列だけで実行すると、変異1〜3は300命令でもすべてのseedで検出できます。変異4は、300命令では3つのseedのうち2つ、2000命令では3つすべてで検出しました。変異4は、待ちと転送が同じサイクルに重なったときだけ現れます。データアクセスを1つも待たせない場合は、固定の命令列でもランダムな命令列でも検出できません。セルフテストで、この前提を確かめています。
+Using only randomly generated instruction streams, seeds 17–19 all detect mutations 1–3 with just 300 instructions each. Mutation 4 was detected in 2 of the 3 seeds with 300 instructions, and in all 3 seeds with 2000 instructions. Mutation 4 appears only when stalls and forwarding overlap in the same cycle. If no data access incurs a wait, neither the fixed nor the random instruction sequences can detect the fault. The self-test verifies this premise.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-riscv-iss/run.py --out artifacts/riscv-iss
@@ -95,10 +97,10 @@ python3 examples/local-riscv-iss/run.py --profile nightly --out artifacts/riscv-
 python3 -m unittest discover -s examples/local-riscv-iss/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。構成は`rv32i`の1つです。`--iterations`はランダムな命令列の命令数で、smokeは300命令×1 seed、nightlyは2000命令×3 seedです。JUnitはsmokeが7件、nightlyが9件です。ランナーが表示する「checked vectors」は、テストベンチが読んだ行の数です。命令メモリ・データメモリの初期値と退出の期待値の行を合わせて数えるので、照合した退出の数とは異なります。命令列がテストベンチのメモリ（命令16384語、退出16384件）に収まらない場合は、ベクトルの生成でエラーになります。セルフテストは10件で、アセンブラの照合にはHomebrew版LLVMなどの`llvm-mc`と`llvm-objcopy`が必要です。
+Use [Shared procedure](../local-common/README.md). The configuration is one of `rv32i`. `--iterations` sets the length of a random instruction stream. Smoke uses 300 instructions with one seed, and nightly uses 2,000 instructions with each of three seeds. JUnit reports 7 smoke cases and 9 nightly cases. The "checked vectors" displayed by the runner is the number of lines read by the testbench. The count of matching retired instructions differs from the total count of initial values for instruction memory and data memory plus expected retirement entries. If the instruction sequence does not fit into the testbench memory (16384 instructions, 16384 retirements), vector generation will result in an error. There are 10 self-tests, and assembler matching requires `llvm-mc` and `llvm-objcopy` such as the Homebrew version of LLVM.
 
-## 確認範囲
+## Verification scope
 
-2026-11-07に、Python 3.14.7、Icarus Verilog 14.0開発版で、smoke／nightly、16目標、4種類の変異、セルフテスト10件が成功しました。アセンブラの照合にはLLVM 23.1.4の`llvm-mc`を使いました。Verilator 5.052の`--lint-only -Wall`では、変異0〜4のどれでも警告はありません。
+On 2026-11-07, with Python 3.14.7 and the Icarus Verilog 14.0 development version, smoke/nightly, 16 targets, 4 types of mutations, and 10 self-tests succeeded. Assembler matching used `llvm-mc` of LLVM 23.1.4. In Verilator 5.052 with `--lint-only -Wall`, there are no warnings for any of the mutations 0 through 4.
 
-この例の対象は、RV32Iのうちワード単位のロード・ストアと演算・分岐・ジャンプです。バイト・ハーフワードのアクセス、分岐予測、例外と割り込み（境界に合わない番地、ECALL・CSRを含む）、ユーザーモードとPMP、デバッグモードは、それぞれ別の例で扱います。FENCE、スーパーバイザーモード、圧縮命令、M拡張、キャッシュは扱いません。比較は与えた命令列の範囲で行うもので、すべての命令列について正しさを示すものではありません。形式的に示す方法には、退出のポートを使う[riscv-formal](https://github.com/YosysHQ/riscv-formal)があります。その方式を小さく写した有界の検査は[退出のフォーマル検査の例](../local-riscv-formal/README.md)に、第三者が書いた試験プログラムとの照合は[公開の試験プログラムの例](../local-riscv-official-tests/README.md)にあります。
+The target of this example covers word-unit load/store, arithmetic, branch, and jump operations within RV32I. Separate examples cover byte and halfword accesses, branch prediction, exceptions and interrupts (including misaligned addresses, ECALL, and CSRs), user mode and PMP, and debug mode. FENCE, supervisor mode, compressed instructions, M extension, and cache are not handled. Comparisons are performed within the scope of the provided instruction sequences and do not demonstrate correctness for all instruction sequences. One method to demonstrate this formally is [riscv-formal](https://github.com/YosysHQ/riscv-formal). The bounded verification that scales down this approach is in [Formal checks at instruction retirement](../local-riscv-formal/README.md), and the cross-checking with test programs written by third parties is in [Public test program example](../local-riscv-official-tests/README.md).

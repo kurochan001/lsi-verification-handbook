@@ -1,75 +1,77 @@
-# タイマーとウォッチドッグの境界・競合を検証する
+# Timer and watchdog boundaries and conflicts
 
-単発／周期タイマーの割り込みと、ウォッチドッグのキック／タイムアウトを、独立した参照モデルで毎クロック比較します。カウンタ幅4／8の2構成、固定の境界・競合シナリオ、ランダム入力、4種類の変異の検出をローカルで実行する教材です。
+[日本語](README.ja.md)
 
-## 独立した満了予測と2系統の通知
+Compare single-shot/periodic timer interrupts and watchdog kick/timeout using independent reference models every clock cycle. This local example tests both 4-bit and 8-bit counters using directed boundary and contention scenarios, random inputs, and four mutation types.
 
-Pythonは仮想時刻と満了予定を持ち、RTLの減算カウンターとは別の計算で残数と通知を予測します。
+## Independent expiration prediction and two notification paths
+
+Python maintains virtual time and expiration schedules, predicting remaining counts and notifications via calculations separate from the RTL subtraction counters.
 
 ```mermaid
 flowchart TD
-  accTitle: 独立した満了予測と2系統の通知
-  accDescr: Pythonは仮想時刻と満了予定を持ち、RTLの減算カウンターとは別の計算で残数と通知を予測します。
-  I["load・enable・periodic・kick・clear"] --> U["タイマー・ウォッチドッグRTL"]
-  I --> M["仮想時刻・満了予定モデル"]
-  U --> O["残数・満了・IRQ・リセット要求"]
-  M --> C["毎クロック比較"]
+  accTitle: Independent expiration prediction and two notification paths
+  accDescr: Python maintains virtual time and expiration schedules, predicting remaining counts and notifications via calculations separate from the RTL subtraction counters.
+  I["load, enable, periodic, kick, clear"] --> U["Timer and watchdog RTL"]
+  I --> M["Virtual time and expiration schedule model"]
+  U --> O["Remaining count, expiration, IRQ, reset request"]
+  M --> C["Compare every clock cycle"]
   O --> C
 ```
 
-タイマーIRQとウォッチドッグのリセット要求は独立した出力です。リセット要求を回路自身へ戻す構成ではありません。
+The timer IRQ and watchdog reset request are independent outputs. The reset request is not configured to be fed back to the circuit itself.
 
-## 1. この回路の仕様
+## 1. Circuit specification
 
-同一クロックの2つのダウンカウンタです。全入力は立上りで取り込み、アクティブLowの同期リセットを使います。各reload入力はカウンタと同じ幅です。レジスタバスは持たず、load・clear・kickを直接入力します。
+They are two down-counters on the same clock. All inputs are captured on the rising edge, and an active-low synchronous reset is used. Each reload input has the same width as the counter. It has no register bus; load, clear, and kick are input directly.
 
-| 動作 | 仕様 |
+| Behavior | Specification |
 | --- | --- |
-| リセット | 両カウンタ、保持reload値、IRQ、満了通知、リセット要求を0へ戻す |
-| タイマーload | enableに関係なくreload値を保持し、countへロード。同クロックの満了より優先 |
-| タイマーenable | count>0なら1ずつ減算。1から0になるクロックで満了 |
-| 単発 | 満了後は0で停止し、再ロードまで再通知しない |
-| periodic | 満了時のperiodic=1なら保持reload値を再ロード。周期1は毎有効クロックで満了する |
-| reload=0 | 停止状態。満了イベントを出さない |
-| enable=0 | countを保持し、満了しない。ただしloadとIRQクリアは有効 |
-| IRQ | タイマー満了で保持し、clear_irqでクリア。両方同時なら満了のセットが優先 |
-| ウォッチドッグload | enableに関係なくreload値を保持してロードし、kick・タイムアウトより優先 |
-| ウォッチドッグkick | enable=1のとき保持reload値で再始動。同時のタイムアウトより優先。enable=0では無視 |
-| ウォッチドッグ満了 | 1から0になるクロックでwatchdog_reset_requestを1クロック出力。自動再ロードしない |
+| Reset | Reset both counters, the held reload value, IRQ, expiration notification, and reset request to 0. |
+| Timer load | Retain the reload value and load it into count regardless of enable. Takes priority over an expiration on the same clock edge |
+| Timer enable. | If count > 0, decrement by 1. Expire on the clock edge transitioning from 1 to 0. |
+| Single-shot. | After expiration, stop at 0 and do not re-notify until reload. |
+| periodic | If periodic=1 at expiration, reload the retained reload value. Period 1 expires on every active clock edge |
+| reload=0 | Stopped state Does not issue an expiration event |
+| enable=0 | Holds the count and does not expire However, load and IRQ clear are valid |
+| IRQ | Holds on timer expiration and clears via clear_irq If both occur simultaneously, expiration set takes priority |
+| Watchdog load | Retain and load the reload value regardless of enable, taking priority over kick and timeout |
+| Watchdog kick | Restart with the retained reload value when enable is 1 Takes priority over simultaneous timeout Ignored when enable is 0 |
+| Watchdog expiration | Output watchdog_reset_request for one clock cycle on the clock edge transitioning from 1 to 0 Does not auto-reload |
 
-タイマーの`timer_expired`は、満了した各クロックで1です。**periodicでreload=1なら連続して1になり得ます。** IRQは保持されるので、次イベントの有無は満了信号も含めて比較します。ウォッチドッグは満了後もkickで再始動できます。タイマーIRQとウォッチドッグ満了は独立で、同時発生を許します。
+The `timer_expired` is 1 at each clock when it expires. The **If periodic and reload=1, it can remain continuously 1.** IRQ is held, so compare including the expiration signal to determine whether the next event occurs. The watchdog can be restarted via kick even after expiration. The timer IRQ and watchdog expiration are independent and simultaneous occurrence is allowed.
 
-`watchdog_reset_request`は**リセット要求の出力だけ**です。この教材内で自分やタイマーを自動的にリセットする配線はありません。窓付きウォッチドッグ、独立発振器、ロック、プリスケーラ、製品固有の安全機構は含みません。これらの仕様は製品ごとに異なるため、上記を一般的な製品仕様とみなさないでください。
+`watchdog_reset_request` is **Only the reset request output**. The example has no connection that automatically resets either the watchdog itself or the timer. Does not include a window watchdog, independent oscillator, lock, prescaler, or product-specific safety mechanisms. These specifications vary by product; do not treat the above as general product specifications.
 
-## 2. 期待値と検査
+## 2. Expected values and checks
 
-RTLは残りカウントを減算します。独立したPythonモデルは、enable=1だったクロックだけを進める仮想時刻と**満了予定時刻（deadline）**を保持します。残数は「予定時刻−仮想時刻」で求めるので、RTLのカウンタ実装をそのまま写しません。毎クロック、2つの残数、IRQ、ウォッチドッグのリセット要求、タイマーの満了を照合します。
+The RTL subtracts the remaining count. The independent Python model maintains virtual time, which advances only for clocks where enable=1, and **Expiration time (deadline)**. The remainder is calculated as "expiration time − virtual time", so the RTL counter implementation is not directly copied. Every clock, cross-check the two remainders, IRQ, watchdog reset request, and timer expiration.
 
-固定シナリオでは、次を明示的に起こします。
+In the fixed scenario, explicitly perform the following:
 
-- reload=0／1／最大、単発の停止、周期の再ロード、周期1の連続満了、disable中の保持と再開。
-- 満了とIRQクリアの同時発生、IRQ単独クリア、タイマー満了直前の再ロード。
-- ウォッチドッグの停止中kick、満了直前kick、満了後のkick、loadとkickの競合、タイムアウト後の再通知抑止。
-- タイマー・ウォッチドッグの同時満了、動作中リセット、リセット後の新たな満了と待機状態への復帰。
+- reload=0/1/max, single-shot stop, periodic reload, continuous expiration with period 1, hold and resume during disable.
+- Simultaneous occurrence of timer expiration and IRQ clear, IRQ-only clear, and reload immediately before timer expiration.
+- Kick during watchdog stop, kick immediately before expiration, kick after expiration, contention between load and kick, and suppression of re-notification after timeout.
+- Simultaneous expiration of the timer and watchdog, reset during operation, new expiration after reset, and return to the wait state.
 
-追加のランダム入力では、enable、periodic、load、reload、kick、clear、resetを変更します。reload候補は0／1／2／最大／最大−1／一様乱数です。loadはタイマーで約1/5、ウォッチドッグで約1/8、kickは約1/4、clearは約1/3、resetは約1/40の確率です。これらは探索の分布であり、固定シナリオの代替にはしません。
+Additional random inputs modify enable, periodic, load, reload, kick, clear, and reset. Reload candidates are 0, 1, 2, maximum, maximum minus 1, and uniformly distributed random values. Load has a probability of approximately 1/5 for the timer and 1/8 for the watchdog; kick is approximately 1/4; clear is approximately 1/3; and reset is approximately 1/40. These are exploration distributions and do not serve as alternatives to fixed scenarios.
 
-[要求カタログ](requirements.json)は5要求・20目標です。各幅で全目標を満たし、満了・リセット要求の総件数と、全入力サイクルの比較完了も一致する必要があります。
+[Requirements catalog](requirements.json) lists 5 requirements and 20 targets. Each width must meet every goal. The total numbers of expirations and reset requests must match their expected counts, and comparisons must complete for every input cycle.
 
-## 3. 意図的な誤実装
+## 3. Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | タイマーが残数2でも満了する | TIMER_STATE |
-| 2 | 同時満了よりIRQクリアを優先 | TIMER_IRQ |
-| 3 | 有効なkickを無視 | WDG_STATE |
-| 4 | 周期タイマーが再ロードせず停止 | TIMER_STATE |
+| 1 | The timer expires even when the remaining count is 2. | TIMER_STATE |
+| 2 | Prioritize IRQ clearing over simultaneous expirations. | TIMER_IRQ |
+| 3 | Ignore valid kicks. | WDG_STATE |
+| 4 | The periodic timer stops without reloading. | TIMER_STATE |
 
-`TIMER_STATE`はタイマー残数と満了信号、`WDG_STATE`はウォッチドッグ残数とリセット要求の比較です。変異検出の合格には、対応するラベルと非ゼロ終了が必要です。
+`TIMER_STATE` compares the timer remaining count and the expiration signal; `WDG_STATE` compares the watchdog remaining count and the reset request. Passing mutation detection requires the corresponding label and a non-zero exit code.
 
-## 4. 実行
+## 4. Run the example
 
-[共通の準備・証跡の説明](../local-common/README.md)に従い、リポジトリのルートから実行します。
+Follow [Common preparation and evidence description](../local-common/README.md) and run the commands from the repository root.
 
 ```sh
 python3 examples/local-timer-watchdog/run.py --out artifacts/timer-smoke
@@ -78,16 +80,16 @@ python3 examples/local-timer-watchdog/run.py --profile nightly --out artifacts/t
 python3 -m unittest discover -s examples/local-timer-watchdog/tests -v
 ```
 
-構成名は`width4`と`width8`です。固定シナリオはそれぞれ92／572クロック、smokeは200ランダムクロック×1 seed、nightlyは2000×3 seedを追加します。各ランダムケースには先頭のresetと末尾のreset・待機2クロックを追加するため、検査数は指定iterations+4です。
+The configurations are named `width4` and `width8`. The fixed scenarios use 92/572 clocks each; smoke uses 200 random clocks × 1 seed; nightly adds 2000 × 3 seeds. Each random case adds a leading reset and a trailing reset with two wait clocks, so the number of tests is iterations + 4.
 
-正常時のJUnitは構成当たりsmoke **7件**、nightly **9件**で、2構成の合計は**14／18件**です（固定1＋ランダム1／3＋変異4＋合否判定1）。
+A successful run produces **7 items** smoke and **9 items** nightly JUnit cases per configuration, totaling **14/18 tests** across the two configurations (one fixed case, one/three random cases, four mutations, and one verdict).
 
 ```sh
 python3 examples/local-timer-watchdog/run.py --configuration width4 --demo-bug 2 --out artifacts/timer-intentional-failure
 ```
 
-このコマンドは通常回路側も優先順位を誤らせるため、終了コード1と`TIMER_IRQ`による失敗が期待結果です。
+This command also gives the unmodified circuit the wrong priority. The expected result is a failure with exit code 1 and `TIMER_IRQ`.
 
-## 5. 実行確認
+## 5. Run results
 
-2026-10-27にIcarus Verilog 14.0開発版とPython 3.14.7で両構成のsmoke／nightly、各20目標、各4種類の変異、セルフテスト6件をローカルで確認しました。任意の無限の入力列を証明した結果や、実システムの安全性・リセット到達を確認した結果ではありません。
+On 2026-10-27, I locally verified smoke/nightly for both configurations (20 targets each), four types of mutations each, and six self-tests using the Icarus Verilog 14.0 development version and Python 3.14.7. This is not a result of proving arbitrary infinite input sequences, nor of confirming safety or reset reachability in an actual system.

@@ -1,70 +1,72 @@
-# RISC-Vのタイマー割り込み（mtime・mtimecmp）と32ビットバスからの更新を検証する
+# Verifying RISC-V timer interrupts and 32-bit updates to mtime and mtimecmp
 
-RISC-Vの機械モードのタイマー割り込みは、64ビットの`mtime`が`mtimecmp`以上になると保留されます。32ビットのバスしかないCPUは、この64ビットのレジスタを上下2回のアクセスで読み書きします。その2回の間に桁上がりや比較が起きると、存在しなかった時刻を読んだり、意図しない割り込み（spurious interrupt）が一瞬立ったりします。この例は、SiFive CLINT互換の配置を持つ小さな回路で、ハードウェアの定義どおりの動作と、ソフトウェアの更新手順の良し悪しを分けて確かめる教材です。[RTL](rtl/clint.sv) ／ [期待値モデル](run.py) ／ [テストベンチ](tb/clint_tb.sv)
+[日本語](README.ja.md)
 
-## 回路の契約
+A RISC-V machine-mode timer interrupt becomes pending when the 64-bit `mtime` is greater than or equal to `mtimecmp`. CPUs with only a 32-bit bus read and write this 64-bit register in two accesses, upper and lower. If a carry or comparison occurs during those two accesses, a non-existent time may be read, or a spurious interrupt may briefly assert. This example is a small circuit with a SiFive CLINT-compatible layout, serving as instructional material to verify hardware behavior as defined and to evaluate the correctness of software update procedures. [RTL](rtl/clint.sv)  /  [Expected-value model](run.py)  /  [Testbench](tb/clint_tb.sv)
 
-| オフセット | レジスタ | 動作 |
+## Circuit contract
+
+| Offset | Register | Behavior |
 | --- | --- | --- |
-| `0x0000＋4h` | MSIP（hart h） | ビット0だけを保持し、`msip[h]`へ出す。他のビットは0として読める |
-| `0x4000＋8h`・`＋4` | MTIMECMP（hart h）の下位・上位 | 32ビットずつ読み書きする |
-| `0xBFF8`・`0xBFFC` | MTIMEの下位・上位 | 32ビットずつ読み書きする。`tick`が1のサイクルに1だけ進む |
+| `0x0000 + 4h` | MSIP (hart h) | Retain only bit 0 and output it to `msip[h]`. Other bits can be read as 0 |
+| `0x4000 + 8h` and ` + 4` | MTIMECMP (hart h) lower and upper | Read and write in 32-bit units |
+| `0xBFF8` and `0xBFFC` | Lower and upper halves of MTIME | Read and write in 32-bit units. Advance by one on each cycle when `tick` is 1 |
 
-- `mtip[h]`は、現在の`mtime`と`mtimecmp[h]`を符号なしで比べ、`mtime >= mtimecmp[h]`の間だけ1です（レベル）。比較値を未来へ書き直すと下がります。
-- APBは待ちなしです。アクセスフェーズで、範囲外の番地、4バイト境界に合わない番地、存在しないhartのレジスタは`PSLVERR`を返し、読出し値は0、書込みは無視します。
-- MTIMEの片方の書込みと`tick`が同じサイクルなら、書込みを優先し、そのサイクルは進めません。書いていない半分も変えません。
-- リセットで`mtime`と`msip`は0になります。`mtimecmp`は全ビット1にします。これは教材の選択で、[ACLINTの仕様](https://github.com/riscv/riscv-aclint/blob/v1.0-rc4/riscv-aclint.adoc)はリセット後のMTIMECMPを不定としています。実際のソフトウェアは、割り込みを許可する前にmtimecmpを書きます。
+- `mtip[h]` compares `mtime` and `mtimecmp[h]` as unsigned values and stays at 1 (level) only during `mtime >= mtimecmp[h]`. Rewriting the comparison value to the future causes it to decrease.
+- APB has no wait states. During the access phase, out-of-range addresses, addresses not aligned to 4-byte boundaries, and registers of non-existent harts return `PSLVERR`, the read value is 0, and writes are ignored.
+- If a write to either half of MTIME coincides with `tick`, the write takes priority and MTIME does not increment on that cycle. Do not modify the unwritten half.
+- On reset, `mtime` and `msip` become 0. Set `mtimecmp` to all bits 1. This is a pedagogical choice; [ACLINT specification](https://github.com/riscv/riscv-aclint/blob/v1.0-rc4/riscv-aclint.adoc) leaves MTIMECMP after reset as undefined. Actual software writes mtimecmp before enabling interrupts.
 
-レジスタの配置は、ACLINTの仕様が後方互換を明記しているSiFive CLINTの配置です（MSWIとMTIMERを並べた形）。比較が符号なしであることと、RV32でmtimecmpを更新する手順は、RISC-V特権仕様の機械タイマーの節（20211203版では3.2.1節）によります。[RISC-V ISA Manual](https://docs.riscv.org/reference/isa/)
+The register layout follows the SiFive CLINT layout, which the ACLINT specification explicitly states is backward-compatible (MSWI and MTIMER arranged side by side). The comparison is unsigned, and the procedure for updating mtimecmp in RV32 is based on the Machine Timer section of the RISC-V Privileged Specification (Section 3.2.1 in the 20211203 version). [RISC-V ISA Manual](https://docs.riscv.org/reference/isa/)
 
-## 32ビットのアクセスで起きること
+## What happens with 32-bit accesses
 
-**読出し**：下位を読んでから上位を読む間に下位が桁上がりすると、`0x0_FFFF_FFFE`と`0x1_0000_0000`のどちらでもない`0x1_FFFF_FFFE`を組み立ててしまいます。上位・下位・上位の順に読み、上位が変わっていたら読み直す方法（非特権仕様のrdcycle／rdcyclehの例と同じ形）で、存在した値だけを返せます。
+**Read**: If the lower part carries over between reading the lower part and reading the upper part, it constructs `0x1_FFFF_FFFE`, which is neither `0x0_FFFF_FFFE` nor `0x1_0000_0000`. Read high, low, then high again. Retry if the two high words differ. This returns a value that actually existed, as in the unprivileged specification's rdcycle/rdcycleh example.
 
-**比較値の更新**：下位、上位の順に書くと、途中の値`{古い上位, 新しい下位}`が現在の時刻より小さくなることがあります。古い値も新しい値も未来なのに、1サイクルだけ`mtip`が立ちます。特権仕様は、下位へ全ビット1を書いてから上位、最後に下位を書く3回の手順を示しています。途中の値が、古い値と新しい値の小さいほうより小さくならないためです。
+**Update of the comparison value**: When writing in the order of lower, then upper, the intermediate value `{old_upper, new_lower}` may become smaller than the current time. Even though both the old value and the new value are in the future, `mtip` goes high for only one cycle. The privileged specification indicates a three-step procedure of writing all 1s to the lower part, then the upper part, and finally the lower part again. This is because the intermediate value does not become smaller than the smaller of the old and new values.
 
 ```mermaid
 sequenceDiagram
-  accTitle: mtimecmpの更新手順と途中の値
-  accDescr: mtimeが0x1_8000_0000、古い比較値が0x1_9000_0000、新しい比較値が0x2_0000_0000のとき、下位から書く2回の手順では途中の値0x1_0000_0000がmtimeより小さくmtipが立つ。全ビット1を先に書く3回の手順では、途中の値が常にmtimeより大きい。
-  participant S as ソフトウェア
+  accTitle: Update procedure for mtimecmp and intermediate values
+  accDescr: When mtime is 0x1_8000_0000, the old compare value is 0x1_9000_0000, and the new compare value is 0x2_0000_0000, the two-step procedure of writing from the lower bits results in an intermediate value of 0x1_0000_0000 that is smaller than mtime, causing mtip to assert. In the three-step procedure of writing all 1s first, the intermediate value is always larger than mtime.
+  participant S as Software
   participant C as mtimecmp
   participant I as mtip
   Note over S,I: mtime = 0x1_8000_0000
-  S->>C: 2回の手順：下位に0を書く
-  C->>I: 途中の値0x1_0000_0000 ≤ mtime → 1（spurious）
-  S->>C: 上位に2を書く
+  S->>C: Two-step procedure: write 0 to the lower bits
+  C->>I: Intermediate value 0x1_0000_0000 ≤ mtime → 1 (spurious)
+  S->>C: Write 2 to the upper bits
   C->>I: 0x2_0000_0000 > mtime → 0
-  S->>C: 3回の手順：下位に0xFFFF_FFFF、上位に2、下位に0
-  C->>I: 途中の値はどれもmtimeより大きい → 0のまま
+  S->>C: Three-step sequence: write 0xFFFF_FFFF to the low half, then 2 to the high half, then 0 to the low half.
+  C->>I: Intermediate values are all larger than mtime → remain 0
 ```
 
-ハードウェアは、どちらの手順でも「その時点のレジスタで比べる」という定義どおりに動いています。spuriousの割り込みはソフトウェアの手順の問題です。それでも、ハードウェアの検証で手順の両方を流しておくと、途中の値を比べていること（遅延や保持の誤りがないこと）と、ドライバーが使う手順で割り込みが立たないことを、同じ実行で確かめられます。同じ種類の問題は、RV32のLinuxで`stimecmp`の更新が2回の書込みになる箇所でも、2026年1月に修正されています。[修正パッチ](https://lists.infradead.org/pipermail/linux-riscv/2026-January/082878.html)
+The hardware operates as defined in both procedures: comparing at the current register state. Spurious interrupts are a software procedure issue. Nevertheless, running both procedures in hardware verification allows confirming in a single execution that intermediate values are being compared (no errors in delay or retention) and that interrupts are not raised using the procedure used by the driver. Linux on RV32 fixed the same kind of issue in January 2026 where updating `stimecmp` takes two writes. [Fix patch](https://lists.infradead.org/pipermail/linux-riscv/2026-January/082878.html)
 
-## 期待値と判定
+## Expected results and pass criteria
 
-Pythonのモデルは、番地の解読、上下の半分の書換え、64ビットの加算と折返し、符号なしの比較を、RTLとは別に書いています。1行が1クロックで、APBの転送はセットアップとアクセスの2行です。テストベンチは、アクセスフェーズの終わりに`PRDATA`・`PSLVERR`を、クロックの後に`mtime`・`mtip`・`msip`を毎行比べます。
+The Python model separately implements address decoding, rewriting of the upper and lower halves, 64-bit addition and wrapping, and unsigned comparison. One line takes one clock cycle, and the APB transfer consists of two lines: setup and access. The testbench compares `PRDATA` and `PSLVERR` at the end of the access phase, and `mtime`, `mtip`, and `msip` after the clock, on each line.
 
-| 判定ラベル | 比べるもの |
+| Decision label | Items to compare |
 | --- | --- |
-| `CLINT_BUS` | 読出し値、エラー応答 |
-| `CLINT_TIME` | `mtime`の値 |
-| `CLINT_IRQ` | `mtip`・`msip` |
+| `CLINT_BUS` | Read value, error response |
+| `CLINT_TIME` | Value of `mtime` |
+| `CLINT_IRQ` | `mtip` and `msip` |
 
-固定シナリオは、MSIPの上位ビット、範囲外・境界外・存在しないhart、tickと下位から上位への桁上がり、書込みとtickの競合、引き裂かれた読出しと読み直し、比較の等号・符号なし・即時の成立と解除、2回と3回の更新手順、2^64での折返し、転送途中のリセットを通ります。ランダムな操作は、現在の時刻や比較値の近くの値、0・全ビット1・最上位ビットだけの値を混ぜます。到達目標は、テストベンチがその行の比較に合格したときだけ、Pythonが行に付けた目標名を記録します。[要求カタログ](requirements.json)は6要求・19目標です。
+The fixed scenario covers the upper bits of MSIP, out-of-range and misaligned accesses, and a nonexistent hart. It also exercises ticks and carries from the low half to the high half, coincident writes and ticks, torn reads and retries, unsigned comparison including equality and immediate assertion or deassertion, two- and three-step updates, wraparound at 2^64, and reset during a transfer. Random operations mix values near the current time or comparison values, 0, all-bits-1, and values with only the most significant bit set. For coverage, Python annotates each stimulus row with a target name. That target receives credit only if the testbench comparisons for the row pass. [Requirements catalog](requirements.json) lists 6 requirements and 19 targets.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 検出ラベル |
+| ID | Faulty implementation | Detection label |
 | --- | --- | --- |
-| 1 | 比較を符号付きにする | `CLINT_IRQ`（リセット直後に全ビット1の比較値を−1として扱う） |
-| 2 | 下位から上位への桁上がりがない | `CLINT_TIME` |
-| 3 | 等号を含めない（`>`） | `CLINT_IRQ` |
-| 4 | MSIPの全ビットを保持する | `CLINT_BUS` |
+| 1 | Make the comparison signed | `CLINT_IRQ` (treat comparison value of all 1s immediately after reset as -1) |
+| 2 | No carry from lower to higher digits | `CLINT_TIME` |
+| 3 | Exclude equality (`>`) | `CLINT_IRQ` |
+| 4 | Retain all bits of MSIP | `CLINT_BUS` |
 
-判定の順序は`CLINT_BUS`→`CLINT_TIME`→`CLINT_IRQ`で、どの変異も最初に食い違う行とラベルが決まっています。
+The judgment order is `CLINT_BUS`→`CLINT_TIME`→`CLINT_IRQ`, and for each mutation, the first differing line and label are determined.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-clint/run.py --out artifacts/clint-smoke
@@ -72,10 +74,10 @@ python3 examples/local-clint/run.py --profile nightly --out artifacts/clint-nigh
 python3 -m unittest discover -s examples/local-clint/tests -v
 ```
 
-構成は`h1`（hart 1つ）と`h2`（hart 2つ）です。smokeはランダム操作200回×1 seed、nightlyは1000回×3 seedを固定シナリオに加えます。共通ランナーの判定と証跡は[共通手順](../local-common/README.md)のとおりです。
+The configuration is `h1` (1 hart) and `h2` (2 harts). Smoke adds 200 random operations × 1 seed, and nightly adds 1000 operations × 3 seeds to the fixed scenario. The judgment and evidence of the common runner are as per [Shared procedure](../local-common/README.md).
 
-## 確認範囲
+## Verification scope
 
-2026-11-29にPython 3.13.18とIcarus Verilog 14系（固定コミット`ca6b8d3`からの構築）で、両構成のsmoke（12実行、JUnit 14件）とnightly（16実行）が合格し、各構成で19/19目標に到達し、変異を両構成で計8/8検出しました。セルフテストは8件です。Verilator 5.052の共通lintでは、2構成とも警告0件です。
+On 2026-11-29, smoke (12 runs, 14 JUnit cases) and nightly (16 runs) passed for both configurations with Python 3.13.18 and Icarus Verilog 14 series (built from `ca6b8d3`), each configuration reached the target of 19/19, and mutations were detected in a total of 8/8 across both configurations. There are 8 self-tests. With common linting in Verilator 5.052, both configurations have 0 warnings.
 
-この例は、比較と更新の論理を扱います。`mtime`を別のクロック（常時動く低速のクロック）で数える回路のクロック乗せ換え、64ビットのバスからの一括アクセス、`mtip`がCPUのmip.MTIPへ届くまでの遅延、割り込みの受付、Sstcの`stimecmp`、ACLINTのSSWIは対象外です。割り込みを受けたコアの動作は[特権モードとPMPの例](../local-riscv-priv/README.md)が、タイマーの線をテストベンチから与えて扱います。割り込みの検証全体の観点は[割り込みの検証手順](../../docs/method/interrupt-verification.md)にあります。
+This example handles logic for comparison and update. Clock domain crossing for a circuit that counts `mtime` with a different clock (a low-speed clock that always runs), bulk access from a 64-bit bus, delay until `mtip` reaches the CPU's mip.MTIP, acceptance of interrupts, Sstc's `stimecmp`, and ACLINT's SSWI are out of scope. The behavior of the core that received an interrupt is handled by [Privilege mode and PMP example](../local-riscv-priv/README.md), which provides the timer line from the testbench. The overall perspective for interrupt verification lies in [Interrupt verification workflow](../../docs/method/interrupt-verification.md).

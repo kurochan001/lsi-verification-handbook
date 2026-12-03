@@ -1,135 +1,137 @@
-# モードとコーナーを分けてSTAを実行する
+# Running STA separately for each mode and corner
 
-静的タイミング解析（STA）は、1回の解析で1つの動作モードと1つの遅延条件（コーナー）しか見ません。機能モードとスキャンモードでは、動く経路もクロックの周期も違います。遅い条件と速い条件では、厳しくなる検査が逆になります。この教材では、スキャンチェーンつきの小さなネットリストを、2つのモード×2つのコーナーの4通りでOpenSTAにかけます。そのうえで、モードを混ぜた制約、誤ったモードの固定、片方のコーナーだけの確認、片方向だけのフォルスパスが、それぞれ何を起こすかを確かめます。
+[日本語](README.ja.md)
 
-STAの読み方そのものは[OpenSTAの実行例](../local-sta/README.md)、STAが見逃す誤りを遅延つきのシミュレーションで見つける例は[遅延つきのゲートレベルシミュレーション](../local-gate-timing/README.md)です。手法の分担は[ゲートレベルとタイミングの検証](../../docs/method/gate-level-and-timing-verification.md)にまとめています。
+Static timing analysis (STA) examines only one operating mode and one delay condition (corner) per analysis. Functional mode and scan mode have different active paths and clock periods. The checks that become stricter are reversed between slow and fast conditions. This tutorial runs a small netlist with scan chains through OpenSTA across four combinations of two modes and two corners. It then verifies what occurs when constraints mix modes, a mode is fixed incorrectly, only one corner is checked, or false paths are applied in only one direction.
 
-## 4つの解析と、その間の比較
+How to read STA results is in [OpenSTA example](../local-sta/README.md); examples of finding errors missed by STA using delay-annotated simulation are in [Gate-level simulation with delays](../local-gate-timing/README.md). The division of responsibilities among methods is summarized in [Gate-level and timing verification](../../docs/method/gate-level-and-timing-verification.md).
+
+## The four analyses and the comparisons between them
 
 ```mermaid
 flowchart LR
-  accTitle: 2つのモードと2つのコーナーで実行するSTA
-  accDescr: 1つのネットリストと1つの制約ファイルを、機能モードとスキャンモード、遅いライブラリと速いライブラリの4通りの組合せでOpenSTAにかける。各解析は、13の経路のスラック、または経路がないことを出力する。Pythonのランナーは、セルの遅延から独立に計算した契約値と照合し、モードごとに2つのコーナーを比べる。
-  N["scan_core.v<br/>スキャンつきネットリスト"] --> A["OpenSTA"]
-  C["constraints.tcl<br/>mode・period・mutation"] --> A
-  L["slow.lib／fast.lib<br/>架空の2コーナー"] --> A
+  accTitle: Perform STA with two modes and two SPICE corners
+  accDescr: Run OpenSTA on one netlist and one constraint file using four combinations of functional mode and scan mode, and slow library and fast library. For each of 13 paths, each analysis reports its slack or indicates that the path is absent in that configuration. The Python runner independently calculates the expected values from the cell delays, checks the reported values against them, and compares the two timing corners for each mode.
+  N["scan_core.v<br/>Netlist with scan"] --> A["OpenSTA"]
+  C["constraints.tcl<br/>mode, period, and mutation"] --> A
+  L["slow.lib / fast.lib<br/>Two synthetic corners"] --> A
   A --> F1["func-slow"]
   A --> F2["func-fast"]
   A --> S1["scan-slow"]
   A --> S2["scan-fast"]
-  F1 --> J["測定値から判定<br/>契約値と照合"]
+  F1 --> J["Evaluate the measured values<br/>Compare with the specified values"]
   F2 --> J
   S1 --> J
   S2 --> J
-  K["contract.json<br/>セル遅延から計算した値"] --> J
-  J --> X["モードごとに<br/>コーナーを比較"]
+  K["contract.json<br/>Values calculated from cell delays"] --> J
+  J --> X["For each mode,<br/>compare the corners"]
 ```
 
-| 構成 | scan_enable | `core`の周期（ns） | ライブラリ |
+| Configuration | scan_enable | Period of `core` (ns) | Library |
 | --- | --- | --- | --- |
-| `func-slow` | 0に固定 | 2.0 | `slow.lib` |
-| `func-fast` | 0に固定 | 2.0 | `fast.lib` |
-| `scan-slow` | 1に固定 | 10.0 | `slow.lib` |
-| `scan-fast` | 1に固定 | 10.0 | `fast.lib` |
+| `func-slow` | Fixed to 0 | 2.0 | `slow.lib` |
+| `func-fast` | Fixed to 0 | 2.0 | `fast.lib` |
+| `scan-slow` | Fixed to 1 | 10.0 | `slow.lib` |
+| `scan-fast` | Fixed to 1 | 10.0 | `fast.lib` |
 
-## 対象回路
+## Circuit under test
 
-[`scan_core.v`](design/scan_core.v)は、手で書いたセルレベルのネットリストです。スキャン挿入ツールの出力ではありません。
+[`scan_core.v`](design/scan_core.v) is a hand-written cell-level netlist. Not an output of the scan insertion tool.
 
-- クロック`clk`（名前は`core`）のフリップフロップが4個（`f0`〜`f3`）あります。それぞれのデータ入力の前に2入力のマルチプレクサ`MUX2`があり、`scan_enable`が0なら機能のデータ（`A`）、1ならスキャンのデータ（`B`）を選びます。
-- 機能の経路は、`din → f0 → バッファ3個 → f1 → バッファ1個 → f2 → dout`です。
-- スキャンチェーンは、`scan_in → f0 → f1 → f2 → f3 → scan_out`です。フリップフロップの間に、ホールドを満たすためのバッファを1個ずつ入れています。
-- 別のクロック`aclk`（名前は`aux`、周期3.1 ns）のフリップフロップ`ga`が1個あります。`f2 → ga`と`ga → f3`（`f3`の機能のデータ）の2方向に、クロックをまたぐ経路があります。`ga`はスキャンチェーンに入れていません。
+- There are four flip-flops for clock `clk` (named `core`): `f0` through `f3`. A two-input multiplexer `MUX2` precedes each data input; when `scan_enable` is 0, it selects functional data (`A`), and when 1, it selects scan data (`B`).
+- The functional path is `din → f0 → 3 buffers → f1 → 1 buffer → f2 → dout`.
+- The scan chain is `scan_in → f0 → f1 → f2 → f3 → scan_out`. One buffer is inserted between each flip-flop to satisfy hold time.
+- There is one flip-flop `ga` on a different clock `aclk` (named `aux`, with a period of 3.1 ns). There are paths crossing clocks in two directions: `f2 → ga` and `ga → f3` (functional data of `f3`). `ga` is not included in the scan chain.
 
-[`slow.lib`](design/slow.lib)と[`fast.lib`](design/fast.lib)は、この教材のために作った架空のライブラリです。遅延はセルごとに1つの定数で、入力の傾きにも負荷にも依存しません。実際の製造プロセスの値ではありません。
+[`slow.lib`](design/slow.lib) and [`fast.lib`](design/fast.lib) are fictional libraries created for this material. Delay is a single constant per cell and does not depend on input slew or load. These are not values from an actual manufacturing process.
 
-| 値（ns） | `BUF` | `MUX2` | クロックから出力 | セットアップ | ホールド |
+| Value (ns) | `BUF` | `MUX2` | Clock to output | Setup | Hold |
 | --- | --- | --- | --- | --- | --- |
 | slow | 0.4 | 0.3 | 0.2 | 0.2 | 0.3 |
 | fast | 0.1 | 0.1 | 0.1 | 0.1 | 0.2 |
 
-## 制約
+## Constraints
 
-[`constraints.tcl`](constraints.tcl)は1つで、変数`mode`と`period`で2つのモードを作ります。
+[`constraints.tcl`](constraints.tcl) is one, and `mode` and `period` create two modes.
 
-- クロックは`core`と`aux`の2本で、どちらも理想クロックです。不確かさはセットアップ0.05 ns、ホールド0.01 nsです。
-- `set_case_analysis`で`scan_enable`をモードの値に固定します。OpenSTAは、固定した値から`MUX2`の選ばれない側の入力を無効にし、その経路を解析しません。
-- `set_clock_groups -asynchronous`で、`core`と`aux`の間の経路を両方向とも解析から外します。
-- 入出力の遅延は、すべてのポートに与えます。`scan_enable`はテスターから遅く届く信号として、最大1.9 nsの入力遅延を持たせています。モードの中では値が変わらないので、正しい制約ではこの遅延は使われません。
+- There are two clocks, `core` and `aux`, both ideal clocks. Uncertainty is 0.05 ns for setup and 0.01 ns for hold.
+- `set_case_analysis` fixes `scan_enable` to the mode value. Given the fixed select value, OpenSTA disables the unselected input arc of `MUX2` and excludes its path from analysis.
+- `set_clock_groups -asynchronous` excludes the path between `core` and `aux` from analysis in both directions.
+- Apply input/output delays to all ports. `scan_enable` is a signal arriving late from the tester and has a maximum input delay of 1.9 ns. Since the value does not change within the mode, this delay is not used in the correct constraint.
 
-## 契約と判定
+## Contract and judgment
 
-[`contract.json`](contract.json)に、13の経路と、モードごとの扱いを書いています。
+[`contract.json`](contract.json) describes 13 paths and handling per mode.
 
-| 経路 | 始点 → 通過点 → 終点 | `func` | `scan` |
+| Path | Start point → Passing point → End point | `func` | `scan` |
 | --- | --- | --- | --- |
-| `in` | `din` → `m0/A` → `f0/D` | 解析する | ない |
-| `logic` | `f0` → `m1/A` → `f1/D` | 解析する | ない |
-| `stage` | `f1` → `m2/A` → `f2/D` | 解析する | ない |
-| `sin` | `scan_in` → `m0/B` → `f0/D` | ない | 解析する |
-| `link01`・`link12`・`link23` | 前のフリップフロップ → `MUX2`の`B` → 次の`D` | ない | 解析する |
-| `enable` | `scan_enable` → `m0/S` → `f0/D` | ない | ない |
-| `out`・`sout`・`aout` | `f2`・`f3`・`ga` → 出力ポート | 解析する | 解析する |
-| `cross_out` | `f2` → `ga/D` | 解析しない | 解析しない |
-| `cross_in` | `ga` → `m3/A` → `f3/D` | 解析しない | ない |
+| `in` | `din`  →  `m0/A`  →  `f0/D` | Analyze | No |
+| `logic` | `f0`  →  `m1/A`  →  `f1/D` | Analyze | No |
+| `stage` | `f1`  →  `m2/A`  →  `f2/D` | Analyze | No |
+| `sin` | `scan_in`  →  `m0/B`  →  `f0/D` | No | Analyze |
+| `link01`, `link12`, and `link23` | Previous flip-flop → `MUX2`'s `B` → Next `D` | No | Analyze |
+| `enable` | `scan_enable`  →  `m0/S`  →  `f0/D` | No | No |
+| `out`, `sout`, and `aout` | `f2`, `f3`, and `ga` → Output port | Analyze | Analyze |
+| `cross_out` | `f2`  →  `ga/D` | Do not analyze | Do not analyze |
+| `cross_in` | `ga`  →  `m3/A`  →  `f3/D` | Do not analyze | No |
 
-解析する経路には、4つの構成それぞれについて、セットアップとホールドのスラックの期待値があります。期待値は、上の表のセル遅延から計算した値です。例を2つ示します。
+For each of the four configurations on the paths to be analyzed, there are expected setup and hold slack values. The expected values are calculated from the cell delays in the table above. Two examples are shown.
 
-- `func-slow`の`logic`のセットアップ：周期2.0 − 不確かさ0.05 − クロックから出力0.2 − `BUF` 0.4×3 − `MUX2` 0.3 − セットアップ0.2 = **0.05 ns**
-- `scan-fast`の`link01`のホールド：クロックから出力0.1 + `BUF` 0.1 + `MUX2` 0.1 − ホールド0.2 − 不確かさ0.01 = **0.09 ns**
+- Setup for `func-slow`'s `logic`: Period 2.0 − Uncertainty 0.05 − Clock-to-output 0.2 − `BUF` 0.4×3 − `MUX2` 0.3 − Setup 0.2 = **0.05 ns**
+- Hold for `scan-fast`'s `link01`: Clock-to-output 0.1 + `BUF` 0.1 + `MUX2` 0.1 − Hold 0.2 − Uncertainty 0.01 = **0.09 ns**
 
-[`check.tcl`](check.tcl)は、経路ごとに最悪のスラック、または「経路がない」ことを出力するだけで、合否を決めません。判定は[`run.py`](run.py)が測定値から行います。
+[`check.tcl`](check.tcl) outputs only the worst-case slack for each path, or "no path," and does not determine pass/fail. The check is performed by [`run.py`](run.py) from the measured values.
 
-| 順 | 条件 | ラベル |
+| Order | Condition | Label |
 | --- | --- | --- |
-| 1 | `check_setup`が制約の漏れを報告した | `STA_CONSTRAINT` |
-| 2 | このモードで解析するはずの経路がない | `STA_PATH` |
-| 3 | このモードにないはずの経路が解析された | `STA_MODE` |
-| 4 | クロックをまたぐ経路が解析された | `STA_ASYNC` |
-| 5 | セットアップのスラックが負 | `STA_SETUP` |
-| 6 | ホールドのスラックが負 | `STA_HOLD` |
-| 7 | どれでもない | `PASS` |
+| 1 | `check_setup` reported a constraint omission. | `STA_CONSTRAINT` |
+| 2 | No paths that should be analyzed in this mode were found. | `STA_PATH` |
+| 3 | A path that should not be in this mode was analyzed. | `STA_MODE` |
+| 4 | A path crossing clock domains was analyzed. | `STA_ASYNC` |
+| 5 | Setup slack is negative. | `STA_SETUP` |
+| 6 | Hold slack is negative. | `STA_HOLD` |
+| 7 | None of the above. | `PASS` |
 
-通常の解析は、`PASS`であることに加えて、全スラックが契約値と0.00005 ns以内で一致することを要求します。スラックが正でも、値が違えば不合格です。
+In addition to being `PASS`, normal analysis requires that all slacks match the contract value within 0.00005 ns. Even if slack is positive, a different value results in a failure.
 
-クロックグループで外した経路は、STAの報告に現れません。そこで、`get_fanin`で終点から始点までの接続をたどり、クロックをまたぐ経路がネットリストに存在することを別に記録します（`CROSSING`）。`func`では2本とも存在し、`scan`では`cross_in`が`scan_enable`の固定で消えます。この記録も契約と照合します。
+Paths excluded in the clock group do not appear in the STA report. Therefore, `get_fanin` traces the connection from the endpoint to the source, and separately records that a path crossing clocks exists in the netlist (`CROSSING`). Both exist in `func`, but in `scan`, `cross_in` disappears with `scan_enable` fixed. This record is also cross-checked against the contract.
 
-## 6種類の誤りと、それが見える解析
+## Six types of errors and the analysis that reveals them
 
-| 番号 | 誤り | `func-slow` | `func-fast` | `scan-slow` | `scan-fast` |
+| ID | Fault | `func-slow` | `func-fast` | `scan-slow` | `scan-fast` |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 周期を短くする（`func` 1.2 ns、`scan` 0.9 ns） | `STA_SETUP` | 見えない | `STA_SETUP` | 見えない |
-| 2 | スキャンの最初の区間のホールド用バッファを迂回する | 見えない | 見えない | 見えない | `STA_HOLD` |
-| 3 | `set_case_analysis`を書かない（モードを混ぜる） | `STA_MODE` | `STA_MODE` | `STA_MODE` | `STA_MODE` |
-| 4 | `set_case_analysis`の値を逆にする | `STA_PATH` | `STA_PATH` | `STA_PATH` | `STA_PATH` |
-| 5 | クロックグループの代わりに、`core`から`aux`への片方向のフォルスパスを書く | `STA_ASYNC` | `STA_ASYNC` | 見えない | 見えない |
-| 6 | クロックをまたぐ経路に何も指定しない | `STA_ASYNC` | `STA_ASYNC` | `STA_ASYNC` | `STA_ASYNC` |
+| 1 | Shorten the period (`func` 1.2 ns, `scan` 0.9 ns) | `STA_SETUP` | Invisible | `STA_SETUP` | Invisible |
+| 2 | Bypass the hold buffer in the first scan interval | Invisible | Invisible | Invisible | `STA_HOLD` |
+| 3 | Do not write `set_case_analysis` (mix modes) | `STA_MODE` | `STA_MODE` | `STA_MODE` | `STA_MODE` |
+| 4 | Invert the value of `set_case_analysis` | `STA_PATH` | `STA_PATH` | `STA_PATH` | `STA_PATH` |
+| 5 | Write a one-way false path from `core` to `aux` instead of a clock group | `STA_ASYNC` | `STA_ASYNC` | Invisible | Invisible |
+| 6 | Specify nothing for paths crossing clocks | `STA_ASYNC` | `STA_ASYNC` | `STA_ASYNC` | `STA_ASYNC` |
 
-検出は17件、「見えない」は7件です。「見えない」の解析は、違反なしの`PASS`になることを診断として確かめます。検出の件数には数えません。
+Detection: 17 items; Undetected: 7 items Analysis of the undetected items confirms as a diagnosis that `PASS` becomes PASS with no violations Not counted in the number of detections
 
-- **誤り1**は、速いコーナーでは全経路が間に合います。`func-fast`の`logic`のスラックは0.55 nsです。遅いコーナーでは−0.75 nsになります。セットアップを速いコーナーだけで確かめると見逃します。
-- **誤り2**は、スキャンモードの速いコーナーでだけ、`link01`のホールドが−0.01 nsになります。遅いコーナーでは0.19 nsで合格し、機能モードではこの経路を解析しません。ホールドを遅いコーナーだけ、または機能モードだけで確かめると見逃します。
-- **誤り3**は、実際には起きない違反を作ります。機能モードの制約から`scan_enable`の固定を外すと、`scan_enable`から`f0`への経路が周期2.0 nsで解析され、スラックは遅いコーナーで−0.45 ns、速いコーナーで−0.15 nsになります。スキャンの経路も機能の周期で解析されます。スキャンモードの制約から外した場合は、違反は出ませんが、機能の経路まで10 nsの周期で解析した結果が混ざります。
-- **誤り4**は、解析するはずの経路が消えます。機能モードで`scan_enable`を1に固定すると、`in`・`logic`・`stage`が解析されなくなり、違反も出ません。違反がないことだけを見ると、合格に見えます。
-- **誤り5**は、フォルスパスに向きがあることを示します。`core`から`aux`へのフォルスパスは`f2 → ga`だけを外し、逆向きの`ga → f3`は解析されたまま残ります（遅いコーナーで−0.65 ns）。スキャンモードでは`ga → f3`がモードの固定で消えるので、差が見えません。
-- **誤り6**では、関係のない2つのクロックの間で、OpenSTAが最も近いエッジの組を探して解析します。`f2 → ga`は、セットアップ−0.35 ns、ホールド−0.11 nsと報告されます。これは同期した経路としての数値で、非同期の受渡しの安全性を表すものではありません。
+- **Error 1**: All paths meet timing at fast SPICE corners. The slack of `logic` in `func-fast` is 0.55 ns. It becomes −0.75 ns at slow SPICE corners. Checking setup only at fast SPICE corners causes it to be missed.
+- **Error 2**: Only at fast SPICE corners in scan mode, the hold time of `link01` becomes −0.01 ns. At the slow corner, the hold check passes with 0.19 ns of slack. Functional mode does not analyze this path. Checking hold only at slow SPICE corners or only in functional mode causes misses.
+- **Error 3** creates violations that do not actually occur. Removing the fixed value of `scan_enable` from the functional mode constraints results in the path from `scan_enable` to `f0` being analyzed with a 2.0 ns period, yielding a slack of −0.45 ns at slow corners and −0.15 ns at fast corners. Scan paths are also analyzed with the functional period. When excluded from scan mode constraints, no violations are reported, but results from analyzing functional paths with a 10 ns period are mixed in.
+- **Error 4** causes the paths that should be analyzed to disappear. Fixing `scan_enable` to 1 in functional mode prevents `in`, `logic`, and `stage` from being analyzed, and no violations are reported. Looking only at the absence of violations makes it appear to pass.
+- **Error 5** indicates that the false path has directionality. The false path from `core` to `aux` misses only `f2 → ga`, while the reverse `ga → f3` remains analyzed (−0.65 ns at the slow corner). In scan mode, fixing the mode select removes the `ga → f3` path from the analysis, so the difference is unobservable.
+- In **Error 6**, OpenSTA searches for the nearest pair of edges between two unrelated clocks and performs analysis. The reported slack on `f2 → ga` is −0.35 ns for setup and −0.11 ns for hold. These are values for a synchronous path and do not represent the safety of asynchronous handoffs.
 
-検出は、ラベルが合うだけでは数えません。誤り1なら`logic`（スキャンモードでは`link01`）のセットアップ、誤り2なら`link01`のホールドだけ、誤り4ならそのモード固有の経路がすべて消えていること、というように、予定した経路がラベルの理由であることを確かめます。ツールのエラー、時間切れ、不完全な出力は、検出に数えません。
+Detection does not count based solely on label matching. Check that the designated paths actually explain each diagnostic label. Error 1 must affect setup on `logic` (`link01` in scan mode), error 2 must affect only hold on `link01`, and error 4 must remove every path specific to that mode. Tool errors, timeouts, and incomplete outputs are not counted as detections.
 
-## コーナーの比較
+## Corner comparison
 
-4つの構成をすべて実行したとき、モードごとに2つのコーナーの測定値を比べます（`func-corners`、`scan-corners`）。両方のコーナーで解析した全経路について、セットアップのスラックは遅いコーナーのほうが小さく、ホールドのスラックは速いコーナーのほうが小さいことを要求します。
+When all four configurations are executed, compare the measurements of two corners for each mode (`func-corners`, `scan-corners`). For all paths analyzed at both corners, require that the setup slack is smaller at the slow corner and the hold slack is smaller at the fast corner.
 
-| モード | 最悪のセットアップ（slow／fast） | 最悪のホールド（fast／slow） |
+| Mode | Worst-case setup (slow/fast) | Worst-case hold (fast/slow) |
 | --- | --- | --- |
-| `func` | 0.05／1.15 ns | 0.09／0.39 ns |
-| `scan` | 1.95／2.35 ns | 0.09／0.29 ns |
+| `func` | 0.05 / 1.15 ns | 0.09 / 0.39 ns |
+| `scan` | 1.95 / 2.35 ns | 0.09 / 0.29 ns |
 
-`scan`の最悪のセットアップは、周期の変わらない`aux`の出力`aout`です。
+The worst-case setup of `scan` is the output `aout` of `aux`, which has an unchanged period.
 
-## 実行
+## Run the example
 
-OpenSTAが要ります。準備は[OpenSTAの実行例](../local-sta/README.md#オープンソース環境の準備)と同じです。Python 3.10以上を使い、リポジトリのルートで実行します。
+OpenSTA is required. Preparation is the same as [OpenSTA example](../local-sta/README.md#preparation-of-the-open-source-environment). Use Python 3.10 or later and run from the repository root.
 
 ```sh
 python3 examples/local-sta-modes/run.py --out artifacts/sta-modes
@@ -137,40 +139,40 @@ python3 examples/local-sta-modes/run.py --sta /path/to/sta --configuration scan-
 python3 -m unittest discover -s examples/local-sta-modes/tests -v
 ```
 
-- `--sta`：既定では、このリポジトリ内に構築した実行ファイルを使い、それがなければPATHの`sta`を使います。指定した場合は、その実行ファイルだけを使います。
-- `--configuration`：`all`（既定）または4つの構成のどれか。1つだけ実行したときは、コーナーの比較は計画に入りません。
-- `--demo-bug 1..6`：通常の解析にも誤りを入れます。その誤りが見える構成では、終了コードが1になります。見えない構成では、スラックが変わる誤り1だけが不合格になります。
-- `--timeout`：OpenSTAの1回の起動に適用する秒数です。既定は30秒です。smokeとnightlyの区別はありません。
+- `--sta`: By default, use the executable built in this repository; if not available, use `sta` from PATH. If specified, use only that executable.
+- `--configuration`: `all` (default) or one of four configurations. When only one is run, corner comparison is not included in the plan.
+- `--demo-bug 1..6`: Inject errors into normal analysis as well. In configurations where the error is visible, the exit code is 1. In configurations where the affected path is hidden, only fault 1, which changes the slack, fails the check.
+- `--timeout`: Time limit in seconds for a single OpenSTA invocation. The default is 30 seconds. There is no distinction between smoke and nightly.
 
-## 証跡
+## Evidence
 
-出力先には次を保存します。
+Save the following to the output destination.
 
-- `manifest.json`：全ケースの計画、コーナーの比較の有無、入力ソースのSHA-256、OpenSTAの実行ファイルの位置・SHA-256・版。
-- ケースごとのディレクトリ：使ったLiberty、ネットリスト、制約、経路の一覧`paths.tcl`、起動スクリプト、OpenSTAのログ`console.log`、スラック・消えた経路・漏れた経路・違反した経路・`CROSSING`を記録した`result.json`。
-- `summary.json`：予定と完了の件数、検出数、「見えない」の数、全結果。
-- `junit.xml`：28解析、2つのコーナー比較、証跡検査1件の**31件**。
+- `manifest.json`: Plans for all cases, presence or absence of corner comparisons, SHA-256 of input sources, and the location, SHA-256, and version of the OpenSTA executable.
+- Per-case directories: used Liberty files, netlists, constraints, `paths.tcl` listing paths, startup scripts, OpenSTA logs `console.log`, and `result.json` recording slack, missing paths, missed paths, violated paths, and `CROSSING`.
+- `summary.json`: Counts of planned and completed items, number of detections, number of "invisible" cases, and all results.
+- `junit.xml`: 28 analyses, 2 corner comparisons, and **31 items** for 1 evidence check.
 
-予定した30件の順序と名前が結果と一致しなければ、不合格にします。
+If the planned 30 items of order and name do not match the results, mark as failed.
 
-## 確認範囲
+## Verification scope
 
-2026-11-20に、macOS arm64のPython 3.14、OpenSTA 3.1.0で、4構成の通常解析、6種類の誤りの検出17件と「見えない」7件、2つのコーナー比較、セルフテスト14件が成功しました。Linuxでは実行していません。
+On 2026-11-20, with Python 3.14 on macOS arm64 and OpenSTA 3.1.0, 4 configurations of normal analysis, 17 detections of 6 types of errors and 7 'invisible' cases, 2 corner comparisons, and 14 self-tests succeeded. This example has not been run on Linux.
 
-セルフテストは、実際のOpenSTAによる全ケース、誤りを入れた通常解析の不合格、ツールがない場合、契約の値がセル遅延から再計算できること、ライブラリの値が契約と同じであること、記録の欠落・重複・NaN、正でも誤ったスラック、ツールのエラーを検出に数えないこと、別の経路で同じラベルになった場合を検出に数えないことを確かめます。
+The self-tests run all cases with OpenSTA, check that an injected error fails normal analysis, and exercise the missing-tool case. They recalculate the contract values from cell delays and compare the library values with the contract. They cover missing, duplicate, and NaN records and positive but incorrect slack. A tool error or the expected label on the wrong path does not count as a detection.
 
-この教材で確かめていないことは次のとおりです。
+The following items are outside the scope of this exercise.
 
-- 遅延は架空のライブラリの定数です。実PDK、配線の寄生（SPEF）、配置配線後のSTA、OCV・AOCV・POCVなどのばらつきの扱いは含みません。
-- モードとコーナーは、構成ごとにOpenSTAを起動して解析します。複数のモードとコーナーを1回の実行でまとめて扱う機能（MCMM）や、モードごとの制約を1つに統合する手順は扱いません。
-- ネットリストとスキャンチェーンは手で書いたものです。実際のスキャン挿入、スキャン用のフリップフロップのセル、ロックアップラッチ、圧縮回路は使いません。スキャン挿入の前後の論理の一致は、等価性検証で確かめる内容です。
-- スキャンモードは、遅い周期でのシフトだけです。キャプチャのタイミング、at-speedの試験のためのクロック制御（OCC）、遷移故障の試験は扱いません。遷移故障と実速度のキャプチャは[遷移故障の例](../local-transition-fault/README.md)で扱います。
-- クロックは理想クロックです。クロックツリーの遅延、生成クロック、クロックのゲーティング、リカバリとリムーバルは扱いません。
-- クロックグループやフォルスパスは、経路を解析から外すだけです。外した経路の受渡しが安全かどうか（同期器、再収束、複数ビット）は、[非同期検証](../../docs/method/asynchronous-verification.md)の方法で別に確かめます。`CROSSING`の記録は、経路があることを示すだけです。
-- 例外の指定の根拠（その経路が本当に使われないこと）は、この教材では回路の構造から明らかな範囲に限っています。
+- Delays are constants of a fictional library. It does not include actual PDKs, wiring parasitics (SPEF), post-placement-and-routing STA, or handling of variations such as OCV, AOCV, and POCV.
+- Modes and corners are analyzed by launching OpenSTA for each configuration. It does not handle functions that process multiple modes and corners in a single execution (MCMM) or procedures that integrate constraints per mode into one.
+- The netlist and scan chain were written by hand. Actual scan insertion, scan flip-flop cells, lockup latches, and compression circuits are not used. Logic consistency before and after scan insertion is verified by equivalence checking.
+- The scan mode supports only slow-cycle shifting. Capture timing, clock control (OCC) for at-speed testing, and transition fault testing are not handled. Transition faults and at-speed captures are handled in [Transition fault example](../local-transition-fault/README.md).
+- The clock is an ideal clock. Clock tree delay, generated clocks, clock gating, and recovery and removal are not handled.
+- Clock groups and false paths only exclude paths from analysis. Whether the handoff of excluded paths is safe (synchronizers, reconvergence, multi-bit) is verified separately using [Asynchronous verification](../../docs/method/asynchronous-verification.md). The `CROSSING` record only indicates that a path exists.
+- The justification for exception specifications (that the path is truly unused) is limited in this material to cases that are obvious from the circuit structure.
 
-## 参考にした一次資料
+## Primary sources
 
-- [OpenSTAのコマンドの説明](https://opensta.readthedocs.io/en/latest/Commands/)：`set_case_analysis`、`set_clock_groups`、`set_false_path`、`find_timing_paths`、`check_setup`、`get_fanin`。
-- [OpenSTAのリポジトリ](https://github.com/parallaxsw/OpenSTA)：構築手順とライセンス（GPL v3以降）。固定したコミットは[STAの例の`toolchain.json`](../local-sta/toolchain.json)に記録しています。
-- 制約の形式はSDC（Synopsys Design Constraints）の公開されたコマンド名に従っています。仕様の本文は写していません。
+- [OpenSTA command description](https://opensta.readthedocs.io/en/latest/Commands/): `set_case_analysis`, `set_clock_groups`, `set_false_path`, `find_timing_paths`, `check_setup`, `get_fanin`.
+- [OpenSTA repository](https://github.com/parallaxsw/OpenSTA): Build procedure and license (GPL v3 or later). [STA example `toolchain.json`](../local-sta/toolchain.json) records the pinned commit.
+- The constraint format follows the publicly available command names of SDC (Synopsys Design Constraints). The specification body was not copied.

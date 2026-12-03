@@ -1,56 +1,60 @@
-# kirimasimの実行結果
+# kirimasim verification results
 
-このリポジトリの[Icarus向けの80例・107構成](README.md#smokeを実行した80例)のsmokeを、[kirimasim](https://github.com/kurochan001/kirimasim)で実行した結果です。対象と判定方法、再実行の手順は[事例](README.md)にあります。
+[日本語](results.ja.md)
 
-## 最新の結果
+This page records the [kirimasim](https://github.com/kurochan001/kirimasim) smoke runs for [80 Icarus examples across 107 configurations](README.md#80-cases-where-smoke-was-executed). The [case study](README.md) explains the selection, pass criteria, and steps to reproduce the runs.
 
-[![Kirimasim latest](https://github.com/kurochan001/lsi-verification-method/actions/workflows/kirimasim.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-method/actions/workflows/kirimasim.yml)
+## Latest results
 
-kirimasimの`main`の最新コミットを、[Kirimasim latest](https://github.com/kurochan001/lsi-verification-method/actions/workflows/kirimasim.yml)で毎日実行しています。[実行の一覧](https://github.com/kurochan001/lsi-verification-method/actions/workflows/kirimasim.yml)から実行を開くと、Summaryに[例ごとの結果](#例ごとの結果)と同じ形式の表が出ます。失敗した構成があれば、その表の前に一覧を出します。Summaryの先頭には、[UVMを処理できるか](README.md#kirimasimがuvmに対応したら)の確認も出ます。
+[![Kirimasim latest](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/kirimasim.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/kirimasim.yml)
 
-この下の表は、記録した時点の結果です。kirimasimの`main`は1日に何度も進むので、今の状態はバッジと実行の一覧で確認してください。
+[Kirimasim latest](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/kirimasim.yml) tests the latest commit on kirimasim’s `main` branch daily. Open a run in the [workflow history](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/kirimasim.yml) to see a summary in the same format as the [per-example results](#results-by-example). Failed configurations appear first. The top of the summary also reports [whether kirimasim can process UVM](README.md#when-kirimasim-supports-uvm).
 
-## 版と環境ごとの結果
+The tables below record specific revisions. The `main` branch can change several times a day. The badge and workflow history show the current status.
 
-新しい順です。どれも80例・107構成のsmoke、seed 17の結果です。
+## Results by version and environment
 
-| 日付 | kirimasim | 環境 | 結果 | lowering | シミュレーション | 終了コード0／1 | 異常終了 | 記録 |
+The most recent runs appear first. Each smoke run used 80 examples, 107 configurations, and seed 17.
+
+| Date | kirimasim | Environment | Result | Lowering invocations | Simulator invocations | Exit codes 0/1 | Abnormal terminations | Record |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |
-| 2026-11-07 | [`97d5b0001e7c`](https://github.com/kurochan001/kirimasim/commit/97d5b0001e7ca759ae8f928c6217690a119d1700) | macOS arm64、AppleClang 21、[検証の穴の解消後](../../PROVENANCE.md#verification-gaps-20261107) | 107／107 PASS | 938 | 2,371 | 1,561／810 | 0 | [由来](../../PROVENANCE.md#verification-gaps-20261107) |
-| 2026-11-07 | [`97d5b0001e7c`](https://github.com/kurochan001/kirimasim/commit/97d5b0001e7ca759ae8f928c6217690a119d1700) | GitHub Actions、Ubuntu 24.04、GCC 13.3.0、テストベンチ修正後 | 107／107 PASS | 936 | 2,367 | 1,559／808 | 0 | [push](https://github.com/kurochan001/lsi-verification-method/actions/runs/42344642005) |
-| 2026-11-07 | [`4bb954f2b205`](https://github.com/kurochan001/kirimasim/commit/4bb954f2b205eba7797db6849cc1ccf5f12f3726) | GitHub Actions、Ubuntu 24.04、GCC 13.3.0、テストベンチ修正後 | 107／107 PASS | 936 | 2,367 | 1,559／808 | 0 | [push](https://github.com/kurochan001/lsi-verification-method/actions/runs/42330580132) |
-| 2026-11-07 | [`416cca52d085`](https://github.com/kurochan001/kirimasim/commit/416cca52d085665c3fe83d952f61ba66790c03e7) | macOS arm64、AppleClang 21、テストベンチ修正後 | 107／107 PASS | 936 | 2,367 | 1,559／808 | 0 | [由来](../../PROVENANCE.md#testbench-race-fix-20261107) |
-| 2026-11-07 | [`b279f56275cd`](https://github.com/kurochan001/kirimasim/commit/b279f56275cd344b4f76cc60bd70eea708341a0c) | GitHub Actions、Ubuntu 24.04、GCC 13.3.0 | 107／107 PASS | 936 | 2,367 | 1,559／808 | 0 | [push](https://github.com/kurochan001/lsi-verification-method/actions/runs/42308647137)、[手動](https://github.com/kurochan001/lsi-verification-method/actions/runs/42312231158)、[JSON](results-20261107.json) |
-| 2026-11-07 | [`416cca52d085`](https://github.com/kurochan001/kirimasim/commit/416cca52d085665c3fe83d952f61ba66790c03e7) | macOS arm64、AppleClang 21 | 107／107 PASS | 936 | 2,367 | 1,559／808 | 0 | [由来](../../PROVENANCE.md#kirimasim-latest-ci-20261107) |
-| 2026-11-07 | [`d73d8922dfa2`](https://github.com/kurochan001/kirimasim/commit/d73d8922dfa20e19ccb9411adbe42a6d258bb49d) | WSL2、Ubuntu 24.04.1、GCC 13.3.0 | 107／107 PASS | 936 | 2,367 | 1,559／808 | 0 | [由来](../../PROVENANCE.md#wsl-linux-check-20261107) |
-| 2026-11-07 | [`d73d8922dfa2`](https://github.com/kurochan001/kirimasim/commit/d73d8922dfa20e19ccb9411adbe42a6d258bb49d) | macOS arm64、AppleClang 21 | 107／107 PASS | 936 | 2,367 | 1,559／808 | 0 | [由来](../../PROVENANCE.md#repository-review-20261107) |
-| 2026-11-03 | [`d73d8922dfa2`](https://github.com/kurochan001/kirimasim/commit/d73d8922dfa20e19ccb9411adbe42a6d258bb49d) | macOS arm64、AppleClang 21 | 107／107 PASS | 936 | 2,314 | 1,509／805 | 0 | [JSON](results-20261103.json) |
+| 2026-11-07 | [`97d5b0001e7c`](https://github.com/kurochan001/kirimasim/commit/97d5b0001e7ca759ae8f928c6217690a119d1700) | macOS arm64, AppleClang 21, [after closing verification gaps](../../PROVENANCE.md#verification-gaps-20261107) | 107/107 PASS | 938 | 2,371 | 1,561/810 | 0 | [provenance](../../PROVENANCE.md#verification-gaps-20261107) |
+| 2026-11-07 | [`97d5b0001e7c`](https://github.com/kurochan001/kirimasim/commit/97d5b0001e7ca759ae8f928c6217690a119d1700) | GitHub Actions, Ubuntu 24.04, GCC 13.3.0, after the testbench fixes | 107/107 PASS | 936 | 2,367 | 1,559/808 | 0 | [push](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/42344642005) |
+| 2026-11-07 | [`4bb954f2b205`](https://github.com/kurochan001/kirimasim/commit/4bb954f2b205eba7797db6849cc1ccf5f12f3726) | GitHub Actions, Ubuntu 24.04, GCC 13.3.0, after the testbench fixes | 107/107 PASS | 936 | 2,367 | 1,559/808 | 0 | [push](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/42330580132) |
+| 2026-11-07 | [`416cca52d085`](https://github.com/kurochan001/kirimasim/commit/416cca52d085665c3fe83d952f61ba66790c03e7) | macOS arm64, AppleClang 21, after the testbench fixes | 107/107 PASS | 936 | 2,367 | 1,559/808 | 0 | [provenance](../../PROVENANCE.md#testbench-race-fix-20261107) |
+| 2026-11-07 | [`b279f56275cd`](https://github.com/kurochan001/kirimasim/commit/b279f56275cd344b4f76cc60bd70eea708341a0c) | GitHub Actions, Ubuntu 24.04, GCC 13.3.0 | 107/107 PASS | 936 | 2,367 | 1,559/808 | 0 | [push](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/42308647137), [manual](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/42312231158), [JSON](results-20261107.json) |
+| 2026-11-07 | [`416cca52d085`](https://github.com/kurochan001/kirimasim/commit/416cca52d085665c3fe83d952f61ba66790c03e7) | macOS arm64, AppleClang 21 | 107/107 PASS | 936 | 2,367 | 1,559/808 | 0 | [provenance](../../PROVENANCE.md#kirimasim-latest-ci-20261107) |
+| 2026-11-07 | [`d73d8922dfa2`](https://github.com/kurochan001/kirimasim/commit/d73d8922dfa20e19ccb9411adbe42a6d258bb49d) | WSL2, Ubuntu 24.04.1, GCC 13.3.0 | 107/107 PASS | 936 | 2,367 | 1,559/808 | 0 | [provenance](../../PROVENANCE.md#wsl-linux-check-20261107) |
+| 2026-11-07 | [`d73d8922dfa2`](https://github.com/kurochan001/kirimasim/commit/d73d8922dfa20e19ccb9411adbe42a6d258bb49d) | macOS arm64, AppleClang 21 | 107/107 PASS | 936 | 2,367 | 1,559/808 | 0 | [provenance](../../PROVENANCE.md#repository-review-20261107) |
+| 2026-11-03 | [`d73d8922dfa2`](https://github.com/kurochan001/kirimasim/commit/d73d8922dfa20e19ccb9411adbe42a6d258bb49d) | macOS arm64, AppleClang 21 | 107/107 PASS | 936 | 2,314 | 1,509/805 | 0 | [JSON](results-20261103.json) |
 
-全80例のnightlyは、2026-11-07に[`97d5b0001e7c`](https://github.com/kurochan001/kirimasim/commit/97d5b0001e7ca759ae8f928c6217690a119d1700)のmacOS arm64（AppleClang 21）のビルドで2回実行しました。どちらも107／107 PASSで、異常終了は0回です。2回目は検証の穴を解消した後のコードで、lowering 938回、シミュレーション2,719回、終了コード0／1が1,903回／816回です。毎日の実行はsmokeで、nightlyは含みません。
+On 2026-11-07, the full nightly suite ran twice on the macOS arm64 build of [`97d5b0001e7c`](https://github.com/kurochan001/kirimasim/commit/97d5b0001e7ca759ae8f928c6217690a119d1700), built with AppleClang 21. Both runs passed all 107 configurations with zero abnormal terminations. The second run used the updated tests after the verification gaps were closed. It recorded 938 lowering invocations and 2,719 simulator invocations, with 1,903 exits at code 0 and 816 at code 1. The daily workflow runs the smoke profile only.
 
-- **シミュレーションの増加：** 2,314回から2,367回へ増えたのは、kirimasimの違いではありません。[全体レビュー](../../PROVENANCE.md#repository-review-20261107)で、このリポジトリの刺激とテストベンチを増やしたためです。
-- **終了コード1：** 意図的な誤実装などを、既存のランナーが予定どおり検出した実行です。未実装、クラッシュ、タイムアウトは異常終了に数え、検出の成功には数えません。
-- **WSLと、2026-11-07のmacOSの`d73d8922dfa2`：** 記録に載っているのは全起動の終了コードだけなので、終了コード0の2,495回からlowering 936回を引いた値です。loweringが0以外で終わると異常終了に数えるので、異常終了が0回ならloweringはすべて終了コード0です。
-- **テストベンチ修正後：** DMAの2つのテストベンチの競合を直した後の結果です。この表のそれより下の行は、修正の前の結果です。
-- **修正前の失敗：** 2026-11-03にテストベンチを直す前の46／107、105／107は、[事例の第2節](README.md#2-実測結果)にあります。
+- **Simulator invocations.** The count rose from 2,314 to 2,367 when the [repository review](../../PROVENANCE.md#repository-review-20261107) added stimulus and testbench cases. The change was on the test suite side.
+- **Exit code 1.** These runs detected an intentional design fault or other expected failure. Unsupported functionality, crashes, and timeouts are counted as abnormal terminations and excluded from successful detections.
+- **WSL and the 2026-11-07 macOS build of `d73d8922dfa2`.** The records contain exit codes for all invocations combined. Subtracting the 936 lowering invocations from the 2,495 exits with code 0 gives the count for successful simulator invocations. Every lowering invocation exited with code 0 because any other exit would have counted as an abnormal termination, and there were none.
+- **After the testbench fixes.** These rows record runs after races were fixed in two DMA testbenches. The rows below them predate those fixes.
+- **Before the fixes.** [Section 2 of the case study](README.md#2-measured-results) records the earlier runs on 2026-11-03, when 46/107 and then 105/107 configurations passed.
 
-## 構成ごとの値を残した実行（`b279f56275cd`）
+## Recorded configuration results for `b279f56275cd`
 
-`b279f56275cd`を、このリポジトリの`0dd92f8`でGitHub Actionsから実行した結果です。[手動の実行](https://github.com/kurochan001/lsi-verification-method/actions/runs/42312231158)は、キャッシュから戻した同じバイナリーで同じ値でした。Actionsの証跡は14日で消えるので、構成ごとの値を[JSON](results-20261107.json)に残しました。
+GitHub Actions ran `b279f56275cd` against this repository at `0dd92f8`. A [manual run](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/42312231158) reused the same cached binary and produced identical counts. The [JSON record](results-20261107.json) preserves the results for each configuration beyond the 14-day artifact retention period.
 
-| 項目 | 値 |
+| Item | Value |
 | --- | --- |
 | kirimasim | [`b279f56275cd`](https://github.com/kurochan001/kirimasim/commit/b279f56275cd344b4f76cc60bd70eea708341a0c) |
-| 計画 | smoke、seed 17、80例・107構成 |
-| 結果 | **107／107 PASS** |
-| lowering | 936回 |
-| シミュレーション | 2,367回（終了コード0が1,559回、1が808回） |
-| 異常終了 | 0回 |
-| 実行中の入力変更 | なし |
+| Plan | smoke, seed 17, 80 examples across 107 configurations |
+| Result | **107/107 PASS** |
+| Lowering invocations | 936 |
+| Simulator invocations | 2,367 (code 0 × 1,559, code 1 × 808) |
+| Abnormal terminations | 0 |
+| Inputs changed during execution | none |
 
-### 例ごとの結果
+<a id="例ごとの結果"></a>
 
-| 例 | 構成 | 結果 | lowering | シミュレーション | 異常終了 |
+### Results by example
+
+| Example | Configurations | Result | Lowering invocations | Simulator invocations | Abnormal terminations |
 | --- | ---: | --- | ---: | ---: | ---: |
 | [local-access-control](../../examples/local-access-control/README.md) | 1 | PASS | 10 | 12 | 0 |
 | [local-activation](../../examples/local-activation/README.md) | 1 | PASS | 10 | 16 | 0 |
@@ -132,13 +136,13 @@ kirimasimの`main`の最新コミットを、[Kirimasim latest](https://github.c
 | [local-tmr](../../examples/local-tmr/README.md) | 1 | PASS | 10 | 10 | 0 |
 | [local-uart](../../examples/local-uart/README.md) | 6 | PASS | 28 | 34 | 0 |
 | [local-width-converter](../../examples/local-width-converter/README.md) | 1 | PASS | 10 | 12 | 0 |
-| 合計 | 107 | 107／107 | 936 | 2,367 | 0 |
+| Total | 107 | 107/107 | 936 | 2,367 | 0 |
 
-「構成」は統合ランナーが展開するジョブ数です。回数はツールの起動数で、要求数や検証項目数へ合算しません。
+A configuration is one job expanded by the integrated runner. The invocation counts measure tool executions. They are separate from the number of requirements or verification items.
 
-## この結果から言えないこと
+## Scope and limitations
 
-- 教材側の回路とチェッカーでの互換性の確認で、SystemVerilog全体への適合性の評価ではありません。[確認範囲の外側](README.md#6-確認範囲の外側)にも説明があります。
-- Icarusとの出力の照合は、2026-11-03と2026-11-07の2回です。2026-11-07は`416cca52d085`と比べ、生成ファイル4,030個が同一で、ログ2,367個の検査の出力の内容と回数が一致しました。17個は`COVER`の順序だけが違います。出力が一致しても、[実行順の競合](README.md#dmaとディスクリプターdma残っていた同じ競合)がないとは言えません。
-- 全80例のnightlyは、上のmacOSのビルドでの2回だけです。Actionsでは実行しておらず、Icarusとの出力の照合もしていません。今後の版で同じ結果になることも示しません。
-- UVMを使う例は対象外です。kirimasimがUVMに対応したら、[この進め方](README.md#kirimasimがuvmに対応したら)で実行します。
+- These runs check simulator compatibility with the circuits and checkers in this handbook. The [scope discussion](README.md#6-outside-the-verification-scope) explains which parts of SystemVerilog conformance they leave open.
+- We compared outputs with Icarus twice, on 2026-11-03 and 2026-11-07. In the latter comparison with `416cca52d085`, all 4,030 generated files matched. Across 2,367 logs, checker output matched in content and count. In 17 logs, only the order of `COVER` entries differed. Matching output alone cannot rule out [execution-order races](README.md#dma-and-descriptor-dma-the-remaining-same-race-condition).
+- The two macOS runs above are the only nightly runs covering all 80 examples. They have no corresponding Actions runs or Icarus output comparisons. The results apply to the recorded versions.
+- These runs exclude UVM examples. The case study describes [how to run them once kirimasim supports UVM](README.md#when-kirimasim-supports-uvm).

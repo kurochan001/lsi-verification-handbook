@@ -1,68 +1,70 @@
-# AXI4のバースト・ID・複数未完了転送を検証する
+# AXI4 bursts, IDs, and multiple outstanding transfers
 
-[AXI4-Lite例](../local-axi/README.md)とは別のRTLで、バースト、ID、読書きそれぞれ2件の未完了転送を検証します。Pythonのバイト単位参照メモリで期待値を作り、実際のB／R応答を照合するローカル教材です。
+[日本語](README.ja.md)
 
-## 独立チャネルと照合経路
+This RTL is separate from [AXI4-Lite example](../local-axi/README.md) and checks bursts, IDs, and up to two outstanding reads and two outstanding writes. This local example uses a byte-addressable Python reference memory to generate expected values and compares them with the actual B and R responses.
 
-書込みはAWの受付順にWを対応付け、読出しはARと各RビートをID・LAST・データで照合します。
+## Independent channels and matching paths
+
+Writes map W to AW in reception order; reads cross-check AR and each R beat by ID, LAST, and data.
 
 ```mermaid
 flowchart LR
-  accTitle: 独立チャネルと照合経路
-  accDescr: 書込みはAWの受付順にWを対応付け、読出しはARと各RビートをID・LAST・データで照合します。
-  M["要求元"] -->|"AW・W：独立受付"| U["AXI4 RAM"]
-  U -->|"B：書込み応答"| M
-  M -->|"AR：読出し要求"| U
-  U -->|"R：データ・ID・LAST"| M
-  V["入力から作るバイト参照メモリ"] --> C["実応答を比較"]
+  accTitle: Independent channels and matching paths
+  accDescr: Writes map W to AW in reception order, reads cross-check AR and each R beat by ID, LAST, and data.
+  M["Requester"] -->|&quot,AW and W: independent reception&quot,| U["AXI4 RAM"]
+  U -->|&quot,B: write response&quot,| M
+  M -->|AR: Read request| U
+  U -->|R: Data, ID, LAST| M
+  V["Byte-reference memory constructed from inputs"] --> C["Compare actual responses"]
   M --> C
 ```
 
-読書きの矢印は論理チャネルです。本例はアウトオブオーダー応答やRのインターリーブを実装しません。
+Read/write arrows denote logical channels. This example does not implement out-of-order responses or R interleaving.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 複数未完了 | 各方向2件まで保持し、受付順に応答 | 件数・ID・LAST |
-| 部分書込み | 有効なWSTRBだけ更新 | 全バイトの期待値 |
-| RREADY待ち | 保持中のRDATAは後続書込みでも不変 | 有効応答の保持 |
+| Multiple in-flight | Retain up to two per direction and respond in acceptance order | Count, ID, and LAST |
+| Partial write | Update only valid WSTRB | Expected values for all bytes |
+| Wait for RREADY | RDATA held remains unchanged even by subsequent writes | Hold valid responses |
 
-## 対象と実装方針
+## Target and implementation policy
 
-- 32ビットデータ、13ビット相対バイトアドレス、8KiBのメモリ、2ビットID。
-- 4バイト整列、AxSIZE=2、INCR、1〜4ビート（AxLEN=0〜3）。
-- 書込み2件、読出し2件まで。アウトスタンディング数は、アドレスの受付から最終応答の受理まで数えます。
-- 書込みデータはAWの受付順に対応付けます。AXI4にはWIDがなく、この例にもありません。
-- B／Rとも受付順で応答し、読出しバーストは交互に混ぜません。同じIDも繰り返して発行します。異なるIDを逆順で返す必要はなく、本例はアウトオブオーダーを実装しません。
-- Rデータはビートごとに保持し、RREADY待ちの間は、別の書込みがメモリを変えても変化しません。実装はビート間に1クロックの空きを入れます。
+- 32-bit data, 13-bit relative byte address, 8 KiB memory, 2-bit ID
+- 4-byte aligned, AxSIZE=2, INCR, 1 to 4 beats (AxLEN=0 to 3).
+- Up to 2 write transactions and 2 read transactions. The outstanding transaction count is measured from address acceptance to final response acceptance.
+- Write data is mapped in the order AW is accepted. AXI4 has no WID, and this example does not have one either.
+- B and R responses are issued in acceptance order, and read bursts are not interleaved. The same ID is issued repeatedly. Responses for different IDs need not be returned in reverse order. This example implements in-order responses.
+- R data is held per beat and does not change even if another write modifies memory while waiting for RREADY. The implementation inserts one clock cycle of idle time between beats.
 
-AW／Wは独立したチャネルです。WVALIDが先行しても要求元は保持でき、このターゲットはAWを受理してからWREADYを上げます。応答生成をBREADY／RREADY待ちにしません。アウトスタンディング数が2件になれば次のアドレスを止めます。
+AW and W are independent channels. Even if WVALID leads, the requester can hold, and this target raises WREADY after accepting AW. Generate the response independently of BREADY and RREADY. When the outstanding count reaches two, the next address is stopped.
 
-非整列、対応外サイズ・バースト、4KiB境界越え・領域外はエラーとして書込みを抑止し、B／RにSLVERRを返します。4KiB境界越えは**不正な要求を加える異常系テスト**で、正常転送の例ではありません。不正要求の応答方針は教材独自の仕様です。WLASTと受付済みAWLENの不一致もSLVERRにする実装ですが、その違反を入力する試験は今回のカタログには含めません。途中まで反映した書込みをロールバックする仕様でもありません。
+Misaligned, unsupported size/burst, and crossing 4KiB boundaries/out-of-range are treated as errors to suppress writes, returning SLVERR on B/R. Crossing a 4 KiB boundary is **Error-case test with invalid requests added**, which is not an example of a normal transfer. The response policy for invalid requests is a specification unique to this course material. The implementation also returns SLVERR for a mismatch between WLAST and the accepted AWLEN, but tests that input such violations are not included in this catalog. It is not a specification that rolls back partially applied writes.
 
-AxCACHE／AxPROT／AxLOCK／AxQOS／AxREGION／USERなどはポートを省略しています。WRAP、狭い転送、1〜4ビート以外、排他アクセス、ACE、AXI4-Stream、Rのインターリーブは検証対象に含めません。省略した属性まで含むAXI4全体の適合性を保証するものではありません。
+Ports for AxCACHE, AxPROT, AxLOCK, AxQOS, AxREGION, and USER are omitted. WRAP, narrow transfers, anything other than 1 to 4 beats, exclusive accesses, ACE, AXI4-Stream, and R interleaving are not included in the verification targets. It does not guarantee compliance of the entire AXI4, including the omitted attributes.
 
-## 独立した期待値と試験
+## Independent expected values and tests
 
-1ベクトルは2つの書込みバーストと、その領域を読む2つの読出しバーストから成ります。PythonはRTLのFIFOや状態遷移を写さず、バイト配列へストローブを適用して期待する読出し値を作ります。テストベンチはAWを2件受け付けてからWを流し、ARも2件受け付けてからRを受理します。ID・RESP・各ビートのデータ・RLASTを検査し、B／R待ち中の保持、受付済み要求数、WLAST受理前のBVALIDも別に検査します。各ハンドシェイクの待ちは300クロックで打ち切り、停止を見逃しません。
+One vector consists of two write bursts and two read bursts to read that region. Python does not model the RTL FIFO or state transitions; it applies strobes to byte arrays to generate expected read values. The testbench waits for two AW handshakes before sending W data. It likewise waits for two AR handshakes before accepting R data. Check ID, RESP, data on every beat, and RLAST. Also check that stalled B/R responses remain stable, count accepted requests, and check for BVALID appearing before the WLAST handshake. Each handshake wait is terminated after 300 clocks, ensuring no stall is missed.
 
-固定ケースは全バースト長、全ID、同一IDの繰返し、全／部分／ゼロ／1バイトずつのストローブ、4KiB直前と直後の合法要求、不正要求、64クロックの応答待ちと復帰を含めます。部分・ゼロ書込みでは前のデータと異なる値を与え、ストローブを無視する不具合を検出できるようにしています。不正要求の後は、その書込み先をゼロストローブの書込みと読出しで確認し、エラー時に書込みが抑止されたことを照合します。
+Fixed cases exercise every supported burst length and ID, repeated use of an ID, full, partial, zero, and individual byte strobes, legal requests on either side of a 4 KiB boundary, illegal requests, and recovery after stalling a response for 64 clocks. For partial and zero writes, different values are provided from previous data to detect bugs that ignore strobes. After an illegal request, the write target is verified with a zero-strobe write and read, and it is cross-checked that the write was suppressed on error.
 
-各シミュレーションの冒頭で、ベクトルとは別に次も確認します。
+At the beginning of each simulation, in addition to the vectors, also verify the following.
 
-- 受付済みの複数要求・書込み途中・保留R応答のリセット。
-- 保留B／R応答のリセットと再開。
-- WVALIDがAWVALIDより先行する場合。
-- 読書きの重なりと、保留Rデータを後続書込みから守る動作。
+- Reset of multiple accepted requests, writes in progress, and pending R responses.
+- Reset while a B or R response is pending, followed by resumption.
+- When WVALID precedes AWVALID.
+- Overlap of reads and writes, and behavior that protects pending R data from subsequent writes.
 
-その後に再度初期化してから、Pythonが生成したベクトルを実行します。冒頭の応答はCOUNTに含めず、ベクトル部分の書込み／読出しバースト数、各ビート数、エラー応答数を照合します。checksはクロック数ではなく**ベクトル数**です。メモリをリセットで0にするのは教材独自の仕様で、実メモリマクロの初期化方法や合成効率を示す実装ではありません。
+After that, re-initialize and then execute the vectors generated by Python. COUNT excludes the initial response. For the vector portion, check the write and read burst counts, their respective beat counts, and the number of error responses. checks are **Number of vectors**, not clock counts. Resetting memory to zero is a pedagogical specification, not an implementation demonstrating the initialization method or synthesis efficiency of actual memory macros.
 
-ランダム検証は長さ、ID、番地、データ、ストローブ種別、Wの間隔、B／Rの待ちを変えます。[要求カタログ](requirements.json)は9要求・26目標です。観測は`COVER`ログによる簡易機能カバレッジで、covergroup DBやネイティブSVAの計測ではありません。
+Random tests vary length, ID, address, data, strobe pattern, spacing between W transfers, and stalls on B and R. [Requirements catalog](requirements.json) lists 9 requirements and 26 targets. Observations use `COVER` logs for simple functional coverage, not covergroup DB or native SVA measurements.
 
-4種類の変異は、読出しビット反転、BIDの誤り、RLASTの反転、WSTRBの無視です。予定したDATA／ID／LASTチェッカーのラベルと非ゼロ終了を要求します。
+The four mutations are read bit inversion, BID error, RLAST inversion, and WSTRB ignore. It requires the expected DATA/ID/LAST checker labels and non-zero exit.
 
-## 実行と確認範囲
+## Running the example and verification scope
 
-[共通の準備・証跡](../local-common/README.md)に従い、リポジトリのルートから実行します。
+Follow [Shared preparation and evidence](../local-common/README.md) and run the commands from the repository root.
 
 ```sh
 python3 examples/local-axi4/run.py --out artifacts/axi4-smoke
@@ -71,18 +73,20 @@ python3 examples/local-axi4/run.py --profile nightly --out artifacts/axi4-nightl
 python3 -m unittest discover -s examples/local-axi4/tests -v
 ```
 
-構成名は`two-outstanding`の1構成です。smokeは48ベクトル×1 seed、nightlyは500×3 seedで、1ベクトルが2書込み＋2読出しです。固定14ベクトルと冒頭の試験はiterationsとは別です。JUnitは7／9件（固定1＋ランダム1／3＋変異4＋合否判定1）です。2026-10-27にPython 3.14.7、Icarus Verilog 14.0開発版でsmoke／nightly、全26目標、4種類の変異とセルフテスト6件が成功しました。
+The constituent is `two-outstanding`, a single configuration. Smoke runs 48 vectors with one seed. Nightly runs 500 vectors per seed with three seeds. Each vector contains two writes and two reads. The fixed 14 vectors and the initial tests are separate from iterations. JUnit has 7/9 items (fixed 1 + random 1/3 + mutation 4 + pass/fail judgment 1). On 2026-10-27, smoke/nightly, all 26 targets, 4 types of mutations, and 6 self-tests succeeded with Python 3.14.7 and Icarus Verilog 14.0 development version.
 
-これはシミュレーション例です。[既存のフォーマル例](../local-bus-formal/README.md)の証明対象はAHB-LiteとAXI4-Liteで、本AXI4回路を証明した結果ではありません（本回路の証明は[下の節](#制御証明データbmcを追加で実行する)）。バス全体のVIP、合成・タイミング・CDCの検査、無限時間の活性証明も含めません。
+This is a simulation example. The proof target of [Existing formal examples](../local-bus-formal/README.md) is AHB-Lite and AXI4-Lite, not the result of proving this AXI4 circuit (the proof of this circuit is [The section below](#add-control-proof-and-data-bmc-execution)). The VIP for the entire bus, synthesis, timing, CDC checks, and liveness proofs over infinite time are not included.
 
-2026-11-03の[kirimasimでの互換性確認](../../docs/case-study-kirimasim/README.md)では、ファイル名を保持するpacked配列から`string`型への暗黙変換が拒否されました。ファイル名の宣言を`string`へ変更し、kirimasim・Icarusの両方でsmoke／nightly、全26目標、4種類の変異を再確認しました。回路と比較内容は変更していません。
+In the 2026-11-03 [Compatibility verification with kirimasim](../../docs/case-study-kirimasim/README.md), the implicit conversion from the packed array holding the filename to type `string` was rejected. Changed the file name declaration to `string`, and re-verified smoke/nightly runs with both kirimasim and Icarus, all 26 targets, and four types of mutations. The circuit and comparison contents have not been changed.
 
-バースト、IDと順序、4KiB境界、チャネルの独立性は[Arm AXI IHI 0022E](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c)を参照しています。短いバーストへの制限、メモリ構成、エラー方針、応答間隔は本教材の仕様です。規格本文や外部RTLの転載はしていません。
+Bursts, ID and ordering, 4KiB boundaries, and channel independence refer to [Arm AXI IHI 0022E](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c). Restrictions on short bursts, memory configuration, error policies, and response intervals are specifications of this textbook. No excerpts from the standard text or external RTL are included.
 
-## 制御証明・データBMCを追加で実行する
+<a id="制御証明データbmcを追加で実行する"></a>
 
-[AXI4のフォーマル例](../local-axi4-formal/README.md)を用意しました。同じRTLへメモリ容量パラメーターを加え、16／32バイト・1／2ビートへ縮めて検査します。制御・受付数は非有界証明、直列化したデータ比較は深さ12のBMC、並行受付は通常coverで扱います。上記8KiB・4ビートのシミュレーション構成全体の証明とは区別してください。`FORMAL`専用の抽象化・補助assertは通常シミュレーションでは無効で、元のsmoke／nightlyも再確認しています。
+## Add control proof and data BMC execution
 
-## 応答の順序を入れ替える
+Prepared [AXI4 formal example](../local-axi4-formal/README.md). Add a memory size parameter to the same RTL and reduce it to 16/32 bytes and 1/2 beats for verification. Control and acceptance counts are handled with unbounded proofs, serialized data comparisons with BMC of depth 12, and concurrent acceptance with standard cover. This does not prove the complete 8 KiB, four-beat configuration used in the simulation above. Abstraction and auxiliary assertions specific to `FORMAL` are disabled in normal simulation, and the original smoke/nightly runs are also re-confirmed.
 
-[AXI4応答順序の例](../local-axi-reorder/README.md)では、本RAMの前後へ応答バッファを追加します。共有メモリを保ち、異なるIDを先に返しつつ、同一ID内の順序と応答保持を検査します。本RAM単体の受付順応答と区別し、スケジューリング入力と対応範囲はリンク先に記載しています。
+## Swap the order of responses
+
+In [Example of AXI4 response ordering](../local-axi-reorder/README.md), a response buffer is added before and after this RAM. Preserve shared memory, return different IDs first, and verify the order within the same ID and response holding. Distinguish from the reception-order response of this RAM alone; the scheduling input and corresponding scope are described in the linked page.

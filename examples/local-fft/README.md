@@ -1,76 +1,78 @@
-# 固定小数点のFFTを、ビット一致と、根拠のある許容誤差の2段で確かめる
+# Checking a fixed-point FFT with a bit-exact model and a derived tolerance
 
-FFTの回路は、丸めと語長の制限のために、数学的な離散フーリエ変換とは少し違う値を出します。そのため、「正しい」の意味が2つあります。
+[日本語](README.ja.md)
 
-1. 回路は、決めたとおりの整数演算をしているか（**ビット一致**）。
-2. その整数演算の結果は、数学的な変換にどこまで近いか（**許容誤差**）。
+The FFT circuit produces values slightly different from the mathematical discrete Fourier transform due to rounding and word-length limitations. Therefore, there are two meanings of "correct."
 
-この教材は、バタフライを1クロックに1つ計算する逐次型の基数2のFFT（16点と64点）を、この2段で確かめます。数学的な値と許容誤差だけで比べると、丸めの向きの誤りや、回転因子の表の1単位の誤りが許容の中に隠れます。逆にビット一致だけでは、モデルと回路が同じ誤りを共有していても気付けません。判定の使い分けは[演算データパスの検証手順](../../docs/method/arithmetic-datapath-verification.md)にあり、同じ分け方の例に[CORDIC](../local-cordic/README.md)と[IIRフィルター](../local-iir-biquad/README.md)があります。
+1. Whether the circuit performs integer arithmetic as specified (**Bit-exact match**).
+2. How close the integer arithmetic result is to the mathematical transform (**Tolerance**).
+
+This material verifies the sequential radix-2 FFT (16-point and 64-point) that computes one butterfly per clock cycle using these two stages. A comparison based only on mathematical values and a tolerance can hide rounding in the wrong direction or a one-unit error in the twiddle-factor table. Conversely, with bit-exact matching alone, you cannot detect if the model and the circuit share the same error. The distinction in judgment criteria lies in [Arithmetic datapath verification guide](../../docs/method/arithmetic-datapath-verification.md), with examples of the same classification method including [CORDIC](../local-cordic/README.md) and [IIR filter](../local-iir-biquad/README.md).
 
 ```mermaid
 flowchart LR
-  accTitle: FFTの判定
-  accDescr: RTLの出力を、同じ整数演算を別の構成で行うPythonのモデルとビット一致で比べる。同じ出力を、cmathで計算した変換を丸めた基準と、導出した上限の範囲で比べる。出力の二乗和は、入力の二乗和から決まる範囲と比べる。
-  R["RTL<br/>fft.sv"] -->|"ビット一致<br/>FFT_DATA"| I["整数モデル<br/>model.fft"]
-  R -->|"上限以内<br/>FFT_TOLERANCE"| F["数学的な変換<br/>model.reference"]
-  B["導出した上限<br/>model.tolerance"] --> F
-  R -->|"二乗和の範囲<br/>FFT_ENERGY"| E["入力の二乗和<br/>model.energy_window"]
+  accTitle: FFT judgment criteria
+  accDescr: Compare the RTL output with a Python model that performs the same integer arithmetic using a different configuration, using bit-exact matching. Compare the same output with a reference obtained by rounding the transformation computed by cmath, within the derived upper-bound range. Compare the sum of squares of the output with the range determined by the sum of squares of the input.
+  R["RTL<br/>fft.sv"] -->|&quot,Bit-exact <br/>FFT_DATA&quot,| I["Integer model <br/>model.fft"]
+  R -->|&quot,Within upper bound <br/>FFT_TOLERANCE&quot,| F["Mathematical transformation <br/>model.reference"]
+  B["Derived upper bound<br/>model.tolerance"] --> F
+  R -->|&quot,Sum of squares range <br/>FFT_ENERGY&quot,| E["The input's squared sum <br/>model.energy_window"]
 ```
 
-## 仕様
+## Specification
 
-[`rtl/fft.sv`](rtl/fft.sv)は、N＝2^`LOGN`個の複素数のサンプルを1フレームとして受け取り、N個のビンを出します。以下はこの教材が決めた仕様です。
+[`rtl/fft.sv`](rtl/fft.sv) receives N=2^`LOGN` complex-number samples as one frame and outputs N bins. The following are the specifications defined by this material.
 
-| 信号 | 幅 | 意味 |
+| Signal | Width | Meaning |
 | --- | --- | --- |
-| `in_valid`、`in_ready` | 1 | 両方が1のクロックに、サンプルを1つ受け付ける。`in_ready`が0のときに出されたサンプルは無視する |
-| `in_re`、`in_im` | 符号つき`WIDTH` | サンプルの実部と虚部 |
-| `out_valid` | 1 | ビンを出しているクロックで1 |
-| `out_last` | 1 | 最後のビン（N−1番）で1 |
-| `out_re`、`out_im` | 符号つき`WIDTH` | ビンの実部と虚部。0番から順に出す |
-| `overflow` | 1 | このフレームの計算のどこかで、結果が範囲に収まらなかった。`out_valid`が1の間だけ意味を持つ |
+| `in_valid`, `in_ready` | 1 | Accept one sample per clock cycle where both are 1. Samples output when `in_ready` is 0 are ignored. |
+| `in_re`, `in_im` | Signed `WIDTH` | The real and imaginary parts of the sample |
+| `out_valid` | 1 | 1 on the clock cycle when a bin is output |
+| `out_last` | 1 | 1 on the last bin (N−1th) |
+| `out_re`, `out_im` | Signed `WIDTH` | The real and imaginary parts of the bins. Output in order from bin 0. |
+| `overflow` | 1 | At some point during the computation of this frame, the result did not fit within the range. Meaningful only while `out_valid` is 1. |
 
-- 1フレームは、読込みNクロック、変換`LOGN`×N／2クロック、出力Nクロックです。出力には待たせる信号がなく、毎クロック1つ出ます。最後のビンの次のクロックから、次のフレームを受け付けます。
-- `SCALE`が0でなければ、各段で結果を2で割ります。出力は変換をNで割った値です。`SCALE`が0なら割らず、出力は変換そのもので、最大でN倍に大きくなります。
-- 範囲（符号つき`WIDTH`ビット）に収まらない結果は、上限か下限に張り付き、`overflow`が立ちます。`overflow`は最後のビンを出すまで保たれ、次のフレームには残りません。
-- リセット（同期、Lowで有効）は、読込み・変換・出力のどの途中でもフレームを捨てます。
+- One frame consists of N-clock read-in, `LOGN`×N/2-clock conversion, and N-clock output. There is no signal to wait for in the output; one result is produced every clock cycle. Starting from the clock cycle after the last bin, it accepts the next frame.
+- If `SCALE` is not 0, divide the result by 2 at each stage. The output is the transform divided by N. If `SCALE` is 0, no division is performed, the output is the transform itself, and it can be up to N times larger.
+- Results that do not fit within the range (signed `WIDTH` bits) clamp to the upper or lower limit, and `overflow` goes high. `overflow` is held until the last bin is output and does not persist to the next frame.
+- Reset (synchronous, active low) discards the frame at any point during reading, transformation, or output.
 
-### 回路の構成
+### Circuit configuration
 
-サンプルは、番号のビットを逆順にした番地へ書き込みます。変換は、その場所で段ごとに行います。段s（0から数える）は、2^sだけ離れた2つの値aとbから、次の2つを作ります。
+Samples are written to addresses with their bit order reversed. The transformation is performed stage by stage in place. Stage s (counting from 0) produces the next two values from two values a and b separated by 2^s.
 
 ```text
-t  = b × (cos θ − j sin θ)   積を2^14で割り、0.5以上を切り上げて整数にする
+t  = b × (cos θ − j sin θ)   Divide the product by 2^14 and round to an integer (fractions ≥ 0.5 round up).
 a' = a + t
-b' = a − t                   SCALEが0でなければ、a'とb'を2で割り、0.5以上を切り上げる
+b' = a − t                   If SCALE is nonzero, divide a' and b' by 2 and round fractions ≥ 0.5 up.
 ```
 
-回転因子は、半周を32等分した角度の余弦と正弦を、2^14倍して丸めた表です。16点の変換は、この表を4つおきに使います。
+The twiddle factor is a table of cosines and sines of angles obtained by dividing a half-cycle into 32 equal parts, multiplied by 2^14 and rounded. The 16-point transform uses every fourth entry in this table.
 
-## 期待値は4つに分ける
+## The expected values are divided into four groups.
 
-[`model.py`](model.py)は、次の4つを別々の関数として持ちます。ランナーとテストベンチも、これらを別の検査として扱います。
+[`model.py`](model.py) holds the following four as separate functions. The runner and testbench also treat these as separate checks.
 
-| 関数 | 中身 | 使う検査 |
+| Function | Content | Checks to use |
 | --- | --- | --- |
-| `fft` | RTLと同じ整数演算。ただし構成は別で、偶数番と奇数番のサンプルへ再帰的に分ける。ビットの逆順の並べ替えと、番地の計算を持たない | `FFT_DATA`（ビット一致） |
-| `reference` | `cmath`で計算した離散フーリエ変換を、整数へ丸めた値 | `FFT_TOLERANCE` |
-| `tolerance` | 段の数・サンプルの大きさ・丸めの回数から導いた、差の上限。測定した値ではない | `FFT_TOLERANCE` |
-| `energy_window` | 出力の二乗和が入るべき範囲。入力の二乗和と上限だけから決まり、整数モデルを使わない | `FFT_ENERGY` |
+| `fft` | Integer arithmetic identical to the RTL. However, the structure is different, recursively dividing into even-indexed and odd-indexed samples. Uses neither a bit-reversal permutation nor address calculations | `FFT_DATA` (bit match) |
+| `reference` | Discrete Fourier transform computed with `cmath`, rounded to integers | `FFT_TOLERANCE` |
+| `tolerance` | Upper bound of the difference derived from the number of stages, sample size, and number of rounding operations Not a measured value | `FFT_TOLERANCE` |
+| `energy_window` | Range into which the sum of squares of the output should fall Determined solely from the sum of squares of the input and the upper bound, without using an integer model | `FFT_ENERGY` |
 
-整数モデルが再帰の構成なのは、RTLと同じ誤りを共有しにくくするためです。ビットの逆順の並べ替えや、番地・角度の計算を誤っても、再帰の構成にはその計算がないので、ビット一致の比較で差が出ます。セルフテストは、RTLと同じ「その場所で段ごとに計算する」構成の第3の実装を持ち、整数モデルと一致することを確かめます。NumPyは使っていません。
+The integer model uses a recursive structure to make it less likely to share the same errors as the RTL Even if bit-reversal permutation or address/angle calculations are incorrect, the recursive structure does not include those calculations, so differences appear in bit-exact comparisons. The self-test uses a third implementation with the same in-place, stage-by-stage structure as the RTL and checks that it agrees with the integer model. NumPy is not used.
 
-## 許容誤差の上限とその根拠
+## Upper limit of tolerance and its basis
 
-誤差は、最後の段の後の値と、正確な値との複素数の距離で数えます。単位は出力の1（LSB）です。誤差の元は3つあります。
+Measure the error as the distance in the complex plane between the value after the final stage and the exact result. The unit is 1 (LSB) of the output. There are three sources of error.
 
-| 元 | 大きさ | 理由 |
+| Source | Magnitude | Reason |
 | --- | --- | --- |
-| 回転因子の量子化 δ | 2^−14／√2 ≈ 4.32×10⁻⁵ | 余弦と正弦をそれぞれ丸めるので、各成分の誤差は0.5×2^−14以下 |
-| 積の丸め ρ | 1／√2 ≈ 0.707 | 実部と虚部をそれぞれ丸めるので、各成分の誤差は0.5以下 |
-| 2で割るときの丸め ρ | 1／√2 ≈ 0.707 | 同上。`SCALE`が0なら、この丸めはない |
+| Quantization of the twiddle factor δ | 2^−14 / √2 ≈ 4.32×10⁻⁵ | Since cosine and sine are rounded separately, the error of each component is at most 0.5 × 2^−14 |
+| Rounding of the product ρ | 1 / √2 ≈ 0.707 | Since the real and imaginary parts are rounded separately, the error of each component is at most 0.5 |
+| Rounding when dividing by 2 ρ | 1 / √2 ≈ 0.707 | Same as above. If `SCALE` is 0, this rounding does not occur |
 
-段sの後の誤差の上限をE_sとすると、1段の計算から次の漸化式が出ます。Bは、サンプルの絶対値の最大です。
+Let E_s be the upper bound of the error after stage s; then the following recurrence relation is obtained from the calculation of one stage. B is the maximum absolute value of the samples.
 
 ```text
 SCALE≠0：  E_s = ( E_{s-1} + (1+δ)·E_{s-1} + (B + E_{s-1})·δ + ρ ) / 2 + ρ
@@ -78,107 +80,107 @@ SCALE＝0：  E_s =   E_{s-1} + (1+δ)·E_{s-1} + (2^(s-1)·B + E_{s-1})·δ + �
 E_0 = 0
 ```
 
-- 第1項と第2項は、aとbが持ってきた誤差です。量子化した回転因子の長さは1+δ以下です。
-- 第3項は、回転因子の誤差に、bの大きさを掛けたものです。2で割る構成では、値の大きさは平均を取るたびにB以下に保たれます。割らない構成では、段ごとに最大で2倍になります。
-- 最初の2段は、回転因子として1と−jだけを使います。表はこの2つを誤差なしで持ち、積にも丸めが要りません。この2段では、δと積のρを0にします。
+- The first and second terms are the errors brought by a and b. The magnitude of the quantized twiddle factor is at most 1 + δ.
+- The third term is the twiddle-factor error multiplied by the magnitude of b. In the divide-by-2 configuration, the magnitude of the value is kept at or below B each time an average is taken. Without division, the value can grow by up to a factor of two at each stage.
+- The first two stages use only the twiddle factors 1 and −j. The table holds these two without error, and no rounding is needed for the product. In these two stages, δ and the product ρ are set to 0.
 
-1つの成分の差は複素数の距離以下で、基準を整数へ丸めるときに0.5ずれます。許容誤差は、`ceil(E_LOGN + 0.5)`です。振幅が約4分の3（割らない構成では、あふれない大きさ）の正弦波のフレームでの値は、次のとおりです。
+An individual component's error is at most the distance between the two complex values. Rounding the reference to an integer can add up to 0.5. The tolerance is `ceil(E_LOGN + 0.5)`. The following values are for a frame containing a sine wave at about three quarters of full amplitude, reduced as needed to prevent overflow in the configuration without division.
 
-| 構成 | B | 段ごとのE_s | 許容誤差 | 測った最大 |
+| Configuration | B | E_s per stage | Tolerance | Measured maximum |
 | --- | --- | --- | --- | --- |
-| `n16-scaled` | 24575 | 0.71、1.41、3.01、4.60 | 6 | 2 |
-| `n64-scaled` | 24575 | 0.71、1.41、3.01、4.60、6.19、7.78 | 9 | 3 |
-| `n16-unscaled` | 1535 | 0、0、0.97、3.18 | 4 | 2 |
+| `n16-scaled` | 24575 | 0.71, 1.41, 3.01, 4.60 | 6 | 2 |
+| `n64-scaled` | 24575 | 0.71, 1.41, 3.01, 4.60, 6.19, 7.78 | 9 | 3 |
+| `n16-unscaled` | 1535 | 0, 0, 0.97, 3.18 | 4 | 2 |
 
-「測った最大」は、同じ振幅の範囲のランダムなフレーム2,000個で、整数モデルと基準を比べた値です。上限は、すべての丸めが同じ向きに最大の誤差を出すと仮定した値なので、測った値の2〜3倍あります。
+"Measured maximum" is the value obtained by comparing the integer model with the reference across 2,000 random frames within the same amplitude range. The upper limit assumes that all rounding operations produce the maximum error in the same direction, so it is 2 to 3 times the measured value.
 
-### 上限が緩すぎないことの確認
+### Confirmation that the upper limit is not too loose
 
-導出した上限に、正しい回路は届きません。そこで、許容誤差の検査そのものが働いていることを、別の2ケースで確かめます。
+The derived upper limit is not reached by the correct circuit. Therefore, we verify that the tolerance check itself is functioning using two additional cases.
 
-- `limit-observed`：決めた6フレームについて、許容誤差を「整数モデルで測った最大の差」まで狭めます。正しい回路は合格します。
-- `limit-one-less`：そこからさらに1狭めます。正しい回路が`FFT_TOLERANCE`で不合格になります。
+- `limit-observed`: For the six specified frames, narrow the tolerance to the maximum difference measured by the integer model. The correct circuit passes.
+- `limit-one-less`: Narrow it further by one. The correct circuit fails at `FFT_TOLERANCE`.
 
-合否に使うのは、導出した上限です。測った値を合否の基準にすると、回路の今の動作をそのまま正解にすることになるからです。
+The derived upper limit is used for pass/fail determination. Using the measured value as the pass/fail criterion would make the circuit's current behavior the correct answer.
 
-### 二乗和の検算
+### Verification of the sum of squares
 
-パーセバルの関係から、出力の二乗和は、入力の二乗和のN倍（割らない構成）か、N分の1（割る構成）です。各ビンが正確な値からE以内にあれば、二乗和のずれは`2·E·√(N·S) + N·E²`以下です（Sは正確な二乗和）。テストベンチは、最後のビンで、出力の二乗和がこの範囲に入ることを確かめます（`FFT_ENERGY`）。
+From Parseval's relation, the sum of squares of the output is N times (non-dividing configuration) or 1/N (dividing configuration) of the sum of squares of the input. If every bin lies within E of its exact value, the error in the sum of squares is at most `2·E·√(N·S) + N·E²`, where S is the exact sum of squares. The testbench verifies that, for the last bin, the output squared sum falls within this range (`FFT_ENERGY`).
 
-この検査は、整数モデルにも、ビンごとの基準にも依りません。振幅が2倍になる誤りや、最大のビンが消える誤りは範囲を外れます（セルフテストで確かめています）。範囲は広いので、小さな誤りは見つけません。
+This check does not depend on the integer model or per-bin references. Doubling the amplitude or losing the largest bin puts the result outside the range, as confirmed by the self-tests. The range is wide, so small errors are not detected.
 
-あふれたフレームには、数学的な変換が当てはまりません。許容誤差と二乗和の検査は行わず、ビット一致だけで判定します。
+Mathematical transformation does not apply to overflowed frames. Tolerance and squared-sum checks are not performed; judgment is made solely by bit match.
 
-## 検証すること
+## What to verify
 
-テストベンチは、1クロックごとに、`in_ready`・`out_valid`・`out_last`・`overflow`と出力のデータを期待値と比べます。入力の列は、ランナーが作ります。同じ内容のクロックが続くところは、繰返しの数をつけた1行にまとめています（共通ランナーが入力を`manifest.json`へ写すので、その大きさを抑えるためです）。
+Every clock, the testbench compares `in_ready`, `out_valid`, `out_last`, `overflow`, and the output data with their expected values. The input sequence is generated by the runner. Consecutive identical clocks are consolidated into a single line with a repetition count (to reduce the size of the input that the common runner maps to `manifest.json`).
 
-| 検査 | 内容 |
+| Checks | Description |
 | --- | --- |
-| `FFT_READY`、`FFT_VALID` | 受け付けるクロックと、出すクロックが予定どおりか |
-| `FFT_UNKNOWN` | 出しているビンにXがないか |
-| `FFT_TOLERANCE` | 数学的な変換との差が、導出した上限以内か |
-| `FFT_DATA` | 整数モデルとビットごとに一致するか |
-| `FFT_LAST`、`FFT_OVERFLOW` | 最後のビンの印と、あふれの印が予定どおりか |
-| `FFT_ENERGY` | 出力の二乗和が、入力から決まる範囲に入るか |
+| `FFT_READY`, `FFT_VALID` | Whether the accepted clock and the output clock are as scheduled. |
+| `FFT_UNKNOWN` | Whether there are no X values in the output bins. |
+| `FFT_TOLERANCE` | Whether the difference from the mathematical transform is within the derived upper bound. |
+| `FFT_DATA` | Whether it matches bit-by-bit with the integer model. |
+| `FFT_LAST`, `FFT_OVERFLOW` | Whether the marker for the last bin and the overflow marker are as scheduled. |
+| `FFT_ENERGY` | Whether the sum of squares of the output falls within the range determined by the input. |
 
-### ケース
+### Case
 
-| ケース | 内容 |
+| Case | Description |
 | --- | --- |
-| `boundaries` | 固定のフレーム（下の表）。すべての目標に、このケースだけで届く |
-| `random-seed*` | ランダムなフレーム。振幅（最大、中、ごく小さい）、読込みの途中の待ち、変換中に出すサンプル、途中のリセットを混ぜる |
-| `limit-observed`、`limit-one-less` | 許容誤差の検査が働いていることの確認（上の節） |
-| `detect-mutation*` | 変異を入れた回路に、固定のフレームの短い版を与える |
+| `boundaries` | Fixed frames (table below). All targets are reached with this case alone. |
+| `random-seed*` | Random frames. Mix amplitudes (maximum, medium, very small), waits during readout, samples output during conversion, and mid-conversion resets. |
+| `limit-observed`, `limit-one-less` | Verify that tolerance checks are functioning (section above). |
+| `detect-mutation*` | Provide a shortened version of the fixed frame to the mutated circuit. |
 
-固定のフレームは、次のものです。
+The fixed frames are as follows.
 
-| 種類 | フレーム |
+| Type | Frame |
 | --- | --- |
-| インパルス | 0番、1番、最後の番号のサンプルだけが0でない。すべて0 |
-| 一定の値 | 最大の値、最も負の値、小さい値 |
-| 単一の周波数 | すべてのビンに、1つずつ。最も速い交番、実数の余弦（2つのビン） |
-| あふれの境界 | あふれない最大の振幅と、それより1大きい振幅。符号を反転した版。割らない構成では、一定の値と交番でも同じ境界を取る |
-| 丸めの中間点 | 積がちょうど2つの整数の中間になるインパルス |
-| 握手 | 読込みの途中の待ち、変換中と出力中に出し続けるサンプル、最後のビンの直後の受付 |
-| リセット | 読込み・変換・出力のそれぞれの途中。あふれの印が立った後 |
+| Impulse | Only samples at index 0, index 1, and the last index are non-zero. All zeros |
+| Constant value | Maximum value, most negative value, small value |
+| Single frequency | One each in all bins. Fastest alternating, real cosine (two bins) |
+| Overflow boundary | The maximum amplitude that does not overflow, and an amplitude one greater than that. The version with inverted sign. In a configuration without division, the same boundary is taken even with alternating constant values. |
+| The midpoint of rounding. | An impulse whose product is exactly midway between two integers. |
+| Handshake | Gaps while loading inputs, samples continuously offered during transformation and output, and input acceptance immediately after the last output bin |
+| Reset | In the middle of reading, conversion, and output, respectively. After the overflow flag is set. |
 
-あふれの境界の振幅は、整数モデルで探します。実部と虚部が、あるビンの正弦波の符号どおりに最大の振幅を取るフレームは、そのビンの実部が振幅の約1.27倍になり、2で割る構成でもあふれます。`n16-scaled`では、振幅26,071があふれない最大で、26,072であふれます。割らない構成の一定の値は、2,047が収まる最大で（16倍して32,752）、2,048であふれます。
+The overflow boundary amplitude is searched for in the integer model. The frame where the real and imaginary parts take the maximum amplitude in the sign of the sine wave of a certain bin results in the real part of that bin becoming approximately 1.27 times the amplitude, and overflows even with a configuration that divides by 2. In `n16-scaled`, the maximum amplitude that does not overflow is 26,071, and it overflows at 26,072. Without division, 2,047 is the largest constant input that fits: multiplying by 16 gives 32,752. An input of 2,048 overflows.
 
-### 要求と目標
+### Requirements and goals
 
-要求は5件、目標は19個です（[`requirements.json`](requirements.json)）。目標は、テストベンチがDUTの入出力から観測したときにだけ数えます。
+There are 5 requirements, and the target is 19 ([`requirements.json`](requirements.json)). The target is counted only when observed by the testbench from the DUT's inputs and outputs.
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| 変換 | すべて0、インパルス、一定の値のフレーム。すべてのビンが、1回ずつ最大のビンになる |
-| 誤差 | 基準と一致するフレーム、一致しないビンのあるフレーム |
-| あふれ | 最大の値・最も負の値の入力。上限・下限への張付き。印が立つ、次のフレームに残らない |
-| 握手 | 読込みの途中の待ち、変換中のサンプル、出力中のサンプル、最後のビンの直後の受付 |
-| リセット | 読込み・変換・出力のそれぞれの途中 |
+| Conversion | All-zero, impulse, and constant-value frames. Every bin becomes the maximum bin exactly once |
+| Error | Frames matching the reference, frames with non-matching bins |
+| Overflow | Inputs with the maximum value and the most negative value Sticking to the upper and lower limits Flag is set, does not carry over to the next frame |
+| Handshake | Wait during read, samples during conversion, samples during output, acceptance immediately after the last bin |
+| Reset | At each stage of reading, converting, and outputting |
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 変異 | 内容 | 固定のフレームで検出する検査 |
+| Mutation | Description | A test that detects using a fixed frame |
 | --- | --- | --- |
-| 1 | サンプルを、ビットの逆順にせずに書き込む | `FFT_TOLERANCE` |
-| 2 | 回転因子の角度が、どの段でも2倍になる | `FFT_TOLERANCE` |
-| 3 | 積を、丸めずに切り捨てる | `FFT_DATA` |
-| 4 | 回転因子の表の1つの値が、1単位大きい | `FFT_DATA` |
-| 5 | 収まらない結果を、張り付けずに折り返す | `FFT_DATA` |
-| 6 | `overflow`が、最後のバタフライの結果だけを示す | `FFT_OVERFLOW` |
-| 7 | 変換中・出力中に出されたサンプルを、メモリへ書き込む | `FFT_TOLERANCE` |
-| 8 | `out_last`が、1つ前のビンで立つ | `FFT_LAST` |
-| 9 | リセットが、サンプルの番号を0へ戻さない | `FFT_READY` |
-| 10 | バタフライの下側の出力が、引き算ではなく足し算になる | `FFT_TOLERANCE` |
+| 1 | Write samples without reversing the bit order | `FFT_TOLERANCE` |
+| 2 | The twiddle-factor angle is doubled at every stage | `FFT_TOLERANCE` |
+| 3 | Truncate the product without rounding | `FFT_DATA` |
+| 4 | One value in the rotation factor table is 1 unit larger | `FFT_DATA` |
+| 5 | Wrap around an overflowing result without pasting | `FFT_DATA` |
+| 6 | `overflow` indicates only the result of the final butterfly | `FFT_OVERFLOW` |
+| 7 | Write samples issued during transformation and output to memory | `FFT_TOLERANCE` |
+| 8 | `out_last` asserts one bin early | `FFT_LAST` |
+| 9 | Reset does not reset the sample number to 0 | `FFT_READY` |
+| 10 | The lower output of the butterfly becomes addition instead of subtraction | `FFT_TOLERANCE` |
 
-変異3と4は、数学的な変換からの差が上限の中に収まります。許容誤差の検査は通り、ビット一致の検査だけが見つけます。変異5は、あふれたフレームでしか現れません。そのフレームは許容誤差の検査をしないので、やはりビット一致の検査が見つけます。
+Mutations 3 and 4 have differences from the mathematical transformation within the upper limit The tolerance check passes, and only the bit-exact check detects them. Mutation 5 appears only in overflowed frames That frame has no tolerance check. The bit-exact comparison still detects the defect.
 
-変異1・2・10は、整数モデルにも同じ誤りを入れれば、ビット一致の検査を通ります。数学的な変換との比較は、モデルとRTLが同じ誤りを共有する場合の備えです。
+Mutations 1, 2, and 10 pass the bit-for-bit comparison if the integer model contains the same error. Comparison with the mathematical transform guards against cases where the model and RTL share the same error.
 
-## 実行
+## Run the example
 
-Python 3.9以上とIcarus Verilogを使います。
+Use Python 3.9 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-fft/run.py --out artifacts/local-fft
@@ -187,32 +189,32 @@ python3 examples/local-fft/run.py --configuration n16-scaled --demo-bug 3 --out 
 python3 -m unittest discover -s examples/local-fft/tests
 ```
 
-構成は3つです。`n16-scaled`（16点、各段で2で割る）、`n64-scaled`（64点、同じ）、`n16-unscaled`（16点、割らない）で、どれも16ビットです。`--seed`（既定17）は、ランダムなフレームを決めます。`--iterations`は、ランダムのケース1つあたりのフレーム数です（smoke 6、nightly 24）。`--demo-bug 1`〜`10`は、通常のケースにも変異を入れ、終了コード1になることを確かめるためのものです。
+There are three configurations. `n16-scaled` (16-point, divided by 2 per stage), `n64-scaled` (64-point, same), and `n16-unscaled` (16-point, not divided) are all 16-bit. `--seed` (default 17) determines the random frame. `--iterations` is the number of frames per random case (6 for smoke, 24 for nightly). `--demo-bug 1` to `10` inject mutations into normal cases to verify that the exit code becomes 1.
 
-JUnitは、3構成でsmoke 45件、nightly 51件です（構成ごとに、固定1、ランダム1／3、上限の確認2、変異10、要求と目標の判定1）。
+JUnit has 45 smoke cases and 51 nightly cases across the three configurations (per configuration: 1 fixed, 1/3 random, 2 upper-bound checks, 10 mutations, 1 requirement-and-target judgment).
 
-出力には、ケースごとの`vectors.txt`・`simulation.log`・`result.json`・`wave.vcd`と、全体の`manifest.json`・`coverage.json`・`summary.json`・`junit.xml`があります。波形は、長いケースでは最初の8,192クロックだけを記録します。`manifest.json`は、smokeで約5 MB、nightlyで約8 MBです。
+The output includes `vectors.txt`, `simulation.log`, `result.json`, and `wave.vcd` per case, and `manifest.json`, `coverage.json`, `summary.json`, and `junit.xml` overall. For long cases, the waveform records only the first 8,192 clocks. `manifest.json` is approximately 5 MB for smoke and approximately 8 MB for nightly.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- **上限の導出**は、この教材で行ったもので、文献の式と照合していません。各項を最悪の向きに足した安全側の値です。セルフテストは、ランダムなフレームとすべてのビンの正弦波で破られないことを確かめていますが、全入力の証明ではありません。
-- **基準の精度**は、Pythonの`cmath`（倍精度）です。整数へ丸める境界のごく近くでは、基準が1ずれえます。許容誤差の0.5は、基準を整数へ丸めることを含みますが、倍精度の誤差そのものは見込んでいません（この範囲の値では10⁻⁹程度です）。
-- **フォーマルは使っていません**。整数モデルとRTLの一致は、シミュレーションで与えたフレームの範囲です。入力の全数（16点・16ビットでも2^512通り）は実行できません。
-- **二乗和の検査は粗い**検査です。範囲の幅は、正弦波のフレームで二乗和の約0.2〜1%あり、1つのビンの小さな誤りは見つけません。
-- 実行した構成は、16点と64点、16ビットだけです。`LOGN`は2〜6を受け付けますが、ほかの値は実行していません。窓関数、逆変換、実数入力に特化した構成、パイプライン型の構成、出力側の待ち合わせは扱いません。
-- 割らない構成は、入力が小さいときにしか使えません（16点・16ビットなら、振幅が約2,000まで）。段ごとに語長を増やす構成は扱いません。
-- `out_valid`が0のクロックの`out_re`・`out_im`・`out_last`・`overflow`の値は、仕様で決めておらず、検査もしていません。
-- Linuxとkirimasimでは実行していません。
+- **Derivation of the upper bound** was developed for this example. It has not been checked against published formulas. It is a conservative value obtained by summing each term in the worst-case direction. The self-test verifies that it is not broken by random frames and sine waves in all bins, but it is not a proof for all inputs.
+- **Reference precision** is Python's `cmath` (double precision). Near the rounding boundary to integer, the reference may be off by 1. The 0.5 tolerance includes rounding the reference to an integer, but does not account for the double-precision error itself (which is on the order of 10⁻⁹ in this range).
+- **Formal methods are not used**. The match between the integer model and the RTL is limited to the range of frames provided in the simulation. The full number of inputs (even with 16 points and 16 bits, there are 2^512 combinations) cannot be executed.
+- **The sum-of-squares check is coarse** check. For the sine-wave frame, the interval width is about 0.2–1% of the sum of squares. It does not detect a small error in a single bin.
+- The configurations executed are limited to 16-point and 64-point, 16-bit only. `LOGN` accepts 2 through 6, but other values have not been executed. The example excludes window functions, the inverse transform, designs specialized for real-valued inputs, pipelined architectures, and output backpressure.
+- The non-dividing configuration can only be used when the input is small (for 16-point, 16-bit, the amplitude is up to approximately 2,000). It does not handle configurations that increase word length per stage.
+- On cycles when `out_valid` is 0, the specification leaves `out_re`, `out_im`, `out_last`, and `overflow` unspecified. The checker ignores those values.
+- This example has not been run on Linux or with kirimasim.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13、Icarus Verilog 14.0開発版（`ca6b8d3`）で実行しました。
+Executed on 2026-11-21 with macOS arm64, Python 3.13, and Icarus Verilog 14.0 development version (`ca6b8d3`).
 
-- smoke（seed 17・3・100）とnightly（seed 17、`--timeout 60`）が合格しました。JUnitは45件／51件、3構成で19／19目標、変異は10種類を3構成で30件検出、`limit-one-less`は3件とも`FFT_TOLERANCE`で不合格でした。最も長いケースは`n64-scaled`の固定のフレーム（26,957クロック）で、1秒未満です。nightly全体は約7秒でした。
-- 目標は、3構成とも、固定のフレームのケースだけで19個すべてに届きます（セルフテストで確かめています）。
-- セルフテスト18件が合格しました（約17秒）。Icarusがない環境では、RTLを使う5件は失敗します（skipにはしません）。
-- RTLは、`LOGN`が4と6、`SCALE`が0と1、変異0〜10のすべての組で、Verilator 5.052の`--lint-only --Wall`の警告が0件です。`tools/check_tb_races.py`の候補は0件です。
-- 既存の変異とは別に、作業用の写しのRTLへ小さな誤りを20個入れてsmokeにかけました。
-  - 16個は、3構成の固定のフレームが不合格になりました（フレームが1サンプル短い、2で割るときに丸めない、あふれの判定が1ビット足りない、負のあふれを上限へ張り付ける、虚部の積の符号、番地のシフト、印を消さない2通り、ビンを逆順で出す、出力中に受け付ける、正弦の表の1単位、差の符号、あふれの判定から結果を抜く2通り、積の0.5を切り捨てる、最後の段を1つ早く終える）。2で割るときに丸めない誤りは、割らない構成では回路が変わりません。
-  - このうち2個は、最初は一部の構成で合格しました。試験の抜けだったので、フレームを足しています。割らない構成で、バタフライの下側の出力の虚部だけがあふれる場面がなかったこと（交番のフレームを追加）と、16点の構成で、積がちょうど中間になる入力がなかったこと（丸めの中間点のインパルスを追加）です。
-  - 残る4個は、動作に差が出ません。角度をバタフライの番号から作る誤りは、上位のビットが捨てられて同じ角度になります。リセットで段の番号、またはバタフライの番号を消さない誤りは、変換の開始のときにも消すので同じです。`out_valid`が0のときに`out_im`を0にしない誤りは、仕様で決めていない値だけが変わります。
+- smoke (seeds 17, 3, 100) and nightly (seed 17, `--timeout 60`) passed. JUnit had 45/51 items, 19/19 targets across 3 configurations, mutations detected 30 items across 3 configurations for 10 types, and all 3 `limit-one-less` cases failed with `FFT_TOLERANCE`. The longest case is the fixed frame of `n64-scaled` (26,957 clocks), which is less than 1 second. The entire nightly run took about 7 seconds.
+- In each of the three configurations, the fixed-frame cases alone reach all 19 goals. A self-test verifies this.
+- 18 self-test cases passed (about 17 seconds). In environments without Icarus, the 5 cases using RTL fail (not skipped).
+- For RTL, with `LOGN` as 4 and 6, `SCALE` as 0 and 1, and all combinations of mutations 0–10, there are 0 warnings from Verilator 5.052 with `--lint-only --Wall`. There are zero candidates for `tools/check_tb_races.py`.
+- Separately from existing mutations, 20 small errors were introduced into a working copy of the RTL and subjected to smoke testing.
+  - The fixed frames in the three configurations exposed 16 faults. These involved a frame one sample short, missing rounding in division by two, an overflow check one bit too narrow, negative overflow clamped to the upper limit, the sign of an imaginary-part product, an address shift, two failures to clear a flag, reversed bin order, accepting input during output, a sine-table entry off by one unit, the sign of a difference, two omissions of a result from the overflow check, truncation of a half-unit product, and ending the final stage one step early. A mutant that omits rounding when dividing by 2 leaves the circuit unchanged in configurations that do not divide.
+  - Of these, two initially passed in some configurations. This was a gap in the test, so frames have been added. In the non-dividing configuration, there was no case where only the imaginary part of the lower output of the butterfly overflowed (alternate frames added), and in the 16-point configuration, there was no input where the product was exactly at the midpoint (impulse at the rounding midpoint added).
+  - The remaining four do not produce differences in behavior. Errors in generating the angle from the butterfly number result in the upper bits being discarded, yielding the same angle. Errors in not clearing the stage number or butterfly number on reset are the same because they are also cleared at the start of the transformation. Errors in not setting `out_im` to 0 when `out_valid` is 0 only change values that are unspecified by the specification.

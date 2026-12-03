@@ -1,60 +1,62 @@
-# 環境の進行条件と完了期限をフォーマル検証する
+# Formally verifying environment progress assumptions and completion deadlines
 
-2要求元をラウンドロビンで受け付け、固定時間の処理後に応答を返す小さなRTLです。受信側が進む条件を明記し、受付・完了の期限を証明します。READYが止まっても壊れない安全性と、期限内に終わる性質を分ける教材です。
+[日本語](README.ja.md)
 
-## 安全性と完了期限の前提
+It is a small RTL that accepts two requesters in a round-robin fashion and returns a response after a fixed processing time. It explicitly states the conditions under which the receiver advances and proves the deadlines for acceptance and completion. It is educational material that distinguishes between safety (not breaking even if READY is stalled) and the property of finishing within the deadline.
 
-要求を処理して応答を保持する回路に、受信側READYの有限な進行条件を加えて期限を検査します。
+## Preconditions for safety and completion deadlines
+
+It adds finite advancement conditions for the receiver's READY to a circuit that processes requests and holds responses, and inspects the deadlines.
 
 ```mermaid
 flowchart LR
-  accTitle: 安全性と完了期限の前提
-  accDescr: 要求を処理して応答を保持する回路に、受信側READYの有限な進行条件を加えて期限を検査します。
-  Q["2要求元：受理まで保持"] --> A["ラウンドロビン受付"] --> S["SERVICE段の処理"]
-  S --> R["所有者付き応答をREADYまで保持"] --> C["完了"]
-  F["READYの連続0を制限"] -. "期限証明の仮定" .-> R
-  A --> M["受付・完了のage監視"]
+  accTitle: Preconditions for safety and completion deadlines
+  accDescr: It adds finite advancement conditions for the receiver's READY to a circuit that processes requests and holds responses, and inspects the deadlines.
+  Q["Two requesters: held until acceptance"] --> A["Round-robin acceptance"] --> S["Processing in the SERVICE stage"]
+  S --> R["Hold owner response until READY"] --> C["Complete"]
+  F["Limit consecutive cycles with READY at 0"] -. "Assumption for deadline proof" .-> R
+  A --> M["Monitor age of acceptance and completion"]
   C --> M
 ```
 
-一般の無限時間の公平性を仮定するLTL活性証明ではなく、有限の期限超過を防ぐ安全性検査です。
+The check proves that the finite deadline is never exceeded. An LTL liveness proof with an unbounded fairness assumption would address a different property.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 通常deadline-proof | 有限のREADY進行条件あり | 安全性と受付・完了期限 |
-| unfair-safety-proof | READYの期限仮定なし | 保持・所有者等の安全性 |
-| 進行条件を外す診断 | READY停止で予定の期限違反 | 環境反例をRTL変異と区別 |
+| Normally deadline-proof | Finite READY progress condition exists | Safety and acceptance/completion deadlines |
+| unfair-safety-proof | No deadline assumption on READY | Safety for hold, ownership, etc. |
+| Diagnosis without progress conditions | Deadline violation expected when READY is stopped | Distinguish environment counterexamples from RTL mutations |
 
-## 契約と期限
+## Contract and deadlines
 
-要求は受理されるまで保持します。応答は所有者とともにREADYまで保持し、そのトランザクションが完了してから次を選びます。SERVICEは処理段数、READY_GAPはREADYが連続0になれる長さの制約を表します。
+Requests are held until accepted. Responses are held until READY along with the owner, and the next transaction is selected after the current transaction completes. SERVICE specifies the number of processing stages. READY_GAP constrains how long READY can stay at 0.
 
-通常タスクでは、READYが連続READY_GAPクロック0にならないことを仮定します。すなわち、連続した0は最大READY_GAP−1回です。要求がいつか来ることや、2要求の同時到着は仮定しません。
+For normal tasks, it is assumed that READY does not remain zero for READY_GAP consecutive clocks. Thus there can be at most READY_GAP−1 consecutive zeros. It does not assume that a request will eventually arrive, nor does it assume simultaneous arrival of two requests.
 
-リセットを挟まない区間で、次の保守的な期限を検査します。
+In each interval with no intervening reset, check the following conservative deadline.
 
-- 受付済み要求の完了：受付エッジから`SERVICE+READY_GAP+3`クロック以内。
-- 待っている要求の受付：要求を初めて観測したエッジから`2×(SERVICE+READY_GAP+3)`クロック以内。
+- Completion of accepted requests: within `SERVICE+READY_GAP+3` clocks from the acceptance edge.
+- Acceptance of waiting requests: within `2×(SERVICE+READY_GAP+3)` clocks from the edge where the request is first observed.
 
-完了監視のageは受付時に0へ更新し、各エッジの更新前の値を検査します。このため実装の比較値は完了期限−1です。SVAのサンプリングとカウンターの更新順を、経過クロック数と区別します。最短・最大実測レイテンシを求めた結果ではありません。
+The age of the completion monitor is reset to 0 upon acceptance, and the value before each edge update is checked. Therefore, the implementation's comparison value is completion deadline minus 1. Distinguish the sampling order of SVA and counter updates from the elapsed clock count. This is not the result of determining the minimum and maximum measured latency.
 
-`service1-gap2`は完了6／受付12クロック、`service2-gap3`は完了8／受付16クロックの期限です。後続リセットは未完了の義務を破棄し、状態・監視カウンターを初期化します。
+`service1-gap2` is a deadline of 6 clocks for completion and 12 clocks for acceptance; `service2-gap3` is a deadline of 8 clocks for completion and 16 clocks for acceptance. A subsequent reset discards unfulfilled obligations and initializes the state and monitoring counters.
 
-## タスク
+## Task
 
-各構成8タスク、計16件のJUnitです。
+There are 8 tasks per configuration, totaling 16 JUnit tests.
 
-- `deadline-proof`：期限、応答保持・所有者・排他、監視台帳とRTLの一致、要求していないソースへ許可しないこと、カウンター等13条件を、仮定の下で非有界に証明します。補助条件もassertです。
-- `scenario-cover`：競合、応答待ち、各要求元の完了、長い待ち、未完了時リセット、復帰の7目標を到達確認します。
-- 4種類の変異：固定優先による飢餓、待ち中の応答消失、処理停止、所有者の誤りを、それぞれ予定assertの反例で確認します。
-- `unfair-safety-proof`：READYの期限仮定と完了期限assertを外しても、安全性を証明します。
-- `detect-missing-fairness`：READYを停止させる仮定で、完了期限に違反する反例を要求します。これはRTL変異ではなく、環境条件を外した診断です。
+- `deadline-proof` proves 13 conditions without a depth bound, under the stated assumptions. They cover deadlines, response stability, ownership, mutual exclusion, agreement between the monitor ledger and RTL, grants only to requesting sources, and counter behavior. Auxiliary conditions are also assertions.
+- `scenario-cover`: Verify reach of seven goals: contention, response wait, completion per requester, long wait, reset during incompleteness, and recovery.
+- Confirm four mutation types—starvation due to fixed priority, response loss during wait, processing halt, and owner error—using counterexamples of planned assertions.
+- `unfair-safety-proof`: Prove safety even when removing the READY deadline assumption and the completion deadline assertion.
+- `detect-missing-fairness`: Request a counterexample that violates the completion deadline under the assumption that READY is stopped. This is not an RTL mutation, but a diagnosis with environmental conditions removed.
 
-無限時間にいつかREADYが上がる、という一般の公平性を用いたLTLの活性証明ではありません。有限の進行条件から、期限超過しないことを安全性プロパティとして証明します。
+This is not an LTL liveness proof under the general fairness assumption that READY eventually goes high. Prove as a safety property that deadlines are not exceeded, based on finite progress conditions.
 
-## 実行
+## Run the example
 
-[共通フォーマル手順](../local-formal-common/README.md)の固定版ツールを使います。
+Use the fixed version of [Shared formal verification procedure](../local-formal-common/README.md).
 
 ```sh
 . artifacts/toolchains/formal-venv/bin/activate
@@ -63,4 +65,4 @@ python3 examples/local-progress/run.py --task detect-missing-fairness
 python3 -m unittest discover -s examples/local-progress/tests -v
 ```
 
-既定の探索深さは24です。下げると必要な期限違反や到達目標まで届かない場合があります。UNKNOWN・TIMEOUT・予定外の違反は成功にしません。ソース・仮定・プロパティ一覧、正常到達14目標、変異8反例、進行条件を外した2反例を別に保存します。単一クロック・2値・同期リセットで、実機の公平性やシステム全体のデッドロックを証明した結果ではありません。計画確認は3テストです。
+The default search depth is 24. Reducing the bound may prevent the search from reaching a required deadline violation or cover goal. Do not treat UNKNOWN, TIMEOUT, or unexpected violations as success. Separately save the source, assumptions, and property list, 14 normal reachability goals, 8 mutation counterexamples, and 2 counterexamples with progress conditions removed. The proof uses a single clock, a two-state model, and synchronous reset. Its conclusions do not extend to fairness on physical hardware or freedom from system-wide deadlock. Plan verification involves 3 tests.

@@ -1,85 +1,87 @@
-# テストベンチ設計書の雛形
+# Testbench design template
 
-テストベンチを作る前に、何を、どこで、どう判定するかを決めて残すための記録です。[検証計画](verification-scope.md)の項目を、刺激・観測・判定の部品へ割り当てます。以下は未記入の雛形です。ブロックごとにコピーし、決めていない欄は「未定」と書きます。
+[日本語](testbench-architecture.ja.md)
 
-## 対象と境界
+Before building a testbench, decide what it will check, where it will observe behavior and how it will determine the result. Assign the items from the [verification plan](verification-scope.md) to stimulus, observation and checking components. Copy this template for each block. Mark any unresolved field “undecided.”
 
-| 項目 | 記入欄 |
+## Scope and boundaries
+
+| Field | Entry |
 | --- | --- |
-| 対象のブロック・トップ・版 |  |
-| 仕様の版・要求台帳の版 |  |
-| 境界（DUTのポート、上位との接続、外部のモデル） |  |
-| 構成・パラメーターの組と、それぞれを選んだ理由 |  |
-| クロック・リセットの種類と関係（同期・非同期、複数のクロック） |  |
-| 対象外の機能と、その理由・確かめる場所 |  |
+| Target block, top module and revision |  |
+| Specification and requirements register revisions |  |
+| Boundaries (DUT ports, connections to the parent block, external models) |  |
+| Configurations and parameter combinations, with a rationale for each |  |
+| Clock and reset types and relationships (synchronous, asynchronous, multiple clocks) |  |
+| Out-of-scope functions, why they are excluded, and where they will be checked |  |
 
-## 部品
+## Components
 
-| 部品 | 役割 | この設計での実装 | 独立性（DUTやほかの部品と共有しないもの） |
+| Component | Role | Implementation in this design | Independence from the DUT and other components |
 | --- | --- | --- | --- |
-| 刺激の生成 | 固定シナリオ、ランダム、境界、異常 |  |  |
-| ドライバー | 刺激をポートの信号にする。握手の規則を守る |  |  |
-| モニター | ポートを観測してトランザクションにする |  |  |
-| 期待値（参照モデル） | 仕様からDUTと別に期待値を作る |  |  |
-| 比較（スコアボード） | 期待値と観測を、決めた時点で照合する |  |  |
-| プロトコルのチェッカー | 期待値を使わずに、握手や保持の規則を見る |  |  |
-| カバレッジ | 計画の目標に届いたかを数える |  |  |
-| 終了条件 | 全期待値の照合、未完了の件数0、完了の印 |  |  |
+| Stimulus generator | Produce directed, random, boundary and error cases |  |  |
+| Driver | Convert stimulus into port signals and follow the handshake rules |  |  |
+| Monitor | Observe ports and reconstruct transactions |  |  |
+| Reference model | Derive expected values from the specification independently of the DUT |  |  |
+| Scoreboard | Compare expected and observed values at the agreed point |  |  |
+| Protocol checker | Check handshake and hold rules independently of the expected payload |  |  |
+| Coverage | Count hits on planned targets |  |  |
+| End condition | Check all expected values, confirm zero outstanding items and emit the completion marker |  |  |
 
-期待値は、DUTの式を写して作りません。DUTとモデルが同じ誤りを持つと比較は合格します。外部の基準（公開の検査値、規格の例、別の書き方の計算）を1つ以上持たせます。
+Derive expected values independently of the RTL equations. If the DUT and model share an error, the comparison can pass. Use at least one external reference, such as a published check value, an example from the standard or an independently formulated calculation.
 
-## 時刻と観測
+## Timing and observation
 
-| 項目 | 記入欄 |
+| Field | Entry |
 | --- | --- |
-| 入力を変える時刻（クロックの端からのずらし） |  |
-| 出力を観測する時刻と、その理由 |  |
-| 比較を毎クロック行うか、トランザクション単位か |  |
-| 比較の演算子（Xを見逃さない `!==`・`===` を使う） |  |
-| 有効な出力がXのときの扱い |  |
-| リセット中・リセット直後の観測 |  |
-| 同じ時刻のイベントの順序に依存しないための工夫 |  |
+| When inputs change, including offset from the clock edge |  |
+| When outputs are sampled and why |  |
+| Whether comparison takes place every clock or per transaction |  |
+| Comparison operators (use four-state `!==` or `===` to catch X values) |  |
+| How to handle X on a valid output |  |
+| What is observed during reset and immediately after release |  |
+| How the check avoids dependence on the order of simultaneous events |  |
 
-## 刺激の範囲
+## Stimulus scope
 
-| 場面 | 入れるか | 入れ方・固定シナリオの行 |
+| Scenario | Included? | Stimulus and row in the directed scenario |
 | --- | --- | --- |
-| 受付可能なのに要求を出さない空きサイクル |  |  |
-| 処理中に次の要求を出し続けるサイクル |  |  |
-| 待ち（readyを下げる、応答を遅らせる） |  |  |
-| 境界の「ちょうど」と「1つ超え」 |  |  |
-| 拒否・エラーの規則ごとに、その規則だけに反する行 |  |  |
-| 途中のリセット |  |  |
-| 同時に起きるイベント |  |  |
+| An idle cycle with the interface ready but no request |  |  |
+| The next request held while the current operation is in progress |  |  |
+| Stalls (deassert ready or delay the response) |  |  |
+| At a boundary and one beyond it |  |  |
+| An input violating only one rejection or error rule, for each rule |  |  |
+| Reset during an operation |  |  |
+| Simultaneous events |  |  |
 
-固定シナリオだけで全目標に届くようにし、ランダムは追加の探索に使います。ランダムでしか届かない目標は、seedによって届かない回があります。
+Use directed scenarios to reach every target. Random stimulus can explore additional behavior. A target reached only by random tests can be missed for some seeds.
 
-## 判定とログ
+## Verdicts and logs
 
-| 項目 | 記入欄 |
+| Field | Entry |
 | --- | --- |
-| 失敗のラベルの一覧と、それぞれの検査 |  |
-| 時間切れのラベル（検査の失敗とは別にする） |  |
-| 完了の印と、そこに含める件数 |  |
-| 終了コードの約束（合格0、不合格・未完了は0以外） |  |
-| 保存する証跡（入力、seed、ログ、波形、カバレッジ、ハッシュ） |  |
+| Failure labels and the check corresponding to each |  |
+| Timeout label, distinct from checker failures |  |
+| Completion marker and the counts it must include |  |
+| Exit code convention (0 for a pass, nonzero for failure or incomplete execution) |  |
+| Evidence to retain (input, seed, logs, waveform, coverage and hashes) |  |
 
-## 検出力の確かめ方
+## Checking detection capability
 
-| 項目 | 記入欄 |
+| Field | Entry |
 | --- | --- |
-| 予定した変異と、それを見つける検査のラベル |  |
-| テストベンチの誤った構成（検査を外す、モデルを誤らせる）と、見つけ方 |  |
-| 計画外の誤りを入れて確かめる範囲と、残った誤りの扱い |  |
+| Planned mutations and the labels of checks expected to catch them |  |
+| Faulty testbench configurations (e.g. disable a check or corrupt the reference model) and how to detect them |  |
+| Scope of unplanned fault injection and how surviving faults are handled |  |
 
-計画外の誤りで合格のまま残ったものは、1つずつ読み、「動作に差が出ない」か「場面が足りない」かを分けます。場面が足りないものは、固定シナリオへ足します。レビューの観点は[レビューの観点の雛形](review-checklists.md)にあります。
+Examine each unplanned fault that still passes. Determine whether it produces identical behavior or exposes a missing scenario. Add a directed case for each missing scenario. See the [review checklist template](review-checklists.md).
 
-## 記入例（抜粋）
+## Completed example (excerpt)
 
-[Wishbone→APBブリッジの例](../../examples/local-wishbone-apb/README.md)を題材にした抜粋です。
+This excerpt uses the [Wishbone-to-APB bridge example](../../examples/local-wishbone-apb/README.md).
 
-| 項目 | 記入例 |
+| Field | Example entry |
 | --- | --- |
-| 期待値 | 状態を持たないPythonのモデルが、1転送をクロックの並びとして書き下す。回路は4状態の状態機械 |
-| プロトコルのチェッカー | APB側のSETUPからACCESSへの順序、待ち中の保持、Wishbone側のACKは要求のあるサイクルだけ。期待値を使わない |
-| 独立性の限界 | 応答の宛先の取り違えと二重の転送は、両側の規則を守るのでチェッカーでは見えない。モデルとの比較だけが見つける |
+| Expected values | A stateless Python model expands one transfer into a sequence of clock cycles. The RTL uses a four-state machine. |
+| Protocol checker | On APB, check that SETUP precedes ACCESS and signals remain stable while waiting. On Wishbone, allow ACK only in a cycle with a request. These checks use no reference values. |
+| Limits of independent checking | A misrouted response or duplicate transfer can satisfy the rules on both interfaces. Only comparison with the reference model detects these faults. |

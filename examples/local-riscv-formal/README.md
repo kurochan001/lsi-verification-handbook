@@ -1,169 +1,171 @@
-# RISC-Vコアの退出を、RVFI相当の信号でフォーマルに検査する
+# Formally checking RISC-V retirement with RVFI-like signals
 
-[ISSとの比較](../local-riscv-iss/README.md)は、与えた命令列の範囲でコアを確かめます。この教材は、同じコア（`TRAPS=0`の既定構成）について、命令列を固定せずに調べます。命令メモリとデータメモリが任意の値を返すものとし、リセットから決めたステップ数までに起こりうるすべての実行について、退出した命令の結果・メモリアクセス・レジスタの一貫性・PCのつながりを有界モデル検査（BMC）で検査します。
+[日本語](README.ja.md)
 
-[riscv-formal](https://github.com/YosysHQ/riscv-formal)の方式（退出の信号RVFIに対して、命令ごとの検査・レジスタの検査・PCの検査を別々に行う）を小さく写した教材です。riscv-formalそのものは使っていません。検査はすべて有界で、帰納法による証明はありません。プロセッサ検証の全体の中での位置付けは、[プロセッサの検証手順](../../docs/method/processor-verification.md)にあります。
+[Comparison with the ISS](../local-riscv-iss/README.md) verifies the core within the range of the provided instruction sequence. This material examines the same core (`TRAPS=0` default configuration) without fixing the instruction sequence. Instruction and data memory may return arbitrary values. Bounded model checking (BMC) checks results of retired instructions, memory accesses, register consistency, and PC continuity for every execution from reset through the specified step bound.
 
-## 検査の構成
+This is a simplified version of [riscv-formal](https://github.com/YosysHQ/riscv-formal)'s approach (performing separate checks per instruction, register checks, and PC checks for the retirement signal RVFI). riscv-formal itself is not used. All checks are bounded, with no proofs by induction. Its position within the overall processor verification is described in [Processor verification workflow](../../docs/method/processor-verification.md).
+
+## Test configuration
 
 ```mermaid
 flowchart LR
-  accTitle: 任意の命令とデータを与え、退出の信号で4種類の検査を行う
-  accDescr: 命令メモリとデータメモリの読出し値、データメモリの待ちは、ソルバーが自由に選ぶ。コアは変更せず、ラッパーが退出ポートとデータバスからRVFI相当の信号を作る。命令語から独立に書いた期待と比べ、結果、メモリアクセス、レジスタの一貫性、PCのつながりを別々のタスクで検査する。到達の確認と、コアの変異で反例が出ることも確かめる。
-  A["任意の命令語<br/>（対象の命令に限る仮定）"] --> C["rv32i_core<br/>変更なし"]
-  B["任意の読出しデータと待ち"] --> C
-  C --> W["rvfi_formal.sv<br/>退出ポートとデータバスから<br/>RVFI相当の信号を作る"]
-  W --> R["結果<br/>rdの番号と値"]
-  W --> M["メモリアクセス<br/>番地・レーン・データ"]
-  W --> G["レジスタの一貫性"]
-  W --> P["PCのつながりと停止"]
-  W --> V["到達の確認（cover）"]
+  accTitle: Given arbitrary instructions and data, perform four types of checks using the retirement signal.
+  accDescr: The solver is free to choose the instruction memory and data memory read values, and data memory waits. The core is unchanged, the wrapper generates RVFI-equivalent signals from the retirement port and data bus. Independent expected results are derived from the instruction word. Separate tasks check the results, memory accesses, register consistency, and PC continuity. Verify reachability and also confirm that counterexamples appear with core mutations.
+  A["Arbitrary instruction word <br/> (assumed limited to target instructions)"] --> C["rv32i_core<br/> unchanged"]
+  B["Arbitrary read data and waits"] --> C
+  C --> W["rvfi_formal.sv<br/> generates <br/> RVFI-equivalent signals from the retirement port and data bus"]
+  W --> R["Result <br/> number and value"]
+  W --> M["Memory access <br/> address, lane, data"]
+  W --> G["Register consistency"]
+  W --> P["PC connectivity and halt"]
+  W --> V["Reachability check (cover)"]
 ```
 
-コアの[`rv32i_core.sv`](../local-riscv-iss/rtl/rv32i_core.sv)は変更しません。フォーマル用のラッパー[`rvfi_formal.sv`](rvfi_formal.sv)が、コアを名前つきの接続で取り込み、既存のポートだけを使います。
+The core [`rv32i_core.sv`](../local-riscv-iss/rtl/rv32i_core.sv) is not modified. The formal wrapper [`rvfi_formal.sv`](rvfi_formal.sv) incorporates the core with named connections and uses only existing ports.
 
-## 仕様（契約）
+## Specification (contract)
 
-| 項目 | 内容 |
+| Item | Description |
 | --- | --- |
-| 対象 | `rv32i_core`の`TRAPS=0`。分岐予測は`PREDICT`0（なし）・1（静的）・2（動的）の3構成 |
-| 命令 | RV32IのLUI・AUIPC・JAL・JALR・分岐6種・ロード5種・ストア3種・即値演算9種・レジスタ演算10種・EBREAK。命令メモリはこの範囲の命令語だけを返すと仮定する（`as_legal`） |
-| 飛び先 | JALと分岐の飛び先は4の倍数と仮定する。JALRの飛び先はレジスタの値で決まるので制限しない |
-| データメモリ | 読出しデータは任意。応答の待ちは、タスクにより「なし」または「任意」 |
-| リセット | 最初の1サイクルだけ同期リセットをかけ、その後は解除したまま |
-| レジスタ | リセットされないので、初期値は任意。退出した命令が書いたレジスタだけを「値が分かっている」として扱う |
-| 停止 | EBREAKが退出したら、その後は何も退出しない |
+| Target | `rv32i_core` with `TRAPS=0`. Branch prediction has three `PREDICT` configurations: 0 (none), 1 (static), and 2 (dynamic) |
+| Instruction | RV32I: LUI, AUIPC, JAL, JALR, 6 branch types, 5 load types, 3 store types, 9 immediate operations, 10 register operations, and EBREAK. Assume the instruction memory returns only instruction words within this range (`as_legal`). |
+| Target address | Assume the target addresses for JAL and branches are multiples of 4. The target address for JALR is determined by the register value, so no restriction is applied. |
+| Data memory | Read data is arbitrary. Response waiting is "none" or "arbitrary" depending on the task. |
+| Reset | Apply synchronous reset for only the first cycle, then leave it deasserted. |
+| Register | Since it is not reset, the initial value is arbitrary. Treat only the registers written by retired instructions as "known values". |
+| Stall | After an EBREAK retires, nothing else retires. |
 
-境界に合わないロード・ストアは、このコアの`TRAPS=0`では対象外です（例外は[例外・割り込みの例](../local-riscv-traps/README.md)の構成で扱います）。境界に合わないアクセスについては、レーンとデータの検査を行いません。
+This core's `TRAPS=0` configuration excludes misaligned loads and stores. The configuration in [Exception and interrupt example](../local-riscv-traps/README.md) checks the corresponding exceptions. For misaligned accesses, lane and data checks are not performed.
 
-### RVFI相当の信号と、その作り方
+### RVFI-equivalent signals and how they are generated
 
-コアの退出ポートには、命令が読んだレジスタの値と、次のPCがありません。ラッパーは、コアの外から観測できるものだけで補います。
+The core's retirement port lacks the values of the registers read by the instruction and the next PC. The wrapper supplements these using only what is observable from outside the core.
 
-| 信号 | 作り方 |
+| Signal | How to create |
 | --- | --- |
-| `rvfi_valid`・`rvfi_insn`・`rvfi_pc_rdata` | 退出ポートの`ret_valid`・`ret_insn`・`ret_pc`。リセット前の最初のサイクルは除く |
-| `rvfi_order` | ラッパーが退出を数える |
-| `rvfi_rd_addr`・`rvfi_rd_wdata` | 退出ポートの`ret_rd`・`ret_wdata` |
-| `rvfi_rs1_addr`・`rvfi_rs2_addr` | 命令語から。使わない命令では0 |
-| `rvfi_mem_addr`・`rvfi_mem_rmask`・`rvfi_mem_wmask`・`rvfi_mem_rdata`・`rvfi_mem_wdata` | 1サイクル前のデータバスの転送（番地、バイトイネーブル、読出しデータ、書込みデータ）から。転送の次のサイクルに、その命令が退出する |
-| `rvfi_rs1_rdata` | ロード・ストアについてだけ、バスの番地から即値を引いて求める |
-| `rvfi_rs2_rdata` | ワードのストアについてだけ、バスの書込みデータから求める |
-| `rvfi_pc_wdata` | コアからは得られない。期待する次のPCを命令語から計算し、次に退出した命令のPCと比べる |
-| 停止（halt相当） | EBREAKの退出をラッパーが記録する |
+| `rvfi_valid`, `rvfi_insn`, and `rvfi_pc_rdata` | Retirement port `ret_valid`, `ret_insn`, and `ret_pc`. Excluding the first cycle before reset. |
+| `rvfi_order` | The wrapper counts retirements. |
+| `rvfi_rd_addr` and `rvfi_rd_wdata` | Retirement port `ret_rd` and `ret_wdata`. |
+| `rvfi_rs1_addr` and `rvfi_rs2_addr` | From the instruction word. Zero for unused instructions. |
+| `rvfi_mem_addr`, `rvfi_mem_rmask`, `rvfi_mem_wmask`, `rvfi_mem_rdata`, `rvfi_mem_wdata` | From the data bus transfer (address, byte enable, read data, write data) one cycle earlier. The instruction retires in the cycle following the transfer. |
+| `rvfi_rs1_rdata` | For loads and stores only, compute by subtracting the immediate from the bus address. |
+| `rvfi_rs2_rdata` | For word stores only, compute from the bus write data. |
+| `rvfi_pc_wdata` | Cannot be obtained from the core. Calculate the expected next PC from the instruction word and compare it with the PC of the next retired instruction. |
+| Stall (equivalent to halt). | The wrapper records the EBREAK retirement. |
 
-期待する結果は、コアの式を写さず、命令語のフィールドから書いた小さな関数（演算`compute`、分岐条件`branches`、命令の範囲`legal`）で求めます。オペランドの値には、追跡する2本のレジスタの「最後に退出で書かれた値」を使います。追跡するレジスタの番号はソルバーが自由に選ぶ定数（`anyconst`）なので、どのレジスタの組についても検査したことになります。
+Small functions derive the expected result from the instruction fields without copying the core's expressions: `compute` for arithmetic, `branches` for branch conditions, and `legal` for the supported instruction set. For operand values, use the 'last value written at retirement' of the two tracked registers. The register numbers to track are constants freely chosen by the solver (`anyconst`), so every register pair has been checked.
 
-## 検証すること
+## What to verify
 
-検査は4つの群に分かれ、タスクごとに1つの群だけをコンパイルします。結果の検査は、riscv-formalが命令ごとに実行を分けるのと同じ考え方で、演算の種類ごとにさらに分けます。
+The checks are divided into four groups, with only one group compiled per task. Result checks are further divided by operation type, following the same approach as riscv-formal, which separates execution per instruction.
 
-| 群 | アサーション | 内容 |
+| Group | Assertion | Description |
 | --- | --- | --- |
-| 結果 | `ap_rd_addr`・`ap_rd_value` | 書くレジスタの番号が命令語どおりで、x0へは書かない。値が、命令語とオペランドの最新の値から決まる値と一致する |
-| メモリアクセス | `ap_bus`・`ap_load`・`ap_store`・`ap_mem_addr` | バスの転送は、次のサイクルに退出するロード・ストアのものだけで、ロード・ストアは必ず1回転送する。ロードの値は番地のレーンから取り出して符号・ゼロ拡張したもの。ストアのバイトイネーブルとデータは命令の幅と番地どおり。番地はrs1＋即値 |
-| レジスタの一貫性 | `ap_reg_rs1`・`ap_reg_rs2` | バスに現れた、命令が実際に読んだ値が、そのレジスタへ最後に退出で書かれた値と一致する。x0は0 |
-| PCのつながり | `ap_pc_first`・`ap_pc_chain`・`ap_halt` | 最初の退出はPC 0。各退出のPCは、前の退出から決まる次のPC。EBREAKの後は退出しない |
+| Result | `ap_rd_addr` and `ap_rd_value` | The number of the register to write matches the instruction fields, and no write is performed to x0. The value matches the value determined from the latest values of the instruction and operands. |
+| Memory access | `ap_bus`, `ap_load`, `ap_store`, `ap_mem_addr` | Bus transfers are only for loads and stores that retire in the next cycle, and loads and stores always forward in one cycle. The load value is extracted from the address's byte lane and sign- or zero-extended. The store's byte enable and data match the instruction's width and address. The address is rs1 plus the immediate value. |
+| Register consistency | `ap_reg_rs1` and `ap_reg_rs2` | The value actually read by the instruction appearing on the bus matches the value last written to that register upon retirement. x0 is 0. |
+| PC connectivity | `ap_pc_first`, `ap_pc_chain`, and `ap_halt` | The first retirement is PC 0. The PC of each retirement is the next PC determined from the previous retirement. No retirement occurs after an EBREAK. |
 
-「退出の一意性」は、`ap_pc_chain`と`ap_bus`で見ています。同じ命令が2回退出すれば、2回目のPCは前の退出の次のPCと一致しません（自分自身へ飛ぶ命令を除く）。メモリアクセスが2回行われれば、対応する退出のない転送になります。
+"Uniqueness of retirement" is checked with `ap_pc_chain` and `ap_bus`. If the same instruction is retired twice, the PC of the second retirement does not match the next PC of the previous retirement (excluding self-jumping instructions). If a memory access occurs twice, it results in a transfer without a corresponding retirement.
 
-### 深さと、その根拠
+### Depth and its basis
 
-リセットの解除から、最初の命令が5段のパイプラインを通って退出するまでが6ステップです。
+From reset deassertion to the first instruction retiring after passing through the 5-stage pipeline takes 6 steps.
 
-| タスク | smokeの深さ | nightlyの深さ | 退出できる命令数（待ちと取消しがない場合） |
+| Task | Smoke depth | Nightly depth | Number of instructions that can retire (when there is no waiting or squashing) |
 | --- | --- | --- | --- |
-| PCのつながり、レジスタの一貫性 | 11 | 12 | smoke 5、nightly 6 |
-| 結果（5種類）、メモリアクセス | 10 | 10 | 4 |
-| 到達の確認 | 16 | 16 | － |
+| PC continuity, register consistency | 11 | 12 | smoke 5, nightly 6 |
+| Results (5 types), memory access | 10 | 10 | 4 |
+| Confirmation of reachability | 16 | 16 | － |
 
-4命令あれば、1つ前・2つ前・3つ前の命令からの転送、ロード直後の使用（1サイクルの待ち）、分岐とその取消しが起こります。結果とメモリアクセスの検査を浅くしているのは、32ビットのデータパスの探索に時間がかかるためです。深さを11にすると、加減算と論理演算のタスクが1つあたり4〜10分かかり、全体で17分を超えました。この深さを超えて初めて現れる誤りは、この検査では見つかりません。
+Four instructions suffice to exercise forwarding from one, two, and three instructions earlier, a load-use dependency with a one-cycle stall, and a branch and the flush it causes. The depth is kept shallow for result and memory access checks because exploring a 32-bit data path is time-consuming. At a depth of 11, addition/subtraction and logical operation tasks take 4–10 minutes each, exceeding 17 minutes in total. Errors that first appear beyond this depth are not found by this check.
 
-データメモリの待ちは、探索を大きく広げます。そこで、ほとんどのタスクは待ちなしで行い、待ちを任意にしたタスクを2つだけ別に置きます（加減算の結果と、PCのつながり。シフトと比較の命令を除いた命令列）。
+Data memory waits significantly expand the search space. Most tasks therefore run without waits. Only two separate tasks allow arbitrary waits, checking the addition/subtraction result and PC continuity. Instruction sequence excluding shift and compare instructions).
 
-### 到達の確認
+### Confirmation of reachability
 
-`none-scenario-cover`が、次の16個の状況に到達する実行があることを確かめます：LUI、AUIPC、JAL、JALR、分岐の成立（条件分岐の直後に、飛んだ先の命令が退出すること）と不成立、ハーフワードのロード（レーン2）、バイトのストア（レーン3）、即値演算、レジスタ演算、1つ前の命令からの転送、2つ前の命令からの転送、ロード直後の使用、メモリの待ちを経たストア、追跡中のレジスタの読出しの観測、3命令以上の後の停止。
+`none-scenario-cover` finds traces for 16 scenarios: LUI, AUIPC, JAL, JALR, a taken branch (the branch target retires immediately after the conditional branch), a branch not taken, a halfword load from lane 2, a byte store to lane 3, an immediate ALU operation, a register ALU operation, forwarding from one or two instructions earlier, a load-use dependency, a store after a memory stall, a read of the tracked register, and a halt after at least three instructions.
 
-過剰な仮定の診断として、コアをリセットしたままにすると16個のどれにも到達しないことも確かめます（`none-overconstrained`）。
+As a diagnosis of overconstraint, it also verifies that keeping the core in reset prevents reaching any of the 16 situations (`none-overconstrained`).
 
-### 変異と、ISSとの比較との違い
+### Differences between mutations and comparison with the ISS
 
-コアの変異1〜12について、予定したアサーションで反例が出ることを要求します。下の表の「フォーマル」の列は、この教材で実際に実行した結果です。「ISSとの比較」の列は、各例のREADMEとランナーが記録している結果の引用です。
+For core mutations 1 through 12, it is required that counterexamples appear in the planned assertions. The "Formal" column in the table below shows the results actually executed in this material. The "Comparison with ISS" column contains quotes of the results recorded by the README and runner for each example.
 
-| 変異 | 誤り | ISSとの比較（既存の例） | フォーマル（この例） | 反例のステップ |
+| Mutation | Fault | Comparison with ISS (existing example) | Formal (this example) | Counterexample steps |
 | --- | --- | --- | --- | --- |
-| 1 | x0あての結果も転送する | 検出。300命令のランダムでも全seedで検出（[ISS比較](../local-riscv-iss/README.md)） | 検出（`ap_rd_value`） | 7 |
-| 2 | ロード直後の使用で待たない | 検出（同上） | 検出（`ap_rd_value`） | 7 |
-| 3 | JALRの飛び先に転送前の値を使う | 検出（同上） | 検出（`ap_pc_chain`） | 10 |
-| 4 | メモリの待ちの間に転送した値を保持しない | 検出。待ちと転送が重なる命令列が必要で、300命令のランダムでは3 seed中2 seed（同上） | 検出（`ap_rd_value`、待ちを任意にしたタスク） | 9 |
-| 5 | 成立と予測して外れた分岐を、飛び先から再開する | 検出（[分岐予測器](../local-branch-predictor/README.md)） | 検出（`ap_pc_chain`、静的予測） | 9 |
-| 6 | 予測が当たっても取り消す | 退出の比較では見つからない。性能カウンターで検出（同上） | **見つからない**（PCのつながりは合格） | － |
-| 7 | 静的予測の向きが逆 | 退出の比較では見つからない。性能カウンターで検出（同上） | **見つからない**（PCのつながりは合格） | － |
-| 8 | IFの予測がEXからの取消しを上書きする | 検出。静的予測の300命令では1 seedだけ（同上） | 検出（`ap_pc_chain`、静的予測） | 9 |
-| 9 | LB・LHをゼロ拡張する | 検出（[ロード・ストア](../local-load-store/README.md)） | 検出（`ap_load`） | 6 |
-| 10 | ストアが常に最下位のレーンへ書く | 検出。ただしストアの退出の記録は正しく、後でそのワードを読んだときに現れる（同上） | 検出（`ap_store`）。ストアそのもののバスの転送で分かる | 6 |
-| 11 | ロードが番地の最下位ビットを無視する | 検出（同上） | 検出（`ap_load`） | 6 |
-| 12 | ロードの値を、拡張前のままWBから転送する | 検出。ロードの直後に使う場合だけで、300命令のランダムでは3 seed中2 seed（同上） | 検出（`ap_rd_value`） | 8 |
+| 1 | Also forward results to x0 | Detection. Detected with all seeds even with 300 random instructions ([ISS comparison](../local-riscv-iss/README.md)) | Detected (`ap_rd_value`) | 7 |
+| 2 | Does not stall for use immediately after a load | Detected (same as above) | Detected (`ap_rd_value`) | 7 |
+| 3 | Uses the value before forwarding for JALR branch target | Detected (same as above) | Detected (`ap_pc_chain`) | 10 |
+| 4 | Does not hold the forwarded value during memory wait states | Detection. Requires an instruction sequence where waits and forwards overlap; detected in 2 of 3 seeds with 300 random instructions (same as above) | Detected (`ap_rd_value`, task with arbitrary wait states) | 9 |
+| 5 | Resume from the target of a branch that was predicted to be taken but was not. | Detected ([Branch predictor](../local-branch-predictor/README.md)) | Detection (`ap_pc_chain`, static prediction) | 9 |
+| 6 | Cancel even if the prediction was correct. | Not found in retirement comparison. Detected by performance counters (same as above) | **Not detected** (PC chain passed) | － |
+| 7 | Static prediction direction is reversed | Not found in retirement comparison. Detected by performance counters (same as above) | **Not detected** (PC chain passed) | － |
+| 8 | IF prediction overwrites the cancellation from EX | Detection. In the 300-instruction static prediction, only 1 seed (same as above) | Detection (`ap_pc_chain`, static prediction) | 9 |
+| 9 | Zero-extend LB and LH | Detected ([Loads and stores](../local-load-store/README.md)) | Detected (`ap_load`) | 6 |
+| 10 | Stores always write to the lowest lane | Detection. However, the store retirement record is correct and appears when that word is read later (same as above) | Detection (`ap_store`). Identifiable from the bus transfer of the store itself | 6 |
+| 11 | Loads ignore the least significant bit of the address | Detected (same as above) | Detected (`ap_load`) | 6 |
+| 12 | Forward the load value from WB without extension | Detection. Only when used immediately after the load; 2 out of 3 seeds in the 300-instruction random (same as above) | Detected (`ap_rd_value`) | 8 |
 
-読み取れることは次のとおりです。
+The following can be read.
 
-- **命令列に依存する誤り（変異4・8・12）**は、ランダムな命令列では当たるseedと当たらないseedがあります。フォーマルは、深さの範囲で最短の反例を必ず見つけます。
-- **結果を変えない誤り（変異6・7）**は、退出の値を見る検査ではどちらの方法でも見つかりません。性能の性質（取消しの回数など）を別に検査する必要があります。この教材は性能の性質を持っていません。
-- **ストアの誤り（変異10）**は、ISSとの比較では後の読出しで初めて現れます。バスの転送を直接検査すると、その場で分かります。
-- 変異13〜17は`TRAPS=1`の例外・割り込みの誤りで、`TRAPS=0`のこの教材では何も変えません。実行していません。
-- 変異18〜27は`PRIV=1`・`DEBUG=1`で加わる機能（特権モード、デバッグ）の誤りで、この教材の対象外です。実行していません。
+- **Sequence-dependent errors (mutations 4, 8, 12)** has seeds that hit and seeds that do not hit in random instruction sequences. Formal verification always finds the shortest counterexample within the depth range.
+- **Errors that do not change the result (mutations 6, 7)** is not found by either method in checks that examine the retirement value. Performance properties (such as the number of cancellations) must be checked separately. This material does not have performance properties.
+- **Store error (mutation 10)** appears only in later reads when compared with the ISS. Directly inspecting bus transfers reveals the issue immediately.
+- Mutations 13–17 affect exception and interrupt handling with `TRAPS=1`. They have no effect in this example, which uses `TRAPS=0`. Not executed.
+- Mutations 18–27 affect privileged and debug features enabled by `PRIV=1` and `DEBUG=1`. They lie outside this example's scope. Not executed.
 
-フォーマルで見つからない誤りもあります。深さを超えて初めて現れる誤り、対象外の命令や境界に合わないアクセスの誤り、性能の誤りです。ISSとの比較は、長い命令列と実際のメモリの内容（書いた値を後で読む）を扱えるので、両方を使います。
+Some errors are not found by formal verification. The checks can miss bugs that first manifest beyond the depth bound, bugs in unsupported instructions or misaligned accesses, and performance defects. Comparisons with the ISS can handle long instruction sequences and actual memory contents (reading back written values), so both are used.
 
-## 実行
+## Run the example
 
-固定版のYosys・SBY・Z3が必要です（[共通フォーマル手順](../local-formal-common/README.md)）。
+Fixed versions of Yosys, SBY, and Z3 are required ([Shared formal verification procedure](../local-formal-common/README.md)).
 
 ```sh
 . artifacts/toolchains/formal-venv/bin/activate
 python3 examples/local-riscv-formal/run.py --out artifacts/riscv-formal
 python3 examples/local-riscv-formal/run.py --profile nightly --out artifacts/riscv-formal-nightly
-python3 examples/local-riscv-formal/run.py --demo-bug 3 --out artifacts/riscv-formal-demo   # 終了コード1
+python3 examples/local-riscv-formal/run.py --demo-bug 3 --out artifacts/riscv-formal-demo   # Exit code 1
 python3 -m unittest discover -s examples/local-riscv-formal/tests -v
 ```
 
-- `--profile nightly`は、PCのつながりとレジスタの一貫性の深さを1つ増やし、静的予測・動的予測の構成でも結果とメモリアクセスの検査を行います。
-- `--demo-bug 1..12`は、通常のタスクのコアへ変異を入れます。該当する検査が不合格になり、終了コードは1です。
-- `--jobs`（既定4）はタスクの並列数、`--formal-timeout`（既定900秒）は1タスクの上限です。時間はほかの負荷に大きく左右されます。
+- `--profile nightly` increases the depth of PC connectivity and register consistency checks by one, and performs result and memory access checks in both static and dynamic prediction configurations.
+- `--demo-bug 1..12` injects mutations into the core of normal tasks. The relevant checks fail, and the exit code is 1.
+- `--jobs` (default 4) sets the number of parallel tasks. `--formal-timeout` (default 900 seconds) limits the time per task. The time varies significantly depending on other loads.
 
-smokeは28タスク、nightlyは40タスクです。JUnitは、ツールの版・到達目標・要求・入力の不変の4件を加えた32件／44件です。
+smoke has 28 tasks, and nightly has 40 tasks. JUnit has 32 items/44 items, adding the tool version, reachability goals, requirements, and four input invariants.
 
-## 証跡
+## Evidence
 
-- `manifest.json`：タスクの計画（構成・深さ・パラメーター）、入力のSHA-256（ラッパー、コア、デコーダ、PMP、ランナー）。
-- `tools.json`と版のログ。
-- タスクごとのディレクトリ：`task.sby`、コピーしたソース、SBYのログ、反例と到達例のVCD・証人ファイル、`result.json`（判定、所要時間、コンパイルされたアサーション・仮定・カバーの一覧）。
-- `coverage.json`（到達した目標）、`requirements.json`（6要求の判定）、`summary.json`、`junit.xml`。
+- `manifest.json`: Task plan (configuration, depth, and parameters) and SHA-256 hashes of the inputs (wrapper, core, decoder, PMP, and runner).
+- `tools.json` and version log.
+- Per-task directory: `task.sby`, copied source, SBY logs, VCD and witness files for counterexamples and reachability examples, `result.json` (judgments, elapsed time, and lists of compiled assertions, assumptions, and coverage).
+- `coverage.json` (reached goals), `requirements.json` (judgments for 6 requirements), `summary.json`, `junit.xml`.
 
-各タスクで、コンパイルされたモデルに含まれるアサーション・仮定・カバーの名前を、計画と照合します。検査が抜けたモデルの合格は、エラーにします。反例は、予定したアサーションで、証人ファイルつきで出ることを要求します。ツールのエラーと時間切れは、検出にも合格にも数えません。
+For each task, cross-check the names of assertions, assumptions, and coverage included in the compiled model against the plan. Passing a model that was not checked is treated as an error. Counterexamples are required to appear with witness files for the expected assertions. Tool errors and timeouts are not counted as either detection or pass.
 
-## 適用範囲と対象外
+## Scope and exclusions
 
-- **有界の検査です。** リセットから10〜12ステップ（4〜6命令）までの実行だけを見ます。結果とメモリアクセスは10ステップ（4命令）までです。すべての命令列についての証明ではありません。帰納法の証明は試していません。
-- **演算の値を検査するのは、オペランドが「追跡中で、退出で書かれたレジスタ」かx0の場合だけです。** リセット前から入っていた値を使う命令の結果は、番号だけを検査します。
-- **次のPCはコアから直接は得られません。** 次に退出した命令のPCで確かめるので、最後に退出した命令の次のPCは検査されません。
-- **命令が読んだレジスタの値を観測できるのは、ロード・ストアの番地とワードのストアのデータだけです。** レジスタの一貫性の検査は、この観測できる読出しについてのものです。
-- **命令メモリは、同じ番地でも読むたびに違う命令語を返せます。** 実際のメモリより広い振る舞いを許しています。データメモリも記憶を持たず、書いた値が後で読めることは検査しません。
-- FENCE、ECALL、CSR、例外・割り込み（`TRAPS=1`）、特権モード、デバッグ、圧縮命令、M拡張は対象外です。境界に合わないロード・ストアと、JALRによる4の倍数でない飛び先は、結果を規定しません。
-- 性能（取消しの回数、予測の当たり外れ）、公平性、待ちが永久に続く場合の進行は検査しません。
-- riscv-formalの上流の検査（命令ごとの生成された検査、`liveness`、`causal`、`unique`など）は実行していません。外部の基準との照合ではないので、このラッパーの期待とコアが同じ誤解を共有する危険は残ります。期待はコアと別の書き方にし、ラッパーの期待を1か所誤らせると変更のないコアで反例が出ることを、セルフテストで確かめています。
+- **This is a bounded check.** It covers executions up to 10–12 steps from reset (four to six instructions). Results and memory accesses are limited to 10 steps (4 instructions). This is not a proof for all instruction sequences. Inductive proofs have not been attempted.
+- **An operand value is checked only if its register is x0 or is being tracked and has been written by a retired instruction.** For an instruction that uses a value present before reset, only the register number is checked.
+- **The next PC cannot be obtained directly from the core.** The check uses the PC of the next instruction to retire, so it cannot check the next PC of the final retired instruction.
+- **The effects of source-register reads are observable only through load/store addresses and the write data of word stores.** The register-consistency check covers only these observable reads.
+- **The instruction memory may return different instruction words for the same address on each read.** This allows a wider range of behavior than a real memory. The data memory also holds no state, and it does not check that written values can be read back later.
+- The scope excludes FENCE, ECALL, CSRs, exceptions and interrupts (`TRAPS=1`), privileged modes, debug, compressed instructions, and the M extension. This example leaves the result unspecified for misaligned loads or stores and for a JALR target that is not a multiple of four.
+- Performance (number of rollbacks, prediction accuracy), fairness, and progress in cases where waits persist indefinitely are not checked.
+- Upstream checks of riscv-formal (per-instruction generated checks, `liveness`, `causal`, `unique`, etc.) are not executed. Since this is not a cross-check against an external reference, the risk remains that the wrapper and the core share the same misunderstanding. The expectation is written differently for the core, and the self-test verifies that introducing an error in one location of the wrapper's expectation produces a counterexample with an unchanged core.
 
-## 参考にした一次資料
+## Primary sources
 
-- [riscv-formalのRVFIの説明](https://github.com/YosysHQ/riscv-formal/blob/main/docs/source/rvfi.rst)：退出の信号の定義。[検査の手順](https://github.com/YosysHQ/riscv-formal/blob/main/docs/source/procedure.rst)：命令ごとの検査、レジスタの検査、PCの検査の分け方。ソースは取り込んでいません。
-- [The RISC-V Instruction Set Manual, Volume I](https://docs.riscv.org/reference/isa/)のRV32I基本整数命令セットの章：各命令の結果、即値の形式、ロードの拡張。本文は写していません。
-- [SBYの文書](https://yosyshq.readthedocs.io/projects/sby/en/latest/)：有界モデル検査とcoverの実行。
+- [Explanation of RVFI in riscv-formal](https://github.com/YosysHQ/riscv-formal/blob/main/docs/source/rvfi.rst): Definition of the retirement signal. [Check procedure](https://github.com/YosysHQ/riscv-formal/blob/main/docs/source/procedure.rst): Division of per-instruction checks, register checks, and PC checks. The source is not incorporated.
+- [The RISC-V Instruction Set Manual, Volume I](https://docs.riscv.org/reference/isa/) chapter on the RV32I base integer instruction set: results of each instruction, immediate formats, and load extensions. The main text is not copied.
+- [SBY documentation](https://yosyshq.readthedocs.io/projects/sby/en/latest/): bounded model checking and cover execution.
 
-## 確認範囲
+## Verification scope
 
-2026-11-21に、macOS arm64のPython 3.14、YoWASP版Yosys 0.70（SBYを含む）、Z3 4.15.3で、smoke 32件とnightly 44件、セルフテスト14件が成功しました。所要時間は、ほかの負荷がない状態・4並列で、smokeが約1分、nightlyが約3分です。同じマシンで別の重い処理が動いているときは、同じタスクが10倍以上かかることがありました。Linuxでは実行していません。
+On 2026-11-21, with Python 3.14 on macOS arm64, YoWASP version Yosys 0.70 (including SBY), and Z3 4.15.3, 32 smoke tests, 44 nightly tests, and 14 self-tests succeeded. With no other load and 4 parallel jobs, smoke took about 1 minute and nightly took about 3 minutes. When another heavy process was running on the same machine, the same task sometimes took more than 10 times longer. This example has not been run on Linux.
 
-同じ日に、レビューの指摘で到達目標`cp_taken`の条件を直しました。以前は「PCが不連続になった後の演算命令の退出」で、JALやJALRの後でも満たせました。直前の退出が条件分岐だったことを記録するレジスタを条件に足し、名前どおり「分岐の成立」だけを数えます。直した後もsmoke 32件が成功し、16個の目標すべてに到達します。nightlyは、この変更の後には実行していません。
+On the same day, the reachability target condition `cp_taken` was fixed due to review comments. Previously, even after JAL or JALR, the condition of "retirement of arithmetic instructions after PC discontinuity" was satisfied. An additional condition records whether the immediately preceding retirement was a conditional branch. Only a taken conditional branch now counts toward that target. After the fix, 32 smoke tests succeed, and all 16 targets are reached. nightly has not been run after this change.
 
-コアは、この例を作っている間に特権モードとデバッグのパラメーターが加わりました。上の結果は、それらを既定の0にした構成でのものです。
+During the creation of this example, parameters for privilege mode and debugging were added to the core. The above results are from a configuration where those values were set to the default 0.

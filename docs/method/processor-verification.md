@@ -1,191 +1,197 @@
-# プロセッサの検証
+# Processor verification
 
-プロセッサの検証を、命令の意味、パイプラインの制御、例外と割り込み、特権と保護、メモリの順序、デバッグ、性能の観測へ分け、それぞれの期待値と検出力の作り方を整理します。入口は[RISC-VコアとISSの比較](../../examples/local-riscv-iss/README.md)で、同じコアとテストベンチを[分岐予測](../../examples/local-branch-predictor/README.md)、[ロード・ストア](../../examples/local-load-store/README.md)、[例外・割り込み](../../examples/local-riscv-traps/README.md)へ広げていきます。
+[日本語](processor-verification.ja.md)
 
-このリポジトリのコアは、教材として書いたRV32Iの小さなパイプラインです。この資料は検証の組み立て方を説明するもので、RISC-Vの互換性の認定や、特定の製品コアのサインオフ手順ではありません。
+Divide processor verification into instruction semantics, pipeline control, exceptions and interrupts, privileges and protection, memory ordering, debug, and performance observation, and organize how to create expected values and detection capabilities for each. The entry point is [Comparison of the RISC-V core and the ISS](../../examples/local-riscv-iss/README.md), and the same core and testbench are expanded to [Branch prediction](../../examples/local-branch-predictor/README.md), [Loads and stores](../../examples/local-load-store/README.md), and [Exceptions and interrupts](../../examples/local-riscv-traps/README.md).
 
-## プロセッサの検証が難しい理由
+The core in this repository is a small RV32I pipeline written as teaching material. This document explains how to assemble verification; it is not for RISC-V compatibility certification or sign-off procedures for specific product cores.
 
-バスや周辺回路は、インターフェースの規則と数十個のレジスタで仕様を書けます。プロセッサは、命令の列がそのまま入力です。入力の空間はプログラムの数だけあり、同じ命令でも前後の命令、パイプラインの詰まり方、割り込みの時刻によって通る回路が変わります。
+## Reasons why processor verification is difficult
 
-| 難しさ | 起きること | 対策の方向 |
+Buses and peripheral circuits can specify their behavior using interface rules and dozens of registers. The processor takes the instruction sequence as input. The input space equals the number of programs; even with the same instruction, the circuit path varies depending on preceding and succeeding instructions, pipeline congestion, and interrupt timing.
+
+| Difficulty | What occurs | Direction of countermeasures |
 | --- | --- | --- |
-| 入力が命令列 | 1命令ずつは正しくても、並び方で誤る（転送、ロード直後の使用、分岐の取消し） | 命令列の生成でハザードの並びを作り、到達を数える |
-| 内部の時刻が外から見えない | 何サイクル目に結果が出るかは実装で違う | 退出（retire）した命令の単位で比べる |
-| 仕様が大きい | 例外の優先順位、CSRの各ビット、特権の組合せ | 仕様の節ごとに要求へ分け、命令セットシミュレーター（ISS）を期待値にする |
-| 期待値と実装が同じ誤解を共有する | 自作のISSとコアを同じ人が書くと、同じ読み違いをする | 外部の試験プログラムや別のISSとも照合する |
+| Input is an instruction sequence | Instructions can work individually and still fail in sequence, for example with forwarding, a use immediately after a load, or a branch squash. | Generate instruction sequences that create hazard sequences and count reachability |
+| The internal time is not visible from the outside | The cycle at which the result appears differs by implementation | Compare in units of retired instructions |
+| The specification is large | Exception priority, each bit of CSRs, and privilege combinations | Break the specification into requirements by clause and use an instruction set simulator (ISS) to generate expected results |
+| The expected value and the implementation share the same misunderstanding | If the same person writes both the custom ISS and the core, they will make the same misinterpretation | Cross-check with external test programs and other ISSs |
 
-## 1. 最初に対象境界を決める
+## 1. Define the verification boundary
 
-| 対象 | 主な確認事項 | このリポジトリの入口 |
+| Target | What to check | Where to start in this repository |
 | --- | --- | --- |
-| 命令の解読 | 全命令語に対する解読結果、不正な命令の判定 | [命令デコーダのフォーマル証明](../../examples/local-riscv-decoder/README.md) |
-| 命令の実行とパイプライン | レジスタ・PC・メモリの変化、転送、ストール、フラッシュ | [コアとISSの比較](../../examples/local-riscv-iss/README.md)、[ロード・ストア](../../examples/local-load-store/README.md) |
-| 分岐予測 | 予測が結果を変えないこと、予測外れからの復帰、性能カウンター | [分岐予測器](../../examples/local-branch-predictor/README.md) |
-| 例外と割り込み | 原因・戻り番地・退避するCSR、取消す命令、MRET | [例外・割り込み](../../examples/local-riscv-traps/README.md) |
-| 割り込みの発生源とコントローラー | mtime・mtimecmpの比較と32ビットでの更新手順、優先順位・請求・完了 | [mtime・mtimecmp](../../examples/local-clint/README.md)、[PLIC風のコントローラー](../../examples/local-plic/README.md)、[割り込みの検証手順](interrupt-verification.md) |
-| 保護とアドレス変換 | PMPの判定、ページテーブルウォーク、TLBと無効化 | [PMP判定](../../examples/local-riscv-pmp/README.md)、[Sv32ウォーク](../../examples/local-sv32/README.md)、[TLB](../../examples/local-tlb/README.md)、DMA側の変換は[IOMMU風の変換](../../examples/local-iommu/README.md) |
-| メモリの順序 | ストアバッファの可視性、FENCE、キャッシュの一貫性 | [ストアバッファ](../../examples/local-store-buffer/README.md)、[SBリトマスとフェンス](../../examples/local-rvwmo-litmus/README.md)、[キャッシュコヒーレンシ](../../examples/local-cache-coherence/README.md) |
-| 演算器 | 多サイクル演算の開始・完了・取消し、パイプラインの段数 | [多サイクル除算器](../../examples/local-divider/README.md)、[パイプライン乗算器](../../examples/local-mul-pipe/README.md) |
-| SoCへの組込み | ROMからの起動、バス、割り込みハンドラー | [画像処理SoC](../../examples/local-image-soc/README.md)、[ネットワークSoC](../../examples/local-network-soc/README.md) |
-| 冗長化 | 2コアの比較と安全状態 | [ロックステップ監視](../../examples/local-lockstep-monitor/README.md) |
+| Instruction decoding | Decoding results for all instruction words, and determination of invalid instructions | [Formal verification of the instruction decoder](../../examples/local-riscv-decoder/README.md) |
+| Instruction execution and pipeline | Changes, transfers, stalls, and flushes of registers, PC, and memory | [Compare a processor core with an ISS](../../examples/local-riscv-iss/README.md), [Loads and stores](../../examples/local-load-store/README.md) |
+| Branch prediction | Predictions must not alter results, recovery from mispredictions, and performance counters | [Branch predictor](../../examples/local-branch-predictor/README.md) |
+| Exceptions and interrupts | Causes, return addresses, CSRs to save, instructions to cancel, and MRET | [Exceptions and interrupts](../../examples/local-riscv-traps/README.md) |
+| Interrupt sources and controllers | mtime/mtimecmp comparison and safe 32-bit updates, interrupt priority, claim and completion | [mtime and mtimecmp](../../examples/local-clint/README.md), [PLIC-style controller](../../examples/local-plic/README.md), [Interrupt verification workflow](interrupt-verification.md) |
+| Protection and address translation | PMP checks, page table walks, TLB, and invalidation | [PMP checks](../../examples/local-riscv-pmp/README.md), [Sv32 page-table walk](../../examples/local-sv32/README.md), [TLB](../../examples/local-tlb/README.md), and DMA-side translation is [IOMMU-like translation](../../examples/local-iommu/README.md) |
+| Memory ordering | Store buffer visibility, FENCE, cache coherency | [Store buffer](../../examples/local-store-buffer/README.md), [Store-buffering litmus test and fences](../../examples/local-rvwmo-litmus/README.md), [Cache coherence](../../examples/local-cache-coherence/README.md) |
+| Arithmetic logic unit | Multi-cycle operation start, completion, and cancellation, pipeline depth | [Multicycle divider](../../examples/local-divider/README.md), [Pipelined multiplier](../../examples/local-mul-pipe/README.md) |
+| Integration into the SoC | Boot from ROM, bus, interrupt handler | [Image-processing SoC](../../examples/local-image-soc/README.md), [Network SoC](../../examples/local-network-soc/README.md) |
+| Redundancy | Comparison of two cores and safe state | [Lockstep monitoring](../../examples/local-lockstep-monitor/README.md) |
 
-対象の命令セット（基本命令、拡張、特権モード）と、実装が選べる項目（リセット時の値、未実装のCSRの扱い、境界に合わないアクセスの扱い）を、最初に表へ書き出します。仕様が実装へ選択を任せている箇所は、ISSとコアの設定を同じにしないと、正しい実装どうしでも食い違います。
+List the target instruction set (base instructions, extensions, privileged modes) and implementation-selectable items (reset values, handling of unimplemented CSRs, handling of misaligned accesses) in a table first. Where the specification leaves choices to the implementation, even correct implementations will diverge unless the ISS and core configurations are identical.
 
-## 2. 退出の単位で比べる
+<a id="2-退出の単位で比べる"></a>
 
-パイプラインの中では、複数の命令が同時に進みます。途中の信号を比べると、実装を変えるたびにテストベンチも直すことになります。そこで、命令が結果を確定させた時点（退出）の情報だけを取り出して比べます。
+## 2. Compare at the retirement granularity
+
+Within the pipeline, multiple instructions advance simultaneously. Comparing intermediate signals requires updating the testbench every time the implementation changes. Therefore, extract and compare only the information at the point when an instruction has determined its result (retirement).
 
 ```mermaid
 flowchart LR
-  accTitle: 退出した命令の単位でコアとISSを比べる
-  accDescr: 生成した命令列をコアとISSの両方へ与える。コアは退出のたびに、命令語、PC、次のPC、書いたレジスタと値、メモリアクセス、例外の有無を出す。ISSは同じ命令を1つ進めて同じ項目を出す。比較器は退出の順に項目を比べ、件数も照合する。
-  G["命令列の生成<br/>ハザードの並び"] --> C["コア（RTL）"]
-  G --> I["ISS<br/>1命令ずつ実行"]
-  C --> R["退出の記録<br/>PC・命令語・rd・メモリ・例外"]
-  I --> E["期待する記録"]
-  R --> S["逐次比較と件数の照合"]
+  accTitle: Compare the core and ISS at the granularity of retired instructions
+  accDescr: Provide the generated instruction sequence to both the core and the ISS. Each time the core retires an instruction, it outputs the instruction word, PC, next PC, written registers and values, memory accesses, and the presence or absence of exceptions. The ISS advances one instruction at a time and outputs the same items. The comparator compares items in retirement order and also cross-checks the counts.
+  G["Instruction sequence generation<br/>Hazard sequences"] --> C["Core (RTL)"]
+  G --> I["ISS<br/>Executes one instruction at a time"]
+  C --> R["Retirement records<br/>PC, instruction word, rd, memory, exceptions"]
+  I --> E["Expected records"]
+  R --> S["Sequential comparison and cross-checking of counts"]
   E --> S
-  X["割り込みの時刻"] --> C
-  R -.->|"割り込みを受けた退出位置"| I
+  X["Interrupt timing"] --> C
+  R -.->|&quot,Retirement point at which the interrupt was taken&quot,| I
 ```
 
-退出の記録に入れる項目は、次のとおりです。[riscv-formal](https://github.com/YosysHQ/riscv-formal)が定めるRVFI（RISC-V Formal Interface）が、この考え方の公開された形です。
+Record the following fields in the instruction retirement trace. RVFI (RISC-V Formal Interface) defined by [riscv-formal](https://github.com/YosysHQ/riscv-formal) is the published form of this concept.
 
-| 項目 | 目的 |
+| Item | Objective |
 | --- | --- |
-| 退出の有効、通し番号 | 欠落と重複、順序を検出する |
-| PCと次のPC | 分岐・ジャンプ・例外の行き先、連続する退出のつながり |
-| 命令語 | フェッチした命令が正しいこと、取消した命令が退出しないこと |
-| 読んだレジスタの番号と値 | 転送の誤りを、結果の値とは別に検出する |
-| 書くレジスタの番号と値 | 命令の結果。x0へは書かない |
-| メモリのアドレス・バイト有効・読み書きの値 | ロード・ストアの幅と符号拡張 |
-| 例外・割り込みの有無と原因 | 精密な例外。原因と戻り番地 |
+| Retirement-valid signal and sequence number | Detect omissions and duplicates, and order |
+| PC and next PC | Branch, jump, and exception targets, and continuity between successive retirements |
+| Instruction | The fetched instruction is correct, and the cancelled instruction does not retire |
+| The number and value of the read register | Detect transfer errors separately from the result value |
+| The number and value of the written register | The result of the instruction. Do not write to x0 |
+| Memory address, byte enable, and read/write value | Load/store width and sign extension |
+| Presence and cause of exceptions and interrupts | Precise exception. Cause and return address |
 
-割り込みは、コアのどの命令の境界で受けるかが実装とタイミングで決まります。ISSへは「この退出の直前で割り込みを受けた」という事実をコアの記録から渡し、その後のCSRと行き先を比べます。[例外・割り込みの例](../../examples/local-riscv-traps/README.md)がこの方式です。受ける位置そのものの妥当性（禁止中に受けていない、待たせすぎていない）は、別のチェッカーで見ます。
+The boundary of the core instruction at which an interrupt is taken is determined by the implementation and timing. Use the core trace to tell the ISS that an interrupt was taken immediately before this retirement. Then compare the resulting CSR values and control-flow target. [Exception and interrupt example](../../examples/local-riscv-traps/README.md) is this method. The validity of the position itself at which it is taken (not taken during prohibition, not delayed excessively) is checked by a separate checker.
 
-## 3. 要求へ分解する
+## 3. Break down the requirements
 
-仕様の節と、検査の方法を対応させます。
+Map specification sections to verification methods.
 
-| 仕様の領域 | 要求の例 | 確認方法 |
+| Specification scope | Example requirement | How to verify |
 | --- | --- | --- |
-| 解読 | 各命令語が1つの操作に決まる。未定義の命令語は不正と判定する | 全命令語のフォーマル証明、または全数のシミュレーション |
-| 演算・分岐 | rdの値と次のPCが命令の定義どおり | ISSとの逐次比較、境界値（最大・最小・シフト量31） |
-| ロード・ストア | 幅、符号拡張、バイト有効、境界に合わないアクセス | ISSとの比較とメモリの最終状態の照合 |
-| パイプライン | 転送、ロード直後の使用、分岐の取消し、ストール中の保持 | ハザードの並びを目標にした命令列と、退出の件数 |
-| 例外 | 原因の優先順位、mepc・mcause・mtval、後続の命令が状態を変えない | 例外を起こす命令の前後に副作用のある命令を置く |
-| 割り込み | 許可と保留、受ける境界、MRETでの復帰 | 割り込みの時刻を命令の各段へずらす |
-| CSR | 各ビットの読み書き属性、読み書きの副作用、未実装の番号 | ビットごとの書込みと読出し、特権ごとの許可 |
-| 特権と保護 | モードの遷移、PMP・ページングの判定、MPRV | 判定回路の単体と、コアへ組み込んだ例外の両方 |
-| メモリの順序 | 自分のストアが見えること、他hartへの可視性、FENCE | リトマス試験の結果集合と抽象モデルの全探索 |
-| デバッグ | [停止・再開・1命令実行](../../examples/local-riscv-debug/README.md)、抽象コマンド、dcsr・dpc、JTAG経由のアクセス | 実行例あり。教材用の部分実装で、実装した範囲はDebug Specification 1.0と照合済み。外部のデバッガーとの接続は未実施 |
-| 性能の観測 | 退出数、予測外れ数、サイクル数 | カウンターの値を独立に数えた件数と照合 |
+| Decoding | Each instruction word determines a single operation. Undefined instruction words are deemed invalid. | Formal verification of all instruction words, or simulation of all of them. |
+| Arithmetic and branching | The value of rd and the next PC follow the instruction definition. | Sequential comparison with the ISS, boundary values (maximum, minimum, shift amount 31) |
+| Loads and stores | Width, sign extension, byte enable, misaligned accesses | Comparison with the ISS and cross-checking of the final memory state |
+| Pipeline | Forwarding, load-use hazards, branch squashing, and holding values during a stall | Instruction sequences targeting hazard sequences and the number of retirements |
+| Exceptions | Cause priority, mepc, mcause, mtval, subsequent instructions do not change state | Place instructions with side effects before and after instructions that cause exceptions |
+| Interrupts | Interrupt enables and pending state, the instruction boundary at which an interrupt is taken, and return with MRET | Shift interrupt timing to each stage of the instruction |
+| CSR | Read/write attributes for each bit, read/write side effects, and unimplemented numbers | Bitwise writes and reads, and permissions per privilege level |
+| Privilege and protection | Mode transitions, PMP and paging checks, and MPRV | Both the standalone decision circuit and exceptions integrated into the core |
+| Memory ordering | Visibility of own stores, visibility to other harts, FENCE | Lamport test result sets and exhaustive search of the abstract model |
+| Debug | [Stop, resume, and single-instruction execution](../../examples/local-riscv-debug/README.md), abstract commands, dcsr and dpc, JTAG-based access | A runnable example is available. Partial implementation for instructional purposes; the implemented scope has been cross-checked against Debug Specification 1.0. Connection to external debuggers is not implemented |
+| Performance observation | Retired instructions, mispredictions, and cycles | Cross-check the count of independently counted counter values |
 
-## 4. 重点にするクロス
+## 4. Priority coverage crosses
 
-すべての組合せは実行できません。次の重なりを先に固定の試験にします。
+Not all combinations can be executed. Make the following overlaps fixed tests first.
 
-| クロス | 見つかる誤り |
+| Cross | Errors the test detects |
 | --- | --- |
-| 直前・2つ前の命令の書くレジスタ × 今の命令の読むレジスタ（rs1・rs2） | 転送の経路の抜け、x0の転送 |
-| ロード × 直後の使用 × ストール | ロードの値が届く前の使用 |
-| 分岐の成立・不成立 × 予測 × 分岐直後の命令の種類（ストア、CSR書込み、例外を起こす命令） | 取消したはずの命令の副作用 |
-| 例外を起こす命令 × パイプラインの各段にいる後続の命令 | 精密でない例外 |
-| 割り込みの到着 × 各命令の種類（分岐、ロード待ち、多サイクル演算、MRET） | 戻り番地の誤り、命令の二重実行 |
-| 割り込み × 例外の同時発生 | 優先順位、原因の取り違え |
-| メモリの待ち × フラッシュ | 取消した後に届く応答の扱い |
-| 多サイクル演算 × 取消し × 次の開始 | 古い結果の混入 |
+| Registers written by the previous and second-previous instructions × registers read by the current instruction (rs1, rs2) | Missing transfer paths, transfer to x0 |
+| Load × immediate use × stall | Use before the load value arrives |
+| Branch taken/not taken × prediction × type of instruction immediately after the branch (store, CSR write, exception-causing instruction) | Side effects of instructions that should have been canceled |
+| Exception-raising instruction × younger instruction at each pipeline stage | Imprecise exceptions |
+| Interrupt arrival × instruction types (branch, load wait, multi-cycle operation, MRET) | Wrong return address or duplicate execution of an instruction |
+| Interrupt × simultaneous occurrence of exception | Priority, misidentification of cause |
+| Memory wait × flush | Handling responses arriving after cancellation |
+| Multi-cycle operation × Cancellation × Next start | Inclusion of old results |
 
-[クロス条件の選び方](cross-test-selection-walkthrough.md)と同じく、起こりえない組合せ（x0への転送など）は理由を付けて除外します。
+As in [How to select cross conditions](cross-test-selection-walkthrough.md), exclude impossible combinations, such as forwarding to x0, and record the reason.
 
-## 5. 独立した期待値を用意する
+## 5. Derive expected results independently
 
-| 方法 | 使いどころ | 注意 |
+| Method | Use cases | Notes |
 | --- | --- | --- |
-| 自作のISS（Python） | 命令の意味。1命令ずつ進められ、割り込みの位置を外から与えられる | コアと同じ人が書くと、同じ誤解を共有する。仕様の節番号を付けて別の構造で書く |
-| 外部のISS（Spike、Sailモデル） | 自作ISSの誤解の検出、広い命令セット | 実装依存の項目と起動時の状態を合わせる必要がある |
-| 公開の試験プログラム（riscv-tests、riscv-arch-test） | 命令ごとの基本動作。自己判定または署名の比較 | 単一命令の確認が中心で、パイプラインの重なりや割り込みの時刻は狙っていない |
-| 性質のフォーマル証明（riscv-formalの方式） | 命令ごとの意味、レジスタの一貫性、PCのつながり | 有界検査は深さまで。メモリと割り込みはモデルの仮定に依存する |
-| 抽象モデルの全探索 | メモリの順序の結果集合 | 小さなプログラムと小さな状態に限る |
+| Custom ISS (Python) | Instruction semantics. Advancing one instruction at a time, with interrupt positions provided externally | If the same person writes it, they share the same misunderstandings. Write it with a different structure, including specification section numbers. |
+| External ISS (Spike, Sail model) | Detection of misunderstandings in a custom ISS, wide instruction set | It is necessary to align implementation-dependent items and startup states. |
+| Public test programs (riscv-tests, riscv-arch-test) | Basic operation per instruction. Self-judgment or signature comparison | Focuses on single-instruction checks; does not target pipeline overlap or interrupt timing |
+| Formal proof of properties (riscv-formal approach) | Per-instruction semantics, register consistency, and PC continuity | Bounded checks up to depth Memory and interrupts depend on model assumptions |
+| Exhaustive search of the abstract model | Result set of memory ordering | Limited to small programs and small states |
 
-このリポジトリのISSは自作です。[命令デコーダ](../../examples/local-riscv-decoder/README.md)だけは、ISSと別に書いた表から全命令語を証明しています。公開の試験プログラム（riscv-tests）との照合は[別の例](../../examples/local-riscv-official-tests/README.md)で行っています。外部のISS（Spike、Sail）との実行記録の比較は、まだ行っていません（[下の表](#2026-11-21に加えた例とまだ例がない項目)）。
+The ISS in this repository is custom-built. [Instruction decoder](../../examples/local-riscv-decoder/README.md) alone proves all instruction words from a table written separately from the ISS. Cross-checking with the public test program (riscv-tests) is performed using [Another example](../../examples/local-riscv-official-tests/README.md). The execution traces have yet to be compared with an external ISS such as Spike or Sail ([The table below](#examples-added-on-2026-11-21-and-items-with-no-examples-yet)).
 
-## 6. 検出力を確かめる
+## 6. Assess fault detection
 
-既存のコアには、番号を付けた意図的な誤り（変異）があります。変異は、通る試験と検出する検査ラベルを予定しておき、そのとおりになることを要求します。
+Existing cores contain intentionally introduced errors (mutations) with assigned numbers. For each mutant, specify which tests should pass and which checker label should detect it. The observed outcomes must match that plan.
 
-| 変異の種類 | 例 | 検出に必要なもの |
+| Types of mutations | Example | Requirements for detection |
 | --- | --- | --- |
-| 転送の誤り | 2つ前の命令からの転送を落とす | その距離の依存がある命令列 |
-| ロード直後の使用 | ストールを入れない | ロードと使用が隣り合う並び |
-| 分岐の取消し | 取消すべき命令のストアを通す | 分岐直後のストアと、メモリの最終状態の照合 |
-| 予測に依存する誤り | 予測ありの構成だけで起きる | 構成を分けた実行。予測なしでは合格することを診断として記録 |
-| 例外の精密さ | 例外の後続命令がレジスタを書く | 例外の直後に副作用のある命令 |
-| CSRの退避 | mepcに次の命令の番地を入れる | 戻った後の命令列の比較 |
+| Transfer errors | Dropping transfers from two instructions prior | Instruction sequences with distance dependencies |
+| Usage immediately after a load | Without stalls | Arrangements where loads and uses are adjacent |
+| Branch misprediction recovery | Allow stores of instructions to be squashed | Cross-check stores immediately after the branch with the final memory state |
+| Errors dependent on prediction | Occurs only with prediction-enabled configurations | Separate execution for different configurations. Record as a diagnostic that it passes without prediction |
+| Exception precision | Subsequent instructions after an exception write to registers | Instructions with side effects immediately after an exception |
+| Saving of CSRs | Setting the address of the next instruction in mepc | Comparison of the instruction sequence after returning |
 
-ISSとの比較で見つからない変異もあります。結果を変えない性能上の誤り（予測器が学習しない）は、[性能カウンターの照合](../../examples/local-branch-predictor/README.md)でないと見つかりません。試験プログラムが通らない並びにある誤りは、命令列の生成の目標を足すか、フォーマルで探します。
+There are also mutations not found by comparison with the ISS. Only [Cross-checking of performance counters](../../examples/local-branch-predictor/README.md) detects the performance defect in which the predictor fails to learn while still producing the correct result. For faults that occur only in instruction sequences the test program never exercises, add a targeted sequence-generation goal or look for the fault with formal verification.
 
-## 7. 既存の実行例との対応
+## 7. Related runnable examples
 
-| 項目 | 実行例 | 範囲 |
+| Item | Runnable example | Scope |
 | --- | --- | --- |
-| 命令の解読 | [命令デコーダ](../../examples/local-riscv-decoder/README.md) | RV32Iの全命令語をフォーマルに証明 |
-| ISSとの逐次比較 | [コアとISS](../../examples/local-riscv-iss/README.md) | 演算・分岐・ジャンプ・ワード単位のロードとストア |
-| 幅のあるメモリアクセス | [ロード・ストア](../../examples/local-load-store/README.md) | バイト・ハーフワード、符号拡張、バイト有効 |
-| 分岐予測 | [分岐予測器](../../examples/local-branch-predictor/README.md) | 方向の予測。飛び先の予測は対象外 |
-| 例外と割り込み | [例外・割り込み](../../examples/local-riscv-traps/README.md) | 機械モードの同期例外4種類と外部割り込み1本 |
-| PMP | [PMP判定](../../examples/local-riscv-pmp/README.md) | 4エントリーの判定回路の単体。コアへの統合は[下の表](#2026-11-21に加えた例とまだ例がない項目)の特権モードの例 |
-| ページング | [Sv32ウォーク](../../examples/local-sv32/README.md)、[TLB](../../examples/local-tlb/README.md) | ウォーカーとTLBの単体・結合。コアへは未統合 |
-| メモリの順序 | [ストアバッファ](../../examples/local-store-buffer/README.md)、[SBリトマスとフェンス](../../examples/local-rvwmo-litmus/README.md) | 2 hartのリトマス試験。命令は実行しない。後者はフェンスで禁止する結果をk帰納法で証明 |
-| キャッシュ | [キャッシュコヒーレンシ](../../examples/local-cache-coherence/README.md)、[キャッシュとDMA](../../examples/local-cache-dma/README.md) | 2クライアントの一貫性、DMAとの見え方 |
-| 除算器・乗算器 | [多サイクル除算器](../../examples/local-divider/README.md)、[パイプライン乗算器](../../examples/local-mul-pipe/README.md) | 除算器は32ビットをシミュレーション、4・8ビットをフォーマル。乗算器は8×8ビットの積と段数をk帰納法で証明。どちらもM拡張の命令としてコアへは組み込んでいない |
-| 割り込みの発生源 | [mtime・mtimecmp](../../examples/local-clint/README.md)、[PLIC風のコントローラー](../../examples/local-plic/README.md) | 32ビットのバスからの64ビットの読み書き、比較の等号と符号なし、更新手順による不要な割り込み。請求・完了と同順位。コアへは未接続 |
-| DMAのアドレス変換 | [IOMMU風の変換](../../examples/local-iommu/README.md) | TLBのヒット・ウォーク・権限・無効化。実際のIOMMUの仕様には対応しない |
-| SoCでの実行 | [画像処理SoC](../../examples/local-image-soc/README.md)、[ネットワークSoC](../../examples/local-network-soc/README.md) | ROMのプログラム、割り込みハンドラー。SoC用ISSとの逐次比較はしない |
+| Instruction decoding | [Instruction decoder](../../examples/local-riscv-decoder/README.md) | Formally prove all RV32I instructions. |
+| Sequential comparison with the ISS. | [Core and ISS](../../examples/local-riscv-iss/README.md) | Arithmetic, branch, jump, and word-unit load and store. |
+| Wide memory accesses. | [Loads and stores](../../examples/local-load-store/README.md) | Byte, halfword, sign extension, and byte enable. |
+| Branch prediction | [Branch predictor](../../examples/local-branch-predictor/README.md) | Direction prediction. Branch target prediction is out of scope |
+| Exceptions and interrupts | [Exceptions and interrupts](../../examples/local-riscv-traps/README.md) | Four synchronous exceptions in machine mode and one external interrupt |
+| PMP | [PMP checks](../../examples/local-riscv-pmp/README.md) | Unit test of a 4-entry decision circuit Integration into the core is covered by the privilege mode example in [The table below](#examples-added-on-2026-11-21-and-items-with-no-examples-yet) |
+| Paging | [Sv32 page-table walk](../../examples/local-sv32/README.md), [TLB](../../examples/local-tlb/README.md) | Unit and integrated tests of the walker and TLB Not yet integrated into the core |
+| Memory ordering | [Store buffer](../../examples/local-store-buffer/README.md), [Store-buffering litmus test and fences](../../examples/local-rvwmo-litmus/README.md) | Litmus tests for two harts Instructions are not executed. The latter uses k-induction to prove that the fence prevents the forbidden outcomes. |
+| Cache | [Cache coherence](../../examples/local-cache-coherence/README.md), [Cache and DMA](../../examples/local-cache-dma/README.md) | Consistency among two clients, visibility with respect to DMA. |
+| Divider and multiplier. | [Multicycle divider](../../examples/local-divider/README.md), [Pipelined multiplier](../../examples/local-mul-pipe/README.md) | The divider is simulated for 32-bit and formally verified for 4-bit and 8-bit. The multiplier proves the product and number of stages of 8×8-bit multiplication using k-induction. Neither is incorporated into the core as an M-extension instruction. |
+| Interrupt sources. | [mtime and mtimecmp](../../examples/local-clint/README.md), [PLIC-style controller](../../examples/local-plic/README.md) | Reading and writing 64-bit values over a 32-bit bus, unsigned comparison including equality, and spurious interrupts caused by the update sequence. Same priority as request and completion. Not connected to the core. |
+| DMA address translation. | [IOMMU-like translation](../../examples/local-iommu/README.md) | TLB hit, walk, permission, and invalidation. Does not support the actual IOMMU specification. |
+| Execution on an SoC. | [Image-processing SoC](../../examples/local-image-soc/README.md), [Network SoC](../../examples/local-network-soc/README.md) | ROM program and interrupt handler. Do not perform sequential comparison with the SoC ISS |
 
-公開プロジェクトの検証環境は、次の参照例で読めます。どれも上流のフルの検証は実行していません。
+The verification environment for open-source projects can be read in the following reference examples None of them execute the full upstream verification
 
-| 参照例 | 読むところ |
+| Reference project | Where to read |
 | --- | --- |
-| [Ibex DV](../../examples/reference-ibex-dv/README.md) | 命令列の生成（riscv-dv）、メモリ応答、割り込み、RVFI、Spikeとの同時実行 |
-| [CVA6](../../examples/reference-cva6-dv/README.md) | 構成ごとの経路、Spikeとの比較、生成器とRTLの設定の対応 |
-| [CORE-V-VERIF](../../examples/reference-core-v-verif/README.md) | OBI・割り込み・デバッグ、RVFI／RVVI、ISSの設定 |
-| [PicoRV32](../../examples/reference-picorv32/README.md) | 小さなCPUの簡易テストベンチに自動判定を足す演習 |
+| [Ibex DV](../../examples/reference-ibex-dv/README.md) | Instruction sequence generation (riscv-dv), memory response, interrupts, RVFI, and concurrent execution with Spike |
+| [CVA6](../../examples/reference-cva6-dv/README.md) | Paths per configuration, comparison with Spike, and mapping between generator and RTL settings |
+| [CORE-V-VERIF](../../examples/reference-core-v-verif/README.md) | OBI, interrupts, debugging, RVFI/RVVI, and ISS settings |
+| [PicoRV32](../../examples/reference-picorv32/README.md) | Exercise: adding automated judgment to a simple testbench for a small CPU |
 
-### 2026-11-21に加えた例と、まだ例がない項目
+<a id="2026-11-21に加えた例とまだ例がない項目"></a>
 
-| 項目 | 内容 | 状態 |
+### Examples added on 2026-11-21 and items with no examples yet
+
+| Item | Description | State |
 | --- | --- | --- |
-| 退出の性質のフォーマル検査 | [RVFI相当の信号での検査](../../examples/local-riscv-formal/README.md)。命令ごとの結果・メモリアクセス・レジスタの一貫性・PCのつながり | 実行例あり。すべて有界検査で、帰納法の証明はない。`TRAPS=0`の構成だけ |
-| 外部の基準との照合 | [riscv-testsのrv32ui 40本](../../examples/local-riscv-official-tests/README.md)を、コアと自作ISSで実行 | 実行例あり。環境ヘッダーは最小版（コアに`mhartid`がなく、ISSがFENCEを実行できないため）。arch-test、Spike・Sailとの実行記録の比較は未着手 |
-| 特権と保護の統合 | [M／UモードとPMPの統合](../../examples/local-riscv-priv/README.md)。アクセスフォルト、タイマー・ソフトウェア割り込み、ベクター式のmtvec、割り込みの入れ子、WFI | 実行例あり。Sモード、ページングの統合、Smepmpは未着手 |
-| デバッグ | [停止・再開・1命令実行](../../examples/local-riscv-debug/README.md)、抽象コマンド、dcsr・dpc、JTAG経由のアクセス | 実行例あり。教材用の部分実装で、実装した範囲はDebug Specification 1.0と照合済み。外部のデバッガーとの接続は未実施 |
-| アトミック命令 | [LR／SCとAMO](../../examples/local-riscv-atomic/README.md)、予約の無効化、リトマス試験 | 実行例あり。操作ポートを持つ回路で、コアへは未統合 |
-| アウトオブオーダーの資源管理 | [リネーム表・フリーリスト・ROB](../../examples/local-rename-rob/README.md)の保存則 | 実行例あり。証明はROB 4エントリーまで。発行キューとロード・ストアキューは未着手 |
-| 浮動小数点 | [加算器](../../examples/local-fp-adder/README.md)の丸めモード、例外フラグ、subnormal、NaN | 実行例あり。乗除算・FMA・変換は未着手。[CVFPUの参照例](../../examples/reference-cvfpu-uvm/README.md)は読解のみ |
-| 割り込みの発生源（2026-11-23・11-29） | [PLIC風](../../examples/local-plic/README.md)の請求と完了、[mtime・mtimecmp](../../examples/local-clint/README.md)の比較と更新手順 | 実行例あり。コアの`mip`へは接続していない。CLIC・AIA・複数コンテキストは未着手 |
-| 圧縮命令・M拡張・飛び先の予測 | 16ビット命令の境界、乗除算の命令、BTBと戻り番地スタック | 未着手。乗算器の単体は[パイプライン乗算器](../../examples/local-mul-pipe/README.md)にあるが、命令としては扱わない |
+| Formal verification of the nature of retirement | [Checks using signals equivalent to RVFI](../../examples/local-riscv-formal/README.md). Consistency of per-instruction results, memory accesses, registers, and PC linkage | A runnable example is available. All bounded checks, with no induction proofs. Only the configuration of `TRAPS=0` |
+| Cross-checking with external references | Execute [40 tests of riscv-tests rv32ui](../../examples/local-riscv-official-tests/README.md) on the core and the custom ISS | A runnable example is available. The environment header is the minimal version (the core lacks `mhartid`, and the ISS cannot execute FENCE) Comparison of execution logs with arch-test, Spike, and Sail is not yet started |
+| Integration of privilege and protection | [Integration of M/U modes and PMP](../../examples/local-riscv-priv/README.md). Access faults, timer and software interrupts, vector-style mtvec, interrupt nesting, WFI | A runnable example is available. S mode, paging integration, and Smepmp are not yet started |
+| Debug | [Stop, resume, and single-instruction execution](../../examples/local-riscv-debug/README.md), abstract commands, dcsr and dpc, JTAG-based access | A runnable example is available. Partial implementation for instructional purposes; the implemented scope has been cross-checked against Debug Specification 1.0. Connection to external debuggers is not implemented |
+| Atomic instructions | [LR/SC and AMO](../../examples/local-riscv-atomic/README.md), reservation invalidation, litmus tests | A runnable example is available. In circuits with an operation port, not yet integrated with the core |
+| Out-of-order resource management | Invariants of [Rename table, free list, and reorder buffer](../../examples/local-rename-rob/README.md) | A runnable example is available. Proofs are limited to 4 ROB entries. Issue queue and load/store queue are not yet started |
+| Floating-point | Rounding modes, exception flags, subnormals, NaN of [Adder](../../examples/local-fp-adder/README.md) | A runnable example is available. Multiplication/division, FMA, and conversion are not started. [CVFPU reference example](../../examples/reference-cvfpu-uvm/README.md) is read-only |
+| Interrupt sources (2026-11-23, 11-29) | Request and completion of [PLIC-style controller](../../examples/local-plic/README.md), comparison and update procedure of [mtime and mtimecmp](../../examples/local-clint/README.md) | A runnable example is available. Not connected to the core's `mip`. CLIC, AIA, and multiple contexts are not yet started |
+| Compressed instructions, M extension, and branch target prediction | Boundaries of 16-bit instructions, multiplication and division instructions, BTB, and return address stack | Not started. The multiplier unit is in [Pipelined multiplier](../../examples/local-mul-pipe/README.md), but it is not treated as an instruction |
 
-## 8. 製品で追加する確認
+## 8. Additional checks for a production implementation
 
-| 追加する確認 | 内容 |
+| Additional checks | Description |
 | --- | --- |
-| 互換性 | RISC-V Architectural Test Suiteなど、公開された基準での確認。対象のプロファイルと拡張を明記する |
-| 大きなプログラム | OSの起動、コンパイラーの試験、ベンチマーク。エミュレーションやFPGAでの実行と、失敗したときにシミュレーションへ戻す手順 |
-| 命令列の生成の収束 | カバレッジ（命令×オペランド×ハザード×特権×例外）の到達と、seedごとの新規到達の推移 |
-| フォーマルの適用範囲 | 証明した性質、深さ、メモリと割り込みの仮定、ブラックボックスにした部分 |
-| 構成の行列 | 拡張の有無、キャッシュ・予測器・PMPエントリー数などのパラメーターごとの回帰 |
-| デバッグと試験 | デバッグモジュール、トレース、スキャン・MBISTと機能モードの切替え |
-| 低電力 | WFI、クロックゲーティング、状態保持からの復帰（[低電力の検証](low-power-verification.md)） |
-| セキュリティ | 特権の昇格、投機実行による情報の流れ、デバッグ経由のアクセス（[セキュリティの検証](security-verification.md)） |
+| Compatibility | Check against published criteria such as those in the RISC-V Architectural Test Suite. Specify the target profile and extensions |
+| Large programs | OS boot, compiler testing, and benchmarks. Execution on emulation and FPGA, and the procedure to return to simulation upon failure. |
+| Convergence of instruction sequence generation. | Coverage (instruction × operand × hazard × privilege × exception) reachability and the progression of new reachability per seed. |
+| Scope of formal application. | Proven properties, depth, assumptions on memory and interrupts, and black-boxed portions. |
+| Configuration matrix | Regression for each parameter such as presence of extensions, cache, predictor, and number of PMP entries. |
+| Debugging and testing. | Debug module, trace, scan-MBIST, and switching to functional mode |
+| Low power | WFI, clock gating, and wake-up from state retention ([Low-power verification](low-power-verification.md)) |
+| Security | Privilege escalation, information flow via speculative execution, and access via debug ([Security verification](security-verification.md)) |
 
-## 9. 参考にした一次資料
+## 9. Primary sources
 
-- [The RISC-V Instruction Set Manual](https://docs.riscv.org/reference/isa/)：命令の意味（Volume I）と、特権・CSR・例外・PMP・ページング（Volume II）。既存の例は、各READMEに参照した版と節を書いています。
-- [riscv-formal](https://github.com/YosysHQ/riscv-formal)：RVFIの定義と、命令ごとの検査・レジスタの一貫性・PCのつながりの検査の構成。
-- [riscv-dv](https://github.com/chipsalliance/riscv-dv)：命令列の生成器。ハザードや割り込みを狙う並びの作り方。
-- [riscv-arch-test](https://github.com/riscv-non-isa/riscv-arch-test)と[riscv-tests](https://github.com/riscv-software-src/riscv-tests)：公開の試験プログラム。
-- [Spike](https://github.com/riscv-software-src/riscv-isa-sim)と[Sail RISC-Vモデル](https://github.com/riscv/sail-riscv)：外部のISSと、仕様を実行できる形で書いたモデル。
-- [RISC-V Debug Specification](https://github.com/riscv/riscv-debug-spec)：デバッグモジュールとデバッグモードの定義。
-- [Ibexの検証の説明](https://ibex-core.readthedocs.io/en/latest/03_reference/verification.html)：生成器・同時実行・カバレッジを組み合わせた公開の実例。
+- [The RISC-V Instruction Set Manual](https://docs.riscv.org/reference/isa/): Instruction semantics (Volume I), and privilege, CSR, exceptions, PMP, and paging (Volume II). Existing examples list the referenced version and section in each README.
+- [riscv-formal](https://github.com/YosysHQ/riscv-formal): Definition of RVFI, and configuration of per-instruction checks, register consistency checks, and PC continuity checks.
+- [riscv-dv](https://github.com/chipsalliance/riscv-dv): Instruction stream generator. How to construct instruction sequences that target hazards and interrupts.
+- [riscv-arch-test](https://github.com/riscv-non-isa/riscv-arch-test) and [riscv-tests](https://github.com/riscv-software-src/riscv-tests): Public test programs.
+- [Spike](https://github.com/riscv-software-src/riscv-isa-sim) and [Sail RISC-V model](https://github.com/riscv/sail-riscv): External ISS and a model written in a form that can execute the specification.
+- [RISC-V Debug Specification](https://github.com/riscv/riscv-debug-spec): Definitions of the debug module and debug mode.
+- [Ibex verification description](https://ibex-core.readthedocs.io/en/latest/03_reference/verification.html): A public example combining a generator, concurrency, and coverage.

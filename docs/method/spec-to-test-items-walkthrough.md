@@ -1,221 +1,225 @@
-# 仕様書から検証項目を作る実例
+# Worked example: deriving verification items from a specification
 
-仕様書を読んでも、「何を何通り試せばよいか」「どこまで書けば検証項目になるか」で迷うことがあります。この文書では、割り込み回路の短い仕様を、**仕様課題 → 要求6件 → 検証項目8件 → 刺激・期待値・観測点 → 実行証跡**へ展開します。
+[日本語](spec-to-test-items-walkthrough.ja.md)
 
-仕様を書く側の準備は、[検証しやすいLSI仕様書の書き方](lsi-specification-writing.md)を参照してください。設計意図と規定を分け、受理・時間・競合・異常・復帰を定めることで、この文書の項目作成へつなげられます。
+Even after reading a specification, it can be difficult to decide which cases to exercise and what detail makes a usable verification item. This walkthrough develops a short interrupt circuit specification into **Specification questions → six requirements → eight verification items → stimulus, expected results, and observations → run evidence**.
 
-題材は本リポジトリの[割り込みSVA例](../../examples/local-sva/README.md)に合わせた架空の仕様です。仕様の確認回答も教材用に定めたもので、製品の仕様承認記録ではありません。検証項目表は記入例として完成させ、既存の実行例で確認する範囲と、追加の計測が必要な範囲を後半に示します。自分の仕様へ展開するときは[記入用の雛形](../templates/spec-to-test-items.md)を使えます。
+For guidance on preparing the specification, see [Writing an LSI specification that can be verified](lsi-specification-writing.md). Distinguish design intent from requirements and define acceptance, timing, conflicts, errors, and recovery before deriving verification items.
+
+The exercise uses a fictional specification aligned with the repository's [Interrupt SVA example](../../examples/local-sva/README.md). The answers to specification questions are also part of the exercise. They are not product specification approvals. A completed verification table illustrates the method. Later sections distinguish what the existing example checks from the measurements still required. Use [Blank worksheet](../templates/spec-to-test-items.md) to apply the method to your own specification.
 
 ```mermaid
 flowchart TD
-  accTitle: 仕様の一段落から検証項目を作る
-  accDescr: 仕様の不明点を課題にして確認し、確定した要求から条件表と検証項目を作る。刺激、期待値、観測、判定、到達目標を対応付け、実行結果と残る不足を記録する。
-  S["仕様の段落・図表に<br/>出典IDを付ける"] --> Q["不明な条件を<br/>仕様課題にする"]
-  Q --> R["回答を反映し<br/>観測可能な要求へ分ける"]
-  R --> C["状態・境界・同時動作・<br/>順序を展開"]
-  C --> T["検証項目に整理<br/>刺激・期待値・観測時点"]
-  T --> I["チェッカー・到達目標・<br/>ケースへ対応付ける"]
-  I --> E["実行証跡と不足を記録する"]
+  accTitle: Deriving verification items from a specification paragraph
+  accDescr: Record and resolve questions about the specification, then derive a condition table and verification items from confirmed requirements. Link stimulus, expected results, observations, verdicts, and coverage targets, and record the actual results and remaining gaps.
+  S["Assign source IDs to specification<br/>paragraphs, figures, and tables"] --> Q["Turn unclear conditions into<br/>specification questions"]
+  Q --> R["Apply the answers and derive<br/>observable requirements"]
+  R --> C["Expand states, boundaries, simultaneous<br/>operations, and ordering"]
+  C --> T["Define verification items with<br/>stimulus, expected results, and observation times"]
+  T --> I["Map items to checkers, coverage<br/>targets, and test cases"]
+  I --> E["Record run evidence and remaining gaps"]
 ```
 
-## 1. 最初の仕様を読む
+## 1. Read the initial specification
 
-仕様書の一段落が次だったとします。
+Suppose the specification contains the following paragraph.
 
-> イベントが発生すると割り込み保留ビットPENDをセットする。ソフトウェアはW1CでPENDをクリアできる。IRQ_ENが1のときに割り込みIRQを出力する。リセットでPENDをクリアする。
+> An event sets the interrupt pending bit PEND. Software can clear PEND by writing one to clear it (W1C). The circuit outputs interrupt IRQ when IRQ_EN is 1. Reset clears PEND.
 
-W1C（Write One to Clear）は、1を書いたビットをクリアする方式です。この段落から、イベント・クリア・許可・リセットという機能は拾えます。一方、同時動作の優先順位、受理の条件、リセット方式、観測時点はまだ決まりません。
+W1C (write one to clear) clears each bit to which software writes a one. This paragraph identifies event, clear, enable, and reset functions. It leaves the priority of simultaneous operations, acceptance conditions, reset type, and observation timing open.
 
-まず、出典を`IRQ-SPEC draft §1`として保存し、次の課題を起こします。「多くの回路ではこうする」「現在のRTLがそう動く」だけでは期待値を確定しません。
+First record the source as `IRQ-SPEC draft §1` and open the following questions. Common design practice or current RTL behavior alone cannot determine the expected result.
 
-| 課題ID | 確認すること | 未確定だと困る判定 |
+| Question ID | What it checks | Decision that depends on the answer |
 | --- | --- | --- |
-| Q01 | イベントとW1Cを同時に受理したとき、どちらを優先するか | 競合後のPENDを0とするか1とするか |
-| Q02 | IRQ_EN=0でもイベントを保持するか | マスク中のPENDと、許可した後のIRQ |
-| Q03 | リセットの極性・同期／非同期・他操作との優先順位は何か | リセット中・解除直後に何をいつ確認するか |
-| Q04 | 「発生」「W1C」は生の要求か、受理済みの操作か | 待ちや拒否を含むバス要求を状態更新へ数えてよいか |
-| Q05 | 状態の更新エッジとIRQの関係は何か | 更新前後のどの値を比較するか |
+| Q01 | When an event and W1C are accepted together, which takes priority? | Whether PEND should be 0 or 1 after the conflict |
+| Q02 | Is an event retained when IRQ_EN=0? | PEND while masked and IRQ after enabling |
+| Q03 | What is the reset polarity, is it synchronous or asynchronous, and what priority does it have over other operations? | What to check during reset and immediately after release, and when |
+| Q04 | Do “event” and “W1C” refer to raw requests or accepted operations? | Whether a stalled or rejected bus request may count as a state update |
+| Q05 | How does IRQ relate to the edge that updates the state? | Which values to compare before and after the update |
 
-課題は要求候補に関連付け、未解決の項目は「仕様確認待ち」にします。確定済みの独立した項目は検証設計を進められます。回答者・回答日・適用版・改訂箇所を記録し、解決した項目から合格基準を確定します。
+Link each question to candidate requirements and mark unresolved items as awaiting specification clarification. Verification design can proceed for independent items whose behavior is settled. Record who answered, when, the applicable revision, and what changed. Define acceptance criteria as each question is resolved.
 
-## 2. 確認結果を仕様へ反映する
+## 2. Update the specification with the answers
 
-教材ではQ01〜Q05を次のように解決し、仕様を`IRQ-SPEC r1`へ改訂したとします。実際の仕事では、仕様担当者の回答と改訂記録への参照を残します。
+For this exercise, suppose Q01–Q05 are resolved as follows and the specification becomes `IRQ-SPEC r1`. In a project, link to the specification owner's answers and the revision record.
 
-| 出典ID | 確定した仕様 |
+| Source ID | Confirmed specification |
 | --- | --- |
-| S01 | 入力・状態は1ビット。`event_accept`と`clear_accept`は、クロック立上りで取り込む受理済み操作を表す。検証では立上り前に入力を安定させる。バスからの受理パルス生成は対象外。 |
-| S02 | `rst_n`はLow有効の同期リセット。立上りで0なら、イベント・クリア・許可にかかわらずPENDを0へ更新する。初期値は仮定せず、最初にリセットを取り込む。 |
-| S03 | リセット解除中、イベントを受理した立上りでPENDを1へ更新する。同時にクリアを受理してもイベントを優先する。 |
-| S04 | リセット解除中、イベントを受理せずクリアだけを受理した立上りでPENDを0へ更新する。 |
-| S05 | リセット解除中、イベントもクリアも受理しなければPENDを保持する。 |
-| S06 | IRQ_ENはPENDの更新を抑止しない。IRQはPENDとIRQ_ENの論理積で、組合せ回路として出力する。 |
+| S01 | Inputs and state are one bit wide. `event_accept` and `clear_accept` denote accepted operations sampled on the rising clock edge. Drive inputs stable before the rising edge in the testbench. Generation of the acceptance pulses from bus transactions is outside scope.  |
+| S02 | `rst_n` is an active-low synchronous reset. If reset is zero on a rising edge, set PEND to zero regardless of event, clear, or enable. Make no initial-state assumption. Sample reset first.  |
+| S03 | With reset deasserted, set PEND to one on a rising edge that accepts an event. An event takes priority over a clear accepted on the same edge.  |
+| S04 | With reset deasserted, clear PEND on a rising edge that accepts only a clear and no event.  |
+| S05 | With reset deasserted, retain PEND if neither an event nor a clear is accepted.  |
+| S06 | IRQ_EN does not inhibit updates to PEND. IRQ is the combinational AND of PEND and IRQ_EN.  |
 
-この優先順位は**この例の仕様**です。W1Cという名称だけからセット優先を導くことはできません。0書込み、書込みストローブ、アクセス拒否、複数ビットの副作用などは、バス・レジスタ側の仕様から別の検証項目を作ります。
+This priority is **a requirement specific to this example**. The term W1C alone does not imply set priority. Derive separate verification items for writing zero, write strobes, access rejection, and multibit side effects from the bus and register specifications.
 
-## 3. 観測可能な要求へ分ける
+## 3. Derive observable requirements
 
-要求は機能名だけで終わらせず、「どの条件で、何を取り込み、どの結果になるか」を書きます。共通の入力条件はS01、状態更新の最優先条件はS02です。次のIDは実行例の[要求カタログ](../../examples/local-sva/requirements.json)と一致させています。
+A requirement should state the conditions, what is sampled or accepted, and the resulting behavior. S01 defines the common input conditions. S02 defines the highest-priority rule for state updates. The following IDs match the example's [Requirements catalog](../../examples/local-sva/requirements.json).
 
-| 要求ID | 出典 | 条件と合格基準 |
+| Requirement ID | Source | Conditions and acceptance criteria |
 | --- | --- | --- |
-| SVA-SET-WINS | S03・S06 | リセット解除中にイベントとクリアを同時受理すると、更新後のPEND=1。IRQ_ENに依存しない。 |
-| SVA-SET-ONLY | S03・S06 | リセット解除中にイベントだけを受理すると、更新後のPEND=1。IRQ_ENに依存しない。 |
-| SVA-CLEAR-ONLY | S04・S06 | リセット解除中にクリアだけを受理すると、更新後のPEND=0。IRQ_ENに依存しない。 |
-| SVA-HOLD | S05・S06 | リセット解除中に両操作がなければ、更新後のPENDは更新前と同じ。IRQ_ENに依存しない。 |
-| SVA-RESET | S02 | リセットを取り込むと、他の入力によらず更新後のPEND=0。 |
-| SVA-IRQ | S06 | 入出力が安定した観測時点で、IRQ=PEND AND IRQ_EN。 |
+| SVA-SET-WINS | S03 and S06 | With reset deasserted, accepting an event and a clear together leaves PEND=1 after the update. Independent of IRQ_EN.  |
+| SVA-SET-ONLY | S03 and S06 | With reset deasserted, accepting only an event leaves PEND=1 after the update. Independent of IRQ_EN.  |
+| SVA-CLEAR-ONLY | S04 and S06 | With reset deasserted, accepting only a clear leaves PEND=0 after the update. Independent of IRQ_EN.  |
+| SVA-HOLD | S05 and S06 | With reset deasserted and neither operation accepted, PEND retains its old value after the update. Independent of IRQ_EN.  |
+| SVA-RESET | S02 | Sampling reset leaves PEND=0 after the update regardless of other inputs.  |
+| SVA-IRQ | S06 | At a stable observation point, IRQ=PEND AND IRQ_EN.  |
 
-要求と検証項目は1対1でなくても構いません。例えば、マスク中のイベント保持と、その後の許可によるIRQ出力を一続きで確かめる項目は、SET-ONLY・HOLD・IRQの複数要求に対応します。要求数をテストケース数やカバレッジ目標数へ読み替えないよう、IDを分けます。
+Requirements and verification items can have a many-to-many relationship. For example, one item that retains an event while masked and then checks IRQ after enabling it covers SET-ONLY, HOLD, and IRQ. Use separate IDs for requirements, test cases, and coverage targets so their counts remain distinguishable.
 
-## 4. 条件表から抜けを探す
+## 4. Find gaps using a condition table
 
-### 4.1 まず1回の状態更新を展開する
+### 4.1 Expand a single state update
 
-リセット解除中の1回の更新について、4種類の操作を分けます。`P`は更新前、`P_next`は更新後のPENDです。
+For one update with reset deasserted, distinguish four combinations of operations. `P` is PEND before the update. `P_next` is PEND after the update.
 
-| event_accept | clear_accept | P_next | 確認したい誤り |
+| event_accept | clear_accept | P_next | Error to detect |
 | --- | --- | --- | --- |
-| 0 | 0 | P | 保持漏れ・意図しないクリア |
-| 1 | 0 | 1 | イベントの取りこぼし・マスクによる保持抑止 |
-| 0 | 1 | 0 | クリア漏れ |
-| 1 | 1 | 1 | クリアを優先する誤実装 |
+| 0 | 0 | P | Failure to hold or unintended clear |
+| 1 | 0 | 1 | Lost event or masking that inhibits retention |
+| 0 | 1 | 0 | Failure to clear |
+| 1 | 1 | 1 | Incorrect clear priority |
 
-各行を、**更新前PEND=0／1 × IRQ_EN=0／1**へ展開すると、通常動作は4×2×2＝**16組**です。1ビットなので0と1が状態の両端になります。PEND=0からのイベントだけを試すと再セットを、PEND=1からのクリアだけを試すと空状態へのクリアを見落とします。
+Crossing each row with **Previous PEND=0/1 × IRQ_EN=0/1** gives 4×2×2 = **16 combinations** for normal operation. Because the state has one bit, 0 and 1 are its two endpoints. Testing events only from PEND=0 misses setting an already-pending event. Testing clear only from PEND=1 misses clearing an empty state.
 
-到達可能性も確認します。この例では、リセットでPEND=0、イベントでPEND=1を準備でき、16組はいずれも到達可能です。内部信号を強制して初期状態を作ると、通常の到達経路を確認できないため、ここでは入力操作で準備します。
+Check reachability as well. In this example, reset establishes PEND=0 and an event establishes PEND=1, so all 16 combinations are reachable. Use input operations to prepare the starting state. Forcing an internal signal would bypass the normal path to that state.
 
-### 4.2 時間方向とリセットを足す
+### 4.2 Add sequences over time and reset
 
-1回の更新表だけでは、マスク解除・連続操作・初期化の抜けが残ります。次を追加します。
+A single-update table leaves gaps in unmasking, successive operations, and initialization. Add the following conditions.
 
-| 観点 | この回路で足す条件 | その条件を選ぶ理由 |
+| Aspect | Additional conditions for this circuit | Reason for the selection |
 | --- | --- | --- |
-| マスクの変更 | PEND=0／1のそれぞれでIRQ_ENを0→1→0、イベント・クリアなし | 出力の許可と状態の保持を分けて確認する |
-| リセット優先 | PEND=1で、イベント0／1×クリア0／1×IRQ_EN 0／1の8組にリセットを重ねる | 0から0へのリセットだけではクリア漏れが見えない |
-| 解除直後 | リセットを取り込んだ次の立上りで、4種類の操作×IRQ_EN 0／1 | 最初の操作の取りこぼしを調べる |
-| 順序 | 隣接する立上りでイベント→クリア、クリア→イベント | 同時操作との違いと、後の操作の反映を調べる |
+| Mask changes | For each PEND=0/1, change IRQ_EN from 0→1→0 without an event or clear | Check output enabling separately from retention of state |
+| Reset priority | Starting from PEND=1, apply reset with each of the eight combinations of event 0/1 × clear 0/1 × IRQ_EN 0/1 | A reset from 0 to 0 cannot reveal a failure to clear |
+| Immediately after reset release | At the first rising edge after the sampled reset, exercise each of the four operations with IRQ_EN 0/1 | Check for loss of the first operation |
+| Order | Apply event then clear, and clear then event, on adjacent rising edges | Distinguish consecutive operations from simultaneous ones and check that the later operation takes effect |
 
-この例では小さいため組合せを列挙できます。実際のIPで数が大きい場合は、[相互作用の選び方](feature-interaction-verification.md)と[削減の根拠](verification-reduction.md)を記録します。仕様が値を決めていない異常入力は、期待値を想像して項目へ追加せず、仕様課題または環境制約として扱います。
+This example is small enough to enumerate all combinations. If an actual IP has too many combinations, document [Selecting interactions](feature-interaction-verification.md) and [Rationale for reduction](verification-reduction.md). When the specification leaves an abnormal input undefined, record a specification question or environmental constraint instead of inventing an expected result.
 
-どのクロス条件を残すかの具体的な判断は、[条件の選定実例](cross-test-selection-walkthrough.md)で説明しています。通常2因子だけでは抜ける高次条件、重点の追加、未選択条件の扱い、既存実績から追加を選ぶ例へ進めます。
+[Worked example of condition selection](cross-test-selection-walkthrough.md) explains how to choose the combinations to retain. It covers higher-order conditions missed by ordinary pairwise coverage, additional high-priority combinations, documenting unselected conditions, and selecting new tests from existing results.
 
-## 5. 検証項目表を完成させる
+## 5. Complete the verification item table
 
-共通条件は`IRQ-SPEC r1`、1ビット構成、リセット後の2値シミュレーションです。入力は立下りで設定し、次の立上りで取り込みます。PENDの更新結果は、その次の立上りのSVAサンプルで確認します。入力を設定した行と、結果を観測する行を分けて記録します。
+The common conditions are `IRQ-SPEC r1`, a one-bit configuration, and two-state simulation after reset. Set inputs on the falling edge and sample them on the next rising edge. Check the updated PEND value in the SVA sample at the following rising edge. Record the row that drives an input separately from the row where its result is observed.
 
-表の「0／1」は両方を実施する指定です。例えばTI01はPEND×IRQ_ENの4組へ展開します。表の1行を1回だけ実行すれば完了、という意味ではありません。
+An entry of “0/1” in the table calls for both values. For example, TI01 expands to four PEND × IRQ_EN combinations. A single execution of one listed row does not necessarily complete that item.
 
-| 項目ID・要求 | 事前条件と刺激 | 期待値・観測 | 到達目標 |
+| Item ID and requirements | Preconditions and stimulus | Expected results and observation | Coverage target |
 | --- | --- | --- | --- |
-| TI01：SET-ONLY・IRQ | PEND=0／1、IRQ_EN=0／1を準備。イベント=1・クリア=0を1回取り込む。 | 更新後PEND=1。安定した観測時点でIRQ=IRQ_EN。 | 4組すべてで入力受理と結果を確認。 |
-| TI02：CLEAR-ONLY・IRQ | PEND=0／1、IRQ_EN=0／1を準備。イベント=0・クリア=1を1回取り込む。 | 更新後PEND=0、IRQ=0。 | 4組すべてで入力受理と結果を確認。 |
-| TI03：SET-WINS・IRQ | PEND=0／1、IRQ_EN=0／1を準備。両操作を同じ立上りで受理。 | 更新後PEND=1。安定した観測時点でIRQ=IRQ_EN。 | 4組すべてで同時受理と結果を確認。 |
-| TI04：HOLD・IRQ | PEND=0／1、IRQ_EN=0／1を準備。両操作を0のまま2クロック以上保持。 | 各更新でPEND不変。安定した観測時点でIRQ=PEND AND IRQ_EN。 | 4組すべてで連続した保持を確認。 |
-| TI05：SET-ONLY・HOLD・IRQ | IRQ_EN=0でイベントを受理してPEND=1を作る。両操作を止め、IRQ_ENを0→1→0。PEND=0でも許可を同じ順に変更。 | PEND=1ならIRQは0→1→0、PENDは1を保持。PEND=0ならIRQもPENDも0。 | 両PENDで、マスク・許可・再マスクの順序を確認。 |
-| TI06：RESET | PEND=1を作り、rst_n=0と、イベント0／1×クリア0／1×IRQ_EN 0／1を取り込む。各組の前にPEND=1を準備し直す。 | リセットを取り込んだ後のPEND=0。リセット前のPEND=1も観測する。 | 8組すべてで保持中のリセットと結果を確認。 |
-| TI07：RESET・通常動作4要求・IRQ | リセットでPEND=0にした後、rst_nを1へ戻し、直後の立上りで4種類の操作×IRQ_EN 0／1を受理。 | イベントがあればPEND=1、それ以外は0。通常のIRQ関係も確認。 | 8組すべてで解除直後の最初の操作と結果を確認。 |
-| TI08：SET-ONLY・CLEAR-ONLY・IRQ | PEND=0からイベント→クリア、PEND=1からクリア→イベントを隣接エッジで受理。IRQ_EN=0／1で実施。 | 前者はPENDが1→0、後者は0→1。途中の結果も、対応する次サンプルで確認する。 | 2順序×2許可状態。最後の操作にも観測クロックを置く。 |
+| TI01 — SET-ONLY and IRQ | Prepare PEND=0/1 and IRQ_EN=0/1. Sample event=1 and clear=0 once.  | PEND=1 after the update. At a stable observation point, IRQ=IRQ_EN.  | Check acceptance and the result for all four combinations.  |
+| TI02 — CLEAR-ONLY and IRQ | Prepare PEND=0/1 and IRQ_EN=0/1. Sample event=0 and clear=1 once.  | After the update, PEND=0 and IRQ=0.  | Check acceptance and the result for all four combinations.  |
+| TI03 — SET-WINS and IRQ | Prepare PEND=0/1 and IRQ_EN=0/1. Accept both operations on the same rising edge.  | PEND=1 after the update. At a stable observation point, IRQ=IRQ_EN.  | Check simultaneous acceptance and its result for all four combinations.  |
+| TI04 — HOLD and IRQ | Prepare PEND=0/1 and IRQ_EN=0/1. Hold both operations at zero for at least two clocks.  | PEND remains unchanged at each update. At a stable observation point, IRQ=PEND AND IRQ_EN.  | Check successive hold cycles for all four combinations.  |
+| TI05 — SET-ONLY, HOLD, and IRQ | Accept an event with IRQ_EN=0 to establish PEND=1. Stop both operations and change IRQ_EN from 0→1→0. Repeat the enable sequence with PEND=0.  | With PEND=1, IRQ follows 0→1→0 and PEND stays at 1. With PEND=0, IRQ and PEND both stay at 0.  | For both PEND values, observe mask, enable, and mask again in that order.  |
+| TI06: RESET | Set PEND=1, then sample rst_n=0 with each combination of event 0/1 × clear 0/1 × IRQ_EN 0/1. Reestablish PEND=1 before each combination.  | PEND=0 after reset is sampled. Also observe PEND=1 before reset.  | For all eight combinations, observe reset while an event is pending and check the result.  |
+| TI07 — RESET, the four normal-operation requirements, and IRQ | Clear PEND to 0 with reset, return rst_n to 1, and at the first rising edge exercise each of the four operation combinations with IRQ_EN 0/1.  | PEND=1 if an event was accepted, otherwise 0. Also check the normal relation for IRQ.  | Check the first operation and its result immediately after reset release for all eight combinations.  |
+| TI08 — SET-ONLY, CLEAR-ONLY, and IRQ | On adjacent edges, accept event then clear starting from PEND=0, and clear then event starting from PEND=1. Run with IRQ_EN=0 and IRQ_EN=1.  | The first sequence changes PEND from 1→0 and the second from 0→1. Check the intermediate result at its corresponding next sample as well.  | Two orders × two enable states. Include an observation clock for the final operation.  |
 
-要求欄のSET-ONLYなどは`SVA-`を省略した表記です。TI07はRESETとSET-WINS・SET-ONLY・CLEAR-ONLY・HOLD・IRQに対応します。要求台帳から項目へ、項目から出典へ、両方向に追えるかをレビューします。
+Names such as SET-ONLY in the requirements column omit the `SVA-` prefix. TI07 covers RESET, SET-WINS, SET-ONLY, CLEAR-ONLY, HOLD, and IRQ. Review traceability in both directions, from the requirements ledger to the items and from each item back to its source.
 
-担当・期限・実行ID・合否・証跡は、この項目表へ運用時に追加します。「仕様確認待ち」「未実装」「未実行」「合格」「失敗」「判定不能」を分け、項目を作った時点では合格にしません。
+During execution, add the owner, due date, run ID, verdict, and evidence to the item table. Distinguish awaiting specification clarification, unimplemented, not run, passed, failed, and inconclusive. Creating an item does not pass it.
 
-## 6. 期待値と観測時点を具体化する
+<a id="6-期待値と観測時点を具体化する"></a>
 
-### 6.1 波形を見る前に期待値を書く
+## 6. Specify expected results and observation timing
 
-例えばTI05のPEND=1を確認する刺激は、次のように書けます。ここでのIRQ欄は各立上りの状態更新と組合せ出力が安定した後の値です。
+### 6.1 Write expected results before inspecting the waveform
 
-| 立上り | rst_n・イベント・クリア・IRQ_EN | 更新後PEND | 更新後IRQ | 意図 |
+For example, use the following stimulus to check the PEND=1 path of TI05. The IRQ column shows the value after state updates and combinational outputs have settled for each rising edge.
+
+| Rising edge | rst_n, event, clear, IRQ_EN | PEND after update | IRQ after update | Intent |
 | --- | --- | --- | --- | --- |
-| k0 | 0・0・0・0 | 0 | 0 | 同期リセットを取り込む |
-| k1 | 1・1・0・0 | 1 | 0 | マスク中でもイベントを保持 |
-| k2 | 1・0・0・0 | 1 | 0 | 保持と、k1のSVA後件を確認 |
-| k3 | 1・0・0・1 | 1 | 1 | 新しいイベントなしでIRQを出す |
-| k4 | 1・0・0・0 | 1 | 0 | 再マスクでもPENDを消さない |
-| k5 | 1・0・0・0 | 1 | 0 | 最後のSVA後件を観測して終了 |
+| k0 | 0, 0, 0, 0 | 0 | 0 | Sample synchronous reset |
+| k1 | 1, 1, 0, 0 | 1 | 0 | Retain the event while masked |
+| k2 | 1, 0, 0, 0 | 1 | 0 | Check retention and the consequent of the SVA launched at k1 |
+| k3 | 1, 0, 0, 1 | 1 | 1 | Assert IRQ without a new event |
+| k4 | 1, 0, 0, 0 | 1 | 0 | Preserve PEND when masking again |
+| k5 | 1, 0, 0, 0 | 1 | 0 | Observe the final SVA consequent, then finish |
 
-実行例の状態更新アサーションは`|=>`を使います。立上りk1のサンプルでイベントを読み、k1のNBA領域で更新されたPENDをk2のサンプルで判定します。これはRTLの状態更新が1クロック遅れることを意味しません。IRQのアサーションは、同じサンプルのPEND・IRQ_EN・IRQの関係を検査します。上表の「更新後」の値と、同じ立上りの更新前サンプルを混ぜないようにします。
+The example's state-update assertions use `|=>`. Sample the event at rising edge k1. PEND updates in the NBA region of k1 and is checked in the sample at k2. The RTL state update itself occurs at k1. The IRQ assertion checks PEND, IRQ_EN, and IRQ from the same sample. Keep the table's post-update values separate from the pre-update sample at that same edge.
 
-最後のk5では新たな1サイクル後件を開始せず、開始済みの検査を完了させます。実行例では`launch`で前件の開始を制御し、チェッカー全体は最後まで有効にしています。
+At the final edge k5, complete outstanding checks without launching another check with a one-cycle consequent. The example uses `launch` to control antecedent launches and leaves the checker enabled through the end.
 
-### 6.2 判定と到達を別に対応付ける
+### 6.2 Map correctness checks and coverage separately
 
-| 要求 | 既存のアサーション | 既存のカバー |
+| Requirement | Existing assertions | Existing cover properties |
 | --- | --- | --- |
-| SET-WINS | `ap_set_wins` | `cp_set_wins_seen`・`cp_set_wins_done` |
-| SET-ONLY | `ap_set_only` | `cp_set_only_seen`・`cp_set_only_done` |
-| CLEAR-ONLY | `ap_clear_only` | `cp_clear_only_seen`・`cp_clear_only_done` |
-| HOLD | `ap_hold` | `cp_hold_seen`・`cp_hold_done` |
-| RESET | `ap_reset` | `cp_reset_pending_seen`・`cp_reset_done` |
-| IRQ | `ap_irq` | `cp_masked_pending`・`cp_unmasked_pending` |
+| SET-WINS | `ap_set_wins` | `cp_set_wins_seen` and `cp_set_wins_done` |
+| SET-ONLY | `ap_set_only` | `cp_set_only_seen` and `cp_set_only_done` |
+| CLEAR-ONLY | `ap_clear_only` | `cp_clear_only_seen` and `cp_clear_only_done` |
+| HOLD | `ap_hold` | `cp_hold_seen` and `cp_hold_done` |
+| RESET | `ap_reset` | `cp_reset_pending_seen` and `cp_reset_done` |
+| IRQ | `ap_irq` | `cp_masked_pending` and `cp_unmasked_pending` |
 
-通常の状態更新は前件への到達と次サンプルの結果を別に数え、IRQはマスク中／許可中の保持状態を数えます。アサーション違反0件に加え、必要な条件が生じて結果まで観測されたかを確認します。リセットで中断した通常動作の検査は、通常の完了へ数えません。リセット自身のアサーションはリセットで無効化しません。
+For normal state updates, separately count whether the antecedent occurred and whether the result was observed in the next sample. For IRQ, count the pending state while masked and enabled. In addition to zero assertion violations, check that each required condition occurred and its result was observed. A normal-operation check interrupted by reset does not count as normally completed. Keep the reset assertion itself active during reset.
 
-**6要求・8検証項目・通常動作16組・既存カバー12目標は、それぞれ別の数です。** 既存12目標には、更新前PEND×IRQ_ENの16組を区別するカウンターや、TI05〜TI08の全順序・組合せを識別するカウンターはありません。項目表全体を自動で完了判定するには、各組と順序を識別する刺激・観測・カバレッジを追加します。既存の境界列・ランダム列が一部の条件を実行していても、12/12だけでその追加計画まで合格にしません。
+**Six requirements, eight verification items, 16 normal-operation combinations, and 12 existing coverage targets are separate counts.** The 12 existing targets have no counters that distinguish all 16 combinations of operation, previous PEND, and IRQ_EN, or all sequences and combinations for TI05–TI08. To determine completion automatically for the entire table, add stimulus, observations, and coverage that distinguish each combination and sequence. Even if directed boundary and random sequences exercise some of these conditions, 12/12 alone does not pass the extended plan.
 
-組合せを計測するときは、取り込み時の更新前PEND・操作・IRQ_ENと、対応する更新後の結果を結び付けます。入力を生成しただけの回数と、判定まで完了した組を分けて残します。[機能カバレッジの手順](functional-coverage.md)には、この通常動作16組を計測する説明用コレクターもあります。
+When measuring combinations, link the sampled pre-update PEND, operation, and IRQ_EN to their corresponding post-update result. Record how often input was generated separately from the combinations that reached a completed check. [Functional coverage procedure](functional-coverage.md) includes an illustrative collector for the 16 normal-operation combinations.
 
-[相互作用の手順](feature-interaction-verification.md#7-例イベント発生とw1cクリアの競合)にある前後のタイミング12目標も、ここでのSVAカバー12目標とは別の集合です。目標数が同じでも、何を区別して計測するかを確認します。
+The 12 relative-timing targets in [Interaction verification procedure](feature-interaction-verification.md#7-example-conflict-between-event-occurrence-and-w1c-clear) are a different set from the 12 SVA coverage targets here. Even when counts match, check which conditions each set distinguishes.
 
-## 7. 既存の実行例で確かめる
+## 7. Check the existing runnable example
 
-Python 3.10以上、Verilator、C++20対応コンパイラ、makeを用意し、リポジトリのルートから実行します。既存の実装と証跡形式は[local-svaのREADME](../../examples/local-sva/README.md)を参照してください。
+Install Python 3.10 or later, Verilator, a C++20-capable compiler, and make. Run from the repository root. See [local-sva README](../../examples/local-sva/README.md) for the implementation and evidence format.
 
 ```sh
 python3 examples/local-sva/run.py --seed 73
 python3 examples/local-sva/run.py --profile nightly --seed 73
 ```
 
-正常な機能ケースのassertに違反がなく、12個のネイティブカバーへ到達し、チェッカーの感度確認と刺激不足の診断も予定どおり完了すると成功します。smokeはJUnit 10件、nightlyは12件です。変異を検出したケースは期待どおりの検出として扱い、正常機能のカバー集計には加えません。
+Success requires no assertion violations in correct functional cases, all 12 native cover targets reached, and the planned checker-sensitivity and insufficient-stimulus diagnostics completed. Smoke produces ten JUnit cases and nightly produces 12. Detection of a mutant counts as an expected detection. Exclude those cases from normal functional coverage.
 
-| 証跡 | 確認すること |
+| Evidence | What it checks |
 | --- | --- |
-| `manifest.json`・`requirements.json`・`tools.json` | 仕様に対応する要求、ソースハッシュ、seed・入力列、ツール版を特定できるか |
-| ケースごとの`vectors.txt`・`simulation.log`・`wave.vcd` | 何を取り込み、どのラベルで判定し、最後の後件まで観測したか |
-| ケースごとの`coverage.dat`・`result.json` | 必須カウンターが存在し、ログ件数と一致するか。通常実行と診断を区別しているか |
-| `coverage.json`・`summary.json`・`junit.xml` | 予定ケースの欠落、未達、失敗、実行異常がないか。要求ごとの到達が分かるか |
+| `manifest.json`, `requirements.json`, and `tools.json` | Can you identify the requirement tied to the specification, source hash, seed and input sequence, and tool version? |
+| Per-case `vectors.txt`, `simulation.log`, and `wave.vcd` | What was sampled, which label provided the verdict, and was the last consequent observed? |
+| Per-case `coverage.dat` and `result.json` | Are all mandatory counters present, and do their counts match the log? Are normal runs distinguished from diagnostics? |
+| `coverage.json`, `summary.json`, and `junit.xml` | Are all planned cases present, all targets met, and all runs free of failure or execution errors? Can you identify coverage for each requirement? |
 
-出力は既定で`artifacts/sva-local-日時/`へ保存します。仕様`IRQ-SPEC r1`は本書内の教材上の定義なので、製品へ転用する際は仕様版・出典・判断記録も保存対象に加えます。
+By default, the output is saved under `artifacts/sva-local-timestamp/`. `IRQ-SPEC r1` is an illustrative specification defined here. For product use, also archive the specification revision, sources, and decision records.
 
-検証環境が誤りを検出することも確かめます。
+Also check that the verification environment detects errors.
 
 ```sh
 python3 examples/local-sva/run.py --demo-bug 1
 python3 examples/local-sva/run.py --checker-off
 ```
 
-両方とも終了コード1が期待結果です。前者はクリア優先の誤実装を通常ケースで検出します。後者は検出・到達不足で失敗します。エラーやタイムアウトを、予定した違反の検出へ読み替えません。
+Exit code 1 is the expected result for both commands. The first detects an incorrect clear-priority implementation in a normal functional case. The second fails because the required detections and coverage are missing. An execution error or timeout cannot count as detecting the intended violation.
 
-この実行例の確認範囲は2値のクロック同期観測です。リセット中のIRQの全観測点、X/Z、サンプル間のグリッチ、物理タイミング、バスの受理パルス生成は、この6アサーション・12目標による合格の範囲に含みません。必要な検証は[領域の点検](verification-gap-review.md)で別項目にします。
+This example covers two-state, clock-synchronous observation. Passing the six assertions and 12 targets does not cover IRQ at all possible observation points during reset, X/Z, glitches between samples, physical timing, or generation of acceptance pulses from bus activity. Use [Reviewing verification scope](verification-gap-review.md) to create separate items for any of these checks that are needed.
 
-本書追加時のsmoke・nightlyと、項目表から展開した入力列の照合結果は、[2026-10-31の確認記録](../../PROVENANCE.md#仕様書から検証項目を作る完成例2026-10-31)にまとめています。
+[Verification record from 2026-10-31](../../PROVENANCE.md#completed-example-of-creating-verification-items-from-the-specification-2026-10-31) records the smoke and nightly results when this guide was added and the checks against input sequences derived from the item table.
 
-## 8. 自分の仕様へ適用する
+## 8. Apply the method to your specification
 
-最初から巨大な検証項目表を埋めようとせず、レジスタ1個、FIFOの1境界、割り込み1要因など、共有状態が分かる単位で次を繰り返します。
+Start with a unit whose shared state is easy to see, such as one register, one FIFO boundary, or one interrupt source. Repeat the following steps for each unit.
 
-1. **出典を固定する。** 仕様版・節・段落・図表を特定する。
-2. **判断できない条件を課題にする。** 優先順位・受理・時間・リセットを確認し、回答を仕様へ戻す。
-3. **要求へ分ける。** 条件と観測可能な合格基準をそろえる。
-4. **条件を展開する。** 状態・値の境界、正常／異常、同時動作、前後関係、中断と復帰を調べる。
-5. **検証項目にする。** 事前条件・刺激・期待値・観測時点・判定・到達目標を書く。
-6. **実装と結果へつなぐ。** ケース・チェッカー・カウンター・実行IDを対応付け、不足を記録する。
+1. **Identify the source.** Record its revision, section, paragraph, figure, or table.
+2. **Open questions for unresolved conditions.** Confirm priority, acceptance, timing, and reset, then incorporate the answers into the specification.
+3. **Derive requirements.** State each condition and its observable acceptance criterion.
+4. **Expand the conditions.** Examine state and value boundaries, normal and abnormal cases, simultaneous operations, before/after ordering, interruption, and recovery.
+5. **Define verification items.** Write the preconditions, stimulus, expected results, observation time, check, and coverage target.
+6. **Connect implementation and results.** Map cases, checkers, counters, and run IDs, and record gaps.
 
-レビューでは、仕様の各要求から「対応する検証項目があるか」をたどり、項目表からは「期待値の出典は何か」を戻って確認します。条件の全組合せを減らしたなら、その根拠と残した重点条件も確認します。
+In review, trace each specification requirement to a verification item, then trace each item's expected results back to the source. If you reduced the set of combinations, review the rationale and the high-priority conditions retained.
 
-AIを使う場合も、出典と未確定事項を渡して提案を作らせます。例えば次の依頼を使えます。
+When using AI, provide the source and open questions as inputs for its proposal. For example, use the following request.
 
 ```text
-添付した仕様の指定版だけを根拠に、要求候補と仕様課題を分けてください。
-各要求に出典ID、前提条件、受理する事象、観測可能な合格基準を付けてください。
-確定した要求について、状態・境界・同時動作・順序・リセットから検証項目を展開し、
-事前条件、刺激、期待値、観測時点、判定方法、到達目標を表にしてください。
-仕様にない優先順位・応答・時間制限は補わず、確認が必要な質問にしてください。
-作成した表の行数と、展開後の組合せ数、実装済み・確認済みの数は分けてください。
+Use only the specified revision of the attached specification. Separate candidate requirements from unresolved specification questions.
+For each requirement, give the source ID, preconditions, accepted event, and observable acceptance criterion.
+For confirmed requirements, derive verification items from states, boundaries, simultaneous operations, ordering, and reset.
+Tabulate the precondition, stimulus, expected result, observation time, check method, and coverage target.
+If the specification leaves a priority, response, or time limit open, ask for clarification rather than assigning a value.
+Report the number of table rows, expanded combinations, implemented items, and verified items separately.
 ```
 
-別のレビュー担当者が元の仕様から抜けと過剰な期待値を点検し、その後に実装・実行結果を確認します。AI同士の一致やテスト案の生成だけでは合格にしません。運用全体は[一般化した手順書](spec-to-verification-method.md)、記録は[検証項目作成の雛形](../templates/spec-to-test-items.md)と[適用範囲の記録](../templates/verification-scope.md)へつなげます。
+Have a second reviewer check the original specification for omissions and unsupported expectations, then review the implementation and actual results. Agreement between AI models or generation of test ideas alone cannot establish a pass. See [From specification to sign-off](spec-to-verification-method.md) for the overall process, and use [Verification item template](../templates/spec-to-test-items.md) and [Scope record](../templates/verification-scope.md) to record the work.
 
-項目表と結果の対応を機械的に点検する場合は、[自動照合の手順](verification-plan-automation.md)と[割り込みの実行例](../../examples/local-plan-traceability/README.md)へ進めます。新しい実行例は基本の6要求・6項目を扱い、本書の8項目表にある全組合せ・順序の完了判定を代行するものではありません。
+To check the mapping between the item table and results automatically, see [Automated reconciliation procedure](verification-plan-automation.md) and [Interrupt example](../../examples/local-plan-traceability/README.md). The added runnable example checks six core requirements and six items. It does not determine completion for every combination and sequence in this guide's eight-item table.

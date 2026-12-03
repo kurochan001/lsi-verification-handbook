@@ -1,474 +1,496 @@
-# 検証計画の抜けを点検し、試験へ展開する
+# Finding gaps in a verification plan and turning them into tests
 
-[一般化した検証手順](spec-to-verification-method.md)の4.4節・9.13節と、14節の製品開発上の項目を具体化する資料です。検証方式をそろえることに加え、初期化、転送、異常、復帰、負荷、電源、統合などの動作が計画から漏れていないかを確認します。
+[日本語](verification-gap-review.ja.md)
 
-2026-10-25の見直しでは、既存資料にクロック・リセット、低電力、性能、安全・セキュリティなどの概要はあるものの、試験条件・観測点・合格基準までの展開が不足していました。lint、X伝搬、コードカバレッジの未達分析も含め、以下を補います。これは本リポジトリの運用案で、製品での実行済みの結果ではありません。
+This guide expands sections 4.4 and 9.13 of [General verification procedure](spec-to-verification-method.md) and the product development topics in section 14. Along with selecting verification methods, check the plan for missing behavior in initialization, transfers, errors, recovery, load, power, and integration.
 
-追加の教材として、[UVMの複数未完了・順不同応答](../../examples/local-uvm-outstanding/README.md)、[公平性を前提とする期限なしの進行](../../examples/local-liveness/README.md)、[自動変異と検出力](../../examples/local-auto-mutation/README.md)も使えます。[変更影響による選択](../../tools/AFFECTED.md)は実行範囲を選ぶ仕組みであり、要求の抜けを自動で埋めるものではありません。
+The 2026-10-25 review found that the existing guides introduced clocks and resets, low power, performance, safety, and security, but often lacked concrete test conditions, observation points, and acceptance criteria. The additions below also cover lint, X propagation, and analysis of code coverage gaps. This is a proposed workflow for this repository. It is not a record of product verification.
 
-## 1. 適用する検証領域を先に決める
+Additional exercises include [Multiple outstanding requests and out-of-order responses in UVM](../../examples/local-uvm-outstanding/README.md), [Unbounded progress under fairness assumptions](../../examples/local-liveness/README.md), and [Automated mutation testing and detection capability](../../examples/local-auto-mutation/README.md). [Change-based test selection](../../tools/AFFECTED.md) selects which tests to run. It cannot automatically supply a missing requirement.
 
-次の一覧をIP・SoC・構成ごとに確認します。すべての製品へ同じ検査を課すものではありません。非同期境界や電源遮断などがない場合も、構成図・仕様を根拠に対象外と判断し、未確認とは分けます。[適用範囲の記録](../templates/verification-scope.md)へ担当・必要な段階・要求・証跡を登録します。
+<a id="1-適用する検証領域を先に決める"></a>
 
-| 領域ID | 点検する領域 | 主な試験・解析と確認する結果 |
+## 1. Determine applicable verification areas first
+
+Review the following list for each IP, SoC, and configuration. Applicable checks vary by product. When a feature such as an asynchronous boundary or power shutoff is absent, document the architecture or specification that makes it inapplicable and distinguish that decision from an unverified item. Use [Scope record](../templates/verification-scope.md) to register owners, required stages, requirements, and evidence.
+
+| Domain ID | Area to review | Main tests or analyses and the results to check |
 | --- | --- | --- |
-| SCOPE-STATIC | 静的検査・エラボレーション | 幅・符号・ラッチ・駆動・結線、構成ごとの読み込み、警告の対応 |
-| SCOPE-RESET-X | リセット・初期化・X伝搬 | 起動、動作中・部分リセット、保持・取消、初期化前の値の流出 |
-| SCOPE-CDC-RDC | [非同期検証・クロック・リセット境界](asynchronous-verification.md) | 構造解析、リコンバージェンス、複数ビット・パルス・非同期FIFO、位相・周波数・解除順序・停止復帰 |
-| SCOPE-PROTOCOL-DATA | プロトコル・データ整合性 | 待ち・同時転送、欠落・重複・順序、幅変換・境界・メモリ |
-| SCOPE-FAULT-RECOVERY | 異常・故障と復帰 | 不正操作、エラー・タイムアウト、故障注入、封じ込め・復旧 |
-| SCOPE-PERFORMANCE | 性能・負荷・進行性 | 帯域・遅延、飽和と解消、仲裁、公平性、停止・飢餓 |
-| SCOPE-POWER | 低電力・電源遷移 | 電源状態と遷移、遮断・保持・復帰、クロック停止、wake-up |
-| SCOPE-SECURITY | 権限・セキュリティ・安全機構 | 許可・拒否、状態遷移、秘密情報、対策の故障時の反応 |
-| SCOPE-CODE-COVERAGE | コードカバレッジの未達 | 実装にあって機能モデルにない経路、未到達・除外の分析 |
-| SCOPE-EQUIVALENCE | 等価性・実装変更 | 合成・DFT・低電力・ECO前後の対応、未証明の分割・モード |
-| SCOPE-SYSTEM-SW | システム・ソフトウェア統合 | 接続・アドレス・割り込み、DMA・ドライバー・実ワークロード |
-| SCOPE-PHYSICAL | タイミング・物理・製造・実測 | STA、DFT/ATPG、DRC/LVS、電源・信頼性、AMS、シリコン評価 |
+| SCOPE-STATIC | Static checks and elaboration | Widths, signedness, latches, drivers, connectivity, loading each configuration, and resolving warnings |
+| SCOPE-RESET-X | Reset, initialization, and X propagation | Startup, in-service and partial resets, retained and canceled operations, and uninitialized values reaching outputs |
+| SCOPE-CDC-RDC | [Asynchronous behavior and crossings between clock or reset domains](asynchronous-verification.md) | Structural analysis, reconvergence, multibit transfers, pulses, asynchronous FIFOs, phase, frequency, release order, and recovery after a clock stops |
+| SCOPE-PROTOCOL-DATA | Protocols and data integrity | Stalls, simultaneous transfers, loss, duplication, ordering, width conversion, boundaries, and memory |
+| SCOPE-FAULT-RECOVERY | Errors, faults, and recovery | Invalid operations, errors, timeouts, fault injection, containment, and recovery |
+| SCOPE-PERFORMANCE | Performance, load, and progress | Bandwidth, latency, saturation and recovery, arbitration, fairness, deadlock, and starvation |
+| SCOPE-POWER | Low power and power transitions | Power states and transitions, shutdown, retention, restoration, clock stopping, and wake-up |
+| SCOPE-SECURITY | Permissions, security, and safety mechanisms | Allowed and denied operations, state transitions, secrets, and the response when a protection mechanism fails |
+| SCOPE-CODE-COVERAGE | Code coverage gaps | Paths present only in the implementation, plus analysis of unreachable and excluded items |
+| SCOPE-EQUIVALENCE | Equivalence and implementation changes | Mapping before and after synthesis, DFT insertion, low-power changes, and ECOs, including partitions and modes that remain unproven |
+| SCOPE-SYSTEM-SW | System and software integration | Connectivity, addresses, interrupts, DMA, drivers, and real workloads |
+| SCOPE-PHYSICAL | Timing, physical design, manufacturing, and measurement | STA, DFT/ATPG, DRC/LVS, power, reliability, AMS, and silicon characterization |
 
-領域ごとの手順は、次の分野別の手順書に展開しています。
+The following guides describe the procedure for each discipline.
 
-| 領域ID | 分野別の手順書 |
+| Domain ID | Guides by discipline |
 | --- | --- |
-| SCOPE-CDC-RDC | [非同期検証](asynchronous-verification.md) |
-| SCOPE-PROTOCOL-DATA | [バスプロトコル](bus-protocol-verification.md)、[メモリ](memory-verification.md)、[演算データパス](arithmetic-datapath-verification.md) |
-| SCOPE-POWER | [低電力設計](low-power-verification.md) |
-| SCOPE-SECURITY | [セキュリティ](security-verification.md) |
-| SCOPE-EQUIVALENCE / PHYSICAL | [ゲートレベルとタイミング](gate-level-and-timing-verification.md)、[DFT・製造テスト](dft-verification.md) |
-| SCOPE-SYSTEM-SW | [ハードウェアとソフトウェアの結合](hw-sw-integration-verification.md)、[プロセッサ](processor-verification.md) |
+| SCOPE-CDC-RDC | [Asynchronous verification](asynchronous-verification.md) |
+| SCOPE-PROTOCOL-DATA | [Bus protocols](bus-protocol-verification.md), [Memory](memory-verification.md), [Arithmetic datapaths](arithmetic-datapath-verification.md) |
+| SCOPE-POWER | [Low-power design](low-power-verification.md) |
+| SCOPE-SECURITY | [Security](security-verification.md) |
+| SCOPE-EQUIVALENCE / PHYSICAL | [Gate-level verification and timing](gate-level-and-timing-verification.md), [DFT and manufacturing test](dft-verification.md) |
+| SCOPE-SYSTEM-SW | [Hardware/software integration](hw-sw-integration-verification.md), [Processors](processor-verification.md) |
 
-この一覧自体が仕様の完全な分類とは限りません。ブロック図、外部端子、クロック・リセット・電源、レジスタとメモリ、エラー経路、運用・製造モードを別々の入口として照合し、どの行にも対応しない機能・接続・要求を探します。
+The scope of a specification can extend beyond these categories. Cross-check the block diagram, external pins, clocks, resets, power supplies, registers, memories, error paths, and operating and manufacturing modes independently. Look for functions, connections, and requirements that map to no row.
 
-2026-10-28に追加したローカル例は、次の領域をデジタル動作の範囲で補います。製品のサインオフや物理特性の保証ではありません。
+The local examples added on 2026-10-28 cover digital behavior in the following areas. Product sign-off and guarantees about physical characteristics are outside their scope.
 
-| 領域ID | 追加例 | 確認する内容 |
+| Domain ID | Additional example | What the example checks |
 | --- | --- | --- |
-| SCOPE-RESET-X / CDC-RDC | [CDCハンドシェイク](../../examples/local-cdc-handshake/README.md) | 複数ビットreq/ack、パルス同期、非同期アサート・同期デアサートのリセット |
-| SCOPE-PERFORMANCE | [性能モニター](../../examples/local-performance-monitor/README.md) | アウトスタンディング数、レイテンシ最大値、測定区間、完了数と経過サイクル |
-| SCOPE-FAULT-RECOVERY | [ロックステップ監視](../../examples/local-lockstep-monitor/README.md) | 2コア比較、1ビット故障注入、安全状態、復帰時の再同期、不正命令 |
-| SCOPE-SECURITY | [セキュリティ・ライフサイクル](../../examples/local-secure-lifecycle/README.md) | セキュア属性、ロック、デバッグ認証、試行制限、タンパー時の鍵消去 |
-| SCOPE-SYSTEM-SW | [アドレスマップ](../../examples/local-address-map/README.md) | アドレスデコード、別名、未割当、バイトストローブ、IRQ集約 |
-| SCOPE-PHYSICAL（DFTアクセスのデジタル部分） | [JTAG TAP](../../examples/local-jtag-tap/README.md) | TAP状態遷移、IR/DR、IDCODE、BYPASS、SAMPLE、EXTEST |
+| SCOPE-RESET-X / CDC-RDC | [CDC handshake](../../examples/local-cdc-handshake/README.md) | Multibit req/ack transfers, pulse synchronization, and resets with asynchronous assertion and synchronous deassertion |
+| SCOPE-PERFORMANCE | [Performance monitor](../../examples/local-performance-monitor/README.md) | Outstanding transactions, maximum latency, measurement windows, completions, and elapsed cycles |
+| SCOPE-FAULT-RECOVERY | [Lockstep monitoring](../../examples/local-lockstep-monitor/README.md) | Comparing two cores, injecting a single-bit fault, entering the safe state, resynchronizing during recovery, and handling illegal instructions |
+| SCOPE-SECURITY | [Security lifecycle](../../examples/local-secure-lifecycle/README.md) | Secure attributes, locking, debug authentication, attempt limits, and key erasure on tamper detection |
+| SCOPE-SYSTEM-SW | [Address map](../../examples/local-address-map/README.md) | Address decoding, aliases, unmapped addresses, byte strobes, and interrupt aggregation |
+| SCOPE-PHYSICAL (digital behavior of the DFT access path) | [JTAG TAP](../../examples/local-jtag-tap/README.md) | TAP state transitions, IR/DR, IDCODE, BYPASS, SAMPLE, and EXTEST |
 
-静的検査・コードカバレッジ・X伝搬は、既存の[バス検証例](../../examples/local-bus-validation/README.md)が扱います。今回の6例は、その実行結果を置き換えるものではありません。
+The existing [Bus verification examples](../../examples/local-bus-validation/README.md) cover static checks, code coverage, and X propagation. The six new examples supplement the results of those runs.
 
-2026-10-31には、次の不足を補う3例を追加しました。
+Three examples added on 2026-10-31 address the following gaps.
 
-| 領域ID | 追加例 | 確認する内容と範囲 |
+| Domain ID | Additional example | Checks and scope |
 | --- | --- | --- |
-| SCOPE-SECURITY / SYSTEM-SW | [RISC-VのPMP判定](../../examples/local-riscv-pmp/README.md) | 4エントリーの縮小モデルで領域・優先順位・アクセス全体の包含・権限・ロックを確認。コアのCSR・例外への組込みは対象外 |
-| SCOPE-PROTOCOL-DATA / SYSTEM-SW | [キャッシュコヒーレンシ](../../examples/local-cache-coherence/README.md) | 2クライアントの最新値・無効化・dirtyデータの受渡し・追出し。中央で1要求ずつ処理し、分散通信やCPUのメモリ整合性モデルは対象外 |
-| SCOPE-PHYSICAL（DFTのデジタル部分） | [内部スキャンとATPG](../../examples/local-scan-atpg/README.md) | シフト・キャプチャと指定14単一縮退故障の分類、13検出可能故障の観測。物理スキャン挿入や製造テストのサインオフは対象外 |
-| SCOPE-PHYSICAL（ロジック自己テストのデジタル部分） | [LBIST](../../examples/local-lbist/README.md) | PRPG・MISR、規定パターン数と署名、8出力縮退故障、エイリアシング、中断と通常出力の隔離。実スキャン・OCC・at-speed・テスト電力は対象外 |
+| SCOPE-SECURITY / SYSTEM-SW | [RISC-V PMP checks](../../examples/local-riscv-pmp/README.md) | A reduced four-entry model checks regions, priority, whether a region contains the entire access, permissions, and locking. Integration with the core's CSRs and exception handling is outside the scope. |
+| SCOPE-PROTOCOL-DATA / SYSTEM-SW | [Cache coherence](../../examples/local-cache-coherence/README.md) | Checks the latest value across two clients, invalidation, transfer of dirty data, and eviction. A central controller processes one request at a time. Distributed communication and the CPU memory consistency model are outside the scope. |
+| SCOPE-PHYSICAL (digital aspects of DFT) | [Internal scan and ATPG](../../examples/local-scan-atpg/README.md) | Checks shift and capture, classifies 14 specified single stuck-at faults, and observes the 13 detectable faults. Physical scan insertion and manufacturing test sign-off are outside the scope. |
+| SCOPE-PHYSICAL (digital aspects of logic built-in self-test) | [LBIST](../../examples/local-lbist/README.md) | Checks the PRPG and MISR, specified pattern count and signature, eight output stuck-at faults, aliasing, interruption, and isolation of the functional outputs. Physical scan, an on-chip clock controller (OCC), at-speed testing, and test power are outside the scope. |
 
-同日には、仮想記憶・情報の流れ・タイミング解析、順序制御と再送を補う次の例も追加しました。
+Additional examples from the same day cover virtual memory, information flow, timing analysis, ordering, and retransmission.
 
-| 領域ID | 追加例 | 確認する内容と範囲 |
+| Domain ID | Additional example | Checks and scope |
 | --- | --- | --- |
-| SCOPE-SYSTEM-SW / SECURITY | [Sv32ウォーク](../../examples/local-sv32/README.md) | 4KiB／4MiB変換、PTE読出し先、SUM／MXR・A／D・例外種別。CPU・OS・TLBへの統合は対象外 |
-| SCOPE-SECURITY | [定時間比較](../../examples/local-constant-time/README.md) | 2実行の公開信号・タイミングの一致と固定レイテンシを証明。比較結果の公開を明示し、物理的な漏えいは対象外 |
-| SCOPE-PHYSICAL（STAの基礎） | [OpenSTAの実行例](../../examples/local-sta/README.md) | 架空Libertyによるsetup／hold・制約漏れ・必須経路消失を実STAで検出。配線寄生・実PDK・配線後STAは対象外 |
-| SCOPE-SYSTEM-SW / SECURITY | [TLB＋Sv32](../../examples/local-tlb/README.md) | ASID・グローバル変換・権限と選択無効化、保留処理を排出してからのフェンス。CPU・OS・複数hartのshootdownは対象外 |
-| SCOPE-PROTOCOL-DATA / SYSTEM-SW | [ストアバッファとFENCE](../../examples/local-store-buffer/README.md) | 自分への転送と他hartへの可視性、有限リトマスの結果集合。RVWMO全体の準拠性は対象外 |
-| SCOPE-FAULT-RECOVERY / PROTOCOL-DATA | [CRC・ACK・再送リンク](../../examples/local-retry-link/README.md) | 消失・破損・重複排除・上限到達、配送済みか確定できない失敗。PHY・任意に古いパケットの再出現は対象外 |
+| SCOPE-SYSTEM-SW / SECURITY | [Sv32 page-table walk](../../examples/local-sv32/README.md) | Checks 4 KiB and 4 MiB translations, PTE read addresses, SUM/MXR and A/D bits, and exception types. CPU, OS, and TLB integration are outside the scope. |
+| SCOPE-SECURITY | [Constant-time comparison](../../examples/local-constant-time/README.md) | Proves that public signals and timing agree across two executions, and that latency is fixed. The comparison result is explicitly public. Physical leakage is outside the scope. |
+| SCOPE-PHYSICAL (STA fundamentals) | [OpenSTA example](../../examples/local-sta/README.md) | Runs STA with a synthetic Liberty library to detect setup and hold violations, missing constraints, and missing required paths. Interconnect parasitics, a real PDK, and post-route STA are outside the scope. |
+| SCOPE-SYSTEM-SW / SECURITY | [TLB＋Sv32](../../examples/local-tlb/README.md) | Checks ASIDs, global translations, permissions, selective invalidation, and a fence that drains pending work. CPU and OS integration and TLB shootdown across harts are outside the scope. |
+| SCOPE-PROTOCOL-DATA / SYSTEM-SW | [Store buffer and FENCE](../../examples/local-store-buffer/README.md) | Checks store forwarding to the issuing hart, visibility to other harts, and the set of outcomes for bounded litmus tests. Full RVWMO conformance is outside the scope. |
+| SCOPE-FAULT-RECOVERY / PROTOCOL-DATA | [Link with CRC, acknowledgments, and retransmission](../../examples/local-retry-link/README.md) | Checks loss, corruption, duplicate suppression, retry-limit exhaustion, and failure with uncertain delivery. The PHY and reappearance of arbitrarily old packets are outside the scope. |
 
-2026-11-20には、この資料や各例のREADMEが「別途必要」としていた項目について、次の例を追加しました。どれも教材用の小さな回路と架空のライブラリによるもので、商用ツールやサインオフの代わりではありません。
+The examples added on 2026-11-20 address topics that this guide and individual example READMEs identified as requiring separate checks. They use small teaching circuits and synthetic libraries. Commercial tooling and product sign-off require separate work.
 
-| 領域ID | 追加例 | 確認する内容と範囲 |
+| Domain ID | Additional example | Checks and scope |
 | --- | --- | --- |
-| SCOPE-CDC-RDC | [CDC／RDCの構造解析](../../examples/local-cdc-structural/README.md) | ネットリストから交差を列挙・分類し、期待する台帳と除外を照合。直結した2段以上のフリップフロップだけを同期器と認める。商用の静的CDC／RDCツールの代わりではない |
-| SCOPE-EQUIVALENCE | [RTLとネットリストの等価性](../../examples/local-lec-netlist/README.md) | 合成・スキャン挿入・ECO後の比較と、機能モードの仮定。対応付けは名前だけで、リタイミングや再符号化は対象外 |
-| SCOPE-POWER | [複数の電源領域](../../examples/local-power-domains/README.md)、[クロックゲーティング](../../examples/local-clock-gating/README.md)、[活動率からの電力見積り](../../examples/local-power-estimate/README.md) | 電源意図の表からのX注入と隔離の検査、ゲートと切替の短いパルス、架空のライブラリでのゲーティングの効果。UPF・実セル・実際の電力は対象外 |
-| SCOPE-CODE-COVERAGE | [未達カバレッジの到達不能証明](../../examples/local-coverage-unreachable/README.md) | 到達例と帰納法の証明による分類、除外の台帳の監査。式とtoggleの未達は分類しない |
-| SCOPE-PHYSICAL（DFT・STA） | [遷移故障](../../examples/local-transition-fault/README.md)、[メモリの修復](../../examples/local-memory-repair/README.md)、[モード・コーナー別のSTA](../../examples/local-sta-modes/README.md) | launch-on-captureと実速度の捕捉、予備の行・列への割当とヒューズ、機能／スキャン×slow／fastの解析。実際のATPG・実マクロ・実PDKは対象外 |
+| SCOPE-CDC-RDC | [Structural CDC/RDC analysis](../../examples/local-cdc-structural/README.md) | Enumerates and classifies netlist crossings, then checks the results against the expected inventory and exclusions. Recognizes a synchronizer only when it consists of at least two directly connected flip-flops. Commercial static CDC/RDC analysis remains a separate task. |
+| SCOPE-EQUIVALENCE | [RTL-to-netlist equivalence](../../examples/local-lec-netlist/README.md) | Checks equivalence after synthesis, scan insertion, and ECOs, with explicit functional-mode assumptions. Mapping uses names only. Retiming and re-encoding are outside the scope. |
+| SCOPE-POWER | [Multiple power domains](../../examples/local-power-domains/README.md), [Clock gating](../../examples/local-clock-gating/README.md), [Estimate power from switching activity](../../examples/local-power-estimate/README.md) | Checks X injection and isolation against a power-intent table, short pulses during clock gating and switching, and the effect of clock gating with a synthetic library. UPF, production cells, and actual power consumption are outside the scope. |
+| SCOPE-CODE-COVERAGE | [Proving unreachability for coverage gaps](../../examples/local-coverage-unreachable/README.md) | Classifies items using reachability witnesses and inductive proofs and audits the exclusion register. Uncovered expressions and toggles are outside this classification. |
+| SCOPE-PHYSICAL (DFT and STA) | [Transition fault](../../examples/local-transition-fault/README.md), [Memory repair](../../examples/local-memory-repair/README.md), [STA across modes and corners](../../examples/local-sta-modes/README.md) | Checks launch-on-capture and at-speed capture, spare-row and spare-column allocation and fuse settings, and analysis of functional and scan modes at slow and fast corners. Production ATPG, production macros, and a real PDK are outside the scope. |
 
-2026-11-21には、プロセッサの検証を補う次の例を追加しました。位置付けは[プロセッサの検証手順](processor-verification.md)にあります。
+The examples added on 2026-11-21 extend processor verification. See [Processor verification workflow](processor-verification.md) for their role in the verification flow.
 
-| 領域ID | 追加例 | 確認する内容と範囲 |
+| Domain ID | Additional example | Checks and scope |
 | --- | --- | --- |
-| SCOPE-SYSTEM-SW | [退出のフォーマル検査](../../examples/local-riscv-formal/README.md)、[公開の試験プログラム](../../examples/local-riscv-official-tests/README.md) | RVFI相当の信号での有界検査、riscv-testsのrv32ui 40本。帰納法の証明、arch-test、外部ISSとの比較は対象外 |
-| SCOPE-SECURITY / SYSTEM-SW | [特権モードとPMPの統合](../../examples/local-riscv-priv/README.md)、[デバッグ](../../examples/local-riscv-debug/README.md) | M／Uモード、アクセスフォルト、割り込みの拡張、停止・再開・1命令実行。Sモード、ページングの統合、デバッグ仕様への準拠は対象外 |
-| SCOPE-PROTOCOL-DATA | [LR／SCとAMO](../../examples/local-riscv-atomic/README.md)、[リネーム・ROB](../../examples/local-rename-rob/README.md)、[浮動小数点の加算器](../../examples/local-fp-adder/README.md) | 予約とリトマス試験、物理レジスタの保存則、丸めと例外フラグ。コアへの統合、前進性、乗除算は対象外 |
+| SCOPE-SYSTEM-SW | [Formal checks at instruction retirement](../../examples/local-riscv-formal/README.md), [Public test programs](../../examples/local-riscv-official-tests/README.md) | Performs bounded checks on RVFI-equivalent signals and runs 40 rv32ui tests from riscv-tests. Inductive proof, arch-test, and comparison with an external ISS are outside the scope. |
+| SCOPE-SECURITY / SYSTEM-SW | [Privilege mode and PMP integration](../../examples/local-riscv-priv/README.md), [Debug](../../examples/local-riscv-debug/README.md) | Covers M/U modes, access faults, additional interrupts, halt and resume, and single-stepping. S-mode, paging integration, and debug specification conformance are outside the scope. |
+| SCOPE-PROTOCOL-DATA | [LR/SC and AMO](../../examples/local-riscv-atomic/README.md), [Register renaming and ROB](../../examples/local-rename-rob/README.md), [Floating-point adder](../../examples/local-fp-adder/README.md) | Checks reservations and litmus tests, conservation of physical registers, rounding, and exception flags. Core integration, forward progress, multiplication, and division are outside the scope. |
 
-同じ日に、テストベンチの技法を補う次の例も追加しました。
+Further examples added that day cover testbench techniques.
 
-| 領域ID | 追加例 | 確認する内容と範囲 |
+| Domain ID | Additional example | Checks and scope |
 | --- | --- | --- |
-| SCOPE-SYSTEM-SW | [DPI-CによるCの参照モデルの接続](../../examples/local-dpi-model/README.md) | importとexport、型の対応、オープン配列、C側の状態。DPIの実行はVerilatorだけで、4値のシミュレーターでのXの受渡しは対象外 |
-| SCOPE-PROTOCOL-DATA | [UVMの応答側agent](../../examples/local-uvm-reactive/README.md)、[組込みレジスタシーケンス](../../examples/local-uvm-reg-sequences/README.md)、[sequenceの階層化](../../examples/local-uvm-layering/README.md) | 応答の注入とfactoryの差替え、除外指定と組込みで見つからない誤り、lock・grabと仲裁。HDLパスのバックドア、ほかのシミュレーターでの動作は対象外 |
-| SCOPE-PROTOCOL-DATA | [再利用できるプロパティ集](../../examples/local-sva-patterns/README.md)、[1データ追跡](../../examples/local-formal-data-integrity/README.md) | 3試験と2形式の一致、ツールの差、データの欠落・重複・順序の非有界の証明。活性と、プロパティ集の一部の非有界の証明は対象外 |
-| SCOPE-CONFIG-REG / RESET | [レジスタの性質の生成と証明](../../examples/local-register-formal/README.md)、[リセット後の値の確定](../../examples/local-reset-x-formal/README.md)、[長時間カウンターの時間短縮](../../examples/local-long-counter/README.md) | フィールド属性ごとの証明と生成器の検算、不定の初期値からの証明、時間短縮の3方法の検出力。非同期リセット、読出しの副作用を持つレジスタは対象外 |
+| SCOPE-SYSTEM-SW | [Connecting a C reference model through DPI-C](../../examples/local-dpi-model/README.md) | Checks imports and exports, type mappings, open arrays, and state held on the C side. The DPI example runs on Verilator only. Passing X values in a four-state simulator is outside the scope. |
+| SCOPE-PROTOCOL-DATA | [UVM responder agent](../../examples/local-uvm-reactive/README.md), [Built-in register sequences](../../examples/local-uvm-reg-sequences/README.md), [Sequence hierarchies](../../examples/local-uvm-layering/README.md) | Checks response injection and factory overrides, exclusions and errors missed by built-in tests, and arbitration with lock and grab. HDL-path backdoor access and operation on other simulators are outside the scope. |
+| SCOPE-PROTOCOL-DATA | [Reusable property patterns](../../examples/local-sva-patterns/README.md), [Single-item tracking](../../examples/local-formal-data-integrity/README.md) | Checks agreement across three tests and two formats, examines tool differences, and uses unbounded proofs for data loss, duplication, and ordering. Liveness and unbounded proofs for part of the property set are outside the scope. |
+| SCOPE-CONFIG-REG / RESET | [Generating and proving register properties](../../examples/local-register-formal/README.md), [Prove values are defined after reset](../../examples/local-reset-x-formal/README.md), [Accelerating long-running counter tests](../../examples/local-long-counter/README.md) | Proves behavior by field attribute, cross-checks the generator, proves properties from arbitrary initial values, and compares the detection capability of three simulation speedup methods. Asynchronous resets and registers with read side effects are outside the scope. |
 
-さらに、通信・信号処理を補う次の例も追加しました。
+Additional examples cover communications and signal processing.
 
-| 領域ID | 追加例 | 確認する内容と範囲 |
+| Domain ID | Additional example | Checks and scope |
 | --- | --- | --- |
-| SCOPE-PROTOCOL-DATA | [CAN 2.0A](../../examples/local-can/README.md)、[8b/10b符号](../../examples/local-linecode-8b10b/README.md)、[スクランブラーとPRBS](../../examples/local-scrambler-prbs/README.md)、[AXI4の残りの機能](../../examples/local-axi4-full/README.md) | フレームと誤りの扱い、符号の全数と証明、同期と並列版の等価性、バイトレーンと排他アクセス。規格への適合、物理層、CAN FD、SJWによる打切りの検査は対象外 |
-| SCOPE-PROTOCOL-DATA（演算） | [CORDIC](../../examples/local-cordic/README.md)、[CICデシメーター](../../examples/local-cic-decimator/README.md)、[IIRフィルター](../../examples/local-iir-biquad/README.md)、[誤り訂正と誤り率](../../examples/local-fec-ber/README.md) | ビット一致、根拠つきの許容誤差、区間による統計の判定。任意のパラメーターについての証明、文献の式との照合は対象外 |
-| SCOPE-PROTOCOL-DATA | [I2S](../../examples/local-i2s-audio/README.md)、[固定小数点のFFT](../../examples/local-fft/README.md)、[センサーの受信パケット層](../../examples/local-sensor-packet/README.md)、[Wishbone→APBブリッジ](../../examples/local-wishbone-apb/README.md) | ビット列の形式、許容誤差と二乗和の検算、レーンの合流と誤り訂正、ブリッジの時系列と監視。左詰め・右詰め、規格の名前を持つセンサーの形式、Wishboneのパイプラインは対象外 |
+| SCOPE-PROTOCOL-DATA | [CAN 2.0A](../../examples/local-can/README.md), [8b/10b encoding](../../examples/local-linecode-8b10b/README.md), [Scrambler and PRBS](../../examples/local-scrambler-prbs/README.md), [Additional AXI4 features](../../examples/local-axi4-full/README.md) | Checks frame and error handling, exhaustive enumeration and proof of the codes, synchronization and equivalence of the parallel implementation, byte lanes, and exclusive access. Standards compliance, the physical layer, CAN FD, and checking truncation at the synchronization jump width (SJW) are outside the scope. |
+| SCOPE-PROTOCOL-DATA (arithmetic) | [CORDIC](../../examples/local-cordic/README.md), [CIC decimator](../../examples/local-cic-decimator/README.md), [IIR filter](../../examples/local-iir-biquad/README.md), [Error correction and error rate](../../examples/local-fec-ber/README.md) | Checks bit-exact results, justified error tolerances, and statistical acceptance intervals. Proof for arbitrary parameters and comparison with equations in the literature are outside the scope. |
+| SCOPE-PROTOCOL-DATA | [I2S](../../examples/local-i2s-audio/README.md), [Fixed-point FFT](../../examples/local-fft/README.md), [Sensor packet receiver](../../examples/local-sensor-packet/README.md), [Wishbone-to-APB bridge](../../examples/local-wishbone-apb/README.md) | Checks bitstream formats, tolerances and sums of squares, lane merging and error correction, and bridge timing and monitoring. Left- and right-justified formats, standardized sensor formats, and pipelined Wishbone are outside the scope. |
 
-アナログ・ミックスドシグナルを補う次の例も追加しました。
+Additional examples cover analog and mixed-signal verification.
 
-| 領域ID | 追加例 | 確認する内容と範囲 |
+| Domain ID | Additional example | Checks and scope |
 | --- | --- | --- |
-| SCOPE-PHYSICAL（AMS） | [SAR型ADCの実数モデル](../../examples/local-rnm-sar-adc/README.md)、[SPICEの回帰の自動判定](../../examples/local-spice-regression/README.md)、[LibertyとSPICEの対応付け](../../examples/local-liberty-vs-spice/README.md) | 動作モデルの適用範囲、解析の自動判定とコーナー・モンテカルロ、Libertyの値の出所。実PDK、雑音・リーク、メタスタビリティ、チップごとのばらつきは対象外 |
-| SCOPE-PHYSICAL（AMS） | [I2Cのオープンドレイン](../../examples/local-i2c-open-drain/README.md)、[ΔΣ変調器とCIC](../../examples/local-sigma-delta/README.md) | 立上りと取込みの時刻の境界、SNRの上下限とビット一致。SCLの遅れ、熱雑音・ジッター・有限の利得は対象外 |
-| SCOPE-POWER / RESET | [電源の立上りとパワーオンリセット](../../examples/local-por-sequence/README.md) | 電源のランプ・瞬時低下・再投入とリセットの同期解除。比較器の基準電圧の立上り、最小パルス幅とrecovery／removalは対象外 |
+| SCOPE-PHYSICAL (AMS) | [Real-number model of a SAR ADC](../../examples/local-rnm-sar-adc/README.md), [Automated pass/fail checks for SPICE regressions](../../examples/local-spice-regression/README.md), [Relating Liberty timing to SPICE](../../examples/local-liberty-vs-spice/README.md) | Checks the operating range of behavioral models, automated analysis verdicts, corner and Monte Carlo runs, and the provenance of Liberty values. Production PDKs, noise, leakage, metastability, and chip-to-chip variation are outside the scope. |
+| SCOPE-PHYSICAL (AMS) | [I²C open-drain signaling](../../examples/local-i2c-open-drain/README.md), [Delta-sigma modulator and CIC](../../examples/local-sigma-delta/README.md) | Checks boundaries on rise and sampling times, upper and lower SNR limits, and bit-exact results. SCL delays, thermal noise, jitter, and finite gain are outside the scope. |
+| SCOPE-POWER / RESET | [Supply ramp and power-on reset](../../examples/local-por-sequence/README.md) | Checks supply ramps, momentary dips, and power cycling, together with synchronous reset release. Comparator reference-voltage startup, minimum pulse width, and recovery/removal timing are outside the scope. |
 
-[12分野の集約回帰](../../examples/local-domain-expansion/README.md)では次の範囲を扱います。
+[Combined regression for 12 domains](../../examples/local-domain-expansion/README.md) covers the following areas.
 
-| 領域ID | 追加例 | 確認する内容と範囲 |
+| Domain ID | Additional example | Checks and scope |
 | --- | --- | --- |
-| SCOPE-SYSTEM-SW / SECURITY | [PLIC](../../examples/local-plic/README.md)、[IOMMU](../../examples/local-iommu/README.md)、[セマフォ](../../examples/local-hw-semaphore/README.md) | 割り込みの請求・完了、変換キャッシュと無効化、所有権と通知 |
-| SCOPE-PROTOCOL-DATA | [乗算器](../../examples/local-mul-pipe/README.md)、[RVWMOのSBパターン](../../examples/local-rvwmo-litmus/README.md)、[NoC](../../examples/local-noc-mesh/README.md) | パイプライン遅延、フェンス前後の順序、東・北方向のパケット転送と停止 |
-| SCOPE-PROTOCOL-DATA / FAULT-RECOVERY | [CAN FD](../../examples/local-canfd/README.md)、[USB](../../examples/local-usb-linecode/README.md)、[フラッシュ](../../examples/local-flash-ctrl/README.md)、[JTAG–APB](../../examples/local-jtag-apb/README.md) | ビット列と誤り、書込み許可とビジー境界、模擬APBの待ち・エラー |
-| SCOPE-POWER / CDC-RDC | [クロック切替](../../examples/local-clock-switch/README.md)、[RTC](../../examples/local-rtc/README.md) | デジタルの切替・分周、同期後の時刻キャプチャ。実セルの遅延やメタステーブルは適用範囲外 |
+| SCOPE-SYSTEM-SW / SECURITY | [PLIC](../../examples/local-plic/README.md), [IOMMU](../../examples/local-iommu/README.md), [Semaphore](../../examples/local-hw-semaphore/README.md) | Interrupt claim and completion, translation caching and invalidation, ownership, and notification |
+| SCOPE-PROTOCOL-DATA | [Multiplier](../../examples/local-mul-pipe/README.md), [RVWMO store-buffering (SB) pattern](../../examples/local-rvwmo-litmus/README.md), [NoC](../../examples/local-noc-mesh/README.md) | Pipeline latency, ordering across a fence, eastbound and northbound packet transfers, and stalls |
+| SCOPE-PROTOCOL-DATA / FAULT-RECOVERY | [CAN FD](../../examples/local-canfd/README.md), [USB](../../examples/local-usb-linecode/README.md), [Flash memory](../../examples/local-flash-ctrl/README.md), [JTAG–APB](../../examples/local-jtag-apb/README.md) | Bitstreams and errors, write enables and busy-state boundaries, and wait states and errors on a model APB interface |
+| SCOPE-POWER / CDC-RDC | [Clock switching](../../examples/local-clock-switch/README.md), [RTC](../../examples/local-rtc/README.md) | Digital clock switching and division, and timestamp capture after synchronization. Physical cell delays and metastability are outside the scope. |
 
-2026-11-29には、割り込みの経路と車載バスを補う次の例と手順書を追加しました。
+Examples and guides added on 2026-11-29 cover interrupt paths and automotive buses.
 
-| 領域ID | 追加例 | 確認する内容と範囲 |
+| Domain ID | Additional example | Checks and scope |
 | --- | --- | --- |
-| SCOPE-SYSTEM-SW | [mtime・mtimecmp](../../examples/local-clint/README.md)、[割り込みの検証手順](interrupt-verification.md) | 32ビットのバスからの64ビットの読み書き、符号なしの比較と等号、更新手順による不要な割り込み。コアへの配送、CLIC・AIAは対象外 |
-| SCOPE-PROTOCOL-DATA / FAULT-RECOVERY | [LINの応答ノード](../../examples/local-lin/README.md) | ブレークの長さの境界、保護IDのパリティ、classic・enhancedのチェックサム、ビット誤りでの解放と受け直し。物理層、ボーレートの補正、ISO 17987への適合は対象外 |
+| SCOPE-SYSTEM-SW | [mtime and mtimecmp](../../examples/local-clint/README.md), [Interrupt verification workflow](interrupt-verification.md) | Checks 64-bit reads and writes over a 32-bit bus, unsigned comparison including equality, and spurious interrupts caused by the update sequence. Delivery to the core, CLIC, and AIA are outside the scope. |
+| SCOPE-PROTOCOL-DATA / FAULT-RECOVERY | [LIN responder node](../../examples/local-lin/README.md) | Checks break-length boundaries, protected-ID parity, classic and enhanced checksums, and release and reacquisition after a bit error. The physical layer, baud-rate correction, and ISO 17987 compliance are outside the scope. |
 
-セキュリティ・機能安全を補う次の例も追加しました。
+Additional examples cover security and functional safety.
 
-| 領域ID | 追加例 | 確認する内容と範囲 |
+| Domain ID | Additional example | Checks and scope |
 | --- | --- | --- |
-| SCOPE-SECURITY | [故障に強い状態機械](../../examples/local-fsm-hardening/README.md)、[鍵の情報の流れ](../../examples/local-secret-flow/README.md)、[AES-128](../../examples/local-aes/README.md)、[セキュアブート](../../examples/local-secure-boot/README.md) | 1ビットの反転で権限を与えないことの証明、方針の表に沿った非干渉、時間と消去の証明、検証してから開くハードウェアの門。サイドチャネル、署名の検証、認証や適合の主張は対象外 |
-| SCOPE-SECURITY（安全機構） | [故障注入キャンペーン](../../examples/local-fault-campaign/README.md)、[乱数源の健全性試験](../../examples/local-trng-health/README.md) | 分母を明示した検出率と厳密な区間、構造的な除外の台帳、誤警報確率から求めた受容域。ISO 26262の指標、エントロピーの評価は対象外 |
+| SCOPE-SECURITY | [Fault-tolerant state machines](../../examples/local-fsm-hardening/README.md), [Trace key information flow](../../examples/local-secret-flow/README.md), [AES-128](../../examples/local-aes/README.md), [Secure boot](../../examples/local-secure-boot/README.md) | Proves a single-bit flip cannot grant privilege, checks noninterference against a policy table, proves timing and erasure properties, and exercises a hardware gate that opens only after verification. Side channels, signature verification, certification, and conformance claims are outside the scope. |
+| SCOPE-SECURITY (safety mechanisms) | [Fault injection campaign](../../examples/local-fault-campaign/README.md), [Entropy source health tests](../../examples/local-trng-health/README.md) | Checks detection rates with an explicit denominator and exact intervals, a register of structural exclusions, and acceptance regions derived from the false-alarm probability. ISO 26262 metrics and entropy assessment are outside the scope. |
 
-SoC・再利用・試作・検証の管理を補う次の例と文書も追加しました。
+Additional examples and documents cover SoCs, reuse, prototyping, and verification management.
 
-| 領域ID | 追加例 | 確認する内容と範囲 |
+| Domain ID | Additional example | Checks and scope |
 | --- | --- | --- |
-| SCOPE-SYSTEM-SW | [テストの意図の再利用](../../examples/local-portable-scenario/README.md)、[TLM-2.0とRTL](../../examples/local-tlm-platform/README.md)、[レイテンシに依らない比較](../../examples/local-latency-insensitive-compare/README.md) | 1つの意図からの2つの実現、仮想プラットフォームとRTLの照合と競合、時間を持たない原本との照合。PSSの言語、高位合成ツールは対象外 |
-| SCOPE-PROTOCOL-DATA | [バッファ管理](../../examples/local-buffer-manager/README.md)、[OTP](../../examples/local-otp-fuse/README.md)、[トークンバケット](../../examples/local-rate-limiter/README.md)、[縮小・拡大](../../examples/local-image-scaler/README.md) | 保存則の証明、電源断と多数決、区間の上限の証明、有理数のモデルとのビット一致。大きな構成の証明、セルの電気的な余裕は対象外 |
-| SCOPE-PHYSICAL（試作・実機） | [合成できる自己判定テストベンチ](../../examples/local-synth-testbench/README.md)、[トレースバッファ](../../examples/local-trace-buffer/README.md)、[試作と実機での評価](prototyping-and-post-silicon.md) | 合否だけが見える環境での判定、記録の持ち帰りと固定回帰。FPGAと実機では実行していない |
-| 管理 | [検証の指標と収束](verification-metrics-and-closure.md)、[シミュレーションの性能](simulation-performance.md)、[収束の指標の推移](../../examples/local-closure-trend/README.md) | 推移の表と独立の数え直し、性能の測り方。履歴は架空で、実プロジェクトの目安ではない |
+| SCOPE-SYSTEM-SW | [Reusing test intent](../../examples/local-portable-scenario/README.md), [TLM-2.0 and RTL](../../examples/local-tlm-platform/README.md), [Latency-insensitive comparison](../../examples/local-latency-insensitive-compare/README.md) | Two implementations of the same design intent, comparison and contention between the virtual platform and RTL, and comparison with an untimed reference. The PSS language and high-level synthesis tools are outside the scope. |
+| SCOPE-PROTOCOL-DATA | [Buffer management](../../examples/local-buffer-manager/README.md), [OTP](../../examples/local-otp-fuse/README.md), [Token bucket](../../examples/local-rate-limiter/README.md), [Downscaling and upscaling](../../examples/local-image-scaler/README.md) | Proves conservation properties, checks power loss and majority voting, proves an upper bound over an interval, and compares bit-exact results with a rational-number model. Proof for large configurations and cell electrical margins are outside the scope. |
+| SCOPE-PHYSICAL (prototyping and hardware) | [Synthesizable self-checking testbench](../../examples/local-synth-testbench/README.md), [Trace buffer](../../examples/local-trace-buffer/README.md), [Prototyping and post-silicon validation](prototyping-and-post-silicon.md) | Determines the result where only pass/fail is visible, retrieves records, and replays them in a fixed regression. The example has yet to run on an FPGA or physical product. |
+| Management | [Verification metrics and closure](verification-metrics-and-closure.md), [Simulation performance](simulation-performance.md), [Verification closure trends](../../examples/local-closure-trend/README.md) | Checks a trend table with an independent recount and describes how to measure performance. The history is fictional and provides no benchmark for real projects. |
 
-データパスと外部メモリ・通信の相互作用を補う例も追加しました。
+Additional examples cover interactions between datapaths, external memory, and communications.
 
-| 領域ID | 追加例 | 確認する内容と範囲 |
+| Domain ID | Additional example | Checks and scope |
 | --- | --- | --- |
-| SCOPE-PROTOCOL-DATA / PERFORMANCE | [DRAMコマンド制御](../../examples/local-dram/README.md) | 行管理・コマンド間隔・書込み回復・応答待ち中のリフレッシュ。教材用のサイクル制約で、特定DDRデバイス・PHYへの準拠は対象外 |
-| SCOPE-PROTOCOL-DATA / SECURITY | [SHA-256](../../examples/local-sha256/README.md) | 0〜119バイトのパディングとブロック連鎖、hashlibとのダイジェスト照合。HMAC・鍵管理・物理的な漏えい・暗号認証は対象外 |
-| SCOPE-PROTOCOL-DATA / PERFORMANCE | [パケットスイッチ](../../examples/local-packet-switch/README.md) | ヘッダーによる経路保持、パケット単位の仲裁と占有、入力の空白・出力待ち。ネットワーク全体のデッドロック回避は対象外 |
+| SCOPE-PROTOCOL-DATA / PERFORMANCE | [DRAM command control](../../examples/local-dram/README.md) | Checks row management, command spacing, write recovery, and refresh while waiting for a response. The cycle constraints are for teaching. Conformance to a particular DDR device or PHY is outside the scope. |
+| SCOPE-PROTOCOL-DATA / SECURITY | [SHA-256](../../examples/local-sha256/README.md) | Checks padding for messages of 0–119 bytes and block chaining, and compares the digest with hashlib. HMAC, key management, physical leakage, and cryptographic certification are outside the scope. |
+| SCOPE-PROTOCOL-DATA / PERFORMANCE | [Packet switch](../../examples/local-packet-switch/README.md) | Checks how headers establish the route, packet-level arbitration and ownership, gaps at the input, and output stalls. Network-wide deadlock avoidance is outside the scope. |
 
-分野別の例では、IP単体の判定を、接続・ソフトウェア・故障反応まで追跡する検証へつなげます。[画像処理](image-processing-verification.md)、[ネットワーク](network-verification.md)、[航空宇宙](aerospace-verification.md)、[ロボティクス](robotics-verification.md)、[オートモーティブ](automotive-verification.md)の手順も併せて参照してください。
+The domain examples extend IP-level checks through connectivity, software, and fault response. See also the procedures for [Image processing](image-processing-verification.md), [Networking](network-verification.md), [Aerospace](aerospace-verification.md), [Robotics](robotics-verification.md), and [Automotive systems](automotive-verification.md).
 
-| 領域ID | 追加例 | 確認する内容と範囲 |
+| Domain ID | Additional example | Checks and scope |
 | --- | --- | --- |
-| SCOPE-PROTOCOL-DATA / PERFORMANCE | [ラインメモリ付きSobel](../../examples/local-image-sobel/README.md) | 画素位置・画像境界・ライン履歴・出力待ち。独立した全画素比較 |
-| SCOPE-SYSTEM-SW / FAULT-RECOVERY | [CPU付き画像処理SoC](../../examples/local-image-soc/README.md) | ROM起動、共有RAM、バス・DMA・エラー・IRQ、CPUによる全画素確認 |
-| SCOPE-PROTOCOL-DATA / PERFORMANCE | [ARP・UDPエコーIP](../../examples/local-network-echo/README.md) | 停止できないRX、フレーム破棄、FCS・チェックサム、送信待ち。PHY・規格全体の適合は対象外 |
-| SCOPE-SYSTEM-SW / PROTOCOL-DATA | [CPU付きネットワークSoC](../../examples/local-network-soc/README.md) | DMAの所有権、メモリ順序、IRQ、CPUによる返信生成 |
-| SCOPE-FAULT-RECOVERY | [TMR制御レジスタ](../../examples/local-tmr/README.md) | 単一故障の多数決・修復、二重故障・共通故障に対する保護の限界 |
-| SCOPE-FAULT-RECOVERY / SYSTEM-SW | [FDIRサブシステム](../../examples/local-fdir/README.md) | ECC・進捗監視、異常とcommitの競合、取消、原因保持、検査付き復帰。実機認証は対象外 |
-| SCOPE-PROTOCOL-DATA / PERFORMANCE | [PWM・直交エンコーダ](../../examples/local-motion-io/README.md) | 相補出力、デッドタイム、設定反映、ノイズ・不正遷移・位置折返し |
-| SCOPE-PERFORMANCE / FAULT-RECOVERY | [1軸の閉ループ制御](../../examples/local-motion-control/README.md) | PI・実PWMで動くプラント、追従窓、負荷、演算期限、停止・再開。正規化モデルであり、実機の制動評価は対象外 |
-| SCOPE-PROTOCOL-DATA / FAULT-RECOVERY | [E2E通信保護](../../examples/local-e2e-guard/README.md) | CRC・Data ID・順序・待ち・初期化。CANコントローラーやAUTOSARプロファイルへの適合は対象外 |
-| SCOPE-FAULT-RECOVERY / PERFORMANCE | [小規模ECU](../../examples/local-automotive-ecu/README.md) | 窓付きウォッチドッグ、指令の更新期限、不正フレームによる延長の禁止、取消・出力抑止、許可付き復帰 |
+| SCOPE-PROTOCOL-DATA / PERFORMANCE | [Sobel filter with line buffers](../../examples/local-image-sobel/README.md) | Checks pixel position, image boundaries, line history, and output stalls. Independent comparison of every pixel |
+| SCOPE-SYSTEM-SW / FAULT-RECOVERY | [CPU-based image-processing SoC](../../examples/local-image-soc/README.md) | ROM boot, shared RAM, bus, DMA, errors, interrupts, and CPU checks of every pixel |
+| SCOPE-PROTOCOL-DATA / PERFORMANCE | [ARP and UDP echo IP](../../examples/local-network-echo/README.md) | Checks an RX interface that cannot stall, frame drops, FCS and checksum handling, and transmit stalls. The PHY and full standards compliance are outside the scope. |
+| SCOPE-SYSTEM-SW / PROTOCOL-DATA | [CPU-based network SoC](../../examples/local-network-soc/README.md) | DMA ownership, memory ordering, interrupts, and CPU-generated replies |
+| SCOPE-FAULT-RECOVERY | [TMR control register](../../examples/local-tmr/README.md) | Majority voting and repair after a single fault, and limits of protection against double and common-mode faults |
+| SCOPE-FAULT-RECOVERY / SYSTEM-SW | [FDIR subsystem](../../examples/local-fdir/README.md) | Checks ECC and progress monitoring, concurrent fault and commit, cancellation, retention of the cause, and checked recovery. Hardware certification is outside the scope. |
+| SCOPE-PROTOCOL-DATA / PERFORMANCE | [PWM and quadrature encoder](../../examples/local-motion-io/README.md) | Complementary outputs, dead time, configuration updates, noise, invalid transitions, and position wraparound |
+| SCOPE-PERFORMANCE / FAULT-RECOVERY | [Single-axis closed-loop control](../../examples/local-motion-control/README.md) | Checks a plant driven by PI control and actual PWM, tracking windows, load, computation deadlines, and stop/restart. The normalized model excludes braking tests on physical equipment. |
+| SCOPE-PROTOCOL-DATA / FAULT-RECOVERY | [End-to-end communication protection](../../examples/local-e2e-guard/README.md) | Checks CRC, Data ID, ordering, waits, and initialization. CAN controller and AUTOSAR profile conformance are outside the scope. |
+| SCOPE-FAULT-RECOVERY / PERFORMANCE | [Small ECU](../../examples/local-automotive-ecu/README.md) | Windowed watchdog, command refresh deadlines, prevention of deadline extensions by invalid frames, cancellation, output suppression, and authorized recovery |
 
-これらの実行例を加えても、実プロセス・配線後のSTA、物理的なCDC/RDC成立性、DFTの実装制約、DRC/LVS、実デバイスを使うAMS、シリコン評価を確認済みにはしません。対象製品の要求があれば、以下の計画と製品側の証跡へ展開します。
+These examples leave open STA on a real process and routed design, physical CDC/RDC feasibility, DFT implementation constraints, DRC/LVS, AMS with real devices, and silicon characterization. Where the product has such requirements, extend the plan as described below and collect product-specific evidence.
 
-## 2. 静的検査と構成ごとの読み込み
+<a id="2-静的検査と構成ごとの読み込み"></a>
 
-RTLだけでなく、testbench・チェッカー・生成コードも対象にします。幅の切り詰め、符号、暗黙ネット、未駆動・未接続、複数ドライバー、不要なラッチ、組み合わせループ、到達しない分岐などを、採用したルールセットで検査します。たとえばVerilatorには[lint専用の実行方式](https://verilator.org/guide/latest/verilating.html)がありますが、検出できる内容はツール・版・設定ごとに確認します。
+## 2. Static checks and elaboration across configurations
 
-パラメータの最小・最大、幅1、オプションの有無、必須のマクロ・製品バリアントでエラボレーションします。FIFO深さなどに制限があれば合法集合を仕様化し、禁止構成が受け付けられたときの診断も確認します。代表構成だけで全構成の合格にしません。
+Include testbenches, checkers, generated code, and RTL. Use the selected rules to check width truncation, signedness, implicit nets, undriven or unconnected signals, multiple drivers, unintended latches, combinational loops, and unreachable branches. For example, Verilator provides a [Lint-only mode](https://verilator.org/guide/latest/verilating.html). Determine which issues a particular tool, version, and configuration can detect.
 
-警告の一括抑止で合格にせず、ルール・対象箇所・理由・影響・承認・失効条件を記録します。終了コード、解析したトップ・ソース・構成、未解決の指摘、新規と既存の除外を確認します。lintで問題がないことと、動作が仕様に合うことは別に判定します。
+Elaborate minimum and maximum parameter values, width one, optional features both enabled and disabled, and each required macro setting and product variant. Specify the legal values of restricted parameters such as FIFO depth. Check the diagnostic produced when a prohibited setting is supplied. Passing representative configurations establishes results for those configurations only.
 
-[共通DUT lintと警告管理](lint-and-waivers.md)では、全例の対象を明示した台帳、既知指摘と除外、ソース・構成変更時の失効を扱います。[実行例](../../examples/local-lint/README.md)は、ラッチや暗黙ネットなどの負例と、警告の増加・解消、ツール不足、時間切れも確認します。
+Review warnings individually. Record the rule, location, rationale, impact, approval, and expiration conditions for each suppression. Check the exit code, analyzed top, sources and configuration, unresolved findings, and new and existing exclusions. Assess lint results and conformance to behavioral requirements separately.
 
-## 3. リセット・初期化・X伝搬
+[Shared DUT lint checks and warning management](lint-and-waivers.md) covers the scope register for all examples, known findings, waivers, and expiration after source or configuration changes. The [Runnable example](../../examples/local-lint/README.md) also checks negative cases such as latches and implicit nets, new or resolved warnings, missing tools, and timeouts.
 
-初回起動だけでなく、次の状態でリセットを入れます。
+## 3. Reset, initialization, and X propagation
 
-- アイドル、要求の受理直前・同時・直後、応答待ち、完了直前。
-- FIFOが空・満杯、割り込みが保留、エラー処理中、クロック停止中。
-- 部分・ウォームリセットで、相手側や保持領域には状態が残っている場合。
+Exercise reset at initial startup and in each of the following states.
 
-状態・出力のリセット値と、保持する値、取り消す処理、返す応答、再開条件を仕様から決めます。スコアボードも同じ規則で「完了」「仕様に基づく取消」「未解決」を分けます。リセット時に未照合の台帳を無条件に空にして、取りこぼしを隠しません。解除後は最初の有効トランザクションが正しく処理され、古い応答や割り込みが再出現しないかを判定します。
+- Idle, immediately before, during, and after request acceptance, while awaiting a response, and just before completion.
+- With the FIFO empty or full, an interrupt pending, error handling in progress, or the clock stopped.
+- During partial or warm reset with state retained by a peer or a retention domain.
 
-4値シミュレーションや対応するX伝搬方式では、未初期化メモリ・レジスタ、無効な選択、リセット解除時の制御などが、有効な出力・判定へ流れるかを調べます。仕様が値を要求する期間とvalid条件を明示し、無効なデータバスまで常にknownとする検査は避けます。比較前の`bit`への変換などでX/Zを消さず、未知値を検出します。
+Derive state and output reset values, retained values, canceled operations, required responses, and restart conditions from the specification. Apply the same rules in the scoreboard to distinguish completed transactions, cancellations permitted by the specification, and unresolved transactions. Keep enough information about unmatched transactions at reset to detect losses. Clearing the entire register could hide them. After release, check that the first valid transaction completes correctly and that no stale response or interrupt reappears.
 
-通常の4値シミュレーションと、シミュレータ固有のX伝搬処理、2値の初期値ランダム化は、方式と保証する範囲を分けて記録します。Xを0/1へ置換する試験だけでX伝搬を検証したとは扱いません。X伝搬の未対応・無効化された階層や構文も記録します。
+Use four-state simulation or an available X-propagation mode to determine whether unknowns from uninitialized memory or registers, an invalid selection, or reset-release control reach valid outputs or affect decisions. Specify when the value is required and the applicable valid condition. Restrict known-value checks on a data bus to the intervals in which the value matters. Detect unknowns before a conversion such as a cast to `bit` can discard X/Z values.
 
-完了には、リセット種別×実行中の処理×保持・取消の各必須目標と、解除後の比較結果をそろえます。Xの検査では有効な観測期間、未知値の発生・流出、チェッカーの有効化を残します。
+Record the method and scope of ordinary four-state simulation, simulator-specific X propagation, and two-state randomization of initial values separately. Replacing X with 0 or 1 alone does not establish X-propagation coverage. Record hierarchy and constructs for which X propagation is unsupported or disabled.
 
-複数ビット転送とリセットのデアサート順序は、[CDCハンドシェイク](../../examples/local-cdc-handshake/README.md)で、要求の保持・ackの往復・受信側リセットの同期段数を確認します。メタスタビリティの物理特性やリセット解除のタイミング制約は、この教材だけでは保証しません。
+For closure, collect every required reset type × in-flight operation × retain/cancel target and the post-release comparison results. For X checks, record the valid observation window, where unknowns arose or propagated, and when the checker was enabled.
 
-## 4. CDC/RDCとクロック制御
+For multi-bit transfers and reset deassertion order, use [CDC handshake](../../examples/local-cdc-handshake/README.md) to check how long the request is held, the acknowledgment round trip, and the number of synchronizer stages on the receiving side’s reset. The exercises alone cannot establish physical metastability characteristics or reset-release timing compliance.
 
-[非同期検証の分野別手順](asynchronous-verification.md)では、交差の棚卸しから、リコンバージェンスの種類、非同期FIFOのGrayポインター・フラグ・リセット、RDCと完了判断までを検証項目へ展開します。この節は、特に同期化遅延のモデルと注入条件を詳しく扱います。
+<a id="4-cdcrdcとクロック制御"></a>
 
-### 4.1 構造とクロック・リセット条件
+## 4. CDC/RDC and clock control
 
-クロック・リセットのドメインと関係を一覧化し、IP境界とSoCでの接続を照合します。静的なCDC/RDC解析では、同期器だけでなく、パルス、複数ビット、非同期FIFO、ハンドシェイク、再収束、リセット解除を確認します。未分類の交差や、クロック・リセット定義の不足を除外として消しません。
+[Asynchronous verification guide](asynchronous-verification.md) turns the crossing inventory, types of reconvergence, asynchronous FIFO Gray pointers, flags and resets, RDC, and closure decisions into verification items. This section examines synchronization-delay models and the conditions for injecting delay.
 
-動的検証では、合法な周波数比・位相差、送信元が速い／遅い、連続イベント、片側だけのリセット、クロック停止・再開を狙います。送信側の受理と受信側の完了を結び付け、仕様に応じてイベントの欠落・重複、複数ビットの不整合、デッドロックを判定します。最短パルス幅や入力保持期間が環境条件なら、仮定と、その成立を確認する側を記録します。
+### 4.1 Structures and clock/reset conditions
 
-解析の合格には、対象交差・制約・構造・除外のレビューと、必要な機能プロトコルの結果を対応させます。RTLの位相を変える試験だけでは、メタスタビリティの物理的な収束を実証できません。配置・セル・制約・MTBFなどの扱いは[一般化手順の14.2節](spec-to-verification-method.md#142-クロックリセット非同期境界)へつなぎます。[AccelleraのCDC/RDC資料](https://www.accellera.org/downloads/standards/clock-domain-crossing)は、IPからSoCへ解析情報を引き継ぐ際の参照先です。
+List the clock and reset domains and their relationships, then reconcile IP boundaries with their SoC connections. Static CDC/RDC analysis covers synchronizers, pulses, multi-bit transfers, asynchronous FIFOs, handshakes, reconvergence, and reset deassertion. Keep unclassified crossings and incomplete clock or reset definitions visible until resolved.
 
-### 4.2 同期化遅延のランダム化とメタスタビリティ影響注入
+In dynamic verification, exercise legal frequency ratios and phase differences, a source faster or slower than the destination, consecutive events, unilateral reset, and clock stop/restart. Associate acceptance at the source with completion at the destination. Check for lost or duplicated events, inconsistent multibit values, and deadlock as the specification requires. If the environment must guarantee a minimum pulse width or input hold interval, record the assumption and identify who checks it.
 
-同期化後に値が見える時刻を変えて、受信側が遅延の不確定さに耐えるかを調べる手法は、Dynamic CDC、metastability-effects modeling／injectionなどとして使われています。商用CDC製品にも採用されている方法です。[SiemensのCDC-FX解説](https://resources.sw.siemens.com/en-US/white-paper-questa-cdc-fx-metastability-effects-delay-modeling/)では、RTLシミュレーションへメタスタビリティによる非決定的な遅延の影響をモデル化する方式が説明されています。
+For acceptance, connect the review of crossings, constraints, structures, and exclusions to the results of the required functional protocol checks. Changing clock phase in RTL tests alone cannot demonstrate that physical metastability resolves. See [Section 14.2 of the general method](spec-to-verification-method.md#142-clocks-resets-and-asynchronous-boundaries) for placement, cells, constraints, MTBF, and related considerations. [Accellera CDC/RDC material](https://www.accellera.org/downloads/standards/clock-domain-crossing) provides a reference for carrying analysis information from IP into SoC integration.
 
-基準の同期化遅延に対して、受信クロックで−1／0／＋1サイクルの違いを作るモデルもあります。[semifyの公開Dynamic CDCモデル](https://github.com/semify-eda/dynamic_cdc)には、setup／hold違反時に旧値・新値のどちらへ収束するかによって、通常の観測から前後する例が示されています。ただし、この3値や確率分布がすべての同期器に共通の物理モデルという意味ではありません。対象回路・捕捉条件・基準時刻に応じて許される振る舞いを決めます。
+<a id="42-同期化遅延のランダム化とメタスタビリティ影響注入"></a>
 
-「ジッターを入れる」という表現は、次の方式を分けて記録します。
+### 4.2 Randomizing synchronization latency and injecting metastability effects
 
-| 方式 | 変えるもの | 確認する範囲 |
+Dynamic CDC and metastability-effects modeling or injection vary when synchronized values become visible to test whether the receiving logic tolerates uncertain delay. Commercial CDC products also use this technique. [Siemens overview of CDC-FX](https://resources.sw.siemens.com/en-US/white-paper-questa-cdc-fx-metastability-effects-delay-modeling/) explains how RTL simulation can model nondeterministic delays caused by metastability.
+
+Some models vary the delay by −1, 0, or +1 receiving clock cycle relative to the baseline synchronization latency. [semify's public Dynamic CDC model](https://github.com/semify-eda/dynamic_cdc) shows how resolution to the old or new value after a setup/hold violation can produce an observation earlier or later than usual. These three offsets and their probability distribution do not constitute a universal physical model for synchronizers. Determine the permitted behavior for the circuit, capture conditions, and time reference in question.
+
+When describing jitter injection, record which of the following methods you used.
+
+| Method | What it changes | What the method checks |
 | --- | --- | --- |
-| クロックの位相・周期のジッター | クロックエッジの時刻 | 入力遷移と受信エッジの関係。通常のRTLだけではメタスタビリティによる捕捉の不確定さまで表さない |
-| 同期化FFの段数・モデル遅延を実行ごとに変更 | 各同期器の固定レイテンシ | 遅延の構成差や、経路間の固定した到着差への耐性 |
-| 転送・捕捉ごとに遅延の不確定さを注入 | 同じ同期器でも変わり得る観測時刻 | メタスタビリティの影響による相対順序の変化、再収束、プロトコルの耐性 |
+| Clock phase or period jitter | Timing of clock edges | Relationship between an input transition and the receiving edge. Ordinary RTL alone does not represent capture uncertainty caused by metastability. |
+| Varying the number of synchronizer flip-flop stages or the modeled delay between runs | Fixed latency of each synchronizer | Tolerance of delay differences between configurations or fixed differences in arrival time between paths |
+| Injecting uncertain delay for each transfer or capture | Observation times that can vary even for a single synchronizer | Changes in relative ordering due to metastability effects, reconvergence, and protocol tolerance |
 
-検証用にFF段数や遅延タップを変える実装は、遅延を揺さぶる手段として使えます。実行ごとに段数を固定するだけの試験と、同じ実行中でも遷移ごとに捕捉結果を変える試験は、確認範囲を分けます。実際に使っていた方式がどちらかを、計画と証跡に明記します。
+Varying the number of flip-flop stages or the selected delay tap in a verification model is one way to perturb latency. Distinguish the scope of tests that fix the number of stages for an entire run from those that vary the capture outcome on each transition within a run. State which method was used in both the plan and the evidence.
 
-### 4.3 注入モデルを作るときの条件
+<a id="43-注入モデルを作るときの条件"></a>
 
-合成する同期器の構造と、検証用の振る舞いモデルを区別します。実装のFF段数を減らした回路が安全だと、この試験から判断しません。モデルの適用箇所・enableを記録し、注入なしの構造と通常動作も確認します。
+### 4.3 Conditions for an injection model
 
-モデルは少なくとも次をレビューします。
+Distinguish the synchronizer structure used for synthesis from the behavioral model used for verification. This test cannot establish that reducing the number of flip-flop stages is safe in the implementation. Record where the model applies and when it is enabled. Also check the original structure and normal behavior with injection disabled.
 
-- **時間の基準**：基準遅延Nと−1／0／＋1の単位を、どの受信クロックのどの捕捉から数えるか定義する。−1は基準モデルより早く観測するという意味で、未来の入力を先読みしてよいという意味ではない。
-- **注入の条件**：setup／holdの近傍など、捕捉が不確定になる条件と旧値・新値の選択を定義する。窓の時間幅・単位・timeprecisionも保存する。無条件に遅延を変える広いストレス試験を併用する場合は、実回路を模した注入と区別する。
-- **遷移の整合**：遅延タップを毎サイクル無条件に切り替えたため、モデルだけが古い値を再出力したり、余分なパルスを作ったりしていないか確認する。既知の入力列、短い／長いパルス、連続遷移、リセットでモデル自体の振る舞いを確かめる。
-- **相関と独立性**：別々の同期器を通る制御の相対遅延を変え、受信側で再収束する条件を狙う。同じ同期器の出力を共有するfanoutへ、根拠なく別々の乱数を与えない。複数ビットやGray符号は、対象の転送方式が許す関係を保ってモデル化する。
-- **適用する同期方式**：単一ビット、toggle／pulse、req/ack、bundled data、非同期FIFOを区別する。データバスの各ビットへ独立な段数変更を入れるだけで、正しい複数ビットCDCを検証したことにはしない。
-- **初期化と解除**：リセット中・解除直後、クロック停止・再開時の注入状態と履歴を定義する。RDCの構造やリセット解除条件の検査は別に残す。
+Review at least the following aspects of the model.
 
-実行前には、モデル単体の既知の入力で、許した遅延と出力列を確認します。注入なしでは正しい回路が合格し、遅延差への依存を意図的に入れた小さな誤回路をチェッカーが検出することも確認します。これにより、モデル・刺激・チェッカーのどこが検査に寄与したかを判断します。
+- **Time reference**. Define the receiving clock and capture event from which the baseline delay N and the −1/0/+1 cycle offsets are measured. An offset of −1 means earlier observation than in the baseline model. The model must still respect causality.
+- **Injection conditions**. Define when capture is uncertain, such as near a setup/hold boundary, and how the model chooses between the old and new values. Record the window width, time unit, and timeprecision. If broader stress tests vary delay unconditionally, identify those runs separately from injection intended to model the physical circuit.
+- **Transition consistency**. Check whether switching delay taps unconditionally every cycle makes the model repeat an old value or generate extra pulses. Exercise the model itself with known inputs, short and long pulses, consecutive transitions, and reset.
+- **Correlation and independence**. Vary the relative delay between control signals that pass through separate synchronizers, targeting conditions in which the signals reconverge at the receiver. Use independent random choices for branches sharing a synchronizer output only if there is a physical basis for doing so. For multibit and Gray-coded signals, preserve the relationships allowed by the transfer scheme.
+- **Synchronization scheme**. Distinguish single-bit synchronization, toggle or pulse transfer, req/ack, bundled data, and asynchronous FIFOs. Independently varying the synchronizer depth on each data-bus bit alone cannot establish that a multibit CDC is correct.
+- **Initialization and release**. Define the injection state and history during and just after reset and when the clock stops or restarts. Retain separate checks of RDC structures and reset-release conditions.
 
-### 4.4 観測目標と完了判定
+Before system-level runs, use known inputs to check the permitted delays and output sequences of the model in isolation. Confirm that the correct circuit passes without injection and that the checker catches a small faulty circuit deliberately made sensitive to relative delay. This identifies how the model, stimulus, and checker contribute to detection.
 
-注入した回数に加え、各同期器で**実際に観測された遅延**、0→1／1→0、捕捉条件、経路間の相対到着順、再収束時の状態を収集します。−1／0／＋1を選ぶ乱数が出ても、対象信号が変化していなければ、その遅延の確認には数えません。
+<a id="44-観測目標と完了判定"></a>
 
-たとえば別々の同期器A・Bの出力が再収束するなら、ΔA×ΔBは3×3の9候補ですが、注入条件とモデル上で許される組を確認して必須目標を決めます。両方へ同じ遅延を入れるだけでなく、Aが先／同時／Bが先になる条件を狙い、仕様に従って取りこぼし・重複・誤った組合せ・デッドロックを判定します。req/ackでは、それぞれの受信クロックとデータ保持・応答の関係を確認します。
+### 4.4 Observation targets and closure criteria
 
-基準レイテンシへ固定したスコアボードが合法な遅延差を誤検出しないよう、受理と識別子・順序・データを追跡します。ただし応答期限や必要なパルス幅などの要求まで緩めてはいけません。仕様と環境条件が認める範囲内で、判定を行います。
+In addition to the injection count, collect the **Actual observed latency**, 0→1 and 1→0 transitions, capture conditions, relative arrival order, and state at reconvergence for each synchronizer. A random choice of −1, 0, or +1 provides no observation of that delay unless the target signal changes.
 
-証跡には、モデルと版、置換・注入したインスタンス、基準遅延・許容遅延、実行ごと／遷移ごとの選択、注入条件・窓・確率、インスタンスごとのseed・相関、クロック条件、注入と観測のカバレッジ、チェッカーの結果を残します。乱数の分布を、シリコンでの故障確率へ読み替えません。静的CDC/RDC・物理設計・MTBF評価と組み合わせて判断し、この試験単独でCDCのサインオフ完了とはしません。
+If outputs from separate synchronizers A and B reconverge, ΔA × ΔB gives 3 × 3 = 9 candidate pairs. Identify the combinations permitted by the model and injection conditions before setting mandatory targets. Exercise A first, simultaneous arrival, and B first as well as equal delays on both paths. Check loss, duplication, incorrect combinations, and deadlock against the specification. For req/ack, check how each receiving clock relates to data hold and response behavior.
 
-[IRQ・CDCの実行例](../../examples/local-irq-cdc/README.md)には、2経路の1／2／3受信サイクルを転送ごとに選ぶ限定したモデルを実装しています。9組と両極性の18目標を観測し、要求・カバレッジの判定へつなぎます。setup／hold窓や物理的な収束の再現、全同期方式への適用を示す例ではありません。同じ実行例で動作中リセットと、状態XからIRQへの伝搬・検出も確認できます。
+Track acceptance, identifier, order, and data so the scoreboard can accommodate legal delay variation without false failures from a fixed baseline latency. Continue to enforce requirements such as response deadlines and minimum pulse widths. Evaluate behavior within the limits allowed by the specification and environment.
 
-4相のreq/ackとパルス同期は、[CDCハンドシェイク](../../examples/local-cdc-handshake/README.md)で、2／3段の同期、送信・受信のクロック比、位相、ジッター、要求中のリセットを確認します。データはreq/ackで保持するbundled dataで、各ビット独立同期の正しさを示すものではありません。
+Retain the model and version, replaced or injected instances, baseline and permitted delay, selection per run or per transition, injection conditions, window and probability, per-instance seeds and correlations, clock conditions, injection and observation coverage, and checker results. The random distribution used in the exercise does not estimate the failure probability in silicon. Assess the results alongside static CDC/RDC, physical design, and MTBF analysis. This test alone cannot close CDC sign-off.
 
-**実行例で相対遅延を揺さぶる箇所**
+The [IRQ and CDC examples](../../examples/local-irq-cdc/README.md) uses a limited two-path model that selects 1, 2, or 3 receiving cycles per path for each transfer. It observes nine combinations in both polarities for 18 targets and uses them to evaluate requirements and coverage. Reproducing a setup/hold window or physical resolution and covering every synchronization scheme are outside this example's scope. The same example checks reset during operation and propagation and detection of an X from state to IRQ.
+
+The [CDC handshake](../../examples/local-cdc-handshake/README.md) checks four-phase req/ack and pulse synchronization with two- and three-stage synchronizers, source-to-destination clock ratios, phase, jitter, and reset during a request. The transfer uses bundled data held by req/ack. It provides no evidence for synchronizing each data bit independently.
+
+**Where the example varies relative delay**
 
 ```mermaid
 flowchart LR
-  accTitle: 説明用CDCモデルの二経路と再収束
-  accDescr: 完了まで保持する送信toggleを二つの遅延モデルへ送り、それぞれの到着と受信回路の受理を観測する。
-  S["送信toggle<br/>完了まで値を保持"] --> A["経路Aの遅延モデル<br/>1・2・3受信サイクル"]
-  S --> B["経路Bの遅延モデル<br/>1・2・3受信サイクル"]
-  A --> R["受信回路<br/>両経路の一致を待つ"]
+  accTitle: Two paths and reconvergence in the teaching CDC model
+  accDescr: Feed a source toggle, held until completion, into two delay models. Observe arrival on each path and acceptance by the receiver.
+  S["Source toggle<br/>Hold until completion"] --> A["Path A delay model<br/>1, 2, or 3 receiving cycles"]
+  S --> B["Path B delay model<br/>1, 2, or 3 receiving cycles"]
+  A --> R["Receiver<br/>Wait for both paths to agree"]
   B --> R
-  R --> O["受理pulseとtoggleを観測"]
+  R --> O["Observe the acceptance pulse and toggle"]
 ```
 
-図はこの教材のデジタル遅延モデルの構成です。実機の同期器を、このモデルの回路で置き換える設計指針ではありません。
+The diagram shows how the digital delay model in this exercise is organized. It is a verification model. The figure does not prescribe replacing a hardware synchronizer with this circuit.
 
-たとえば、初期値0から1へ変化し、Aを1サイクル、Bを3サイクルにした場合は次の順です。送信値はこの間1を保持し、リセットはありません。エッジ1は、送信値の変化後に最初に来る受信エッジです。表の値は各エッジのNBA更新後に観測します。
+For example, suppose the input changes from its initial value of 0 to 1, with a one-cycle delay on A and a three-cycle delay on B. Events occur in the following order. The source holds 1 throughout and reset stays inactive. Edge 1 is the first receiving edge after the source changes. Observe every table value after the nonblocking assignment (NBA) updates at that edge.
 
-| 受信エッジ | 経路A | 経路B | 受理pulse | 判定すること |
+| Receiving edge | Path A | Path B | Acceptance pulse | What to check |
 | --- | --- | --- | --- | --- |
-| 1 | 1 | 0 | 0 | Aだけの到着で早期受理しない |
-| 2 | 1 | 0 | 0 | 不一致の間は待つ |
-| 3 | 1 | 1 | 0 | Bが更新される。同じエッジで受信回路が読むのは更新前の値 |
-| 4 | 1 | 1 | 1 | 両経路の一致を読み、toggleを1回受理する |
-| 5 | 1 | 1 | 0 | 同じtoggleを重複して受理しない |
+| 1 | 1 | 0 | 0 | Arrival on A alone must not trigger early acceptance |
+| 2 | 1 | 0 | 0 | Wait while the paths disagree |
+| 3 | 1 | 1 | 0 | B updates. On that edge, the receiver samples the value from before the update |
+| 4 | 1 | 1 | 1 | The receiver samples matching paths and accepts the toggle once |
+| 5 | 1 | 1 | 0 | No duplicate acceptance of the same toggle |
 
-この1サイクルの受理タイミングは、実行例のクロック付き受信回路に対応します。任意のCDC方式に共通の遅延保証ではありません。
+The one-cycle acceptance timing follows from the clocked receiver in this example. Other CDC schemes have their own latency requirements.
 
-### CDCで確認する問いを分ける
+### Distinct questions in CDC verification
 
-構造・デジタル動作・物理成立性は別の問いとして計画し、それぞれ必要な証跡を確認します。
+Plan separate checks of structure, digital behavior, and physical feasibility, and establish the evidence each requires.
 
 ```mermaid
 flowchart TD
-  accTitle: CDCで確認する問いを分ける
-  accDescr: 構造・デジタル動作・物理成立性は別の問いとして計画し、それぞれ必要な証跡を確認します。
-  B["クロック・リセット境界"] --> S["静的CDC／RDC：構造・制約・収束を解析"]
-  B --> D["動的検証：遅延・位相・ジッター・再収束を刺激"]
-  B --> P["物理確認：MTBF・タイミング・実装条件"]
-  S --> E["仮定・対象範囲・指摘と根拠を対応付ける"]
+  accTitle: Distinct questions in CDC verification
+  accDescr: Plan separate checks of structure, digital behavior, and physical feasibility, and establish the evidence each requires.
+  B["Clock and reset domain boundaries"] --> S["Static CDC/RDC analyzes structures, constraints, and convergence"]
+  B --> D["Dynamic verification exercises delay, phase, jitter, and reconvergence"]
+  B --> P["Physical checks cover MTBF, timing, and implementation conditions"]
+  S --> E["Map assumptions and scope to findings and supporting evidence"]
   D --> E
   P --> E
 ```
 
-同期化遅延のランダム化は、メタスタビリティのアナログ波形や物理的な信頼性を検証した結果ではありません。
+Randomizing synchronization delay does not verify analog metastability waveforms or physical reliability.
 
 
-## 5. プロトコルとデータ整合性
+## 5. Protocols and data integrity
 
-プロトコル検査と、転送内容のend-to-endの比較を両方用意します。プロトコルが合法でも、宛先・ID・データが違う場合を検出できるようにします。
+Provide both protocol checks and end-to-end comparisons of transferred contents. Detect incorrect destinations, IDs, or data even for protocol-compliant transfers.
 
-- 待ちなし、1サイクル・長時間・断続的なバックプレッシャ、連続転送、同時送受信。
-- 最大outstanding、ID再利用の境界、複数ID・チャネルの完了順序、取消・再試行。
-- 幅変換、バイトイネーブル、アラインメント、バーストとアドレス境界、符号拡張・エンディアン。
-- メモリ・FIFOの先頭／末尾、ラップ、同一アドレスの競合、read-during-write、設定とデータ転送の競合。
+- No stalls, one-cycle, extended or intermittent backpressure, back-to-back transfers, and simultaneous transmission and reception.
+- Maximum outstanding transactions, ID reuse boundaries, completion order across IDs and channels, cancellation, and retry.
+- Width conversion, byte enables, alignment, burst and address boundaries, sign extension, and endianness.
+- First and last memory or FIFO entries, wraparound, conflicts at the same address, read-during-write, and concurrent configuration and data transfer.
 
-待ち中のデータ保持や応答の順序は、採用するプロトコルの要求に従います。仕様が認める並べ替えを誤検出せず、認めない欠落・重複・誤配送を検出します。ID・アドレス・バイトマスク・データを追跡し、受理数、完了数、仕様上の取消数、未解決数の整合を確認します。
+Follow the selected protocol's requirements for holding data during stalls and ordering responses. Accept permitted reordering while detecting prohibited loss, duplication, and misdelivery. Track ID, address, byte mask, and data. Reconcile accepted, completed, legitimately canceled, and unresolved transactions.
 
-全0・全1だけでなく、ビット位置を識別できるデータやアドレス依存データを使い、レーン交換・上位ビット欠落・アドレスの別名化を検出します。メモリマクロのモデル・read/write競合の定義も固定します。これらの機能検証を、製造故障を対象にするMBIST・ATPGの代わりにはしません。
+Use patterns that identify individual bit positions and address-dependent data alongside all-zero and all-one patterns to detect swapped lanes, missing high bits, and address aliasing. Fix the memory macro model and its definition of read/write conflicts. MBIST and ATPG address manufacturing faults and require separate evidence.
 
-完了には、必須の境界・順序・競合へ到達し、同じトランザクションの内容と副作用が比較された証跡が必要です。タイムアウトで未解決を捨てたり、応答数だけの一致で合格にしたりしません。
+Closure requires evidence that each mandatory boundary, ordering condition, and conflict was reached and that the contents and side effects of the same transaction were compared. Keep timed-out transactions visible as unresolved. Matching response counts alone cannot establish a pass.
 
-[ストアバッファの例](../../examples/local-store-buffer/README.md)では、ストアの受理と他hartへの可視性を分け、FENCEの有無によるロード結果集合を比較します。抽象モデルは有限のリトマスを全状態探索し、RTLでは各結果の代表実行を照合します。キャッシュコヒーレンシだけで、CPUのメモリ順序まで確認済みにはしません。
+The [Store-buffer example](../../examples/local-store-buffer/README.md) distinguishes acceptance of a store from its visibility to another hart and compares the sets of load outcomes with and without FENCE. The abstract model exhaustively explores the states of a finite litmus test. RTL runs are compared against a representative execution for each outcome. Cache coherence alone cannot establish processor memory ordering.
 
-アドレスデコード、別名、未割当アクセス、バイトストローブ、IRQのビット対応は、[アドレスマップ](../../examples/local-address-map/README.md)で確認します。単純なゼロ待ちバスであり、実APBの待ち・エラー応答や実SoCのアドレス変換を再現するものではありません。
+The [Address map](../../examples/local-address-map/README.md) checks address decoding, aliases, unmapped accesses, byte strobes, and IRQ bit assignments. It uses a simple zero-wait-state bus. Wait and error responses on a real APB and address translation in a product SoC are outside its scope.
 
-## 6. 異常・故障と復帰
+## 6. Errors, faults, and recovery
 
-この節は回路の異常反応・耐故障性を調べる計画です。回路へ誤実装を入れてテストやSVAの検出力を評価する場合は、[ミューテーション検証](mutation-verification.md)として、目的・期待結果・集計を分けます。
+This section plans checks of the circuit's response to abnormal conditions and its tolerance of faults. When deliberately changing the implementation to evaluate the detection capability of tests or SVA, treat that work as [Mutation testing](mutation-verification.md) and record its objectives, expected outcomes, and totals separately.
 
-不正アドレス・権限・長さ、予約値、プロトコル違反、応答の遅延・停止、ECC・パリティなど、製品にある異常経路を選びます。各項目に、異常を起こす場所・条件、検出点、エラー応答・通知、許される副作用、封じ込め、復帰方法、期限を付けます。仕様が未定義の反応を、任意の期待値で固定しません。
+Select abnormal paths found in the product, such as invalid addresses, permissions or lengths, reserved values, protocol violations, delayed or stalled responses, and ECC or parity errors. For each item, record the fault site and activating conditions, detection point, error response and notification, permitted side effects, containment, recovery procedure, and deadline. Leave unspecified behavior open for clarification instead of inventing an expected value.
 
-[再送リンク](../../examples/local-retry-link/README.md)では、データ消失とACK消失を区別し、同じ番号の再送を重複配送しないことを確認します。再送上限のエラーでも、既に相手へ届いている場合があります。失敗後の継続可否・両端の再同期と、リセットをまたぐ取引の扱いまで仕様化します。
+The [Retry link](../../examples/local-retry-link/README.md) distinguishes lost data from a lost ACK and checks that retransmission with the same sequence number causes no duplicate delivery. A retry-limit error can occur even after the peer has received the data. Specify whether operation may continue after failure, how the two ends resynchronize, and how to handle transactions spanning reset.
 
-ECCなら、対象符号が保証する故障モデルの下で、訂正可能・検出のみ・保証範囲外を区別します。通知が出るだけでなく、訂正データ、書戻し・scrub、エラーカウンタ、割り込み、影響しないチャネルの継続も仕様に応じて判定します。再試行で二重書込みなどの副作用が起きないかも確認します。
+For ECC, use the fault model guaranteed by the chosen code to distinguish correctable faults, detectable-only faults, and faults beyond its guarantees. Check the corrected data, writeback or scrubbing, error counters, interrupts, and continued operation of unaffected channels as specified, along with the notification. Also check for side effects such as duplicate writes on retry.
 
-故障注入では、対象のビット・信号・部品、故障種別、注入時刻・期間、解除、観測期間を保存します。対象へ注入が届いたこと、検出・通知・封じ込め・復帰が実行されたことを別々に観測します。forceで対象を固定し続けたため復帰できない、といった試験側の影響も切り分けます。
+For fault injection, retain the target bit, signal, or component, fault type, injection time and duration, release, and observation window. Observe separately that the fault reached the target and that detection, notification, containment, and recovery took place. Identify artifacts of the test itself, such as a force held so long that the circuit cannot recover.
 
-正常な対照ケース、注入ケース、復帰後の正常ケースを一組にします。検出なし、検出したが反応が遅い、誤訂正、復帰不能、他機能への波及を分類します。仕様・安全分析に基づく故障モデルと分母がない結果から、診断網羅率や安全水準を主張しません。安全機構の条件を変更したら解析と試験の両方を再確認します。
+Group the fault-free control, injected-fault case, and fault-free post-recovery case together. Distinguish faults that go undetected, late responses after detection, miscorrections, failures to recover, and effects on other functions. Claims about diagnostic coverage or safety levels require a fault model and denominator grounded in the specification and safety analysis. Revisit both the analysis and the tests whenever conditions for a safety mechanism change.
 
-比較による故障検出と封じ込めは、[ロックステップ監視](../../examples/local-lockstep-monitor/README.md)で、1ビットの故障注入、安全状態、復帰時の再同期、不正命令を確認します。実CPUのロックステップ、共通原因故障、安全認証を扱うものではありません。
+For comparison-based fault detection and containment, the [Lockstep monitoring](../../examples/local-lockstep-monitor/README.md) checks single-bit fault injection, entry to a safe state, resynchronization on recovery, and illegal instructions. Lockstep on a production CPU, common-cause faults, and safety certification are outside the scope.
 
-## 7. 性能・負荷・進行性
+<a id="7-性能負荷進行性"></a>
 
-単発の正しい応答に加え、単独・競合・偏った負荷、最大キュー長、長いバックプレッシャ、飽和と負荷解消後を検査します。仲裁では全要求元の競合、一部の連続要求、優先度変更、低優先度の進行を確認します。公平性や最大待ち時間は、環境が応答する条件も含めて仕様化します。
+## 7. Performance, load, and progress
 
-測定する値と区間を先に決めます。
+In addition to checking individual responses, exercise isolated, competing, and skewed loads, maximum queue depth, prolonged backpressure, saturation, and recovery after load subsides. For arbitration, check all requesters contending, sustained requests from a subset, priority changes, and progress for low-priority requesters. Specify fairness and maximum wait together with the conditions under which the environment responds.
 
-- レイテンシ：要求の受理から、対応する応答の完了まで。最後のbeatを完了とするかなどを定義する。
-- 帯域：測定区間で実際に完了した有効payload量／時間。提示した要求量やバス上の全転送量とは分ける。
-- 進行性：要求元ごとの完了数・最大待ち・未解決件数。全体の帯域だけで一部の飢餓を隠さない。
+Define the metric and measurement interval before running the test.
 
-測定区間をまたぐ要求、ウォームアップ、ドレイン、取消、クロック停止の扱いを固定します。リクエスタや応答モデル自身の帯域制限でDUTへ負荷が届いていない場合を見分けます。平均値だけで最大遅延の要求を判定しません。有限のシミュレーションで停止しなかったことと、[形式的な進行性の証明](formal-verification.md#2-要求から証明計画を作る)も区別します。
+- Measure latency from request acceptance to completion of the corresponding response. Define the completion event, including whether it occurs on the final beat.
+- Measure bandwidth as valid payload completed during the interval divided by elapsed time. Report offered load and total bus traffic separately.
+- Assess progress per requester using completion count, maximum wait, and unresolved requests. Aggregate bandwidth can hide starvation of an individual requester.
 
-合否には、構成・クロック・負荷・測定区間・閾値・実測値・未解決数を残します。サイクル単位の性能検証と、実周波数を保証するSTA・シリコン評価は別に判定します。
+Fix the rules for requests that span a measurement boundary, warm-up, drain, cancellation, and clock stops. Check whether the requester or response model limits offered bandwidth so that the intended load never reaches the DUT. Use worst-case observations to assess a maximum-latency requirement. Distinguish a finite run that did not stall from a [Formal proof of progress](formal-verification.md#2-build-a-proof-plan-from-requirements).
 
-[アービタの実行例](../../examples/local-arbiter/README.md)では、2／3／4要求元の排他制御、待ち中の選択保持、ラウンドロビン順序、受理機会に基づく公平性を検査します。要求元ごとの受理数・最大待ち・リセット取消を保存し、受信側を停止した診断と、順序チェッカーから独立した飢餓検出の自己確認も行います。有限のシミュレーションで、任意の無限の要求列に対する進行性証明ではありません。
+Record configuration, clock, load, measurement interval, threshold, measured value, and unresolved count with the verdict. Assess cycle-level performance separately from STA and silicon measurements used to establish operating frequency.
 
-[UARTの実行例](../../examples/local-uart/README.md)では、送受信を独立に比較し、8N1／8E1／8O1、パリティ・フレーミングエラー、短い偽スタート、転送中リセットを6構成で確認します。開始位相2種類はデジタル刺激の変化で、周波数誤差の許容限界やメタスタビリティを実証するものではありません。
+The [Arbiter example](../../examples/local-arbiter/README.md) checks mutual exclusion among 2, 3, or 4 requesters, selection held through stalls, round-robin order, and fairness measured in acceptance opportunities. Record acceptances, maximum wait, and cancellations on reset for each requester. The example also diagnoses a stalled receiver and tests starvation detection independently of the ordering checker. The simulation is finite and cannot prove progress for every infinite request sequence.
 
-[APB・UART・割り込みの結合例](../../examples/local-apb-uart/README.md)では、実際のシリアル送受信から生成する割り込みを、バス操作と組み合わせます。W1Cと実イベント、受信保持の読出しと新規受信、送信中の書込みエラーを9構成で確認します。CPUや実ドライバ、別クロック間の結合は対象外です。
+The [UART example](../../examples/local-uart/README.md) independently compares transmission and reception and checks 8N1, 8E1, 8O1, parity and framing errors, short false starts, and mid-transfer reset in six configurations. The two starting phases vary the digital stimulus. Frequency-error tolerance limits and metastability require separate evidence.
 
-アウトスタンディング数、レイテンシの最大値、測定区間の完了数・経過サイクル、不正応答は、[性能モニター](../../examples/local-performance-monitor/README.md)で確認します。シミュレーションのクロックサイクルを数える教材で、実周波数の帯域やSTAを保証しません。
+The [Integrated APB, UART, and interrupt example](../../examples/local-apb-uart/README.md) combines bus operations with interrupts generated by actual serial transmission and reception. Nine configurations check W1C against a real event, reading the receive holding register during a new arrival, and write errors while transmitting. A CPU, a real driver, and integration across separate clocks are outside the scope.
 
-## 8. 低電力・電源状態の遷移
+The [Performance monitor](../../examples/local-performance-monitor/README.md) checks outstanding transactions, maximum latency, completions and elapsed cycles in the measurement interval, and invalid responses. This teaching example counts simulation clock cycles. Bandwidth at an actual operating frequency and STA require separate evidence.
 
-RTLと電源意図記述（UPFなど）の版・対象ドメイン・階層を固定します。電源状態、合法／禁止の遷移、保持対象、アイソレーション、wake-up源、クロックとリセットの順序を検証計画へ展開します。[AccelleraのUPF資料](https://accellera.org/resources/videos/introduction-of-ieee-1801-2024-upf-4-0)も参照し、実際に採用する規格とツールの対応版を記録します。
+<a id="8-低電力電源状態の遷移"></a>
 
-アイドルだけでなく、処理中、割り込み保留、エラー中に停止・復帰します。要求の排出・取消、電源遮断前後の出力clamp、保持・非保持領域の値、復帰後の再初期化、wake-upの取りこぼし・重複を判定します。保持制御や復帰順序を意図的に変える試験は、仕様が定める異常反応に対応付けます。
+## 8. Low power and power-state transitions
 
-電源オフの影響をモデル化できるpower-awareな環境で、状態遷移と境界の振る舞いを確認します。通常RTLで電源制御信号を切り替えただけでは、状態消失やアイソレーションを実際に検証したとは扱いません。Xの検査も、オフ領域内部と、値が規定されるalways-on側の境界を区別します。
+Pin the versions of the RTL and power-intent description, such as UPF, along with the affected domains and hierarchy. Include power states, allowed and prohibited transitions, retained state, isolation, wake-up sources, and clock/reset sequencing in the verification plan. Consult [Accellera UPF resources](https://accellera.org/resources/videos/introduction-of-ieee-1801-2024-upf-4-0) and record the chosen revision of the standard and the versions supported by the tool.
 
-完了には、必要な電源状態・遷移・保持データ・動作中の競合の結果と、静的な電源構造の確認をそろえます。消費電力、IRドロップ、EMなどは[14.3節](spec-to-verification-method.md#143-低電力設計と電源)の解析・実測へつなぎます。
+Exercise shutdown and restoration while idle, during an operation, with an interrupt pending, and during error handling. Check drainage or cancellation of requests, output clamps around power-off, values in retained and nonretained domains, reinitialization after restoration, and missed or duplicated wake-ups. Relate tests that deliberately alter retention control or restoration order to the abnormal response required by the specification.
 
-実行例は、[低電力制御](../../examples/local-power/README.md)、[複数電源領域](../../examples/local-power-domains/README.md)、[クロックゲーティング](../../examples/local-clock-gating/README.md)、[活動率からの電力見積り](../../examples/local-power-estimate/README.md)です。どれもUPFを読む電源認識シミュレーションではなく、電力の数値は架空のライブラリのものです。
+Use a power-aware environment capable of modeling power-off effects to check state transitions and boundary behavior. Toggling power-control signals in ordinary RTL alone cannot demonstrate state loss or isolation. For X checks, distinguish the powered-off region from the always-on boundary where the value is specified.
 
-## 9. 権限・セキュリティ・安全機構
+Closure requires results for the required power states, transitions, retained data, and concurrent operations, together with static power-structure checks. For power consumption, IR drop, and electromigration, follow the analysis and measurements in [Section 14.3](spec-to-verification-method.md#143-low-power-design-and-power-integrity).
 
-資産、脅威・故障モデル、許可される操作、権限・ライフサイクル状態、保護機構を先に定義します。許可された操作が成功する対照ケースと、権限・状態・アドレスなどを一つ変えて拒否されるケースを作ります。デバッグ・テストモード、ロック後の変更、部分リセット、低電力復帰との組み合わせも確認します。
+Runnable examples include [Low-power control](../../examples/local-power/README.md), [Multiple power domains](../../examples/local-power-domains/README.md), [Clock gating](../../examples/local-clock-gating/README.md), and [Estimate power from switching activity](../../examples/local-power-estimate/README.md). All use digital models without UPF-aware simulation. Their power figures come from a synthetic library.
 
-拒否応答だけでなく、データ・鍵・メモリ・レジスタへの副作用がないこと、別名アドレスや別経路から回避できないこと、通知・監査が仕様に従うことを判定します。鍵の消去を要求するなら、トリガから消去完了までの期限と、アクセス可能な残存コピーの範囲を定義します。
+<a id="9-権限セキュリティ安全機構"></a>
 
-保護機構には6節の故障注入を対応付け、検出・安全な反応・復帰を確認します。[OpenTitanの対策検証](https://opentitan.org/book/doc/contributing/dv/sec_cm_dv_framework/index.html)は共通プリミティブを使う検査の実例ですが、その仕組みを採用しない設計にも自動で適用できるとは扱いません。
+## 9. Permissions, security, and safety mechanisms
 
-[セキュリティ・ライフサイクル](../../examples/local-secure-lifecycle/README.md)では、セキュア／非セキュアのアクセス属性、ロック、デバッグ鍵の試行制限、タンパー時の鍵消去、IRQのW1Cを確認します。鍵は教材の確認用に読出しを許しており、実製品の鍵管理、暗号処理、物理的タンパー、サイドチャネルを扱いません。
+First define the assets, threat and fault models, permitted operations, privilege and lifecycle states, and protection mechanisms. Create a control case where an authorized operation succeeds and a case where changing one permission, state, or address causes rejection. Also exercise combinations involving debug and test modes, changes after locking, partial reset, and low-power recovery.
 
-秘密値による出力・タイミングへの依存は、比較する実行の前提と観測範囲を定めます。機能テストだけで、物理的なサイドチャネルや実デバイスへの故障攻撃まで検証済みとはしません。必要な安全・セキュリティの専門評価と[14.8節](spec-to-verification-method.md#148-機能安全セキュリティ)へ接続します。
+In addition to the rejection response, check that data, keys, memory, and registers have no side effects, that aliases and alternative paths enforce the same restriction, and that notification and auditing follow the specification. For key erasure, define the deadline from trigger to completion and identify every accessible copy within scope.
 
-[定時間比較](../../examples/local-constant-time/README.md)では、共通の公開入力と独立した秘密入力を持つ2回路を並べて証明します。比較結果の公開は許し、ready・busy・result_valid・公開状態信号への秘密値による依存を禁止します。公開を許す情報と観測対象を仕様で定めてから検査します。
+Map the fault injection from Section 6 to protection mechanisms and check detection, safe response, and recovery. [OpenTitan countermeasure verification](https://opentitan.org/book/doc/contributing/dv/sec_cm_dv_framework/index.html) illustrates checks that rely on shared primitives. Determine applicability separately for designs using different mechanisms.
 
-## 10. コードカバレッジの未達を分析し対応する
+The [Security lifecycle](../../examples/local-secure-lifecycle/README.md) checks secure and nonsecure access attributes, locking, a debug-key attempt limit, key erasure on tamper detection, and W1C handling of the interrupt. The teaching example permits reading the key for checking purposes. Production key management, cryptography, physical tampering, and side channels are outside the scope.
 
-[covergroupによる機能網羅](functional-coverage.md)に加え、RTLの行・分岐・条件／式・toggle・FSM状態と遷移など、ツールが提供する指標から必要なものを選びます。同じ名称でも定義が同じとは限らないため、版・計測設定・階層・有効期間・除外前後の分母を保存します。リセット中の計測を除くなら、リセット動作の検査と計測を別に残します。
+To check whether outputs or timing depend on a secret, define the preconditions and observations for the executions being compared. Functional tests alone cannot establish resistance to physical side channels or fault attacks on a device. Relate the results to the necessary specialist safety and security evaluations and [Section 14.8](spec-to-verification-method.md#148-functional-safety-and-security).
 
-未達箇所ごとに、次のいずれかを調べます。
+The [Constant-time comparison](../../examples/local-constant-time/README.md) uses two copies of a circuit with identical public inputs and independent secret inputs in a formal proof. The comparison result may be made public. The secret must not affect ready, busy, result_valid, or public state signals. Define the permitted disclosures and observable outputs in the specification before checking them.
 
-1. 仕様にはあるが、要求・機能モデル・試験から漏れた動作。
-2. 刺激、仮定、構成、サンプリング・計測設定の不足。
-3. デッドコードや誤った条件分岐など、RTLの問題。
-4. 対象構成では使わないコード、または到達不能だと根拠を示せるコード。
+<a id="10-コードカバレッジの未達を分析し対応する"></a>
 
-追加テスト、チェッカー・カバレッジの修正、RTLの修正、[到達性の解析](formal-verification.md#8-証明対象の漏れと不具合の検出力を確認する)、根拠付きの除外へつなぎます。到達しただけで結果を比較しないテストを、機能要求の合格には数えません。未達項目の解消を目的にRTLの分岐を削除する場合も、仕様・実装の変更としてレビューします。
+## 10. Analyze and resolve code coverage gaps
 
-除外には、箇所と版、指標、構成、理由、証明・設計判断、承認、失効条件を持たせます。正常入力では到達しない安全・セキュリティの保護経路も、故障注入では必要になることがあります。通常リグレッションの到達不能を、その経路の検証免除へ直結させません。
+In addition to [Functional coverage with covergroups](functional-coverage.md), select the required tool metrics for RTL lines, branches, conditions or expressions, toggles, FSM states and transitions, and other relevant items. Definitions can vary even when metrics share a name. Save the tool version, measurement settings, hierarchy, enabled interval, and denominators before and after exclusions. If reset intervals are excluded, retain separate measurements and checks of reset behavior.
 
-mergeするDBの入力・構成・計測定義・除外を照合し、元の実行IDを保存します。指標・階層・構成ごとに未達を報告し、全体の平均や単一の100%で隠しません。プロジェクトで定めた目標と除外の妥当性を併せて判断します。[OpenTitanの計測・レビューの運用](https://opentitan.org/book/doc/contributing/dv/methodology/index.html)と[Verilatorのカバレッジ説明](https://verilator.org/guide/latest/simulating.html#coverage-analysis)も参照先です。
+Investigate the following possible explanations for each uncovered item.
 
-指標の選定・未達分類・DB統合・記録は[コードカバレッジの手法](code-coverage.md)にまとめています。[新規の実行例](../../examples/local-code-coverage/README.md)は、行・分岐・式・toggle・抽出されたFSMを計測し、追加試験とDB統合、原本の未達を含むソース注釈、カバレッジが達成されても機能比較は失敗する対照確認を行います。
+1. Specified behavior missing from the requirements, functional model, or tests.
+2. Insufficient stimulus, assumptions, configurations, sampling, or measurement settings.
+3. An RTL issue such as dead code or an incorrect branch condition.
+4. Code unused in this configuration or demonstrably unreachable.
 
-コードカバレッジ項目への到達と未達分析は、既存の[バス検証例](../../examples/local-bus-validation/README.md)がline／toggleと4値検査を分けて扱います。2026-10-28に加えた6例は、目標到達の`COVER`ログを使っており、RTLの行・分岐・FSMカバレッジを追加したものではありません。
+Follow up with additional tests, corrections to checkers, coverage, or RTL, [Reachability analysis](formal-verification.md#8-check-for-missing-proof-obligations-and-assess-defect-detection), or a justified exclusion. Credit a functional requirement only when the test both reaches the target and checks the result. Review any RTL branch removal intended to close a coverage gap as a specification and implementation change.
 
-## 11. 等価性とシステム・ソフトウェア統合
+For each exclusion, record location, revision, metric, configuration, reason, proof or design decision, approval, and expiration conditions. Safety and security protection paths that normal inputs cannot reach may still require fault injection. A path that is unreachable in the normal regression still needs a separate decision about its verification obligations.
 
-[CPU付き画像処理SoC](../../examples/local-image-soc/README.md)は、ROM起動、共有RAM、AHB-Lite／APB／AXI4、画像DMA、割り込みハンドラー、CPUの全画素確認を実際に接続した例です。[Sobel単体IP](../../examples/local-image-sobel/README.md)の演算・ライン履歴の検証と、転送・通知までの結合検証を分けて学べます。複数例を一括実行する集約とは区別します。
+Before merging coverage databases, compare their inputs, configurations, metric definitions, and exclusions, and retain the original run IDs. Report gaps by metric, hierarchy, and configuration so an overall average or a single 100% figure cannot hide them. Assess the project targets together with the justification for exclusions. See also [OpenTitan coverage measurement and review](https://opentitan.org/book/doc/contributing/dv/methodology/index.html) and [Verilator coverage documentation](https://verilator.org/guide/latest/simulating.html#coverage-analysis).
 
-等価性検証では、比較元・比較先、構成、通常／テスト／低電力モード、状態対応、初期化、ライブラリ・ブラックボックス、分割・除外を固定します。合成、DFT、低電力要素、ECOの変更後に必要な比較を行い、未証明のpartitionや未対応点を合格へ足しません。仕様変更を含むECOは、振る舞いを変える範囲と維持する範囲を分けます。比較元の仕様適合と等価性の役割は[フォーマル検証](formal-verification.md#1-何をフォーマル検証で確認するか)に従います。実行例は、[RTLとネットリストの等価性](../../examples/local-lec-netlist/README.md)と、RTLどうしを比べる[FIFOの等価性](../../examples/local-equivalence/README.md)です。
+[Code coverage techniques](code-coverage.md) covers metric selection, gap classification, database merging, and recordkeeping. The [New runnable example](../../examples/local-code-coverage/README.md) measures lines, branches, expressions, toggles, and extracted FSMs. It adds tests, merges databases, annotates the source including gaps from the original run, and demonstrates that a functional comparison can fail even after reaching a coverage target.
 
-比較・封じ込め・復帰は、[ロックステップ監視](../../examples/local-lockstep-monitor/README.md)で、2コアの不一致、1ビット故障注入、安全状態、復帰時の再同期、不正命令を確認します。実CPUのロックステップや安全認証を再現するものではありません。
+For code coverage and analysis of uncovered items, the existing [Bus verification examples](../../examples/local-bus-validation/README.md) treat line and toggle coverage separately from four-state checks. The six examples added on 2026-10-28 record reached targets in `COVER` logs. They add no RTL line, branch, or FSM coverage.
 
-統合では、IP単体の結果に加えて接続・アドレスデコード・割り込み番号と極性・クロック・リセット・電源・設定値を照合します。重複・未割当アドレス、幅・エンディアン変換、外部IPの前提、バス競合を確認します。機械生成したRTL・ヘッダ・RALが一致しても、原本とシステム仕様の独立した照合は必要です。
+## 11. Equivalence and system/software integration
 
-デジタルなDFTアクセスは、[JTAG TAP](../../examples/local-jtag-tap/README.md)でTAP状態、IR/DR、IDCODE、BYPASS、SAMPLE、EXTESTと8ビット境界走査を確認します。実JTAGの電気特性、BSDL、ATPG、スキャンチェーン、故障検出率、実チップのDFTは対象外です。
+The [CPU-based image-processing SoC](../../examples/local-image-soc/README.md) connects ROM boot, shared RAM, AHB-Lite/APB/AXI4, image DMA, an interrupt handler, and CPU checks of every pixel. Study checking the arithmetic and line history in the [Standalone Sobel IP](../../examples/local-image-sobel/README.md) separately from integration checks covering data transfer and notification. This integration is distinct from running several examples as a group.
 
-実際のドライバー・ファームウェアで、起動、レジスタ操作、DMA、割り込み処理、エラー復帰、停止・復帰を実行します。割り込みのmask／clearとイベントの競合、CPU・DMAの同時アクセス、キャッシュや順序制約がある構成の可視性などを、採用するアーキテクチャに従って判定します。ソフトウェアの正常終了だけで合格にせず、転送データ・副作用・通知・未解決件数を確認します。
+For equivalence checking, fix the reference and candidate designs, configuration, normal/test/low-power modes, state mappings, initialization, libraries and black boxes, partitions, and exclusions. Run the required comparisons after synthesis, DFT insertion, low-power changes, and ECOs. Report unproven partitions and unmapped points separately from passes. For an ECO involving a specification change, identify which behavior should change and which should be preserved. See [Formal verification](formal-verification.md#1-what-formal-verification-establishes) for how equivalence relates to checking the reference design against its specification. Runnable examples include [RTL-to-netlist equivalence](../../examples/local-lec-netlist/README.md) and [FIFO equivalence](../../examples/local-equivalence/README.md), which compares two RTL designs.
 
-[Sv32ウォーク](../../examples/local-sv32/README.md)は、仮想記憶機構を単体で検証する入口です。PTE読出しのアドレス、変換結果、ページフォルトとアクセスフォルトを照合します。[TLBとの結合例](../../examples/local-tlb/README.md)は、ASID・SFENCE.VMA・ページサイズ・グローバル属性・ヒット時の権限を扱います。実際のCPU・OSへの統合では、例外CSR、複数hartの無効化、ページテーブル更新との競合、通常メモリアクセスとフェンスの順序をさらに確認します。
+For comparison, containment, and recovery, the [Lockstep monitoring](../../examples/local-lockstep-monitor/README.md) checks two-core mismatches, single-bit fault injection, safe state, resynchronization on recovery, and illegal instructions. Production CPU lockstep and safety certification are outside the scope.
 
-性能や観測機能が異なるエミュレーション・FPGA・実シリコンを使う場合は、その環境で判定できる要求を明記します。入力とIP・RTL・ソフトウェアの版、ボード・デバイス条件、モデルの制限を証跡へ含めます。
+Alongside standalone IP results, check integration connectivity, address decoding, interrupt numbers and polarities, clocks, resets, power, and configuration values. Check overlapping and unmapped addresses, width and endian conversion, external IP assumptions, and bus contention. Even when generated RTL, headers, and the RAL model agree, independently compare their source description with the system specification.
 
-## 12. 物理・製造・実測の担当へつなぐ
+For digital DFT access, the [JTAG TAP](../../examples/local-jtag-tap/README.md) checks TAP states, IR/DR, IDCODE, BYPASS, SAMPLE, EXTEST, and an eight-bit boundary scan. JTAG electrical characteristics, BSDL, ATPG, scan chains, fault coverage, and DFT in silicon are outside the scope.
 
-機能検証の計画にも、次の担当・判定段階・証跡への接続を残します。詳細な合格値や必要コーナーは、製品・PDK・ライブラリ・契約・適用規格に従って決めます。
+Use real drivers and firmware to exercise boot, register operations, DMA, interrupt handling, error recovery, and suspend/resume. Follow the chosen architecture when judging races between interrupt masking or clearing and incoming events, concurrent CPU and DMA access, and visibility in configurations with caches or ordering constraints. Check transferred data, side effects, notifications, and unresolved counts in addition to successful software exit.
 
-[OpenSTAの実行例](../../examples/local-sta/README.md)では、制約漏れ・必須経路の消失・負のスラックを別々に判定します。架空のLibertyを用いる教材なので、実製品では対象ライブラリ・モード・コーナー・配線寄生・例外の妥当性へ展開し、同じ判定値を流用しません。
+The [Sv32 page-table walk](../../examples/local-sv32/README.md) provides a starting point for verifying a virtual memory unit in isolation. Compare PTE read addresses, translation results, page faults, and access faults. The [TLB integration example](../../examples/local-tlb/README.md) covers ASIDs, SFENCE.VMA, page sizes, the global attribute, and permission checks on hits. For integration with a real CPU and OS, also check exception CSRs, invalidation across harts, races with page-table updates, and ordering between normal memory accesses and fences.
 
-- [タイミング・制約](spec-to-verification-method.md#144-タイミング設計と制約)：未制約パス・例外、モードとコーナー、最終ECO後のSTA。
-- [DFT・量産テスト](spec-to-verification-method.md#145-dft量産テスト)：scan・MBIST・ATPG、故障分類、ATE変換後の結果、テストモードの機能との競合。
-- [論理実装・物理・製造適合性](spec-to-verification-method.md#146-論理実装物理設計製造適合性)：最終ネットリスト、DRC/LVS、電源・信頼性、製造データ。
-- [AMS・I/O・パッケージ](spec-to-verification-method.md#147-アナログミックスドシグナルioパッケージ)：モデルの適用範囲、PVT、アナログ境界、実装・ボード条件。
-- [シリコン・システム評価](spec-to-verification-method.md#149-ソフトウェアシステム統合ポストシリコン)：個体・ロット・電圧・温度・周波数、プレシリコンとの相関、エラッタ・リグレッション。
+When using emulation, FPGA, or silicon, identify which requirements each environment can assess given its speed and visibility. Include input data, IP/RTL/software versions, board and device conditions, and model limitations in the evidence.
 
-テープアウト前に必要な解析と、シリコン入手後に行う実測を区別します。後段階の項目を計画済みにしたことは、実測に合格したことではありません。
+## 12. Handoff to physical design, manufacturing, and measurement
 
-## 13. 小さなIPで追加する試験の例
+The functional verification plan should identify the owner, decision stage, and evidence for each of the following activities. Set acceptance thresholds and required corners for the product, PDK, libraries, contracts, and applicable standards.
 
-既存の割り込みの12クロス目標・16個の機能目標に対し、別の要求・計画として次を追加する例です。製品仕様へ展開する計画であり、対象RTLへそのまま投入できるテストではありません。リセット値・取消・受理条件などは、製品仕様から確定してから期待値にします。
+The [OpenSTA example](../../examples/local-sta/README.md) distinguishes missing constraints, loss of mandatory paths, and negative slack. It uses a synthetic Liberty library. For a product, validate the actual libraries, modes, corners, interconnect parasitics, and exceptions, and establish product-specific thresholds.
 
-説明用IRQについては、[IRQ・CDCの実行例](../../examples/local-irq-cdc/README.md)で動作中リセット・復帰、CDC遅延モデル、X注入を実装し、実行しています。別の[APBレジスタ検証例](../../examples/local-apb/README.md)では、待ち状態、読出し・書込み、エラー応答、W1Cを実装しています。下表の製品CSRバス全体の権限・性能試験まで実装した結果ではありません。
+- [Timing and constraints](spec-to-verification-method.md#144-timing-design-and-constraints) covers unconstrained paths and exceptions, modes and corners, and STA after the final ECO.
+- [DFT and production test](spec-to-verification-method.md#145-dft-and-production-testing) covers scan, MBIST, ATPG, fault classification, results after conversion for the ATE, and interference between test modes and functional behavior.
+- [Logic implementation, physical design, and manufacturability](spec-to-verification-method.md#146-logic-implementation-physical-design-and-manufacturability) covers the final netlist, DRC/LVS, power, reliability, and manufacturing data.
+- [AMS, I/O, and packaging](spec-to-verification-method.md#147-analog-mixed-signal-io-and-package-verification) covers model validity, PVT, analog boundaries, and implementation and board conditions.
+- [Silicon and system evaluation](spec-to-verification-method.md#149-software-and-system-integration-and-post-silicon-validation) covers devices, lots, voltage, temperature, frequency, correlation with pre-silicon results, errata, and regression.
 
-| 試験案 | 刺激・条件 | 観測と判定 |
+Distinguish analysis required before tape-out from measurements made after silicon is available. A planned measurement remains open until completed and assessed.
+
+## 13. Additional tests for a small IP block
+
+The following example adds separate requirements and plans to the existing 12 interrupt cross targets and 16 functional targets. Use this plan as a starting point for a product specification. It requires adaptation before use with the target RTL. Derive reset values, cancellation rules, acceptance conditions, and other expected results from the product specification.
+
+For the teaching IRQ, the [IRQ and CDC examples](../../examples/local-irq-cdc/README.md) implements and runs in-service reset and recovery, a CDC delay model, and X injection. A separate [APB register verification example](../../examples/local-apb/README.md) implements wait states, reads and writes, error responses, and W1C. The product-wide CSR bus permission and performance tests proposed below are outside the implemented examples.
+
+| Proposed test | Stimulus and conditions | Observations and verdict |
 | --- | --- | --- |
-| IRQ-RESET-RECOVERY-EXAMPLE | PEND保持・IRQ mask中・イベント受理との境界でリセットし解除する | 規定のリセット値・保持、解除後の最初のイベントと通知、古い通知の再出現 |
-| IRQ-BUS-STALL-EXAMPLE | CSRアクセスへ待ちを入れ、イベントとW1Cを競合させる | 要求の提示と実際の受理を区別し、受理時刻に基づく更新優先・応答・副作用 |
-| IRQ-ACCESS-DENY-EXAMPLE | 同じCSR操作を許可状態と禁止状態で行う | 許可側の更新、禁止側の応答と無副作用。権限機構がないなら根拠付きで対象外 |
-| IRQ-LOAD-PROGRESS-EXAMPLE | 合法な最大頻度のイベントとCSRアクセスを継続し、その後負荷を止める | 仕様が保証する記録・通知・アクセスの遅延と復帰。sticky bitへイベント数の保存を勝手に要求しない |
+| IRQ-RESET-RECOVERY-EXAMPLE | Assert and release reset with PEND set, while the IRQ is masked, and near event acceptance | Specified reset or retained values, the first event and notification after release, and any reappearance of an old notification |
+| IRQ-BUS-STALL-EXAMPLE | Insert waits on CSR access and make an incoming event coincide with W1C | Distinguish a presented request from one actually accepted. Check update priority, response, and side effects relative to acceptance |
+| IRQ-ACCESS-DENY-EXAMPLE | Apply the same CSR operation in an authorized and a prohibited state | Check the update for the authorized case and the response and absence of side effects for the prohibited case. If there is no permission mechanism, record the rationale for marking the item inapplicable |
+| IRQ-LOAD-PROGRESS-EXAMPLE | Sustain events and CSR accesses at the legal maximum rate, then remove the load | Check guaranteed recording, notification and access latency, and recovery under the specification. Require a sticky bit to retain an event count only if the specification says so |
 
-各試験に構成、初期化、受理・完了、チェッカー、観測目標、終了条件を付け、[機能間クロス](feature-interaction-verification.md)へつなぎます。低電力や非同期境界がある場合は、その状態遷移・停止・解除との組み合わせも追加します。
+For each test, document configuration, initialization, acceptance and completion, checker, observation targets, and termination conditions. Relate these to [Cross coverage between features](feature-interaction-verification.md). Where low-power states or asynchronous boundaries exist, add combinations with state transitions, stops, and releases.
 
-## 14. 記録と完了判定
+## 14. Records and closure criteria
 
-領域ごとの適用判断から、要求、試験・解析、チェッカー、観測目標、実行証跡、残課題まで追跡します。[適用範囲の雛形](../templates/verification-scope.md)で未確認を残し、[サインオフ記録](../templates/signoff-record.md)へ集約します。
+Trace each domain's applicability decision through requirements, tests or analysis, checkers, observation targets, run evidence, and outstanding issues. Record unverified items in the [Verification scope template](../templates/verification-scope.md) and consolidate them in the [Sign-off record](../templates/signoff-record.md).
 
-完了の判断には、必須構成と領域の適用が確定し、必要な試験・解析の結果、比較・判定、未達・除外・残リスクのレビューがそろっていることが必要です。未実装、未実行、判定不能を対象外へ移しません。新機能、構成、接続、電源・リセット、故障モデル、ソフトウェアが変わったら、この一覧と依存する証跡を再評価します。
+Closure requires agreement on mandatory configurations and applicable domains, results from the required tests and analyses, comparisons and verdicts, and review of gaps, exclusions, and residual risks. Keep unimplemented, unexecuted, and inconclusive items in their actual states. Reassess the list and its dependent evidence when features, configurations, connections, power or reset behavior, fault models, or software change.
 
-## 15. 参考にした一次資料
+## 15. Primary sources
 
-- [OpenTitanの検証方法論](https://opentitan.org/book/doc/contributing/dv/methodology/index.html)と[サインオフのチェックリスト](https://opentitan.org/book/doc/project_governance/checklist/index.html)：静的検査、計画、X伝搬、コードカバレッジ、段階別のレビューを関連付ける実例です。プロジェクト固有の目標値を本手順の必須値にはしていません。
-- [Verilatorのlint実行方式](https://verilator.org/guide/latest/verilating.html)と[カバレッジの説明](https://verilator.org/guide/latest/simulating.html#coverage-analysis)：検査・計測の対応範囲を確認する参照先です。
-- [AccelleraのCDC/RDC統合用資料](https://www.accellera.org/downloads/standards/clock-domain-crossing)：IPからSoCへ解析情報を引き継ぐ資料の参照先です。
-- [SiemensのCDC-FXメタスタビリティ影響モデル解説](https://resources.sw.siemens.com/en-US/white-paper-questa-cdc-fx-metastability-effects-delay-modeling/)と[著者による紹介](https://verificationacademy.com/topics/clock-domain-crossing/questa-cdc-fx-metastability-effects-delay-modeling/)：非決定的な同期化遅延を動的検証で扱う手法の参照先です。
-- [semifyのDynamic CDCモデル](https://github.com/semify-eda/dynamic_cdc)：捕捉の不確定さと同期化レイテンシの変化をモデル化した公開実装です。本リポジトリへの導入・コードの転載・動作確認は行っていません。
-- [AccelleraのIEEE 1801-2024解説](https://accellera.org/resources/videos/introduction-of-ieee-1801-2024-upf-4-0)：電源意図・保持のモデル化と検証の参照先です。
-- [OpenTitanのSecurity Countermeasure Verification Framework](https://opentitan.org/book/doc/contributing/dv/sec_cm_dv_framework/index.html)：対策プリミティブへの故障注入・反応確認の実例です。
+- [OpenTitan verification methodology](https://opentitan.org/book/doc/contributing/dv/methodology/index.html) and the [Sign-off checklist](https://opentitan.org/book/doc/project_governance/checklist/index.html) illustrate how to connect static checks, planning, X propagation, code coverage, and reviews at successive stages. Their project-specific targets are examples. This method does not prescribe those values.
+- Consult [Verilator lint modes](https://verilator.org/guide/latest/verilating.html) and the [Coverage documentation](https://verilator.org/guide/latest/simulating.html#coverage-analysis) for the supported checks and measurements.
+- [Accellera CDC/RDC integration resources](https://www.accellera.org/downloads/standards/clock-domain-crossing) describes how to carry analysis information from IP to SoC integration.
+- [Siemens overview of CDC-FX metastability-effects modeling](https://resources.sw.siemens.com/en-US/white-paper-questa-cdc-fx-metastability-effects-delay-modeling/) and the [Introduction by the authors](https://verificationacademy.com/topics/clock-domain-crossing/questa-cdc-fx-metastability-effects-delay-modeling/) describe how dynamic verification handles nondeterministic synchronization delays.
+- The [semify Dynamic CDC model](https://github.com/semify-eda/dynamic_cdc) is a public implementation that models capture uncertainty and changes in synchronization latency. The repository does not incorporate or reproduce its code, and the implementation was not run here.
+- [Accellera overview of IEEE 1801-2024](https://accellera.org/resources/videos/introduction-of-ieee-1801-2024-upf-4-0) discusses power-intent and retention modeling and verification.
+- The [OpenTitan Security Countermeasure Verification Framework](https://opentitan.org/book/doc/contributing/dv/sec_cm_dv_framework/index.html) illustrates fault injection into countermeasure primitives and verification of their responses.
 
-領域の分類、試験の選び方、完了条件、割り込みの試験案は、このリポジトリで作成した運用案です。
+The domain classification, test selection, closure criteria, and proposed interrupt tests are procedures developed for this repository.
 
-[MBISTの実行例](../../examples/local-mbist/README.md)は、小容量のビットセルとデジタル故障モデルを対象に、March C−の操作列・通知・失敗位置を検査します。実SRAM・製造試験や故障全体の網羅率とは範囲を分けます。[64ビットカウンター](../../examples/local-counter-snapshot/README.md)では、32ビットバスとの分割アクセスと桁上がりを検査できます。
+The [MBIST example](../../examples/local-mbist/README.md) checks the March C− operation sequence, notification, and failure location for a small bit-cell array with digital fault models. Results for production SRAM, manufacturing tests, and overall fault coverage require separate evidence. The [64-bit counter](../../examples/local-counter-snapshot/README.md) checks split accesses on a 32-bit bus and carry propagation.

@@ -1,119 +1,121 @@
-# 長時間カウンターの試験を短くする3つの方法と、それぞれが見逃す誤りを比べる
+# Comparing three ways to shorten counter tests and the faults each can miss
 
-32ビットのタイマーは、最上位ビットへの桁上げまで数えるのに約21億クロックかかります。そのままでは試験できないので、実務では試験を短くする工夫をします。この例は、よく使う3つの方法（幅を縮める、試験用の経路で値をロードする、`force`で値を書き込む）を同じ回路に当て、どの誤りが見つかり、どの誤りが見つからないかを比べる教材です。最後に、帰納法による証明が、数えずにすべての値を確かめることを示します。
+[日本語](README.ja.md)
 
-近い題材の[タイマー・ウォッチドッグの例](../local-timer-watchdog/README.md)と[APB＋タイマー＋ウォッチドッグの例](../local-apb-timer/README.md)は、4ビットと8ビットの幅で動作を確かめています。この例は、その「幅を縮めて確かめる」こと自体を題材にします。
+A 32-bit timer takes about 2.1 billion clocks to count up to a carry into its most significant bit. Since it cannot be tested as-is, practical measures are taken to shorten the test. This example applies three commonly used methods (reducing the width, loading values via a test path, and `force`) to the same circuit to compare which errors are found and which are missed. Finally, the example shows how induction establishes the result for every value without enumerating them.
 
-## 仕様
+The [Timer watchdog example](../local-timer-watchdog/README.md) and [APB + timer + watchdog example](../local-apb-timer/README.md) with similar topics verify operation with 4-bit and 8-bit widths, respectively. This example uses the technique of reducing the width for verification as its topic.
 
-[`long_counter.sv`](rtl/long_counter.sv)は、上限つきの加算カウンターです。クロックの立上りごとに、次の優先順位で動きます。
+## Specification
 
-| 優先 | 条件 | 動作 |
+[`long_counter.sv`](rtl/long_counter.sv) is an addition counter with an upper limit. On each rising edge of the clock, it operates with the following priority.
+
+| Priority | Condition | Behavior |
 | --- | --- | --- |
-| 1 | `rst_n`が0 | `count`を0にする（同期リセット） |
-| 2 | `clear` | `count`を0にする。`tick`は出さない |
-| 3 | `test_mode`かつ`test_load` | `test_value`を`count`へ入れる。`tick`は出さない |
-| 4 | `enable` | `count`が`limit`と等しければ0へ戻し、次のサイクルに`tick`を1サイクル出す。等しくなければ1を足す（2のWIDTH乗で一周する） |
-| 5 | どれでもない | 保持する |
+| 1 | `rst_n` is 0 | Sets `count` to 0 (synchronous reset) |
+| 2 | `clear` | Sets `count` to 0. `tick` is not output |
+| 3 | `test_mode` and `test_load` | Load `test_value` into `count`. `tick` is not output |
+| 4 | `enable` | If `count` equals `limit`, reset to 0 and assert `tick` for one cycle in the next cycle. Otherwise, add 1 (wrap around at 2^WIDTH). |
+| 5 | None of the above. | Hold. |
 
-`test_mode`が0のときの`test_load`は無視します。`count`が`limit`より大きい状態から数えると、一周して0を通り、`limit`に達したところで戻ります。
+Ignore `test_load` when `test_mode` is 0. When counting from a state where `count` is greater than `limit`, wrap around through 0 and return when `limit` is reached.
 
-内部の作りは、幅によって変わります。
+The internal implementation varies depending on the width.
 
-- `WIDTH`が`SPLIT`（既定16）より大きいとき、桁上げの連鎖をビット`SPLIT`で分けます。下位は単独で1を足し、「下位がすべて1」を1クロック前に求めてレジスタ`carry_q`に持ち、上位はそれを見て1を足します。上位が8ビットより広ければ、その8ビット上でもう一度分けます。上限との比較も、下位と上位に分けます。
-- `WIDTH`が`SPLIT`以下のときは、加算器が1つだけで、`carry_q`も分割もありません。
+- When `WIDTH` is greater than `SPLIT` (default 16), split the carry chain at bit `SPLIT`. The lower part adds 1 independently, and the upper part looks at the result of 'all lower bits are 1' obtained one clock earlier and stored in register `carry_q` to add 1. If the upper part is wider than 8 bits, split again on the 8 bits above that. The comparison with the upper limit is also split into lower and upper parts.
+- When `WIDTH` is less than or equal to `SPLIT`, there is only one adder, and there is no `carry_q` or splitting.
 
-`carry_q`は`count`の下位から決まる冗長な状態で、常に「`carry_q` ＝ 下位がすべて1」が成り立つように更新します。この関係が、後の`force`と帰納法の両方で要になります。`WIDTH`は`SPLIT`以下か、`SPLIT`＋2以上にしてください。
+`carry_q` is a redundant state determined from the lower part of `count`, and it is updated so that '`carry_q` = all lower bits are 1' always holds. This relationship is essential for both the later `force` and induction. Make `WIDTH` less than or equal to `SPLIT`, or greater than or equal to `SPLIT` + 2.
 
-## 3つの方法と4つの構成
+## Three methods and four configurations
 
-| 構成 | 幅 | 分割 | 短くする方法 | 固定シナリオの行数 |
+| Configuration | Width | Splitting | Shortening method | Number of rows in the fixed scenario |
 | --- | --- | --- | --- | --- |
-| `narrow8` | 8 | 16（分割なしになる） | 幅だけを縮め、0から数える | 714 |
-| `scaled8` | 8 | 4 | 幅と分割位置を一緒に縮め、0から数える | 714 |
-| `preload32` | 32 | 16 | 試験用のロード経路（`test_mode`・`test_load`）で桁上げの直前へ移る | 192 |
-| `force32` | 32 | 16 | `force`で`count`と`carry_q`を書き込み、桁上げの直前へ移る | 192 |
+| `narrow8` | 8 | 16 (no splitting) | Reduce only the width and count from 0 | 714 |
+| `scaled8` | 8 | 4 | Reduce both the width and split position, and count from 0 | 714 |
+| `preload32` | 32 | 16 | Move to just before carry-out via the test load path (`test_mode`, `test_load`) | 192 |
+| `force32` | 32 | 16 | Write `force`, `count`, and `carry_q` to move to just before carry-out | 192 |
 
-4つの構成は、同じ内容の固定シナリオを実行します。違うのは、目的の値へ移る手段だけです。シナリオは、上限0・小さい上限・すべて1の上限、すべてのビットへの桁上げ（2のk乗−2から3クロック）、上限より上からの一周、下位半分の桁上げの直前と直後での停止、桁上げの値へちょうど移る場合、ロード経路そのもの、動作中のリセットを含みます。ランダム試験も、構成の方法だけを使います。
+The four configurations execute the same fixed scenario content. The only difference is the means to transition to the target value. The scenario includes: upper limit 0, small upper limit, all-1 upper limit, carry propagation to all bits (from 2^k−2 for 3 clocks), one full cycle from above the upper limit, stopping just before and just after carry propagation in the lower half, transitioning exactly to the carry value, the load path itself, and reset during operation. Random tests also use only the configuration methods.
 
-期待値は、[`run.py`](run.py)の`Model`が作ります。整数1つに1を足すだけのモデルで、桁上げの分割も`carry_q`も知りません。
+The expected value is generated by [`run.py`](run.py)'s `Model`. The model simply increments an integer by one and is unaware of carry splitting or `carry_q`.
 
-## 要求と目標
+## Requirements and goals
 
-5要求・17目標を、4つの構成のすべてで満たします（[`requirements.json`](requirements.json)）。
+It satisfies 5 requirements and 17 goals across all four configurations ([`requirements.json`](requirements.json)).
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| `CNT-COUNT` | 停止中の保持、上限に一致しない一周、下位半分からの桁上げ、最上位ビットへの桁上げ、すべてのビットへの桁上げ |
-| `CNT-LIMIT` | 上限での戻りと`tick`、上限0、上限がすべて1、最上位ビットだけが上限と違う値では戻らないこと |
-| `CNT-PRIORITY` | 動作中のリセット、クリアがカウントに勝つこと、一致するサイクルのクリアで`tick`が出ないこと |
-| `CNT-PAUSE` | 桁上げの1つ手前での停止、桁上げを待つ状態での停止 |
-| `CNT-TEST` | ロード、`test_mode`なしのロードの無視、ロードがカウントに勝つこと |
+| `CNT-COUNT` | Holding during stop, a full cycle not matching the upper limit, carry from the lower half, carry to the most significant bit, and carry to all bits |
+| `CNT-LIMIT` | Check wraparound and `tick` at the programmed upper limit, including zero and all ones. A value differing from the limit only in its most significant bit must not wrap. |
+| `CNT-PRIORITY` | Check reset during operation, that clear takes priority over counting, and that no `tick` is asserted if clear coincides with a match. |
+| `CNT-PAUSE` | Stop one step before carry; stop in a state waiting for carry. |
+| `CNT-TEST` | Load, ignore load without `test_mode`, and load must override the count. |
 
-目標はテストベンチが入力と観測した`count`から判定し、回路の内部は見ません。そのため、分割のない`narrow8`でも17目標がすべて埋まります。次の節のとおり、目標がすべて埋まっていても、見つからない誤りがあります。
+The testbench determines which targets were hit from the inputs and the observed `count`, without inspecting internal DUT state. Therefore, even with `narrow8` without splitting, all 17 goals are covered. As described in the next section, even if all goals are covered, there are undetected errors.
 
-## 意図的な誤実装と、方法ごとの検出
+## Intentional misimplementation and detection per method
 
-| 変異 | 内容 | `narrow8` | `scaled8` | `preload32` | `force32` | フォーマル |
+| Mutation | Description | `narrow8` | `scaled8` | `preload32` | `force32` | Formal verification |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 上限に達しても0へ戻らない | 検出 `CNT_WRAP` | 検出 | 検出 | 検出 | 反例 `ap_count` |
-| 2 | `enable`がなくても`tick`を出す | 検出 `CNT_TICK` | 検出 | 検出 | 検出 | 反例 `ap_tick` |
-| 3 | 上位の2つ目の分割が1ビット見落とす（ビット23） | 見逃す | 見逃す | 検出 `CNT_COUNT` | 検出 | 反例 `ap_count` |
-| 4 | 上限との比較が最上位ビットを無視する | 見逃す | 検出 `CNT_COUNT` | 検出 | 検出 | 反例 `ap_count` |
-| 5 | ロード経路が`carry_q`を更新しない | 見逃す | 見逃す | 検出 `CNT_COUNT` | 見逃す | 反例 `ai_carry` |
-| 6 | 停止中にも`carry_q`を下位に追従させる | 見逃す | 検出 `CNT_COUNT` | 検出 | 検出 | 反例 `ai_carry` |
+| 1 | Does not return to 0 even when reaching the upper limit | Detected by `CNT_WRAP` | Detected | Detected | Detected | Counterexample `ap_count` |
+| 2 | Outputs `tick` even without `enable` | Detected by `CNT_TICK` | Detected | Detected | Detected | Counterexample `ap_tick` |
+| 3 | The second upper division misses one bit (bit 23) | Missed | Missed | Detected by `CNT_COUNT` | Detected | Counterexample `ap_count` |
+| 4 | The comparison with the upper limit ignores the most significant bit | Missed | Detected by `CNT_COUNT` | Detected | Detected | Counterexample `ap_count` |
+| 5 | The load path does not update `carry_q` | Missed | Missed | Detected by `CNT_COUNT` | Missed | Counterexample `ai_carry` |
+| 6 | Makes `carry_q` follow the lower bits even while stopped | Missed | Detected by `CNT_COUNT` | Detected | Detected | Counterexample `ai_carry` |
 
-「見逃す」は、その構成の固定シナリオが変異を入れた回路でも合格し、17目標もすべて観測される、という意味です。ランナーはこれを`survive-mutation*`という診断ケースとして実行し、合格することを確かめます。見逃しを隠さず、表のとおりであることを毎回確認するためです。
+"Miss" means that the fixed scenario for that configuration passes even with the mutated circuit, and all 17 targets are observed. The runner executes this as the `survive-mutation*` test case and verifies that it passes. To ensure that misses are not hidden and to confirm each time that it is as shown in the table.
 
-表から読み取れることは次のとおりです。
+The following can be read from the table.
 
-- **幅だけを縮めると、回路の構造が変わります。** `narrow8`では分割も`carry_q`もなくなるので、変異3〜6が変える論理そのものが存在しません。試験は全部合格し、カバレッジも100%ですが、32ビットの回路については何も言えていません。
-- **分割位置も一緒に縮めると、構造の一部は残ります。** `scaled8`は`carry_q`と2分割の比較を持つので、変異4と6を見つけます。それでも、ビット24という絶対位置にある2つ目の分割（変異3）は、8ビットの回路には現れません。
-- **実幅のロードは、桁上げの直前へ移れるので、変異3を見つけます。** ただし、ロード経路そのものの誤り（変異5）は、桁上げの値へちょうどロードする場合にしか見えません。直前（2のk乗−2）へロードして数える計画だけでは合格します。この例の計画は両方を含みます。
-- **`force`は試験用の経路を使わないので、その経路の誤り（変異5）は見ません。** 逆に、量産の回路に試験用の経路がなくても使えます。
+- **Narrowing only the width changes the circuit structure.** In `narrow8`, neither the split counter nor `carry_q` exists, so there is no logic for mutations 3 through 6 to change. All tests pass and coverage is 100%, but nothing can be said about the 32-bit circuit.
+- **Narrowing the division position together leaves part of the structure intact.** `scaled8` has a comparison with `carry_q` and a 2-way division, so it finds mutations 4 and 6. Nevertheless, the second division at the absolute bit position 24 (mutation 3) does not appear in the 8-bit circuit.
+- **Loading the full-width counter to a value just before a carry exposes mutant 3.** A fault in the load path itself (mutation 5) is observable only when the value loaded is exactly the carry-boundary value. The faulty circuit passes a plan that only loads the preceding value (2^k − 2) and counts from there. The plan for this example includes both.
+- Conversely, **`force` does not use the test path, so it does not see errors in that path (mutation 5).** can be used even if the production circuit has no test path.
 
-### `force`で`count`だけを書くと、正しい回路が不合格になる
+### Writing only `count` with `force` causes a correct circuit to fail.
 
-`force32`には、診断ケース`careless-force`があります。変異のない回路で、`count`だけを`0000FFFF`へ`force`し、そのあと2クロック数えます。`carry_q`は0のままなので、上位が増えず、`CNT_COUNT`で不合格になります。回路は正しく、試験が到達できない状態を作ったための偽の不合格です。ランナーは、この不合格が予定どおり起きることを確かめます。
+`force32` includes the diagnostic case `careless-force`. On the unmodified circuit, apply `force` to set only `count` to `0000FFFF`, then count two clock cycles. Since `carry_q` remains 0, the upper bits do not increment, resulting in a failure at `CNT_COUNT`. The circuit is correct; the failure is false, caused by the test creating an unreachable state. The runner verifies that this failure occurs as expected.
 
-正しく使うには、`count`から決まる冗長な状態もまとめて書きます。テストベンチの`force`は次の形です（`force`の記述は`METHOD=2`の構成でだけコンパイルします。`carry_q`が分割のある回路にしかないためです）。
+To use it correctly, also write the redundant state determined by `count`. The testbench uses `force` as shown below. The `force` statements are compiled only for `METHOD=2`. Only the partitioned circuit has `carry_q`.
 
 ```systemverilog
 force dut.count = force_value;
 force dut.g_split.carry_q = &force_value[SPLIT-1:0];
 ```
 
-これは、テストベンチが回路の内部の名前と関係を知っている、ということでもあります。内部を作り変えると、試験も直す必要があります。
+This also means that the testbench depends on the circuit's internal names and how its signals relate. If the internals are modified, the test must also be corrected.
 
-## フォーマル検証
+## Formal verification
 
-[`formal.py`](formal.py)は、[共通のSBYランナー](../local-formal-common/README.md)で、32ビットと64ビットの構成を検査します。参照は[`long_counter_formal.sv`](long_counter_formal.sv)にあり、回路の現在の`count`に、幅いっぱいの加算を1回当てたものです。1クロック分だけを比べるので、桁上げの値まで数える必要がありません。
+[`formal.py`](formal.py), using [Common SBY runner](../local-formal-common/README.md), checks 32-bit and 64-bit configurations. The reference is in [`long_counter_formal.sv`](long_counter_formal.sv), which is the circuit's current `count` after applying a full-width addition once. Since only one clock cycle is compared, there is no need to count up to the carry value.
 
-| タスク | 方式 | 内容 |
+| Task | Method | Description |
 | --- | --- | --- |
-| `counter-proof` | k帰納法（深さ3） | すべての`count`・`limit`・入力列について、`count`と`tick`が仕様どおり |
-| `functional-proof` | k帰納法（深さ3） | 同じ証明を、`test_mode`を0に固定して行う。ロード経路がなくても証明できる |
-| `scenario-cover` | 到達 | 上限での戻り、一周、ビット16・24・最上位への桁上げ、停止後の桁上げ |
-| `detect-mutation1`〜`6` | BMC（深さ16） | 変異ごとの反例。ロードを使って数ステップで桁上げへ届く |
-| `bounded-misses-mutation3` | BMC（深さ16） | `test_mode`を0に固定すると、リセットから16ステップではビット23に届かず、変異3があっても合格する |
+| `counter-proof` | k-induction (depth 3) | For all `count`, `limit`, and input sequences, `count` and `tick` are as specified. |
+| `functional-proof` | k-induction (depth 3) | Perform the same proof with `test_mode` fixed to 0. Proof is possible even without a load path |
+| `scenario-cover` | Reachability | Wraparound at the upper limit, one full cycle, carry to bits 16, 24, and the most significant bit, carry after stopping |
+| `detect-mutation1`〜`6` | BMC (depth 16) | Counterexamples per mutation. Using loads, carry reaches in a few steps |
+| `bounded-misses-mutation3` | BMC (depth 16) | When `test_mode` is fixed to 0, bit 23 is not reached within 16 steps from reset, and it passes even with mutation 3 |
 
-2構成で20タスクです。手元では、証明は1タスク約2秒、全体で約40秒でした。64ビットでも時間はほとんど変わりません。
+20 tasks with 2 configurations. Locally, each proof task took about two seconds and the entire run took about 40 seconds. Time hardly changes even with 64 bits.
 
-### 補助不変条件と、`force`との関係
+### Relationship between auxiliary invariants and `force`
 
-証明には、補助不変条件`ai_carry`（`carry_q` ＝ 下位がすべて1）が要ります。帰納法は、リセットから到達できるかどうかに関係なく、任意の状態から始めます。`carry_q`と`count`が食い違った状態から始めると、次のクロックで`count`が仕様と違ってしまうので、この関係を一緒に証明する必要があります。`ai_carry`を外して深さを20にしても、帰納段階は成立しませんでした（手で確かめた結果で、タスクには入れていません）。
+The proof requires the auxiliary invariant `ai_carry` (`carry_q` = all lower bits are 1). Induction starts from any state, regardless of whether it is reachable from reset. Starting from a state where `carry_q` and `count` conflict causes `count` to deviate from the specification in the next clock cycle, so this relationship must be proven together. Even with `ai_carry` removed and the depth set to 20, the induction step did not hold (verified manually, not included in the task).
 
-これは、`count`だけを`force`して偽の不合格になったのと同じ原因です。どちらも、到達できない状態から回路を動かしています。`force`で書くべき信号の一覧と、帰納法に要る不変条件は、同じものになります。
+This is the same cause as `count` alone being `force`, resulting in a false failure. Both are running the circuit from unreachable states. The list of signals to write with `force` and the invariants required for induction are the same.
 
-`ai_carry`は、変異5と6では`count`より1クロック早く壊れます。有界検査は最初の違反で止まるので、この2つの変異の反例は`ai_carry`として報告されます。
+`ai_carry` breaks one clock cycle earlier than `count` in mutations 5 and 6. Bounded checks stop at the first violation, so counterexamples for these two mutations are reported as `ai_carry`.
 
-### 証明できないことと、反例があることは別
+### Failure to prove a property does not establish a counterexample
 
-変異3を入れて`functional-proof`を実行すると、基底段階は成立し、帰納段階だけが失敗して、SBYの状態は`UNKNOWN`になります（`--demo-bug 3 --task functional-proof`。ランナーは不合格にします）。帰納段階の波形は、ビット23の直前から始まる本物の誤りを示しますが、帰納法だけでは、その開始状態に到達できるかどうかは分かりません。到達できる反例として示すには、`detect-mutation3`のように、ロード経路を使う有界検査が要ります。ロード経路を使えない場合は、開始状態が到達できることを別に示します。
+With mutation 3, the base case of `functional-proof` passes but the induction step fails. SBY reports `UNKNOWN` for `--demo-bug 3 --task functional-proof`. The runner reports a failure. The induction-step waveform shows a real error in a trace that begins just before bit 23. Induction alone does not establish that the starting state is reachable. To demonstrate a reachable counterexample, bounded checks using the load path, such as `detect-mutation3`, are required. If the load path cannot be used, it must be separately shown that the initial state is reachable.
 
-`functional-proof`が合格するのは、上の逆です。到達できる状態かどうかに頼らず、「不変条件を満たすどの状態からでも1クロック正しい」ことを示すので、21億クロック先の桁上げも含まれます。
+`functional-proof` passes in the reverse of the above case. The proof shows correct behavior for one clock from any state satisfying the invariant, regardless of reachability. This includes the carry that would otherwise take 2.1 billion clocks to reach.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-long-counter/run.py --out artifacts/long-counter
@@ -123,29 +125,29 @@ python3 examples/local-long-counter/formal.py
 python3 -m unittest discover -s examples/local-long-counter/tests -v
 ```
 
-`run.py`のオプションは[共通ランナー](../local-common/README.md)と同じです。`--configuration`で構成を1つ選び、`--seed`でランダム試験の開始seedを、`--iterations`で1 seedあたりの操作数（smoke 200、nightly 2000）を変えます。`--demo-bug 1`〜`6`は、通常の試験に変異を入れます。変異を見逃す構成では、`--demo-bug`を指定しても合格します（例：`--configuration narrow8 --demo-bug 3`）。
+The options for `run.py` are the same as [Shared runner](../local-common/README.md). Select one configuration with `--configuration`, set the random test start seed with `--seed`, and change the number of operations per seed (smoke 200, nightly 2000) with `--iterations`. `--demo-bug 1` to `6` inject mutations into normal tests. In configurations that miss mutations, passing occurs even when `--demo-bug` is specified (e.g., `--configuration narrow8 --demo-bug 3`).
 
-`formal.py`は、フォーマル用のPython環境で実行します。`--demo-bug`は共通ランナーの制約で1〜4までです。
+`formal.py` is executed in the Python environment for formal verification. `--demo-bug` is a constraint of the common runner, ranging from 1 to 4.
 
-JUnitは、シミュレーションがsmoke 37件／nightly 45件（4構成。通常2／4、変異の検出17、見逃しの診断7、`careless-force` 1、目標の判定4）、フォーマルが20件です。`summary.json`の`mutations_detected`は18で、変異の検出17件に`careless-force`の偽の不合格1件を足した数です。
+JUnit covers smoke 37 tests and nightly 45 tests (4 configurations. 2/4 normal cases, 17 mutation detections, seven diagnostics for missed detections, one `careless-force` case, and four target checks), plus 20 formal cases. The `mutations_detected` field of `summary.json` is 18: 17 mutation detections plus one false failure from `careless-force`.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 教材用の小さなカウンターです。変異は、桁上げの分割・冗長な状態・試験用の経路という3種類の構造に、起こりやすい誤りを1つずつ入れたものです。表の「検出」「見逃す」は、この例の固定シナリオについての結果で、方法そのものの一般的な保証ではありません。計画に桁上げの値へのロードを足せば変異5が見つかるように、結果は計画の作り方で変わります。
-- 変異を入れた回路にランダム試験は当てていません。見逃しの診断は、固定シナリオだけです。
-- `force`は、Icarus Verilogで、変数への手続き的な`force`と`release`として確かめました。`release`のあと、変数は次の代入まで値を保ちます。ネットへの`force`、合成後のネットリスト（名前が変わる）、ほかのシミュレーターでは確かめていません。kirimasimでは実行していません。
-- 3つの方法のほかに、プリスケーラーを飛ばす試験モードや、クロックを速める方法がありますが、扱っていません。
-- フォーマルは単一クロック・同期リセット・2値の検査です。帰納法の深さ3は、リセット後の2クロック目から有効になる検査を含めるための値で、比べているのは1クロック分です。
-- 幅を縮めたシミュレーションと実幅の証明の間の対応（パラメーターを変えても同じ回路と言えるか）は、この例では示していません。示しているのは、言えない場合があるということです。
+- This is a small counter for educational materials. Mutations introduce one common error each into three structural categories: carry splitting, redundant states, and test paths. The table’s "Detected" and "Missed" columns show results for this example’s fixed scenario, not general guarantees of the method itself. Results vary with the plan’s design; for example, adding a load to the carry value in the plan would detect mutation 5.
+- Random testing was not applied to the circuit with mutations injected. Miss-detection diagnosis applies only to the fixed scenario.
+- `force` was verified in Icarus Verilog as procedural `force` and `release` on variables. After `release`, variables retain their value until the next assignment. `force` on nets, post-synthesis netlists (where names change), and other simulators have not been verified. Not executed in kirimasim.
+- In addition to the three methods, there are test modes that skip the prescaler and methods to speed up the clock, but these are not handled.
+- Formal verification uses single-clock, synchronous reset, and two-valued checking. An inductive depth of 3 is a value used to include checks that become valid from the second clock cycle after reset, and the comparison covers one clock cycle.
+- This example does not demonstrate the correspondence between simulation with reduced width and proof with full width (whether the same circuit can be claimed even with different parameters). What is shown is that there are cases where it cannot be stated.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13.15（フォーマルは3.14.7）、Icarus Verilog 14.0開発版、YoWASP版Yosys 0.70とSBY、Z3 4.15.3で、次を実行しました。
+On 2026-11-21, the following were executed using macOS arm64, Python 3.13.15 (formal 3.14.7), Icarus Verilog 14.0 development version, YoWASP version Yosys 0.70 and SBY, and Z3 4.15.3.
 
-- `run.py`のsmoke（37件）とnightly（45件）：合格。4構成とも17目標、検出と見逃しは上の表のとおり。
-- `formal.py`：2構成・20タスクが予定どおり（証明4、到達2、反例12、有界検査の見逃し2）。
-- セルフテスト14件：合格、skipなし。
-- Verilator 5.052の`--lint-only --Wall`で、`long_counter`の既定構成と`WIDTH=8`、`WIDTH=8, SPLIT=4`、`WIDTH=64`が警告0件。
-- 手で確かめた対照：`ai_carry`を外した証明が成立しないこと、変異3を入れた`functional-proof`と`counter-proof`が`UNKNOWN`になること。
+- `run.py` smoke (37 tests) and nightly (45 tests): Passed. All four configurations have 17 targets; detections and misses are as shown in the table above.
+- `formal.py`: 2 configurations and 20 tasks as planned (4 proofs, 2 reaches, 12 counterexamples, 2 bounded-check misses).
+- 14 self-tests passed, with no skips.
+- With `--lint-only --Wall` in Verilator 5.052, `long_counter` default configuration and `WIDTH=8`, `WIDTH=8, SPLIT=4`, and `WIDTH=64` produced 0 warnings.
+- Manual controls confirmed that removing `ai_carry` prevents the proof from closing and that mutation 3 makes both `functional-proof` and `counter-proof` return `UNKNOWN`.
 
-Linuxとkirimasimでは実行していません。
+This example has not been run on Linux or with kirimasim.

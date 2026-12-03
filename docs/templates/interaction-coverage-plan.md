@@ -1,115 +1,117 @@
-# クロスモデルと検証結果の記録
+# Cross-coverage model and verification results
 
-[機能間クロス検証](../method/feature-interaction-verification.md)で使う記入用の雛形です。製品・IP・相互作用領域ごとにコピーし、モデル、既存テスト、未達への追加、比較結果を版管理します。以下は未記入・未判定であり、承認済みの計画や自動計測ツールの入力形式ではありません。
+[日本語](interaction-coverage-plan.ja.md)
 
-条件を選ぶ理由と記入例は、[クロス検証の選定実例](../method/cross-test-selection-walkthrough.md)を参照してください。
+Use this template with the [feature interaction verification guide](../method/feature-interaction-verification.md). Copy it for each product, IP and group of interacting features. Version the model, existing tests, additions for missed targets and comparison results. The fields below await review, results and approval. Use the measurement tool's own input format for automated runs.
 
-## 1. 対象と入力の版
+For selection criteria and a worked example, see the [cross-coverage test selection walkthrough](../method/cross-test-selection-walkthrough.md).
 
-- 記録ID・改訂、作成日・担当・レビュー担当：
-- 対象製品・IP・開発段階、関連する要求IDと改訂：
-- 仕様・ブロック構成・相互作用表の版：
-- RTL・チェッカー・モニター・カバレッジモデルの版とハッシュ：
-- 必須構成・パラメータ・モード・適用インスタンス：
-- クロック・リセット・電源ドメイン、受理・完了・取消の定義：
-- 元の検証計画・必須目標・既知バグ・変異キャンペーンへの参照：
+## 1. Scope and input revisions
 
-## 2. 因子・水準と制約
+- Record ID and revision, creation date, author and reviewer
+- Product, IP, development stage, related requirement IDs and revisions
+- Revisions of the specification, block structure and interaction matrix
+- RTL, checker, monitor and coverage model revisions and hashes
+- Required configurations, parameters, modes and applicable instances
+- Clock, reset and power domains, and definitions of acceptance, completion and cancellation
+- References to the original verification plan, mandatory targets, known bugs and mutation campaign
 
-依存関係のある領域で因子を選びます。設定だけでなく、事前状態、操作、競合相手、時間関係、異常と復旧を含めます。
+## 2. Factors, levels and constraints
 
-| 因子ID・種類 | 水準・代表値・境界値 | 区分の理由・関連要求 | 成立させる操作列 | 観測点・サンプリング条件 |
+Select factors from areas that interact. Include initial state, operation, competing activity, temporal relationships, exceptions and recovery, as well as configuration settings.
+
+| Factor ID and type | Levels, representative values and boundaries | Reason for grouping and related requirements | Operation sequence to establish the condition | Observation point and sampling conditions |
 | --- | --- | --- | --- | --- |
-| 未記入 | 未記入 | 未記入 | 未記入 | 未記入 |
+| To complete | To complete | To complete | To complete | To complete |
 
-- 仕様・環境契約に基づく合法性制約と、その版：
-- 残りの因子と操作列を補って成立できることの確認方法：
-- 禁止操作を検証する別の異常系目標：
-- 未実装・ツール未対応・未到達・仕様未確定の扱い：
-- 対象外・到達不能の根拠、適用構成、仮定・初期状態・抽象化、レビュー・承認：
+- Versioned constraints on legal behavior from the specification or environment contract
+- How to confirm that values for the remaining factors and an operation sequence can realize each combination
+- Separate negative targets for checking prohibited operations
+- Treatment of unimplemented behavior, missing tool support, unreachable targets and unresolved specifications
+- Evidence for exclusions or unreachability, applicable configurations, assumptions, initial state, abstractions, review and approval
 
-現在のRTLが到達させないことだけを除外理由にしません。生成後に禁止行を削除した場合も、仕様上成立可能な対象集合を覆うか再計測します。
+The current RTL failing to reach a condition is insufficient justification for excluding it. If you remove prohibited rows after generation, remeasure coverage against the set of combinations permitted by the specification.
 
-## 3. 次数・重点群・時間関係と対象集合
+## 3. Interaction strength, priority groups, timing and target sets
 
-2因子網羅を一律の完了基準にはせず、仕様とリスクから範囲を決めます。既存の必須目標・重要な境界・既知バグ再現は保持します。
+Choose the scope from the specification and the risks. Pairwise coverage alone is insufficient as a universal completion criterion. Retain existing mandatory targets, critical boundaries and reproductions of known defects.
 
-| 目標群ID | 対象の因子群・次数・時間関係 | 選定根拠 | 構成・インスタンス | 対象目標数・必要ヒット数 | 対象集合の保存先・版 |
+| Target group ID | Factors, interaction strength and timing | Selection rationale | Configuration and instance | Target count and required hits | Target set location and revision |
 | --- | --- | --- | --- | --- | --- |
-| 通常範囲・未記入 | 未確定 | 未記入 | 未記入 | 未確定 | 未登録 |
-| 重点範囲・未記入 | 未確定 | 未記入 | 未記入 | 未確定 | 未登録 |
-| 時間関係・未記入 | 未確定 | 未記入 | 未記入 | 未確定 | 未登録 |
+| General scope — to complete | Undecided | To complete | To complete | Undecided | Unregistered |
+| Priority scope — to complete | Undecided | To complete | To complete | Undecided | Unregistered |
+| Temporal relationships — to complete | Undecided | To complete | To complete | Undecided | Unregistered |
 
-次数の異なる目標群は別集計にし、意味の異なる目標を一つの分母へ足しません。件数が同じでも、対象集合や制約が異なるモデル同士の率は直接比較しません。
+Report groups with different interaction strengths separately. Keep distinct denominators for targets with different meanings. Direct comparison of coverage rates requires equivalent target sets and constraints, even when two models have the same target count.
 
-### 3.1 条件を残す・代表化する判断
+### 3.1 Choosing which conditions to retain or represent
 
-必須条件を先に固定し、代表化する範囲と根拠が足りない範囲を分けます。未選択の合法な組を、到達不能や確認済みへ分類しません。
+Fix mandatory conditions first. State which other conditions a representative case can cover and where the evidence for doing so is insufficient. Keep unselected legal combinations visible as unverified.
 
-| 条件・目標群ID | 判断（必須／代表化／別項目／未確定） | 要求・依存関係・故障の影響 | 残す組・次数・操作列、代表化の根拠 | 未選択の範囲・残リスク・再評価条件 |
+| Condition or target group ID | Decision (mandatory, representative, separate item or undecided) | Requirements, dependencies and fault impact | Combinations, strength and operation sequence retained, with rationale | Unselected scope, residual risk and reevaluation criteria |
 | --- | --- | --- | --- | --- |
-| 未記入 | 未確定 | 未記入 | 未記入 | 未記入 |
+| To complete | Undecided | To complete | To complete | To complete |
 
-- 既存の必須要求・構成・クロスを維持する対応：
-- 高次条件・同時動作・境界・中断と復帰を残す根拠：
-- 連続回数・負荷集中・既知不具合など、目標数が増えなくても保持するテストID：
-- 仕様・環境の制約で除外する組と、正常系とは別に確認する異常系：
-- 根拠が不足する判断、確認担当・期限、レビュー記録：
+- How existing mandatory requirements, configurations and crosses are preserved
+- Reasons for retaining higher-order combinations, simultaneous operations, boundaries, interruption and recovery
+- Test IDs retained for repetition count, concentrated load or known defects even if they add no new target
+- Combinations excluded by specification or environmental constraints, and illegal cases to verify separately
+- Decisions that still lack evidence, owner, deadline and review record
 
-## 4. 既存テストの対応と追加候補
+## 4. Mapping existing tests and proposing additions
 
-| 目標ID・モデル版 | 構成・インスタンス | 既存テスト・ケースID・実行ID | 実際の受理・事前状態・時間関係の証跡 | 対応チェッカー・完了と合否 | 未達の原因・追加する刺激 |
+| Target ID and model revision | Configuration and instance | Existing test, case ID and run ID | Evidence of actual acceptance, preconditions and timing | Associated checker, completion and verdict | Reason for the gap and additional stimulus |
 | --- | --- | --- | --- | --- | --- |
-| 未記入 | 未記入 | 未登録 | 未確認 | 未判定 | 未記入 |
+| To complete | To complete | Unregistered | Unchecked | Unevaluated | To complete |
 
-- 追加ケースの初期化・操作列・環境応答、実行条件とseed：
-- 新たに確認する目標、推定または実測コスト、追加順の根拠：
-- 実行優先度と、同順位内の選択基準、新規目標と重複の再計算方法：
-- 最後まで必要な照合・応答を完了させる終了条件：
-- 要求とテストを対応付けたレビュー記録：
+- Initialization, operation sequence, environmental responses, conditions and seed for each additional case
+- Newly checked targets, estimated or measured costs and the reason for the proposed order
+- Execution priority, tie-breaking criteria, and how to recalculate new and overlapping targets
+- End condition that permits the last required comparison and response to complete
+- Review record for the requirement-to-test mapping
 
-同じ機能名が含まれるだけでは対応済みにしません。一つの競合・順序に必要な事象と判定は同じシナリオで結び付けます。PENDING=0とPENDING=1など、前提が異なる目標を同じ登録済み目標へ読み替えません。
+A shared feature name alone does not establish a mapping. For a particular conflict or ordering, link the necessary events and verdict in the same scenario. Represent targets with different preconditions, such as PENDING=0 and PENDING=1, as distinct targets.
 
-## 5. 計画上の充足・到達・合格
+## 5. Planned, reached and passed targets
 
-同じモデル版・目標群・構成・インスタンスについて、分母を適用目標数に固定します。分子は目標IDの重複を除いた数です。
+For a given model revision, target group, configuration and instance, use the number of applicable targets as the denominator. Count distinct target IDs in each numerator.
 
-| 集計単位・版 | 適用目標数 | 計画上の充足数／適用目標数 | 実観測の到達数／適用目標数 | 判定付きの合格数／適用目標数 | 未達一覧・元の証跡 |
+| Aggregation unit and revision | Applicable targets | Planned / applicable | Observed as reached / applicable | Passed with a completed check / applicable | Missed targets and original evidence |
 | --- | --- | --- | --- | --- | --- |
-| 未記入 | 未確定 | 未集計 | 未集計 | 未集計 | 未登録 |
+| To complete | Undecided | Not counted | Not counted | Not counted | Unregistered |
 
-- 未到達・失敗・判定不能・未実行・未確定の目標IDと実行記録：
-- 対象外の目標ID、理由と承認、変更前後の対象集合：
-- チェッカーの有効化、前件・比較件数、未応答・未照合の残件：
-- 集約した実行IDと、モデル・入力・適用条件が同じである根拠：
-- 同じ目標の別実行で起きた失敗、未解決の不具合と再確認結果：
+- Target IDs and runs for unreached, failed, inconclusive, unexecuted and undecided items
+- Excluded target IDs, justifications and approvals, and target sets before and after the change
+- Checker enable state, antecedent and comparison counts, outstanding responses and unmatched items
+- Run IDs included in the aggregate and evidence that model, inputs and applicability match
+- Failures on the same target in other runs, unresolved defects and recheck results
 
-対象未定義・0件は件数と理由を示し、検証済み100%にしません。状態には重なりがあり得るため、内訳の単純加算を全目標数としません。失敗を分母から外したり、成功した別実行で相殺したりしません。必要な各ヒットのチェッカー完了まで確認します。
+When targets are undefined or the set is empty, report the count and reason. An empty set cannot establish 100% verification. Status categories can overlap, so their sum may differ from the target count. Retain failed targets in the denominator and record failures even when another run passes. Confirm that the checker completed for every required hit.
 
-## 6. 元の方式と提案方式の比較
+## 6. Comparing the original and proposed methods
 
-比較するRTL・モデル・必須構成・目標・チェッカー・負荷条件を固定します。入力や条件が異なる比較は差を明記します。
+Hold RTL, model, required configurations, goals, checkers and load conditions fixed. Record any differences in inputs or conditions.
 
-| 項目 | 元の方式 | 追加・選択後の方式 | 条件差・根拠・測定方法 |
+| Measure | Original method | After additions or selection | Differences, rationale and measurement method |
 | --- | --- | --- | --- |
-| 生成行数・テスト本数・実行数・RTLクロック数 | 未測定 | 未測定 | 未記入 |
-| CPU時間・壁時計時間 | 未測定 | 未測定 | 未記入 |
-| ライセンス使用量・計測の最大メモリ | 未測定 | 未測定 | 未記入 |
-| モデル化・生成・ビルド・収集・失敗解析の負担 | 未測定 | 未測定 | 未記入 |
-| 必須目標・構成・有効な判定の維持 | 未確認 | 未確認 | 未記入 |
-| 既知バグ・代表変異の予定チェッカーによる検出 | 未確認 | 未確認 | 未記入 |
+| Generated rows, test count, run count and RTL clock cycles | Unmeasured | Unmeasured | To complete |
+| CPU time and wall-clock time | Unmeasured | Unmeasured | To complete |
+| License use and measured peak memory | Unmeasured | Unmeasured | To complete |
+| Effort for modeling, generation, build, collection and failure analysis | Unmeasured | Unmeasured | To complete |
+| Mandatory goals, configurations and effective checks retained | Unchecked | Unchecked | To complete |
+| Detection of known bugs and representative mutations by the expected checkers | Unchecked | Unchecked | To complete |
 
-行数の削減を実行時間・費用の削減率へ読み替えません。比較用の実行そのものの費用も別に記録します。起動・コンパイル失敗を不具合の検出成功に数えません。
+Measure runtime and cost directly. Reducing the number of rows does not establish a proportional saving. Record the cost of the comparison runs separately. A launch or compilation failure supplies no evidence that a checker detected a design fault.
 
-## 7. リグレッション・採用判断と再評価
+## 7. Regression, adoption and reevaluation
 
-- 変更時・nightly・サインオフ前の対象集合、マニフェストと必須構成：
-- 予算・時間上限、打ち切り時の未実行・判定不能の記録方法：
-- 広いリグレッションの実施時点と結果：
-- 仕様・RTL・モデル・制約・チェッカー変更による証跡の無効化・再利用判断：
-- 未達・残リスク、対応担当・期限、再評価条件：
-- 採用判断：**未判定**（採用／条件付き採用／保留と根拠を記録する）
-- レビュー担当・方法・日付、承認権限を持つ者の判断記録：
-- [サインオフ記録](signoff-record.md)の対応項目ID：
+- Target sets, manifest and mandatory configurations for change-triggered, nightly and pre-sign-off runs
+- Budget, time limits and how to record unexecuted or inconclusive items when the run is cut short
+- Timing and results of broader regressions
+- When evidence expires or can be reused after specification, RTL, model, constraint or checker changes
+- Missed targets and residual risks, responsible owner, deadline and reevaluation criteria
+- Adoption decision — **unevaluated**. Record adoption, conditional adoption or deferral and the rationale.
+- Reviewer, method, date and decision record from the person authorized to approve
+- Corresponding item ID in the [sign-off record](signoff-record.md)
 
-APB＋割り込みを対象にする場合は、[試行計画](../feature-interaction-coverage-proposal.md#7-最初の試行apbと割り込みの結合例)を参照してください。[ローカルの比較例](../../examples/local-apb-irq-coverage/README.md)では、この計画を具体化しています。モデルの説明、実行済みの証跡、製品への採用判断を分けて記録します。
+For an APB plus interrupt design, see the [pilot plan](../feature-interaction-coverage-proposal.md#7-first-attempt-apb-and-interrupt-combination-example). The [local comparison example](../../examples/local-apb-irq-coverage/README.md) implements that plan. Record the model description, evidence from actual runs and product adoption decision separately.

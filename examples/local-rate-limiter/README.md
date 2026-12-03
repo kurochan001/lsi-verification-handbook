@@ -1,86 +1,88 @@
-# トークンバケットの流量制限を、任意の区間の上限で確かめる
+# Checking token-bucket rate limiting against a bound over any time interval
 
-トークンバケットは、要求の通過数を「深さ」と「補充の速さ」で制限する回路です。ネットワークの帯域制御や、バスのアクセス回数の制限で使います。仕様としてよく書かれるのは「どの区間でも、通過数は 深さ＋速さ×区間の長さ を超えない」という性質です。この例は、その性質を**すべての開始時刻とすべての長さ**について帰納法で証明し、同じ性質をシミュレーションの全区間でも数えます。あわせて、この性質だけでは見つからない誤り（通しすぎではなく、通さなすぎる誤り）があることを示します。
+[日本語](README.ja.md)
 
-## 仕様
+The token bucket is a circuit that limits the number of requests passing through by its "depth" and "refill rate". It is used for network bandwidth control and limiting the number of bus accesses. A property often written in specifications is "in any interval, the number of requests passing through does not exceed depth + rate × interval duration." This example proves the property by induction for **All start times and all durations** and also evaluates it over every interval in the simulation. Additionally, it demonstrates errors that this property alone cannot find (errors of passing too few requests, rather than passing too many).
 
-[`token_bucket.sv`](rtl/token_bucket.sv)は、水位`tokens`を1トークンの2の`FRAC`乗分の1の単位で持ちます。補充の速さ`rate`は1クロックあたりの単位数なので、1トークン未満の速さも表せます。1回の許可で1トークン（`COST`＝2の`FRAC`乗単位）を使います。
+## Specification
 
-クロックの立上りごとに、次の順で動きます。
+[`token_bucket.sv`](rtl/token_bucket.sv) stores the bucket level `tokens` in units of 1/(2^`FRAC`) tokens. Refill rate `rate` is expressed in these units per clock, so rates below one token per clock can be represented. One token (`COST`=2`FRAC` units) is consumed per grant.
 
-| 順 | 処理 |
+On each clock rising edge, it operates in the following order.
+
+| Order | Processing |
 | --- | --- |
-| 1 | `rst_n`が0なら、水位をそのサイクルの深さいっぱい（深さ×`COST`）にする |
-| 2 | 補充を足してから、そのサイクルの深さで飽和させる：`avail = min(tokens + rate, depth × COST)` |
-| 3 | `req`があり、`avail`が1トークン以上なら許可する。`grant`は同じサイクルの組合せの出力 |
-| 4 | 許可したら1トークンを引く：`tokens = avail − COST` |
+| 1 | If `rst_n` is 0, set the water level to the maximum depth of that cycle (depth × `COST`). |
+| 2 | Add the refill amount and saturate to the depth of that cycle: `avail = min(tokens + rate, depth × COST)` |
+| 3 | If `req` is present and `avail` is one token or more, grant. `grant` is the combinational output of the same cycle. |
+| 4 | If granted, subtract one token: `tokens = avail − COST` |
 
-深さを下げると、そのサイクルから新しい深さで飽和します。補充の和は水位より1ビット広い加算器で求め、桁あふれしません。
+Lowering the depth causes saturation at the new depth from that cycle. The refill sum is computed with an adder one bit wider than the water level, without overflow.
 
-| 構成 | 単位（`FRAC`） | 深さ（`DEPTH_W`） | 補充（`RATE_W`） | 固定シナリオの行数 |
+| Configuration | Unit (`FRAC`) | Depth (`DEPTH_W`) | Refill (`RATE_W`) | Number of rows in the fixed scenario |
 | --- | --- | --- | --- | --- |
-| `f4d4r8` | 1トークン＝16単位 | 0〜15トークン | 0〜255単位 | 236 |
-| `f2d2r3` | 1トークン＝4単位 | 0〜3トークン | 0〜7単位 | 80 |
+| `f4d4r8` | 1 token = 16 units | 0 to 15 tokens | 0 to 255 units | 236 |
+| `f2d2r3` | 1 token = 4 units | 0 to 3 tokens | 0 to 7 units | 80 |
 
-`f2d2r3`はフォーマルの構成と同じ大きさで、補充の和が水位の幅を超える場面（12＋7＝19 ≧ 16）が小さな値で現れます。
+`f2d2r3` uses the same widths as the formal configuration. Small values expose the case where adding the refill exceeds the range of the bucket-level register (12 + 7 = 19 ≥ 16).
 
-## 区間の上限を正確に書く
+## Write the interval bound accurately
 
-区間を、開始のサイクル s から終わりのサイクル e まで（途中にリセットなし）とします。許可の数を G とすると、この回路では次が成り立ちます。
+Let the interval be from start cycle s to end cycle e (with no reset in between). If the number of permits is G, the following holds for this circuit.
 
 ```text
 COST × G  ≦  cap(s) + rate(s+1) + rate(s+2) + … + rate(e)
 ```
 
-cap(s) は区間の最初のサイクルの深さ×`COST` です。導き方は次のとおりです。区間の最初のサイクルで使えるのは、飽和のために cap(s) までです（その補充は飽和で失われることがあります）。以後のサイクルは、自分の補充を超えて増えません。使った量の合計は、増えた量から区間の終わりに残った水位を引いたものなので、残りの水位の分だけ右辺は余ります。
+cap(s) is the depth of the first cycle of the interval × `COST`. The derivation is as follows. In the first cycle of the interval, the available amount is up to cap(s) due to saturation (its replenishment may be lost due to saturation). In each subsequent cycle, the bucket level can increase by at most the refill for that cycle. The total amount used is the increased amount minus the water level remaining at the end of the interval, so the right-hand side has a surplus equal to the remaining water level.
 
-深さと速さが一定なら、これは `G ≦ 深さ ＋ floor(速さ × (L − 1) ÷ COST)`（L は区間の長さ）です。よく書かれる「深さ＋速さ×L」より、最初のサイクルの補充の分だけ厳しい上限です。この差が、変異3の検出に効きます。上限にちょうど届く区間があることも確かめます（満杯から補充つきで要求を出し続けると、届きます）。
+If depth and speed are constant, this is `G ≦ depth  +  floor(rate × (L − 1) ÷ COST)` (L is the interval length). This is a stricter upper bound than the commonly written 'depth + speed × L' by the amount of replenishment in the first cycle. This difference is effective in detecting mutation 3. We also verify that there is an interval that exactly reaches the upper bound (if requests are continuously issued starting from a full state with replenishment, it will reach).
 
-## 2つの検査
+## Two checks
 
-**シミュレーション**：[`run.py`](run.py)の計画は、[`model.py`](model.py)の`Bucket`（Pythonの整数で、幅を持たないモデル）で、毎サイクルの許可と水位の期待値を作ります。[テストベンチ](tb/token_bucket_tb.sv)は、許可を立上りの前に、水位を立上りの後に、ビット単位で比べます。計画を作るたびに、`model.py`の`window_slack`が、行のすべての区間（リセットをまたがないもの）について上の不等式を数え、1つでも破れれば計画の作成を止めます。この関数は水位を見ず、許可の列と深さと速さだけから数えます。区間の数は行数の2乗に比例するので、行数は数百〜千数百に抑えています。
+**Simulation**: The plan in [`run.py`](run.py) uses `Bucket` from [`model.py`](model.py), a model based on Python integers without fixed widths, to generate the expected grant and bucket level for each cycle. [Testbench](tb/token_bucket_tb.sv) compares the grant before the rising edge and the bucket level after the edge, bit for bit. Every time a plan is generated, `window_slack` in `model.py` checks the inequality above for every interval in the input rows that does not cross a reset. Any violation stops plan generation. The function uses only the grant sequence, bucket depth, and refill rate to compute the count. It never reads the bucket level. The number of intervals is proportional to the square of the row count, so inputs are limited to a few hundred to a little over a thousand rows.
 
-**フォーマル**：[`rate_limiter_formal.sv`](rate_limiter_formal.sv)は、区間の開始を自由な入力`f_start`で選びます。依頼の案は「開始時刻を`anyconst`で選ぶ」でしたが、時刻と比べるには上限のないサイクルの数え上げが要り、帰納法が閉じません。そこで、「リセットの外で`f_start`が最初に1になったサイクル」を開始とし、次のリセットまでを区間にしました。`f_start`は自由なので、1つの証明がすべての開始時刻とすべての長さを覆います。区間の長さは`f_len`が数えます（7で飽和し、到達の目標にだけ使います）。
+**Formal verification**: [`rate_limiter_formal.sv`](rate_limiter_formal.sv) chooses the start of the interval using the unconstrained input `f_start`. The initial proposal was "select the start time using `anyconst`", but comparing with time requires an unbounded cycle counter, and induction does not close. Therefore, the interval starts at the cycle where `f_start` first becomes 1 outside reset and ends at the next reset. Since `f_start` is free, a single proof covers all start times and all lengths. The interval length is counted by `f_len` (saturated at 7, used only for the reachability goal).
 
-上の不等式の右辺と左辺の差 D をレジスタ`f_slack`に持ち、`ap_window`は「D ≧ 0」を主張します。D は区間が長くなると際限なく増えうるので、最大の深さ×`COST`で頭打ちにしました。頭打ちは D を小さくする方向にしか働かず（以後の変化は足し引きだけなので、頭打ちした値は本当の値を超えません）、「頭打ちした D ≧ 0」から本当の不等式が出ます。状態が有限になるので、k帰納法が閉じます。
+Hold the difference D between the right and left sides of the inequality above in register `f_slack`, and `ap_window` asserts that D ≥ 0. Since D can grow indefinitely as the interval lengthens, it is capped at max_depth × `COST`. The cap only reduces D (since subsequent changes are only additions and subtractions, the capped value does not exceed the true value), so the true inequality follows from the capped D ≥ 0. Since the state space is finite, k-induction closes.
 
-帰納法には補助の性質`ai_slack`（区間の中では D ≧ 水位）が要ります。これは仮定ではなく、アサーションとして一緒に証明します。区間の最初のサイクルで成り立ち（水位は cap(s) − 使った量 以下）、以後は補充と消費が両辺に同じように効くので保たれます。
+Induction requires the auxiliary property `ai_slack` (D ≥ water level within the interval). This is not an assumption; we prove it together as an assertion. It holds in the first cycle of the interval (water level is at or below cap(s) minus the amount used), and is maintained thereafter because replenishment and consumption affect both sides equally.
 
-`CHECKS`パラメーターで、確かめる性質を選びます。
+With the `CHECKS` parameter, select the properties to verify.
 
-| `CHECKS` | 性質 | 使う場面 |
+| `CHECKS` | Properties | Usage scenarios |
 | --- | --- | --- |
-| 0 | `ap_window`、`ai_slack`、ハーネスの中の幅の広い参照計算との毎サイクルの比較（`ap_grant`、`ap_level`、`ap_reset`）、到達の目標5個 | 全体の証明、変異の検出 |
-| 1 | `ap_window`と`ai_slack`だけ | 区間の上限だけの証明 |
-| 2 | `ap_window`だけ | 区間の上限だけでの有界検査 |
+| 0 | `ap_window`, `ai_slack`, and per-cycle comparison with the wide-reference calculation in the harness (`ap_grant`, `ap_level`, `ap_reset`), with 5 reachability targets. | Overall proof, mutation detection |
+| 1 | Only `ap_window` and `ai_slack` | Proof of only the interval bound |
+| 2 | Only `ap_window` | Bounded check using only the interval bound |
 
-## 要求と目標
+## Requirements and goals
 
-5要求・16目標を、2つの構成とも固定シナリオだけで満たします（[`requirements.json`](requirements.json)）。目標はPythonの計画が行に付けた札で、その行の検査が通ったときにだけテストベンチが出力します。
+Directed scenarios alone meet all five requirements and all 16 coverage targets in both configurations ([`requirements.json`](requirements.json)). Goals are labels attached by the Python plan to rows, and the testbench outputs them only when the check for that row passes.
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| `RL-WINDOW` | 上限にちょうど届く区間（満杯の深さを超えて通すもの）、満杯から補充なしで深さちょうど通して次を拒否 |
-| `RL-TOKEN` | 1トークンちょうどで許可、1単位足りずに拒否、空で拒否 |
-| `RL-REFILL` | 深さでの飽和、補充の和が水位の幅の1つ手前（2の幅乗−1）、幅を超える和、速さ0・最大・1トークン未満 |
-| `RL-DEPTH` | 深さ0では通さない、最大の深さでの飽和 |
-| `RL-CONFIG` | 動作中に深さを下げてすぐに飽和、速さの変更、動作中のリセット |
+| `RL-WINDOW` | An interval that reaches the bound exactly while admitting more requests than the bucket depth, and a full bucket that admits exactly its depth without refill and then rejects the next request |
+| `RL-TOKEN` | Allow with exactly 1 token, reject with 1 unit short, reject when empty |
+| `RL-REFILL` | Saturation at the configured depth, a refill sum at the largest value representable in the level width (2^width − 1), a sum beyond that range, and refill rates of zero, the maximum, and less than one token |
+| `RL-DEPTH` | Do not pass at depth 0, saturation at maximum depth |
+| `RL-CONFIG` | Reduce depth during operation and immediately saturate, change speed, reset during operation |
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 変異 | 内容 | シミュレーション | フォーマル（全性質） | 区間の上限だけ |
+| Mutation | Description | Simulation | Formal (all properties) | Only the interval bound |
 | --- | --- | --- | --- | --- |
-| 1 | 1単位足りなくても許可する（水位が一周して大きな値になる） | 検出 `RL_GRANT` | 反例 `ap_grant` | 反例 `ap_window` |
-| 2 | 補充の和の桁あふれを捨てる（水位と同じ幅の加算器） | 検出 `RL_TOKENS` | 反例 `ap_grant` | **成立**（証明） |
-| 3 | 補充を足す前に飽和させる（深さを補充1回分超えられる） | 検出 `RL_TOKENS` | 反例 `ap_grant` | 反例 `ap_window` |
-| 4 | 前のサイクルの深さで飽和させる（深さを下げても1サイクル遅れる） | 検出 `RL_GRANT` | 反例 `ap_grant` | 反例 `ap_window` |
-| 5 | 要求のないサイクルでも、1トークンあれば使う | 検出 `RL_TOKENS` | 反例 `ap_level` | **成立**（証明） |
+| 1 | Allow even if one unit is missing (water level wraps around to a large value) | Detected by `RL_GRANT` | Counterexample `ap_grant` | Counterexample `ap_window` |
+| 2 | Discard carry-out from the sum of replenishments (adder with the same width as the water level) | Detected by `RL_TOKENS` | Counterexample `ap_grant` | **Proven** (proof) |
+| 3 | Saturate before adding replenishments (depth can exceed by one replenishment amount) | Detected by `RL_TOKENS` | Counterexample `ap_grant` | Counterexample `ap_window` |
+| 4 | Saturate using the previous cycle's depth (depth reduction is delayed by one cycle) | Detected by `RL_GRANT` | Counterexample `ap_grant` | Counterexample `ap_window` |
+| 5 | Even in cycles with no requests, use one token if available | Detected by `RL_TOKENS` | Counterexample `ap_level` | **Proven** (proof) |
 
-変異2と5は、本来より**少なく**通す誤りです。区間の上限は「多く通しすぎない」ことしか言わないので、この2つでも成り立ちます。フォーマルの計画は、この2つで区間の上限が非有界に証明できてしまうことを、合格で終わる診断（`window-blind-mutation2`、`5`）として毎回実行します。通さなすぎる誤りは、モデルとの毎サイクルの比較（シミュレーションの`RL_TOKENS`、フォーマルの`ap_grant`・`ap_level`）が見つけます。
+Mutations 2 and 5 allow **fewer** requests through than they should. These two mutants still satisfy the interval bound because it limits only how many requests may pass. The formal plan runs `window-blind-mutation2` and `5` as diagnostics expected to pass. They demonstrate that the interval upper bound can still be proved without a depth limit for both of these faulty designs. The cycle-by-cycle model comparison detects an implementation that admits too little traffic (`RL_TOKENS` in simulation, `ap_grant` and `ap_level` in formal verification).
 
-変異3は、よく書かれる「深さ＋速さ×L」の上限なら成り立ちます。最初のサイクルの補充の分だけ多く通すからです。セルフテストが、Pythonのモデルでこの違いを確かめます。
+Mutant 3 satisfies the commonly used, looser upper bound of “depth + rate × L.” Because it passes more by the amount of replenishment in the first cycle. The self-test verifies this difference with the Python model.
 
-## 実行方法
+## How to run
 
 ```sh
 python3 examples/local-rate-limiter/run.py --profile smoke --out artifacts/rate-limiter-smoke
@@ -89,34 +91,34 @@ artifacts/toolchains/formal-venv/bin/python examples/local-rate-limiter/formal.p
 python3 -m unittest discover -s examples/local-rate-limiter/tests
 ```
 
-シミュレーションは[共通シミュレーションランナー](../local-common/README.md)、フォーマルは[共通フォーマルランナー](../local-formal-common/README.md)を使います。smokeはランダムの300サイクル×1 seed、nightlyは1,500サイクル×3 seedです。JUnitはsmoke 16件／nightly 20件（構成ごとに固定1、ランダム1／3、変異5と、要求の判定1）、フォーマルは26件（2構成×13タスク）です。
+Simulations use [Shared simulation runner](../local-common/README.md), and formal verification uses [Common formal runner](../local-formal-common/README.md). Smoke tests use 300 cycles × 1 seed; nightly tests use 1,500 cycles × 3 seeds. JUnit has 16 smoke tests and 20 nightly tests (1 fixed per configuration, 1/3 random, 5 mutations, and 1 requirement judgment); formal verification has 26 tests (2 configurations × 13 tasks).
 
-フォーマルの13タスクは、全体の証明、区間の上限だけの証明、到達、変異ごとの有界検査5、区間の上限だけの有界検査で通しすぎる変異の反例3、区間の上限だけで通さなすぎる変異でも証明が成り立つ診断2です。有界検査の深さは16、帰納法の深さは3です。
+The 13 formal tasks comprise a full proof, an interval-upper-bound-only proof, a cover task, five bounded mutant checks, three bounded counterexamples for mutants that admit too many requests, and two diagnostics where the upper-bound-only proof still passes mutants that admit too few. The bounded check depth is 16, and the induction depth is 3.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 区間の途中のリセットは区間を終わらせます。リセットでバケットは満杯になるので、リセットをまたぐ区間の上限はこの式では書けません。
-- 1サイクルに許可は1つだけです。複数の要求元の公平さ、トークンの前借り、優先度は扱いません。
-- フォーマルの構成は小さい2つ（深さ0〜3と0〜7、補充0〜7と0〜15単位）です。シミュレーションの`f4d4r8`は証明していません。性質は幅のパラメーターに依らない形で書いていますが、大きな幅での証明の時間は測っていません。
-- 区間の上限の式はこの教材で導いたもので、標準や文献の式とは照合していません。
-- Linux、kirimasim、統合ランナー経由では実行していません。
+- A reset in the middle of an interval ends the interval. Because the bucket is full on reset, the interval bound spanning a reset cannot be expressed with this formula.
+- Only one request is allowed per cycle. Does not handle fairness among multiple requesters, token borrowing, or priorities.
+- The formal configuration consists of two small settings (depth 0–3 and 0–7, refill 0–7 and 0–15 units). The `f4d4r8` simulation configuration has not been formally proved. Properties are written in a form independent of the width parameter, but proof time for large widths has not been measured.
+- The interval bound formula is derived in this material and has not been cross-checked against formulas in the standard or literature.
+- It has not been executed via Linux, kirimasim, or the integrated runner.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、Python 3.13（フォーマルは3.14）、Icarus Verilog 14.0開発版、Verilator 5.052、YoWASP版Yosys 0.70とSBY、Z3 4.15.3で確認しました。
+Verified on 2026-11-21 with Python 3.13 (formal 3.14), Icarus Verilog 14.0 development version, Verilator 5.052, YoWASP version Yosys 0.70 and SBY, and Z3 4.15.3.
 
-- smoke（seed 17・3・100）、nightly（`--timeout 60`、seed 17〜19）が合格し、2構成とも16目標に届きました。nightlyの`manifest.json`は約1.2 MBです。
-- 固定シナリオとランダムの全区間で、上の不等式の余裕の最小は0でした（ちょうど届く区間がある）。負になる区間はありませんでした。
-- フォーマルの全26タスクが予定どおりでした。全体で約3分、1タスクは5〜10秒です。
-- 補助の性質`ai_slack`を外して区間の上限だけを帰納法にかけると（`CHECKS`＝2で証明）、深さ3・8・16のどれでも帰納段階が失敗し、判定不能（UNKNOWN）で終わりました（`f2d2r3`で手で実行）。区間の余裕と水位の関係を知らないと、余裕0のまま水位が大きい、到達できない状態から反例が作れるためです。
-- セルフテスト13件（Icarusでの実行と、フォーマルの2タスクの実行を含む）が合格しました。フォーマルのツールがなければ、skipせずに失敗します。
-- RTLのlint（Verilator `--lint-only --Wall`）は、4つの幅の組×変異0〜5で警告0件です。
+- Smoke (seeds 17, 3, 100) and nightly (`--timeout 60`, seeds 17–19) passed, and both configurations reached all 16 targets. The nightly `manifest.json` is approximately 1.2 MB.
+- In all intervals of both the fixed and random scenarios, the minimum slack of the above inequality was 0 (there were intervals that just met the bound). There were no intervals with negative values.
+- All 26 formal tasks proceeded as scheduled. The total time was approximately 3 minutes, with one task taking 5 to 10 seconds.
+- In a manual run using `f2d2r3`, removing the auxiliary property `ai_slack` and checking only the interval upper bound with `CHECKS` = 2 left the induction step open at depths 3, 8, and 16. Each result was inconclusive (UNKNOWN). Without knowing the relationship between interval slack and water level, counterexamples can be generated from unreachable states where the water level is high while the slack remains 0.
+- All 13 self-tests (including execution on Icarus and execution of 2 formal tasks) passed. Without the formal tool, the process fails without skipping.
+- RTL lint (Verilator `--lint-only --Wall`) reported zero warnings across four width combinations and mutations 0–5.
 
-計画外の誤りを、作業用の写しのRTLへ9個入れて、2構成の固定シナリオにかけました。7個が不合格になりました（`RL_TOKENS` 5個、`RL_GRANT` 2個）。合格のまま残った2個は、動作に差が出ない誤りです。
+Nine unintended errors were injected into a working copy of the RTL, and two fixed scenarios were applied. Seven failed (`RL_TOKENS` five, `RL_GRANT` two). The 2 that remained passing are errors that do not cause a difference in behavior.
 
-| 誤り | 結果 |
+| Fault | Result |
 | --- | --- |
-| 深さの容量を半分にする、リセットで空にする、消費を1単位少なくする、補充の最上位ビットを捨てる、飽和の値を1トークン大きくする | `RL_TOKENS` |
-| 要求のないときも許可を出す、1トークンちょうどでは許可しない | `RL_GRANT` |
-| 飽和の比較を`<`から`<=`にする | 合格（等しいときはどちらを選んでも同じ値） |
-| 変異4用のレジスタをリセットで0にする | 合格（変異4のときしか使わない） |
+| Halving the depth capacity, resetting to empty, reducing consumption by one unit, discarding the most significant bit of replenishment, and increasing the saturation value by one token | `RL_TOKENS` |
+| Granting permission even when there is no request, and not granting permission when exactly one token is available | `RL_GRANT` |
+| Changing the saturation comparison from `<` to `<=` | Passed (when equal, either choice yields the same value) |
+| Resetting the register for mutation 4 to zero | Pass (used only for mutation 4) |

@@ -1,47 +1,49 @@
-# セキュリティ・性能・CDC・JTAG・マップ・監視の6例
+# Six security, performance, CDC, JTAG, address map, and monitoring examples
 
-既存のローカル実行例では十分に扱っていなかった検証領域を補う6例をまとめて実行します。
+[日本語](README.ja.md)
 
-| 例 | 主に補う領域 |
+Executes six examples collectively to cover verification areas insufficiently addressed by existing local execution examples.
+
+| Example | Areas primarily covered |
 | --- | --- |
-| [セキュリティ・ライフサイクル](../local-secure-lifecycle/README.md) | 権限、ライフサイクル、デバッグ認証、鍵の消去 |
-| [性能モニター](../local-performance-monitor/README.md) | アウトスタンディング数、レイテンシ、最大値、測定区間、帯域 |
-| [CDCハンドシェイク](../local-cdc-handshake/README.md) | 複数ビットreq/ack、パルス同期、リセット同期 |
-| [JTAG TAP](../local-jtag-tap/README.md) | DFTアクセス、IR/DR、IDCODE、BYPASS、境界走査 |
-| [アドレスマップ](../local-address-map/README.md) | デコード、別名、未割当、バイトストローブ、IRQ集約 |
-| [ロックステップ監視](../local-lockstep-monitor/README.md) | 比較、故障注入、安全状態、復帰、不正命令 |
+| [Security lifecycle](../local-secure-lifecycle/README.md) | Permissions, lifecycle, debug authentication, key erasure |
+| [Performance monitor](../local-performance-monitor/README.md) | Outstanding transaction count, latency, maximum value, measurement interval, bandwidth |
+| [CDC handshake](../local-cdc-handshake/README.md) | Multi-bit data transfer via req/ack, pulse synchronization, and reset synchronization |
+| [JTAG TAP](../local-jtag-tap/README.md) | DFT access, IR/DR, IDCODE, BYPASS, boundary scan |
+| [Address map](../local-address-map/README.md) | Decoding, aliasing, unassigned, byte strobe, IRQ aggregation |
+| [Lockstep monitoring](../local-lockstep-monitor/README.md) | Comparison, fault injection, safe state, recovery, illegal instruction |
 
-## 実行範囲と集約
+## Execution scope and aggregation
 
 ```mermaid
 flowchart TD
-  accTitle: 6例の実行と集約側の合否判定
-  accDescr: 各例をIcarusで実行し、子の完了と成功を親の6件の合否判定で確認する。
-  P["local-gap-regression"] --> S["セキュリティ"]
-  P --> F["性能"]
+  accTitle: Pass/fail determination for the execution and aggregation of 6 examples
+  accDescr: Run each example with Icarus, and verify child completion and success against the parent's 6 pass/fail determinations.
+  P["local-gap-regression"] --> S["Security"]
+  P --> F["Performance"]
   P --> C["CDC"]
   P --> J["JTAG"]
-  P --> A["アドレスマップ"]
-  P --> L["ロックステップ"]
-  S --> E["子のJUnit・マニフェスト・VCD"]
+  P --> A["Address map"]
+  P --> L["Lockstep"]
+  S --> E["Child JUnit, manifest, and VCD"]
   F --> E
   C --> E
   J --> E
   A --> E
   L --> E
-  E --> G["親6件の合否判定"]
+  E --> G["Parent six pass/fail results"]
 ```
 
-| 区分 | smoke JUnit | nightly JUnit |
+| Category | smoke JUnit | nightly JUnit |
 | --- | --- | --- |
-| 6例・12構成の子 | 84 | 108 |
-| 集約ランナーの合否判定 | 6 | 6 |
+| 6 examples, 12 child configurations | 84 | 108 |
+| Pass/fail judgment of the aggregate runner | 6 | 6 |
 
-各例は2構成を持ち、構成ごとに固定シナリオ1件、ランダム1件（nightlyは3件）、4種類の変異、必須カバレッジ目標の合否判定を実行します。子のJUnitは1構成7件（nightly 9件）です。親と子を二重加算しません。
+Each example has 2 configurations; for each configuration, execute 1 fixed scenario, 1 random scenario (3 for nightly), 4 types of mutations, and pass/fail determination for mandatory coverage targets. The child JUnit report has seven cases per configuration, or nine in nightly. Do not double-count the parent and child.
 
-## 子の成功を親で確認する
+## Verify the child's success in the parent.
 
-親は子の終了コード、`summary.json`の`success`と`complete`、予定数と結果数、各結果の`pass`と一意なIDを確認します。子の個別テストを親の件数へ取り込み直す方式ではありません。欠落・重複・形式不正は失敗にします。
+The parent verifies the child's exit code, `summary.json`'s `success` and `complete`, the scheduled count and result count, and the `pass` and unique ID of each result. This is not a method that folds individual child tests back into the parent's count. Missing entries, duplicates, and format violations are treated as failures.
 
 ```sh
 python3 examples/local-gap-regression/run.py --stage core --out artifacts/gap-smoke
@@ -49,36 +51,36 @@ python3 examples/local-gap-regression/run.py --stage core --profile nightly --ou
 python3 -m unittest discover -s examples/local-gap-regression/tests -v
 ```
 
-`--child-timeout`は子1リグレッションの上限で、既定1800秒です。ツールの自動インストールは行わず、既存出力先は上書きしません。
+`--child-timeout` is the timeout for each child regression. Its default is 1800 seconds. Do not perform automatic tool installation, and do not overwrite existing output destinations.
 
-## 目標とセルフテストの対応
+## Correspondence between the target and the self-test
 
-通常実行のカバレッジ目標は各構成で満たし、4種類の変異の検出結果は別に記録します。セルフテストは、生成計画の再現性、通常リグレッション、ネガティブテストの判定、レビューで見つけた不具合の再発防止を含みます。
+Coverage targets for normal runs must be met for each configuration, and detection results for the four types of mutations are recorded separately. Self-tests include reproducibility of the generation plan, normal regression testing, determination of negative tests, and prevention of recurrence of defects found during review.
 
 ```mermaid
 flowchart TD
-  accTitle: 子の実行と記録を照合して親を判定する
-  accDescr: 終了コードとsummaryの成功・完了・件数をすべて確認し、欠落や形式不正は失敗にする。
-  R["子を実行・ログ保存"] --> X["実行結果を確認<br/>タイムアウトなし<br/>終了コード0"]
-  X --> S["summary.jsonを確認<br/>success・complete<br/>予定数・結果数"]
-  S --> C{"条件をすべて満たす？"}
-  C -->|はい| P["子1件を合格と判定"]
-  C -->|いいえ| F["子1件を不合格と判定"]
+  accTitle: Cross-check child executions and records to determine the parent's status.
+  accDescr: Check the exit code and the success, completion, and count fields in the summary. Missing or malformed evidence fails the run.
+  R["Execute children and save logs."] --> X["Check the run result<br/>No timeout<br/>Exit code 0"]
+  X --> S["Check summary.json<br/>success and complete<br/>Expected and actual result counts"]
+  S --> C{"Are all conditions met?"}
+  C -->|Yes| P["Judge one child as passed"]
+  C -->|No| F["Judge one child as failed"]
 ```
 
-| 例 | 構成ごとの通常実行のカバレッジ目標 | セルフテスト | レビュー後の主な確認 |
+| Example | Coverage targets for normal runs per configuration | Self-tests | Main checks after review |
 | --- | --- | --- | --- |
-| セキュリティ | 15 | 6 | タンパーと鍵書込みの競合、消去後の状態 |
-| 性能 | 13 | 7 | タグ範囲、255での飽和、測定区間境界 |
-| CDC | 15 | 8 | 実クロックエッジ、独立データ照合、最終排出 |
-| JTAG | 14 | 9 | PRELOAD、立下り更新、未実装IR、TMSリセット |
-| アドレスマップ | 13 | 8 | GPIOピン、全RAM、イベントとW1Cの競合 |
-| ロックステップ | 12 | 7 | 全error_code、復帰後の観測、最終操作 |
+| Security | 15 | 6 | Tamper and key write conflicts, state after erase |
+| Performance | 13 | 7 | Tag range, saturation at 255, measurement interval boundaries |
+| CDC | 15 | 8 | Real clock edge, independent data cross-checking, final drain |
+| JTAG | 14 | 9 | PRELOAD, falling-edge update, unimplemented IR, TMS reset |
+| Address map | 13 | 8 | GPIO pins, all RAM, event and W1C contention |
+| Lockstep | 12 | 7 | All error_code values, observations after recovery, final operation |
 
-6例の45件に親の形式検査4件を加えて49件です。子の`manifest.json`・ケースログ・VCDから実行内容を確認でき、親には子ごとのログと実行結果、集約JUnitを残します。
+The six examples contribute 45 checks. Four format checks in the parent bring the total to 49. Execution details can be confirmed from the child's `manifest.json`, case logs, and VCD; for the parent, retain per-child logs, execution results, and aggregated JUnit.
 
-## 確認範囲
+## Verification scope
 
-6例のセルフテストは45件（セキュリティ6、性能7、CDC8、JTAG9、アドレスマップ8、ロックステップ7）で、親の4件を加えると49件です。通常実行のカバレッジとネガティブテストを分け、ネガティブテストの観測を通常実行のカバレッジ目標へ加算しません。
+The 6 examples of self-tests comprise 45 cases (6 security, 7 performance, 8 CDC, 9 JTAG, 8 address map, 7 lockstep); adding the 4 parent cases results in 49 cases. Separate normal run coverage from negative tests, and do not add negative test observations to the normal run coverage targets.
 
-各例は教材であり、製品のセキュリティ認証、CPUのロックステップ、実JTAG/DFT、実CDCのタイミング収束、実測性能を保証するものではありません。対象範囲と一次資料は各READMEに記載しています。
+These teaching examples do not establish product security certification, CPU lockstep behavior, physical JTAG/DFT operation, CDC timing closure on hardware or measured performance. The scope and primary sources are described in each README.

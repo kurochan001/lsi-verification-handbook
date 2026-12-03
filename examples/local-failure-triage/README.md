@@ -1,27 +1,29 @@
-# 失敗解析から修正後の回帰試験まで
+# From failure analysis to regression after a fix
 
-イベント優先の割り込み回路を使い、RTL、期待値、SVA設定、ツール不足、時間切れを切り分けます。意図的な誤りを除いた後、**同じ入力ファイルの内容**で再実行し、正常完了を確かめます。
+[日本語](README.ja.md)
+
+Use an event-priority interrupt circuit to triage RTL, expected values, SVA settings, tool deficiencies, and timeouts. After removing intentional errors, re-run with **Content of the same input file** and verify normal completion.
 
 ```sh
 python3 examples/local-failure-triage/run.py --out artifacts/failure-triage
 python3 examples/local-failure-triage/run.py --profile nightly --out artifacts/failure-triage-nightly
 ```
 
-Python 3.10以上、POSIX、Verilator 5.052、C++20コンパイラー、makeが必要です。UVMライブラリは使いません。nightlyは追加のランダム入力を32行から256行へ増やします。両プロファイルとも親のJUnitは14判定です。
+Python 3.10 or later, POSIX, Verilator 5.052, a C++20 compiler, and make are required. The UVM library is not used. Nightly increases the number of additional random inputs from 32 lines to 256 lines. The parent JUnit report contains 14 checks in each profile.
 
-| 注入する問題 | 実際の証跡と切分け |
+| Injected issues | Actual evidence and triage |
 | --- | --- |
-| RTLをクリア優先にする | 比較器の`TRIAGE_COMPARE`で停止し、独立したPython仕様値とRTLが不一致 |
-| 期待値だけクリア優先にする | 同じ比較ラベルで停止するが、RTLは仕様値と一致し、参照モデルが不一致 |
-| SVAと比較器を止める | シミュレーションは通るが、ネイティブcoverの必須ヒットがなく、検査設定不良として拒否 |
-| 比較器だけを止める | 通過しcoverもヒットするが、実行した比較の件数が入力行数に満たず、検査設定不良として拒否 |
-| 存在しないシミュレーターを指定 | 実際の起動失敗を記録。RTLの合否は未確認 |
-| 終了しないシミュレーション | 実際の壁時計時間の上限で停止し、子プロセス群を終了。誤実装の検出には数えない |
+| Set RTL to clear priority | Stop at the `TRIAGE_COMPARE` of the comparator, and RTL does not match the independent Python specification value |
+| Set only the expected value to clear priority | Stops at the same comparison label, but RTL matches the specification value, and the reference model does not match |
+| Stop SVA and the comparator | Simulation passes, but mandatory native cover hits are missing, and it is rejected as a faulty check configuration |
+| Stop only the comparator | Passes and coverage hits, but the number of executed comparisons is less than the number of input lines, rejected as a misconfigured check |
+| Specified a non-existent simulator | Records an actual startup failure. RTL pass/fail is unconfirmed |
+| Simulation that does not terminate | Stops at the actual wall-clock time limit and terminates child processes. Not counted as detection of a misimplementation |
 
-ビルド1件、通常実行1件、各問題の切分けと修正後確認12件を判定します。検査設定不良は、指定した設定値ではなく、ネイティブcoverと実行した比較の件数から判定します。6種類の元の問題は意図した実習結果ですが、原因が異なる異常終了や波形・観測の欠落は成功と扱いません。
+Judges 1 build, 1 normal run, and 12 items for isolation of each issue and post-fix confirmation. Detect checker misconfiguration using native coverage hits and the number of comparisons actually executed. The requested settings alone are insufficient. The six original issues are intended practice results, but abnormal terminations with different causes, or missing waveforms and observations, are not treated as successes.
 
-各問題のディレクトリに`issue.md`を生成します。`failure`と`fixed`に入力、コマンド、ログ、波形、仕様値との比較結果を保存し、ルートには入力ハッシュ・全計画・JSON・JUnitを残します。起動不能時に波形がないことは、その状態として明示します。
+Generate `issue.md` in each problem directory. Save inputs, commands, logs, waveforms, and comparison results against specification values in `failure` and `fixed`, and leave input hashes, all plans, JSON, and JUnit at the root. The absence of waveforms during a boot failure is explicitly stated as that state.
 
-共有するRTLは[IRQ・CDC例](../local-irq-cdc/README.md)の`irq_pending`です。独立した期待値は、仕様の「イベント集合と保持状態からクリア分を除き、リセットを適用する」という真理値計算で作ります。この小さな契約に対する分類であり、任意の回路の根本原因を自動で特定するツールではありません。
+The examples share the `irq_pending` RTL from the [IRQ and CDC example](../local-irq-cdc/README.md). Independent expected values are created using the truth-value calculation of 'excluding clear portions from the event set and held state in the specification, then applying reset.' This is a classification for this small contract, not a tool that automatically identifies the root cause of any circuit.
 
-関連：[失敗解析の手順](../../docs/method/failure-analysis.md)、[不具合票](../../docs/templates/verification-issue.md)、[AI提案のレビュー](../local-ai-review/README.md)。
+See also [Failure analysis procedure](../../docs/method/failure-analysis.md), [Issue report](../../docs/templates/verification-issue.md), and [Reviewing AI-generated verification proposals](../local-ai-review/README.md).

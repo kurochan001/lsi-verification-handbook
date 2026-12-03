@@ -1,38 +1,40 @@
-# 2クライアント間のキャッシュコヒーレンシを検証する
+# Cache coherence between two clients
 
-片方が書き換えたデータを、もう片方が古いキャッシュから読まないことを確認します。[キャッシュとDMA](../local-cache-dma/README.md)はソフトウェアによるclean／invalidateを扱いますが、この例では回路が更新データの受渡しと他方の無効化を行います。
+[日本語](README.ja.md)
 
-MSIの安定状態（Modified・Shared・Invalid）の考え方は、[gem5の公式教材](https://www.gem5.org/documentation/learning_gem5/part3/cache-intro/)を参照しています。gem5のディレクトリプロトコルやソースを移植したものではありません。RTLと検証環境は、この例のために書き下しています。
+When one client writes data, check that the other client cannot read the old value from its cache. [Cache and DMA](../local-cache-dma/README.md) handles software clean/invalidate operations, but in this example, the circuit handles the delivery of updated data and invalidation of the other client's cache.
 
-## 回路と比較方法
+The concept of MSI stable states (Modified, Shared, Invalid) refers to [gem5 official tutorial](https://www.gem5.org/documentation/learning_gem5/part3/cache-intro/). This is not a port of gem5's directory protocol or source code. The RTL and verification environment are written specifically for this example.
+
+## Circuit and comparison method
 
 ```mermaid
 flowchart LR
-  accTitle: キャッシュを持つRTLとキャッシュを持たない期待値
-  accDescr: 直列化したクライアント要求を2つのキャッシュと共有メモリへ渡す。Pythonモデルはキャッシュを持たず、受理した書込みをメモリへ直ちに反映する。応答と有効な全キャッシュラインを、モデルの最新値と比較する。
-  Q["core番号を持つ要求"] --> D["RTL：2キャッシュ＋共有メモリ"]
-  Q --> M["Python：キャッシュのないメモリ"]
-  D --> C["応答・全有効ラインの値・所有権を照合"]
+  accTitle: RTL with cache and expected value without cache
+  accDescr: Pass serialized client requests to the two caches and shared memory. The Python model has no cache and immediately reflects accepted writes to memory. Compare responses and all valid cache lines with the model's latest values.
+  Q["Requests with a core number"] --> D["RTL: 2 caches + shared memory"]
+  Q --> M["Python: memory without a cache"]
+  D --> C["Cross-check responses, values of all valid lines, and ownership"]
   M --> C
 ```
 
-各クライアントは1ワードだけのキャッシュを持ち、共有メモリは16ワード×32ビットです。アドレスはバイト単位ではなくワード番号0〜15で、書込みはワード全体を更新します。
+Each client has a cache of only 1 word, and the shared memory is 16 words × 32 bits. Addresses are word numbers 0–15, not byte units, and writes update the entire word.
 
-| 動作 | 状態とデータの扱い |
+| Behavior | Handling of states and data |
 | --- | --- |
-| 読出しヒット | 自分のS／Mから返す |
-| 読出しミス、他方がM | 他方の最新値を受け取り、共有メモリにも書き戻す。両方をSにする |
-| その他の読出しミス | 共有メモリから取り込み、Sにする |
-| 書込み | 自分をM、同じアドレスを持つ他方をIにする |
-| 異なるアドレスへの置換 | 自分がMなら、旧アドレスへ書き戻してから置き換える |
+| Read hit | Return from own S/M |
+| Read miss, other is M | Receive the other's latest value and write it back to shared memory. Set both to S |
+| Other read misses | Fetch from shared memory and set to S |
+| Write | Set self to M and the other party holding the same address to I |
+| Replacement to a different address | If self is M, write back to the old address before replacing |
 
-要求は`req_valid && req_ready`で受理します。状態とデータの更新は受理端で直列に行い、`LATENCY`サイクル後に応答を有効にします。応答データは読出し値、書込みなら書き込んだ値です。`resp_valid && resp_ready`まで、応答データ・宛先を保持します。応答を消費するまで次の要求は受理しません。リセットは保留応答を取り消し、両キャッシュと共有メモリを0に初期化します。
+Requests are accepted when `req_valid && req_ready`. Update state and data serially on the acceptance edge, then assert response valid `LATENCY` cycles later. Response data is the read value, or the written value if it is a write. Hold response data and destination until `resp_valid && resp_ready`. Do not accept the next request until the response is consumed. The reset cancels pending responses and initializes both caches and shared memory to zero.
 
-Pythonの期待値にはキャッシュもMSIの状態遷移もありません。受理した順に普通のメモリを読み書きし、各応答を比較します。さらに、RTLの有効な全ラインが期待値の最新のメモリと一致すること、同じアドレスでMと他の有効なコピーが共存しないことを毎サイクル調べます。応答が正しくても、無効化を忘れたラインが残る誤りを検出できます。
+The Python reference model uses neither a cache nor MSI state transitions. Read and write normal memory in the order of acceptance, and compare each response. On every cycle, check that each valid RTL cache line contains the reference model’s latest data and that a line in M state never coexists with another valid copy of the same address. Even if the response is correct, it can detect errors where lines that should have been invalidated remain.
 
-## 実行と検出する誤り
+## Running the example and the faults it detects
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Run the commands from the repository root with Python 3.10 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-cache-coherence/run.py
@@ -40,19 +42,19 @@ python3 examples/local-cache-coherence/run.py --profile nightly
 python3 -m unittest discover -s examples/local-cache-coherence/tests -v
 ```
 
-構成は`latency1`・`latency3`です。各構成で固定・ランダム・4変異を実行し、JUnitはsmoke 14件／nightly 18件、通常ケースの目標は12個です。判定・証跡は[共通手順](../local-common/README.md)を使います。
+The configurations are `latency1` and `latency3`. For each configuration, run directed tests, random tests, and four mutants. JUnit reports 14 smoke and 18 nightly cases. Normal cases have 12 coverage goals. Use [Shared procedure](../local-common/README.md) for judgment and evidence.
 
-| 変異 | 誤り | 検出ラベル |
+| Mutation | Fault | Detection label |
 | --- | --- | --- |
-| 1 | 書込みで他方を無効化しない | `CACHE_DATA` |
-| 2 | 他方がMでも、共有メモリの古い値を読む | `CACHE_DATA` |
-| 3 | Mの追出しで書き戻さない | `CACHE_DATA` |
-| 4 | 応答を待たせるとデータが変わる | `CACHE_RESPONSE` |
+| 1 | Do not invalidate the other party during writes. | `CACHE_DATA` |
+| 2 | Read stale values from shared memory even when the other party is in M state. | `CACHE_DATA` |
+| 3 | Do not write back during eviction of M state. | `CACHE_DATA` |
+| 4 | Data changes when responses are delayed. | `CACHE_RESPONSE` |
 
-`--demo-bug 1..4`では通常ケースが失敗します。7セルフテストには、書込み権の往復後の追出し、遅延・バックプレッシャ中の次要求の拒否、保留中のリセット、応答消費後にも有効ラインを検査していることを含みます。
+Normal cases fail in `--demo-bug 1..4`. The seven self-tests include eviction after write ownership has changed hands and returned, rejection of a new request during latency or backpressure, reset while a request is pending, and a check that valid lines are still examined after a response is consumed.
 
-2026-10-31に、Python 3.14.7・Icarus Verilog 14.0開発版で2構成のsmoke／nightlyと7セルフテストが成功しました。Verilator 5.052でRTLの全構成・変異0〜4をlintしています。
+On 2026-10-31, two configurations of smoke/nightly and seven self-tests succeeded with Python 3.14.7 and Icarus Verilog 14.0 development version. Linting all RTL configurations and mutations 0–4 with Verilator 5.052.
 
-## 確認範囲
+## Verification scope
 
-中央の回路が1要求ずつ処理する、MSIを簡略化した同期RTLです。入力はcore番号付きの1ポートで、同時要求の仲裁、スヌープの通信路、過渡状態、複数outstanding、ACE／CHI、メモリモデルのlitmus試験、実際のSRAM初期化は扱いません。コヒーレンシとCPUのメモリ整合性モデルは別の確認事項です。
+A simplified synchronous MSI RTL where the central circuit processes one request at a time. The input is a single port with core numbers; it does not handle arbitration of concurrent requests, snoop communication channels, transient states, multiple outstanding requests, ACE/CHI, litmus tests for the memory model, or actual SRAM initialization. Coherency and the CPU memory consistency model are separate verification items.

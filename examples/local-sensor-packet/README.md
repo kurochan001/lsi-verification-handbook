@@ -1,171 +1,173 @@
-# センサーの受信パケット層：レーンの合流、ヘッダーECC、ペイロードCRC、フレームとラインの順序を確かめる
+# Sensor packet reception, lane merging, header ECC, payload CRC, and frame and line ordering
 
-イメージセンサーの受信側には、複数のレーンに分かれて届くバイト列を1本に戻し、パケットのヘッダーを誤り訂正し、画素の行をCRCで確かめ、フレームとラインの順序を見張る層があります。この例は、その層を小さく作った教材です。
+[日本語](README.ja.md)
 
-**形式はこの教材が独自に決めたものです。** 特定の規格の実装ではなく、どの規格との互換性も主張しません。バイトの同期、物理層、電気的な状態は扱いません。
+The image sensor receiver includes a layer that reassembles byte streams arriving across multiple lanes into a single lane, performs error correction on packet headers, verifies pixel rows with CRC, and monitors frame and line ordering. This example is a simplified teaching model of that layer.
 
-検証で間違えやすいのは、次の点です。
+**The format is defined uniquely by this teaching material.** This is not an implementation of a specific standard and makes no claims of compatibility with any standard. It does not handle byte synchronization, the physical layer, or electrical states.
 
-- **レーンの合流**：レーンごとに届く時刻がずれます。ずれを吸収する範囲と、範囲を超えたときの知らせ方を決めて、境界の両側を試します。
-- **ヘッダーの誤り訂正**：1ビットの誤りを「訂正した」と知らせるだけでなく、訂正後の値が使われていることを確かめます。2ビットの誤りを訂正してしまう誤りは、通常の入力では見えません。
-- **誤りの後の動作**：長さが信用できないパケットの後ろをどこまで捨てるか、開いているフレームをどう終えるかは、誤りごとの場面を作らないと試されません。
-- **順序の規則**：規則が多いので、規則ごとに、その規則だけに反する場面を1つずつ持ちます。
+Common verification pitfalls include the following points.
 
-位置付けは[バスプロトコルの検証手順](../../docs/method/bus-protocol-verification.md)と[画像処理の検証手順](../../docs/method/image-processing-verification.md)にあります。フレームの誤り検出を扱うほかの例には、[フレームの受信と返送](../local-network-echo/README.md)と[CRC・ACK・再送リンク](../local-retry-link/README.md)があります。
+- **Lane merging**: Arrival times vary per lane. Determine the range for absorbing skew and the notification method when exceeding that range, and test both sides of the boundary.
+- **Header error correction**: Not only report that a 1-bit error has been corrected, but also verify that the corrected value is used. Errors that incorrectly correct 2-bit errors are not visible with normal inputs.
+- **Post-error behavior**: Use a separate scenario for each error to check how much incoming data to discard after a packet with an unreliable length and how to terminate an open frame.
+- **Ordering rules**: Since there are many rules, maintain one scenario that violates only that rule for each rule.
 
-## 仕様
+The positioning is in [Bus protocol verification guide](../../docs/method/bus-protocol-verification.md) and [Image processing verification](../../docs/method/image-processing-verification.md). Other examples handling frame error detection include [Frame reception and retransmission](../local-network-echo/README.md) and [Link with CRC, acknowledgments, and retransmission](../local-retry-link/README.md).
 
-[`sensor_packet_rx.sv`](rtl/sensor_packet_rx.sv)が対象です。パラメーターは、レーン数`LANES`と、画素の行の最大の語数`MAX_LINE`です。
+## Specification
 
-### レーン
+[`sensor_packet_rx.sv`](rtl/sensor_packet_rx.sv) is the target. The parameters are the number of lanes `LANES` and the maximum number of words per pixel row `MAX_LINE`.
 
-| 信号 | 動作 |
+### Lane
+
+| Signal | Behavior |
 | --- | --- |
-| `lane_active[i]` | レーンiがバーストの途中であること。1つのバーストで、レーンごとに1回だけ1の区間を持つ |
-| `lane_valid[i]`・`lane_data` | `lane_active`が1のクロックで`lane_valid`が1なら、1バイトを受け取る。`lane_active`が0の間の`lane_valid`は無視する。1つのレーンは、`LANES`クロックに1バイトより速くは送らない |
+| `lane_active[i]` | Lane i is in the middle of a burst. One burst, with one interval of 1 per lane |
+| `lane_valid[i]` and `lane_data` | If `lane_active` is 1 and `lane_valid` is 1, receive 1 byte. Ignore `lane_valid` while `lane_active` is 0. A single lane does not send faster than 1 byte per `LANES` clock. |
 
-- 各レーンがバーストで最初に送るバイトは、同期バイト`0xB8`です。
-- 送る側は、バイト列のk番目を、レーン k mod `LANES` へ置きます。バイト数が`LANES`の倍数でないときは、後ろのレーンが1バイト少なくなります。
-- すべてのレーンが、少なくとも1クロックは同時に`lane_active`を1にします。
-- 受信側は、レーンごとに4バイトの待ち行列を持ち、全レーンの同期バイトがそろってから、レーン0から順に1クロックに1バイトずつ取り出します。順番の来たレーンが空で、`lane_active`も0なら、バーストの終わりです。
-- バーストの終わりを受信側が見るまで、次のバーストを始めてはいけません。
+- The first byte sent by each lane in a burst is the synchronization byte `0xB8`.
+- The sender places the k-th byte of the byte sequence into lane k mod `LANES`. When the number of bytes is not a multiple of `LANES`, the trailing lanes have one fewer byte.
+- All lanes assert `lane_active` to 1 simultaneously for at least one clock.
+- The receiver maintains a 4-byte queue per lane and, after all lanes' synchronization bytes are collected, extracts one byte per clock sequentially starting from lane 0. The burst ends when the next lane to be read is empty and `lane_active` is low.
+- Do not start the next burst until the receiver sees the end of the burst.
 
-次の場合は、レーンの誤り（`err[5]`）を知らせ、全レーンが静かになるまで入力を捨てます。
+In the following cases, report a lane error (`err[5]`) and discard inputs until all lanes become quiet.
 
-| 場合 | 例 |
+| Cases | Example |
 | --- | --- |
-| 最初のバイトが同期バイトでない | |
-| 待ち行列があふれる | レーン間のずれが大きすぎる |
-| 同期バイトを送らないレーンがあるまま、全レーンが静かになった | 始まらないレーン |
-| 終わったレーンの`lane_active`が、もう一度1になった | 次のバーストが早すぎる |
-| バーストの終わりに、ほかのレーンにバイトが残っているか、`lane_active`が1のレーンがある | レーンの長さの不整合 |
+| The first byte is not a sync byte | |
+| The queue is full | The skew between lanes is too large |
+| All lanes became quiet while some lanes did not send a sync byte | Lanes that did not start |
+| `lane_active` on a completed lane went high again | The next burst is too early |
+| At the end of the burst, there are remaining bytes in other lanes, or there is a lane whose `lane_active` is high | Lane length mismatch |
 
-### パケット
+### Packet
 
-ヘッダーは4バイトです。
+The header is 4 bytes.
 
-| バイト | 内容 |
+| Byte | Description |
 | --- | --- |
-| 0 | 種類。ビット5が1なら、ペイロードとCRCが続く |
-| 1・2 | 16ビットの数（下位が先）。ペイロードつきのパケットではバイト数、それ以外では番号 |
-| 3 | 下位6ビットがヘッダーの検査ビット。上位2ビットは0 |
+| 0 | Type. If bit 5 is 1, the payload and CRC follow |
+| 1, 2 | 16-bit number (little-endian). Byte count for packets with payload, otherwise the number. |
+| 3 | The lower 6 bits are the header check bits. The upper 2 bits are 0. |
 
-| 種類 | 値 | 数の意味 |
+| Type | Value | Meaning of the number. |
 | --- | --- | --- |
-| フレーム開始 | `0x00` | フレーム番号 |
-| フレーム終了 | `0x01` | フレーム番号 |
-| ライン開始 | `0x02` | ライン番号（フレームごとに0から） |
-| ライン終了 | `0x03` | ライン番号 |
-| 画素の行 | `0x2A` | 画素の数。1以上`MAX_LINE`以下 |
-| そのほか | | 長さに従って読み飛ばし、`pkt_ignored`を1クロック出す |
+| Frame start. | `0x00` | Frame number. |
+| Frame end. | `0x01` | Frame number. |
+| Line start | `0x02` | Line number (starting from 0 for each frame) |
+| Line end | `0x03` | Line number |
+| Pixel row | `0x2A` | Number of pixels. 1 or more and `MAX_LINE` or less |
+| Others | | Skip according to length and assert `pkt_ignored` for one clock cycle |
 
-- **検査ビット**は、24ビットに対する1ビット誤り訂正・2ビット誤り検出の符号です。24ビットを符号語の位置1〜29のうち2のべきでない位置へ順に置き、位置1・2・4・8・16にハミング符号のパリティ、6ビット目に全体のパリティを置きます。
-- 1ビットの誤り（検査ビット自身の誤りを含む）は訂正して使い、`hdr_fix`を出します。それ以外（2ビットの誤り、存在しない位置を指す誤り、上位2ビットが0でない）は、ヘッダーの誤り（`err[0]`）を知らせ、長さを信用できないので、バーストの残りを捨てます。
-- **ペイロードのCRC**は16ビットで、生成多項式 x^16＋x^12＋x^5＋1 を下位ビットから処理し、初期値は`0xFFFF`、最後の反転はありません。下位バイトを先に送ります。対象はペイロードだけです。
+- **Check bits** is a code that corrects 1-bit errors and detects 2-bit errors for 24 bits. Place the 24 data bits in order in the non-power-of-two positions from 1 through 29 of the codeword. Put the Hamming parity bits at positions 1, 2, 4, 8, and 16. The sixth check bit carries overall parity.
+- Correct 1-bit errors (including errors in the check bits themselves) and output `hdr_fix`. For all other cases (2-bit errors, errors pointing to non-existent positions, or the upper 2 bits not being 0), notify of a header error (`err[0]`) and discard the remainder of the burst because the length cannot be trusted.
+- **Payload CRC** is 16 bits wide and uses the polynomial x^16 + x^12 + x^5 + 1. Process data least significant bit first, initialize to `0xFFFF`, and apply no final inversion. Transmit the least significant byte first. The target is only the payload.
 
-### 出力
+### Output
 
-出力はすべてレジスタで、意味のないクロックでは0です。
+All outputs are registers and are 0 on meaningless clocks.
 
-| 信号 | 動作 |
+| Signal | Behavior |
 | --- | --- |
-| `pix_valid`・`pix_data`・`pix_first`・`pix_last` | 受け付けた行の画素を、届いた順に1クロックに1つ出す。CRCを待たずに出す |
-| `row_done`・`row_ok` | 行のCRCを受け取った次のクロックに`row_done`を出す。`row_ok`はCRCが一致したこと |
-| `frame_start`・`frame_end`・`evt_num` | フレームの開始と終了。`evt_num`はフレーム番号 |
-| `frame_clean` | `frame_end`と同時。フレーム開始から終了まで、誤りが1つも知らされなかったこと |
-| `hdr_fix`・`pkt_ignored` | ヘッダーを訂正した／扱わない種類を読み飛ばした |
-| `err[5:0]` | 上位から、レーン、途中で終わったパケット、語数、順序、CRC、ヘッダー |
+| `pix_valid`, `pix_data`, `pix_first`, `pix_last` | Output one pixel per clock from the received line in the order they arrived. Output without waiting for the CRC. |
+| `row_done` and `row_ok` | Output `row_done` on the clock following receipt of the line CRC. `row_ok` indicates that the CRC matches. |
+| `frame_start`, `frame_end`, and `evt_num` | Frame start and end. `evt_num` is the frame number. |
+| `frame_clean` | Simultaneous with `frame_end`. No error was reported between the start and end of the frame |
+| `hdr_fix` and `pkt_ignored` | Corrected the header / skipped unsupported types. |
+| `err[5:0]` | From most to least significant bit: lane error, truncated packet, word-count error, ordering error, CRC error, header error |
 
-画素を出すのは、ライン開始の後の最初の行で、語数が1以上`MAX_LINE`以下、かつ、そのフレームで最初に受け付けた行と同じ語数のときだけです。語数の誤り（`err[3]`）や順序の誤り（`err[2]`）の行は、画素を出さずに読み飛ばします。
+Pixels are output only on the first line after line start, when the word count is between 1 and `MAX_LINE` inclusive, and matches the word count of the first line accepted in that frame. Lines with word count errors (`err[3]`) or order errors (`err[2]`) are skipped without outputting pixels.
 
-順序の誤りは次のとおりです。
+Order errors are as follows:
 
-| パケット | 誤りになる場合 | その後 |
+| Packet | Cases that result in an error | After that |
 | --- | --- | --- |
-| フレーム開始 | フレームの中で届いた | 新しいフレームを始める（きれいなフレームにはならない） |
-| フレーム終了 | フレームの外／ラインの中／番号が開始と違う | フレームの外なら何もしない。それ以外はフレームを終える |
-| ライン開始 | フレームの外／ラインの中／番号が続きでない | 前の2つは無視する。番号の誤りだけならラインを始める |
-| ライン終了 | ラインの外／行が1つもない／番号が違う | ラインの外なら無視する。それ以外はラインを終える |
-| 画素の行 | ラインの外／同じラインで2つ目 | 読み飛ばす |
+| Frame start. | Received within the frame | Start a new frame (does not become a clean frame) |
+| Frame end. | Outside the frame / within the line / number differs from the start | If outside the frame, do nothing. Otherwise, end the frame |
+| Line start | Outside the frame / within the line / number is not a continuation | Ignore the previous two. If only the number is incorrect, start the line |
+| Line end | Outside a line, no rows present, or incorrect number | Ignore if outside the line. Otherwise, end the line |
+| Pixel row | Outside the line / second on the same line | Skip |
 
-パケットの途中でバーストが終わると、途中で終わったパケット（`err[4]`）を知らせます。リセットは同期で、状態をすべて捨てます。
+If the burst ends in the middle of a packet, it notifies that the packet ended prematurely (`err[4]`). The reset is synchronous and discards all states.
 
-## 独立した期待値
+## Independent expected results
 
-[`model.py`](model.py)が期待値を作ります。回路とは、次のように書き方を変えています。
+[`model.py`](model.py) generates the expected values. The circuit is written as follows.
 
-| 部分 | 回路 | モデル |
+| Part | Circuit | Model |
 | --- | --- | --- |
-| ヘッダーの検査ビット | パリティのマスク（定数）とのXOR | 符号語の位置を1つずつ調べて作る |
-| ヘッダーの復号 | シンドロームと全体のパリティで場合分け | 30ビットのどれか1つを反転して符号語になるものを探す。ちょうど1つなら訂正 |
-| CRC | 1ビットずつのシフト | 256項目の表 |
-| パケット | 1バイトごとの状態機械 | 1パケット分のバイトをためて、位置で取り出す |
-| レーン | 待ち行列とラウンドロビン | **同じ構造**（下の注） |
+| Header check bits | XOR with the parity mask (constant) | Generated by examining each position of the codeword one by one |
+| Header decoding | Case distinction based on the syndrome and overall parity | Search for a value that becomes a codeword by inverting any one of the 30 bits. Correct if exactly one |
+| CRC | Shift by 1 bit | Table of 256 entries |
+| Packet | State machine operating one byte at a time | Buffer one packet's bytes and retrieve by position |
+| Lane | Queue and round-robin | **Same structure** |
 
-レーンの層だけは、モデルも同じ構造（レーンごとの待ち行列を順に取り出す）です。どのクロックにどのバイトが取り出されるかが、期待する出力の時刻そのものだからです。この部分の独立な確かめは、セルフテストが行います。許される範囲のずれを全レーン・全クロック数で与え、出てくる画素の列が送ったフレームと一致することを確かめます。
+Only the lane layers share the same structure (extracting per-lane queues in order). This is because the timing of the expected output is determined by which clock extracts which byte. Self-tests perform the independent verification of this part. Provide the allowable deviation across all lanes and all clock counts, and verify that the resulting pixel sequence matches the sent frame.
 
-外部の基準は2つです。CRCは、同じパラメーターで公開されている検査値（文字列`123456789`に対して`0x6F91`）と一致します。ヘッダーの符号は、最小距離が4であること（データの重みが1〜3の全2,324語で、符号語の重みが4以上）を全数で確かめます。回路のマスクと位置の表が、位置による定義と同じであることも、セルフテストが回路のソースを読んで照合します。
+There are two external references. The CRC matches the publicly disclosed check value (`0x6F91` for `123456789`). The header code has minimum Hamming distance four. The exhaustive check examines all 2,324 data words of weight one through three and confirms that every resulting codeword has weight at least four. Self-tests also cross-check that the circuit's mask and position table match the definitions based on position by reading the circuit source.
 
-## 刺激
+## Stimulus
 
-テストベンチ[`sensor_packet_tb.sv`](tb/sensor_packet_tb.sv)は、1クロックに1行のベクトルを読み、全出力を毎クロック`!==`で比べます。出力が不定なら不合格です。
+Testbench [`sensor_packet_tb.sv`](tb/sensor_packet_tb.sv) reads one vector row per clock and compares all outputs on every clock using `!==`. Indeterminate outputs are failures.
 
-固定シナリオ（`boundaries`）は、場面の集まりです。場面ごとに「この出力が現れること」「知らせてよい誤りの種類」「現れてはいけない出力」を書いてあり、モデルの結果がそれに合わなければ、計画を作る時点でエラーにします。場面が狙った効果を実際に出していることを、ランナーが毎回確かめる形です。
+The fixed scenario (`boundaries`) is a collection of scenes. For each scene, write "this output must appear," "types of errors that may be reported," and "outputs that must not appear"; if the model's result does not match, raise an error at the planning stage. The runner verifies each time that the scene produces the intended effect.
 
-| 分類 | 場面 |
+| Category | Scenario |
 | --- | --- |
-| レーン | ずれなし、ずれあり、吸収できる最大のずれ（待ち行列がちょうど埋まる）、それより1クロック大きいずれ（あふれる）、同期バイトの誤り、長さの不整合、始まらないレーン、`lane_active`なしのストローブ、早すぎる次のバースト、`LANES`の倍数でないバイト数、複数パケットのバースト |
-| ヘッダー | 誤りなし、データ24ビットの各1ビット誤り、検査6ビットの各1ビット誤り、2ビット誤り10通り、存在しない位置を指す誤り2通り、上位2ビットの違反、途中で終わったヘッダー |
-| 行 | CRC一致、画素・CRC下位・CRC上位の各誤り、語数0、最短（1）、最大、最大＋1、フレーム内の語数の不一致、画素の途中とCRCの途中で終わった行 |
-| 順序 | 表の規則ごとに1場面（13場面） |
-| フレーム | CRCの誤りで汚れたフレーム、レーン・途中終了・ヘッダーの誤りで汚れたフレーム |
-| そのほか | 扱わない種類（ペイロードなし・あり・長さ0）の読み飛ばし、パケットの途中のリセット |
+| Lane | No skew, with skew, maximum absorbable skew (queue exactly full), skew one clock cycle larger than that (overflow), sync byte error, length mismatch, lane that does not start, strobe without `lane_active`, next burst too early, byte count not a multiple of `LANES`, burst of multiple packets |
+| Header | No errors, one-bit error in each of the 24 data bits, one-bit error in each of the 6 check bits, 10 combinations of two-bit errors, two errors pointing to non-existent positions, violation of the upper two bits, header ended prematurely |
+| Row | Matching CRC, separate errors in a pixel and in either CRC byte, word counts of zero, one (the minimum), the maximum, and one above the maximum, inconsistent word counts within a frame, and lines ending partway through a pixel or CRC |
+| Order | One scene per table rule (13 scenes) |
+| Frame | Frames corrupted by CRC errors, frames corrupted by lane, mid-stream termination, and header errors |
+| Others | Skipping unsupported types (no payload, with payload, length 0), reset in the middle of a packet |
 
-吸収できるずれの上限は、3行のフレームを1バーストで送り、レーン0だけを遅らせて求めます。あふれ始めるのは、`LANES`＝2で8クロック、`LANES`＝4で16クロックの遅れです。固定シナリオは、その1つ手前と、ちょうどその値を使います。
+To find the lane-skew threshold, send one frame of three lines in a single burst and delay only lane 0. Overflow begins with a delay of 8 clocks at `LANES`=2 and 16 clocks at `LANES`=4. The fixed scenario uses the value just before that one and exactly that value.
 
-ランダムの場面（`random-seedN`）は、正しいフレームを基に、ビットの反転、パケットの欠落・重複・入替え、同期バイトの誤り、余分なバイト、始まらないレーン、短すぎる間隔、打切り、途中のリセットを混ぜます。
+Random scenes (`random-seedN`) mix bit inversion, packet loss/duplication/reordering, synchronization byte errors, extra bytes, lanes that do not start, intervals that are too short, truncation, and mid-stream resets, based on correct frames.
 
-### 画像パイプラインへの接続
+### Connection to the image pipeline
 
-固定シナリオの最初の2フレームは、既存の[Sobelフィルター](../local-image-sobel/README.md)（[`sobel_stream.sv`](../local-image-sobel/rtl/sobel_stream.sv)）へ画素を流します。テストベンチが、この層の`pix_valid`・`pix_data`をフィルターの入力へつなぎます。既存の例のファイルは変えていません。
+The first two frames of the fixed scenario stream pixels to the existing [Sobel filter](../local-image-sobel/README.md) ([`sobel_stream.sv`](../local-image-sobel/rtl/sobel_stream.sv)). The testbench connects `pix_valid` and `pix_data` of this layer to the filter inputs. The files of the existing example are unchanged.
 
-- この層は送り手を止められないので、画素が出るクロックにフィルターが受け取れなければ`SP_PIPE`で不合格です。
-- フィルターの出力の個数と、位置で重みを付けた和を、Sobelの例のモデル（フレームの配列から計算する）の結果と照合します。
+- Since this layer cannot stop the sender, if the filter cannot accept pixels at the pixel output clock, it fails with `SP_PIPE`.
+- Cross-check the number of filter outputs and the weighted sum by position against the results of the Sobel example model (calculated from the frame array).
 
-## 要求と目標
+## Requirements and goals
 
-要求は7件、目標は44個です（[`requirements.json`](requirements.json)）。2構成とも、固定シナリオだけで全目標に届きます。
+There are 7 requirements, and the target is 44 items ([`requirements.json`](requirements.json)). Both configurations reach all targets with only the fixed scenario.
 
-| 要求 | 内容 | 目標 |
+| Requirement | Description | Goals |
 | --- | --- | --- |
-| SP-LANE | 合流、ずれの吸収、レーンの誤り | 12 |
-| SP-HEADER | 訂正と、使えないヘッダー | 6 |
-| SP-PACKET | 扱わない種類の読み飛ばし | 2 |
-| SP-ROW | 画素の行、語数、CRC、途中終了 | 7 |
-| SP-SEQUENCE | フレームとラインの順序、きれいなフレーム | 15 |
-| SP-RESET | 途中のリセット | 1 |
-| SP-PIPELINE | Sobelパイプラインへの接続 | 1 |
+| SP-LANE | Merging, skew absorption, and lane errors | 12 |
+| SP-HEADER | Correction and unusable headers | 6 |
+| SP-PACKET | Skipping unsupported types | 2 |
+| SP-ROW | Pixel rows, word count, CRC, and mid-stream termination | 7 |
+| SP-SEQUENCE | Frame and line ordering, clean frames | 15 |
+| SP-RESET | Mid-process reset | 1 |
+| SP-PIPELINE | Connection to the Sobel pipeline | 1 |
 
-42個は場面の札（計画が場面の効果を確かめた行に付ける）、2個はテストベンチが回路の動きから出します（待ち行列が埋まった、パイプラインがフレームを出し終えた）。
+Of the goals, 42 are scenario labels placed on rows where the plan checks the intended effect. The testbench generates the other two from observed circuit behavior: the queue became full, and the pipeline finished emitting a frame.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 変異 | 内容 | 検出するラベル |
+| Mutation | Description | Detection label |
 | --- | --- | --- |
-| 1 | 訂正するビットの位置がずれる | `SP_FRAME` |
-| 2 | 2ビットの誤りを使えるヘッダーとして扱う | `SP_ERROR` |
-| 3 | CRCの初期値が0 | `SP_ROW` |
-| 4 | バーストの終わりに、取り出すレーンの順番を戻さない | `SP_ERROR`（2レーン）、`SP_FRAME`（4レーン） |
-| 5 | ラインの外の行を受け付ける | `SP_ERROR` |
-| 6 | 最大＋1の語数を受け付ける | `SP_ERROR` |
-| 7 | 途中で終わったパケットを知らせない | `SP_ERROR` |
-| 8 | 待ち行列のあふれを知らせない | `SP_ERROR` |
-| 9 | CRCの誤りがあってもきれいなフレームとして終える | `SP_FRAME` |
-| 10 | フレーム内の語数の不一致を見ない | `SP_ERROR` |
+| 1 | Shift in the position of corrected bits | `SP_FRAME` |
+| 2 | Treat as a header that can use a 2-bit error | `SP_ERROR` |
+| 3 | The CRC initial value is 0 | `SP_ROW` |
+| 4 | At the end of the burst, do not restore the lane extraction order | `SP_ERROR` (2 lanes), `SP_FRAME` (4 lanes) |
+| 5 | Accepts a row packet outside an active image line | `SP_ERROR` |
+| 6 | Accept a word count of maximum + 1 | `SP_ERROR` |
+| 7 | Do not notify of a packet that ended prematurely | `SP_ERROR` |
+| 8 | Do not notify of a queue overflow | `SP_ERROR` |
+| 9 | Even if there is a CRC error, terminate as a clean frame. | `SP_FRAME` |
+| 10 | Do not notice mismatches in the number of words within the frame. | `SP_ERROR` |
 
-変異4は、レーン数によって最初に食い違う出力が違うので、予定のラベルを構成ごとに分けています。
+For mutation 4, the first differing output varies depending on the number of lanes, so the expected labels are separated by configuration.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-sensor-packet/run.py --out artifacts/sensor-packet-smoke
@@ -173,35 +175,35 @@ python3 examples/local-sensor-packet/run.py --profile nightly --out artifacts/se
 python3 -m unittest discover -s examples/local-sensor-packet/tests
 ```
 
-構成は`lanes2`（2レーン、最大8画素、パイプラインは5×4）と`lanes4`（4レーン、最大6画素、6×3）です。smokeはランダムが1 seedで40操作、nightlyは3 seedで120操作です。JUnitはsmoke 26件／nightly 30件（構成ごとに固定1、ランダム1／3、変異10、判定1）です。`--configuration`、`--seed`、`--iterations`、`--demo-bug 1..10`、`--iverilog`、`--vvp`、`--timeout`は[共通ランナー](../local-common/README.md)と同じです。
+The configurations are `lanes2` (2 lanes, maximum 8 pixels, pipeline 5×4) and `lanes4` (4 lanes, maximum 6 pixels, 6×3). Smoke has 40 operations with 1 random seed; nightly has 120 operations with 3 seeds. JUnit has 26 smoke cases and 30 nightly cases (fixed 1 per configuration, 1/3 random, 10 mutations, 1 judgment). `--configuration`, `--seed`, `--iterations`, `--demo-bug 1..10`, `--iverilog`, `--vvp`, and `--timeout` are the same as [Shared runner](../local-common/README.md).
 
-ベクトルの1行は、入力・期待する出力・札の3つの16進数に詰めてあります。共通ランナーは全ケースの入力を`manifest.json`へ写すので、列を分けたままでは大きくなりすぎるためです。
+Each vector row packs the input, expected output, and tag into three hexadecimal numbers. The common runner maps inputs for all cases to `manifest.json`, so keeping them in separate columns would make the output too large.
 
-セルフテストは21件です。符号とCRCの性質、回路の定数との照合、許されるずれでの画素の一致、ずれの上限の両側、場面の札と目標の対応、効果を出さない場面の拒否、テストベンチが誤った期待値と不定の出力を正しいラベルで知らせること、パイプラインが受け取れないフレームの検出を確かめます。IcarusがないときにskipするテストがあるのはほかのIcarusの例と同じで、全セルフテストはskipを不合格にします。
+There are 21 self-tests. The tests check the error-correcting code and CRC against their expected properties and the circuit constants. They compare pixels at allowed lane skews, exercise both sides of the skew limit, match scenario labels to coverage goals, and reject scenarios that fail to produce their intended effect. They also verify that the testbench correctly labels wrong expected values and unknown outputs, and that it detects frames the pipeline cannot accept. As in the other Icarus examples, some individual tests skip if Icarus is absent. The full self-test runner treats a skip as a failure.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 形式は独自です。規格への適合、物理層、バイトの同期（同期バイトをビット列から探すこと）、レーンの電気的な状態、送り手を止める仕組みは扱いません。
-- レーンの層のモデルは、回路と同じ構造です。取り出す時刻まで含めて照合するためで、構造を共有する誤り（たとえば、取り出しを始める条件の考え違い）は、モデルとの比較では見つかりません。許されるずれで画素の列が変わらないことは、セルフテストが別に確かめます。
-- 吸収できるずれの上限（8クロックと16クロック）は、この例のバーストの形（1レーンが`LANES`クロックに1バイト）で、レーン0だけを遅らせたときの値です。待ち行列の深さからの一般の式は導いていません。
-- 3ビット以上の誤りは、多くが別の正しいヘッダーへ訂正されます。符号の性質で、検出できません。試験したのは、存在しない位置を指す2通りだけです。
-- `frame_clean`は、誤りが知らされなかったことを表すだけです。ラインの数や、行の数がフレームごとに同じことは確かめません。ライン開始のないまま終わったフレームも、誤りがなければきれいなフレームです。
-- 画素はCRCを待たずに出ます。CRCの誤りは、行の終わりの`row_ok`と`err[1]`で知るので、使う側が行を捨てる必要があります。パイプラインへ接続した2フレームは、誤りのないフレームだけです。
-- パイプラインとの接続の照合は、出力の個数と重み付きの和です。画素ごとの照合は、Sobelの例の役目です。
-- 場面の札は、モデルの出力に対して付けています。回路が同じ出力を出したことは、毎クロックの比較が確かめます。
-- フォーマルは使っていません。Linuxとkirimasimでは実行していません。
+- The format is proprietary. It does not handle compliance with the standard, the physical layer, byte synchronization (finding the sync byte from a bit stream), the electrical state of lanes, or the mechanism to stop the sender.
+- The lane layer model has the same structure as the circuit. This design lets the comparison check exactly when data is read out. Any error common to the circuit and model, such as the wrong condition for starting readout, escapes that comparison. A separate self-test verifies that all permitted lane skews produce the same pixel sequence.
+- With this burst pattern (one byte per lane every `LANES` clocks), delaying only lane 0 first causes overflow at eight clocks for two lanes and 16 clocks for four lanes. A general formula from queue depth has not been derived.
+- With three or more bit errors, the decoder often miscorrects the header into a different valid header. The error-correcting code cannot distinguish these cases. Only two cases pointing to non-existent positions were tested.
+- `frame_clean` only indicates that no error was reported. It is not verified that the number of lines or the number of rows is the same for each frame. A frame that ends without a line start is also a clean frame if there are no errors.
+- Pixels are output without waiting for the CRC. CRC errors are detected at `row_ok` and `err[1]`, so the user must discard the row. The two frames sent through the pipeline are both error-free.
+- Cross-checking with the pipeline is done by the output count and weighted sum. Per-pixel cross-checking is the role of the Sobel example.
+- Scene tags are attached to the model output. The fact that the circuit produced the same output is verified by per-clock comparison.
+- Formal methods are not used. This example has not been run on Linux or with kirimasim.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13、Icarus Verilog 14.0開発版で確かめました。
+Verified on 2026-11-21 with macOS arm64, Python 3.13, and Icarus Verilog 14.0 development version.
 
-- smoke（seed 17・3・99）とnightly（`--timeout 60`、seed 17）が2構成とも合格し、44目標すべてに届きました。変異10種類は、2構成の20件すべてを予定のラベルで検出しました。
-- セルフテスト21件が合格しました。
-- RTLは、2構成・変異0〜10で、Verilator 5.052の`--lint-only --Wall`の警告が0件です。
-- 最初の実行で、モデルと回路は固定シナリオとランダムの全行で一致しました。
-- **追加で入れた誤り**：変異とは別に、写しのRTLへ小さな誤りを27個入れてsmokeにかけました。最初の固定シナリオが検出したのは24個で、残った3個は試験の抜けでした。場面を足して、27個すべてを2構成の固定シナリオで検出するようにしています。
-  - レーンの誤りがフレームを汚さない誤り → レーン・途中終了・ヘッダーの誤りで汚れるフレームの場面を追加。
-  - 終わったレーンの`lane_active`なしのストローブをバイトとして取る誤り → バーストの途中で、終わったレーンにストローブを立てる行を追加。
-  - `lane_active`なしのストローブを同期バイトとして数える誤り → バーストの直前の行に、1レーンだけのストローブを追加。
-  - ランダムの場面（seed 17、40操作）だけでは、27個のうち両構成で検出するのは14個です。固定シナリオが残りを見つけます。
-- 設計の途中で、次のバーストが早すぎる場合の扱いが決まっていないことに気付き、「終わったレーンがもう一度始まったら誤り」という規則を足しました。足す前は、次のバーストの同期バイトがデータとして取り込まれていました。
+- smoke (seeds 17, 3, 99) and nightly (`--timeout 60`, seed 17) passed both configurations, reaching all 44 targets. All 10 mutations were detected in all 20 cases of the 2 configurations with the expected labels.
+- 21 self-tests passed.
+- For RTL with 2 configurations and 0 to 10 mutations, there were 0 warnings from `--lint-only --Wall` of Verilator 5.052.
+- In the first run, the model and circuit matched on all lines of the fixed scenario and random tests.
+- **Additional injected faults**: In addition to mutations, 27 small errors were intentionally introduced into the copied RTL and subjected to smoke testing. The initial fixed scenario detected 24 of them; the remaining 3 were gaps in the test. By adding scenarios, all 27 are detected by the fixed scenarios of both configurations.
+  - Lane errors not contaminating the frame → Added scenarios where frames are contaminated by lane errors, mid-lane termination, and header errors.
+  - Error treating strobes without `lane_active` as bytes → Added a line that asserts a strobe on an ended lane in the middle of a burst.
+  - Error counting strobes without `lane_active` as synchronization bytes → Added a line with a strobe for only one lane immediately before the burst.
+  - With random scenarios (seed 17, 40 operations), only 14 of the 27 are detected in both configurations. Fixed scenarios find the remaining ones.
+- During design, I noticed that the handling of the next burst arriving too early was undefined, so I added the rule: 'If an ended lane starts again, it is an error.' Before adding the rule, the synchronization byte of the next burst was being captured as data.

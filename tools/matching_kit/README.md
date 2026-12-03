@@ -1,5 +1,7 @@
 # Matching kit
 
+[日本語](README.ja.md)
+
 Tools to link IEEE 1800-2023 requirements (`coverage/behaviors.json`) to
 tests by proposal, independent verdict and merge, as described in
 [the method from the PDF to tests](../../docs/case-study-ieee1800/requirements-to-tests-method.md).

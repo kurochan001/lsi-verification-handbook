@@ -1,135 +1,137 @@
-# TLM-2.0の仮想プラットフォームとRTLで同じCドライバーを動かす
+# Running the same C driver on a TLM-2.0 virtual platform and RTL
 
-同じCのドライバーを、SystemCのTLM-2.0で作った仮想プラットフォームと、周辺のRTL（Verilator）の両方で実行します。レジスタアクセスの列・割り込み・最後のメモリを、契約から書いたモデルと、互いとで比べます。そのうえで、TLMでは見えない競合をRTLの側で作り、そこでだけ見つかる誤りを示します。
+[日本語](README.ja.md)
 
-**写したもの**：TLM-2.0の、ブロッキングの転送（`b_transport`）と汎用のペイロードを使う、緩い時間（loosely timed）の構成です。固定版のSystemC 2.3.4に含まれるTLM-2.0のヘッダーだけを使います。CPUの命令セットのシミュレーターは置かず、ホストのスレッドがCのドライバーを直接呼びます。量子（quantum keeper）、DMI、非ブロッキングの転送、近似時間（approximately timed）の位相は使っていません。商用の仮想プラットフォームの道具も使っていません。
+Run the same C driver on both the virtual platform built with SystemC TLM-2.0 and the surrounding RTL (Verilator). Compare the register-access sequences, interrupts, and final memory from the two implementations with each other and with the independently written contract model. Thereby, create a conflict invisible to TLM on the RTL side and demonstrate an error found only there.
 
-[Cドライバーの例](../local-c-driver/README.md)は、CのドライバーとRTLを直接つなぎます。[VCIとSoCLibの例](../local-vci-soclib/README.md)は、SystemCのサイクル精度のモデルを検証します。この例は、その間にある「速いが時間の粗いモデル」と「遅いが正確なRTL」の両方で、同じソフトウェアが同じ結果を出すかを確かめます。
+**Transcribed**: A loosely timed configuration using TLM-2.0's blocking transfer (`b_transport`) and generic payload. Use only the TLM-2.0 headers included in the fixed version of SystemC 2.3.4. Do not use an instruction set simulator for the CPU; the host thread calls the C driver directly. Quantum keepers, DMI, non-blocking transfers, and approximately timed phases are not used. Commercial virtual platform tools are not used.
 
-## 構成
+[C driver example](../local-c-driver/README.md) directly connects the C driver and RTL. [VCI and SoCLib examples](../local-vci-soclib/README.md) verifies the SystemC cycle-accurate model. This example verifies whether the same software produces the same results on both the "fast but coarse-grained in time model" and the "slow but accurate RTL" in between.
+
+## Configuration
 
 ```mermaid
 flowchart LR
-  accTitle: 同じCドライバーを2つのプラットフォームで動かす構成
-  accDescr: CのドライバーがTLMのホストとRTLのハーネスの両方から呼ばれ、それぞれの記録を契約のモデルと互いとで比べる。
-  D["Cのドライバー（c/app.c）"] --> T["TLM：ホスト→ルーター→メモリ・タイマー"]
-  D --> H["RTL：ハーネス→APB→periph_sys"]
-  T --> LT["アクセス・割り込み・メモリの記録"]
-  H --> LR["アクセス・割り込み・メモリの記録＋サイクルの観測"]
-  M["契約のモデル（model.py）"] --> C["照合"]
+  accTitle: Configuration for running the same C driver on two platforms
+  accDescr: Both the TLM host and the RTL harness call the C driver. Compare their traces with each other and compare each trace with the contract model.
+  D["C driver (c/app.c)"] --> T["TLM: host → router → memory/timer"]
+  D --> H["RTL: harness → APB → periph_sys"]
+  T --> LT["Access, interrupt, and memory recording"]
+  H --> LR["Access, interrupt, and memory recording + cycle observation"]
+  M["Contract model (model.py)"] --> C["Matching"]
   LT --> C
   LR --> C
 ```
 
-| 部分 | TLMの側（`tlm/platform.cpp`） | RTLの側（`rtl/`、`tb/rtl_harness.cpp`） |
+| Part | TLM side (`tlm/platform.cpp`) | RTL side (`rtl/`, `tb/rtl_harness.cpp`) |
 | --- | --- | --- |
-| バス | ルーターが番地で振り分ける`b_transport`。1回のアクセスに1サイクル分の遅延を付け、ホストがそれを待つ | APB形式の転送。準備の1エッジ、`pready`が下がっている間の待ち、アクセスの1エッジ |
-| メモリ | 64語の配列 | `periph_sram.sv`（64語、リセットで0） |
-| タイマー | 満了の時刻を待つスレッド。COUNTは次の満了までの時間から計算 | `irq_timer.sv`（カウンター、pending、overrun、EXPIRED） |
-| 割り込み | タイマーの`level()`をドライバーが読む | `irq`の出力をドライバーが読む |
-| 待ち | なし | `WAIT`のパラメーターで、アクセスごとに0または2サイクル |
+| Bus | `b_transport` routed by transaction address Add a one-cycle delay per access, and the host waits for it. | APB-format transfer. One edge for ready, wait while `pready` is low, one edge for access. |
+| Memory | An array of 64 words. | `periph_sram.sv` (64 words, zero on reset). |
+| Timer | A thread that waits for the expiration time. COUNT is calculated from the time until the next expiration. | `irq_timer.sv` (counter, pending, overrun, EXPIRED) |
+| Interrupts | The driver reads the timer's `level()` | The driver reads the output of `irq` |
+| Wait | None | With `WAIT` parameter, 0 or 2 cycles per access |
 
-## 周辺の仕様
+## Peripheral specifications
 
-番地は、メモリが`0x0000`〜`0x00ff`（64語）、タイマーが`0x1000`〜`0x101f`です。それ以外と、境界に合わない番地はエラーを返します。
+The memory occupies `0x0000` through `0x00ff` (64 words), and the timer occupies `0x1000` through `0x101f`. An address outside those regions or an address with incorrect alignment returns an error.
 
-| 番地 | 名前 | 内容 |
+| Address | Name | Description |
 | --- | --- | --- |
-| `0x1000` | LOAD | 再装填の値（16ビット）。満了の間隔は LOAD＋1 クロック |
-| `0x1004` | CTRL | ビット0 有効、ビット1 割り込みの許可。無効から有効にすると、カウントを再装填し、EXPIREDを0にする |
-| `0x1008` | STATUS | ビット0 pending、ビット1 overrun。1を書いたビットだけ消える。pendingが立っている間に次の満了が来るとoverrun |
-| `0x100c` | COUNT | 次の満了までのクロック数（読出しだけ） |
-| `0x1010` | EXPIRED | 有効にしてからの満了の回数（8ビット、読出しだけ） |
+| `0x1000` | LOAD | Reload value (16-bit). The interval until expiration is LOAD + 1 clock cycles |
+| `0x1004` | CTRL | Bit 0 is valid, bit 1 is interrupt enable When transitioning from invalid to valid, reload the counter and set EXPIRED to 0 |
+| `0x1008` | STATUS | Bit 0 is pending, bit 1 is overrun Only the bits written with 1 are cleared If the next expiration occurs while pending is set, it is an overrun |
+| `0x100c` | COUNT | Number of clock cycles until the next expiration (read-only) |
+| `0x1010` | EXPIRED | Number of expirations since enable (8-bit, read-only) |
 
-割り込みの線は pending かつ 許可 です。**pendingを消す書込みと満了が同じエッジに重なったときは、満了を優先し、pendingを残します**。消す側を優先すると、その満了は失われます。
+The interrupt line is pending and enabled. **When a write that clears pending and an expiration coincide on the same edge, prioritize the expiration and retain pending**. Prioritizing the clear side causes the expiration to be lost.
 
-## ドライバー
+## Driver
 
-`c/app.c` は次の順に動きます。どちらのプラットフォームでも同じコードです。
+`c/app.c` operates in the following order. The code is the same on both platforms.
 
-1. メモリの先頭16語に表を書く。
-2. 番地の空き5か所（遠い番地、メモリの1つ先、タイマーの最後のレジスタの1つ先、タイマーの範囲の1つ先、境界に合わない番地）を読み、エラーになった印をメモリへ書く。
-3. 割り込みを許可せずに、短い周期（LOAD＝5）で40クロック動かす。線が上がらないことを確かめ、タイマーを止めてから、STATUSの読出しとビットごとのクリアを確かめる。止めてから読むので、値は時間に依りません。
-4. 周期の長いタイマーを許可つきで動かし、指定の回数だけ割り込みを処理する。処理ごとに、STATUSとEXPIREDを読み、pendingを消し、表を読んで累積の値を計算し、メモリへ書く。
-5. タイマーを止め、累積の値と、CTRL・LOADの読み返しをメモリへ書く。
+1. Write a table to the first 16 words of memory.
+2. Read five vacant address locations (distant address, one word past memory, one word past the timer's last register, one word past the timer range, and an address not aligned to the boundary), and write an error indicator to memory.
+3. Run for 40 clock cycles with a short period (LOAD=5) without enabling interrupts. Verify that the line does not go high, stop the timer, then verify reading STATUS and clearing it bit by bit. Since it is read after stopping, the value does not depend on time.
+4. Run a long-period timer with interrupts enabled, and process interrupts for the specified number of times. For each processing step, read STATUS and EXPIRED, clear pending, read the table, calculate the cumulative value, and write it to memory.
+5. Stop the timer, and write the cumulative value and the re-read values of CTRL and LOAD to memory.
 
-割り込みを待つときは、バスを読まずに線を見て、1クロックずつ待ちます。待つ回数に上限があり、超えると`APP_TIMEOUT`を返します。
+When waiting for an interrupt, monitor the line without reading the bus, waiting one clock at a time. There is an upper limit on the number of waits; if exceeded, return `APP_TIMEOUT`.
 
-## 3つの照合
+## Three cross-checks
 
-`model.py` は、ドライバーと周辺の契約から、期待するアクセスの列・出来事・最後のメモリを作ります。TLMのモデルもRTLも参照しません。COUNTの読出しの値だけは時間に依るので、照合から外します。
+`model.py` creates the expected sequence of accesses, events, and final memory from the driver and surrounding contracts. Neither the TLM model nor the RTL is referenced. Only the read value of COUNT depends on time, so it is excluded from the cross-checking.
 
-| 照合 | 何が分かるか |
+| Matching | What can be determined |
 | --- | --- |
-| TLM と モデル | 仮想プラットフォームが、契約どおりに振る舞うか |
-| RTL と モデル | RTLが、契約どおりに振る舞うか |
-| RTL と TLM | 同じドライバーが、両方で同じアクセス・出来事・メモリを生むか（COUNTの値を除く） |
+| TLM and the model | Whether the virtual platform behaves according to the contract |
+| RTL and the model | Whether the RTL behaves according to the contract |
+| RTL and TLM | Whether the same driver produces the same accesses, events, and memory in both (excluding COUNT values) |
 
-差は、出来事（`PLAT_EVENT`：処理した割り込みと、ドライバーが見た線の値）、アクセス（`PLAT_ACCESS`）、最後のメモリ（`PLAT_MEMORY`）、ドライバーの戻り値（`PLAT_RESULT`）の順に調べ、最初に食い違った種類を記録します。
+Examine differences in the order of events (`PLAT_EVENT`: handled interrupts and line values seen by the driver), accesses (`PLAT_ACCESS`), final memory (`PLAT_MEMORY`), and driver return values (`PLAT_RESULT`), recording the first mismatched category.
 
-RTLのハーネスは、サイクルの単位でしか見えないことを別に確かめます。
+The RTL harness separately checks behavior observable only at cycle resolution.
 
-- 転送の外で`pready`・`pslverr`が上がらないこと（`PLAT_PROTOCOL`）。
-- タイマーを触っていない間、満了の間隔が LOAD＋1 クロックであること（`PLAT_PERIOD`）。
-- 上限のクロック数で終わらなければ`PLAT_TIMEOUT`。
+- Ensure that `pready` and `pslverr` do not rise outside of transfers (`PLAT_PROTOCOL`).
+- While the timer is untouched, the expiration interval must be LOAD + 1 clock cycles (`PLAT_PERIOD`).
+- If it does not finish within the maximum clock count, `PLAT_TIMEOUT`.
 
-RTLのレジスタは、0ではなく乱数の値から始めます（Verilatorの`--x-initial unique`と、シードつきの`randReset(2)`）。リセットで消し忘れた状態を、最後のメモリの比較で見つけるためです。
+RTL registers start with random values, not zero (Verilator's `--x-initial unique` and `randReset(2)` with a seed). To detect states that were not cleared by reset, we check the last memory comparison.
 
-## TLMでは見えない競合
+## Competitions invisible in TLM
 
-| 場面 | RTLでの扱い | このTLMでの扱い | この例での確認 |
+| Scenario | Handling in RTL | Handling in this TLM | Verification in this example |
 | --- | --- | --- | --- |
-| pendingを消す書込みと満了が同じエッジに重なる | 満了を優先する規則が、ゲートの論理として働く | 書込みは1つの時刻の出来事で、ドライバーの時間の見積りがRTLと合わないので、重ならない | `race`の場面でRTLだけが重なり（`COVER race/clear-set`）、消す側を優先する誤り（変異1）がRTLだけで見つかる |
-| バスの待ち | `pready`が下がり、アクセスが延びる | 待ちを持たない。1アクセス1サイクル | `wait2`の構成で、時間に依らない結果が変わらないこと。競合の場面のための見積り（`lead`）は、待ちに合わせて変える必要がある |
-| 割り込みの線の遅れ | 満了のエッジの後に線が上がる | 満了を処理した直後から見える | 処理の時刻は違うが、時間に依らない結果は同じ |
-| 書込みの到着順 | APBの転送は1つずつ順に終わる | `b_transport`は呼んだ順に終わる | この構成は開始側が1つなので差は出ない。複数の開始側や、書込みを先に受け付けるバッファがあると差が出うる（扱っていない） |
-| COUNTの値 | クロックごとに減る | 現在の時刻から計算する | 照合から外す。ドライバーが待ちの長さを決めるのにだけ使う |
+| Writes that clear pending overlap with expiration on the same edge | The rule to prioritize expiration functions as gate logic | A write is an event at a single time point, and the driver's time estimation does not match RTL, so they do not overlap | Only RTL reaches the overlap in the `race` scenario (`COVER race/clear-set`), so only RTL detects mutation 1, which incorrectly gives clear priority. |
+| Bus wait | `pready` goes low, delaying the access | No wait states. One access per cycle | Check that timing-independent results are unchanged in the `wait2` configuration. Adjust the estimate used to create contention scenarios (`lead`) to account for the wait |
+| Delay of the interrupt line | The line rises after the expiration edge | Visible immediately after processing the expiration | The processing times differ, but the time-independent results are the same |
+| Arrival order of writes | APB transfers complete one by one in sequence | `b_transport` completes in the order called | This configuration has only one initiator, so no difference arises Differences may arise with multiple initiators or buffers that accept writes first (not handled) |
+| COUNT value | Decrements every clock cycle | Calculated from the current time | Exclude from matching Used only by the driver to determine wait length |
 
-### 競合の場面をRTLで作る方法
+### Method to create a race scenario in RTL
 
-`race`の場面では、ドライバーがCOUNTを読み、残りの回数から`lead`を引いた回数だけ待ってから、pendingを消します。RTLでは、読出しの最後のエッジから次の書込みが効くエッジまでが 2＋WAIT クロックなので、`lead`を 2＋WAIT にすると、書込みが次の満了のエッジにちょうど重なります。
+In the `race` scenario, the driver reads COUNT, waits for a number of cycles equal to the remaining count minus the `lead`, and then clears the pending state. In RTL, the time from the last read edge to the next write effective edge is 2 + WAIT clocks; setting the `lead` to 2 + WAIT causes the write to align exactly with the next deadline edge.
 
-この見積りは、RTLのハーネスのサイクルの数え方を前提にしたもので、教材のための作りです。TLMは1アクセス1サイクルなので、同じ見積りでは書込みが満了より前に効き、競合は起きません。どちらの側でも、正しい周辺なら EXPIRED の列は 1, 2, 3, … になります。消す側を優先するRTL（変異1）では、重なった満了が失われ、1, 3, 5, … になります。
+This estimate assumes a specific cycle-counting method for the RTL harness and is constructed for instructional purposes. Since TLM uses one cycle per access, the same estimate causes writes to take effect before expiration, so no conflict occurs. On either side, under correct conditions, the EXPIRED sequence becomes 1, 2, 3, … In RTL that prioritizes the clearing side (mutation 1), overlapping expirations are lost, resulting in 1, 3, 5, …
 
-## 構成と計画
+## Architecture and plan
 
-| 構成 | 内容 |
+| Configuration | Description |
 | --- | --- |
-| `wait0` | RTLの待ちなし、`lead`＝2 |
-| `wait2` | RTLの待ち2サイクル、`lead`＝4 |
+| `wait0` | RTL with no wait, `lead`=2 |
+| `wait2` | RTL with a 2-cycle wait, `lead`=4 |
 
-| 場面 | 割り込み | LOAD | 競合 |
+| Scenario | Interrupts | LOAD | Contention |
 | --- | --- | --- | --- |
-| `basic` | 8回 | 150 | なし |
-| `race` | 8回 | 90 | あり |
-| `random-seed<N>` | 1〜16回 | 70〜400 | seedで決める |
+| `basic` | 8 times | 150 | None |
+| `race` | 8 times | 90 | Present |
+| `random-seed<N>` | 1 to 16 times | 70〜400 | Determined by seed |
 
-smokeは乱数の場面が1つ、nightlyは3つです。各場面を、構成ごとにTLMとRTLの両方で実行します。
+Smoke has one random scenario; nightly has three. Execute each scenario in both TLM and RTL for each configuration.
 
-変異と診断は、`wait0`の構成で実行します。
+Execute mutation and diagnosis with `wait0` configuration.
 
-| 名前 | 内容 | 場面 | 予定の結果 |
+| Name | Description | Scenario | Expected results |
 | --- | --- | --- | --- |
-| RTLの変異1 | 消す書込みが同じエッジの満了に勝つ | `race` | `PLAT_ACCESS`（EXPIREDが飛ぶ） |
-| RTLの変異2 | 割り込みの許可を無視する | `basic` | `PLAT_EVENT`（許可していない線が上がる） |
-| RTLの変異3 | メモリの番地の最上位ビットを落とす | `basic` | `PLAT_MEMORY`（ドライバーが読み返さない語だけが壊れる） |
-| RTLの変異4 | 割り当てのない番地がエラーにならない | `basic` | `PLAT_ACCESS` |
-| RTLの変異5 | pendingを消すとoverrunも消える | `basic` | `PLAT_ACCESS` |
-| RTLの変異6 | 有効にし直してもEXPIREDが0に戻らない | `basic` | `PLAT_ACCESS` |
-| RTLの変異7 | メモリの48〜63語目への書込みが失われる | `basic` | `PLAT_MEMORY` |
-| 診断：RTLの変異1を`basic`で | 競合のない場面 | `basic` | 差なし（見えない） |
-| 診断：TLMで消す側を優先 | TLMのモデルを変異1と同じ規則にする | `race` | 差なし（このTLMでは重ならない） |
-| TLMの変異 | TLMのモデルが割り込みの許可を無視する | `basic` | `PLAT_EVENT` |
+| RTL mutation 1 | The write that is cleared wins over the timeout of the same edge | `race` | `PLAT_ACCESS` (EXPIRED fires) |
+| RTL mutation 2 | Ignore interrupt enable | `basic` | `PLAT_EVENT` (unenabled line rises) |
+| RTL mutation 3 | Drop the most significant bit of the memory address | `basic` | `PLAT_MEMORY` (only words not re-read by the driver are corrupted) |
+| RTL mutation 4 | Unassigned addresses do not cause an error | `basic` | `PLAT_ACCESS` |
+| RTL mutation 5 | Clearing pending also clears overrun | `basic` | `PLAT_ACCESS` |
+| RTL mutation 6 | Even after re-enabling, EXPIRED does not return to 0 | `basic` | `PLAT_ACCESS` |
+| RTL mutation 7 | Writes to memory words 48 through 63 are lost | `basic` | `PLAT_MEMORY` |
+| Diagnosis: RTL mutation 1 with `basic` | Scenario without contention | `basic` | No difference (invisible) |
+| Diagnostic: give clear priority in the TLM model | Make the TLM model follow the same rules as mutation 1 | `race` | No difference (not overlapping in this TLM) |
+| TLM mutation | The TLM model ignores interrupt enabling | `basic` | `PLAT_EVENT` |
 
-JUnitは、smokeが28件、nightlyが36件です。内訳は、道具の確認1、ビルド1、構成ごとの場面（TLMとRTLで各3または5）と網羅1、変異7、診断と変異のTLM側3、要求1、入力の再照合1です。
+JUnit reports 28 smoke cases and 36 nightly cases. Breakdown: 1 tool check, 1 build, 3 or 5 scenarios per configuration (TLM and RTL each), 1 coverage, 7 mutations, 3 TLM-side diagnostics and mutations, 1 requirement, 1 input re-check.
 
-## 要求と目標
+## Requirements and goals
 
-[要求カタログ](requirements.json)は6要求・13目標です。目標のうち10個は、RTLの合格した実行で実際に観測したことから数えます。`bus/wait-state`は`wait2`の構成だけで数えます。残りの3個（`negative/…`）は、変異と診断の結果から数えます。
+[Requirements catalog](requirements.json) lists 6 requirements and 13 targets. Of the goals, 10 are counted from observations actually made during passing RTL execution. `bus/wait-state` is counted using only the configuration of `wait2`. The remaining 3 (`negative/…`) are counted from mutation and diagnosis results.
 
-## 実行
+## Run the example
 
-POSIX、Python 3.10以上、C／C++のコンパイラー、make、Verilator、固定版のSystemC 2.3.4（`lsi-systemc-config`。準備は[実行環境](../../tools/ENVIRONMENT.md#systemcとsoclibの例)）を使います。Pythonの追加パッケージは要りません。
+POSIX, Python 3.10 or later, C/C++ compilers, make, Verilator, and a fixed version of SystemC 2.3.4 (`lsi-systemc-config`. Preparation uses [Execution environment](../../tools/ENVIRONMENT.md#systemc-and-soclib-example)). No additional Python packages are required.
 
 ```sh
 python3 examples/local-tlm-platform/run.py
@@ -137,55 +139,55 @@ python3 examples/local-tlm-platform/run.py --profile nightly
 python3 -m unittest discover -s examples/local-tlm-platform/tests -v
 ```
 
-`lsi-systemc-config`がPATHにないときは`--systemc-config`で渡します。ビルドは、Cのドライバー1つ、TLMの3つ（正しいもの、変異2つ）、RTLの9つ（`wait0`の正しいものと変異7つ、`wait2`の正しいもの）です。`--jobs`（既定4）で並べて行い、時間の上限は`--build-timeout`（既定300秒）です。各シミュレーションの上限は`--timeout`（既定30秒）です。
+If `lsi-systemc-config` is not in PATH, pass it with `--systemc-config`. The build consists of one C driver, three TLMs (one correct and two mutated), and nine RTLs (one correct and seven mutated for `wait0`, and one correct for `wait2`). Execute in parallel using `--jobs` (default 4), with a time limit of `--build-timeout` (default 300 seconds). The limit for each simulation is `--timeout` (default 30 seconds).
 
-セルフテストは14件です。モデルの期待値、ログの読み方（欠け・重複・形式の誤りを拒否する）、差の種類の順、計画の件数と一意性、目標の出どころ、実際のsmokeの実行、Verilatorがないときの失敗、不正な引数の拒否を確かめます。
+There are 14 self-tests. The checks cover the model's expected values, rejection of missing, duplicate, or malformed log records, the order in which mismatch types are checked, planned counts and uniqueness, the source of each coverage goal, an actual smoke run, failure when Verilator is missing, and rejection of invalid arguments.
 
-## 証跡
+## Evidence
 
-出力先には、`manifest.json`（入力のハッシュと計画）、`summary.json`、`junit.xml`、`tools.json`、`systemc-source.json`（SystemCの本体のヘッダーとライブラリーのハッシュ。統合ランナーが照合し直す）、`tlm-headers.json`（TLM-2.0のヘッダー50個のハッシュ）、`build/`（ビルドのログ）、`runs/`（各実行のログ・結果・RTLの波形）を残します。終わりに、入力とSystemCのヘッダーを照合し直します。
+The output directory contains `manifest.json` (input hashes and the plan), `summary.json`, `junit.xml`, `tools.json`, and `systemc-source.json` (hashes of the SystemC core headers and library, which the integration runner rechecks). It also contains `tlm-headers.json` (hashes of 50 TLM-2.0 headers), `build/` (build log), and `runs/` (per-run logs, results, and RTL waveforms). Finally, re-cross-check the inputs and SystemC headers.
 
-## 適用範囲と対象外
+## Scope and exclusions
 
-- TLMのモデルとRTLは、同じ人が同じ仕様から書いています。契約のモデルも同じ人です。3つが同じ誤解を持てば、どの照合でも見つかりません。
-- TLMの時間は意図して粗くしています。サイクルの数え方を合わせた近似時間のモデルなら、同じ競合を再現できる場合があります。その場合でも、同じ時刻の2つの出来事の順は、SystemCのプロセスの実行順で決まり、RTLのゲートの規則とは別のものです。
-- 競合の場面は、ドライバーがRTLのサイクルの数え方を知っている前提の教材の作りです。実際のソフトウェアは、こうした時刻の合わせ方をしません。
-- 時間の正しさ（満了の間隔、待ちの長さ）はRTLの側だけで確かめます。TLMとRTLの比較は、時間に依らない結果だけを見ます。
-- 開始側は1つだけです。DMAなど別の開始側、書込みのバッファ、キャッシュ、割り込みコントローラー、割り込みの例外の配送は扱いません。
-- CPUの命令は実行しません。ドライバーはホストで動き、割り込みは線を見て待ちます。
-- IEEE 1666-2011（SystemCとTLM-2.0）の節番号とは照合していません（未照合）。
+- The TLM model and RTL are written by the same person from the same specification. The contract model is also by the same person. If all three share the same misunderstanding, no cross-checking will find it.
+- TLM time is intentionally coarse. An approximate-time model with synchronized cycle counting may reproduce the same race conditions. Even in that case, the order of two events at the same time is determined by the SystemC process execution order, which is separate from RTL gate rules.
+- Race-condition scenarios are instructional materials built on the premise that the driver knows the RTL cycle counting. Actual software does not synchronize time in this manner.
+- Timing correctness (completion intervals, wait durations) is verified only on the RTL side. TLM-to-RTL comparison considers only time-independent results.
+- There is only one initiator. Other initiators such as DMA, write buffers, caches, interrupt controllers, and interrupt exception delivery are not handled.
+- CPU instructions are not executed. The driver runs on the host, and interrupts are waited for by monitoring the signal line.
+- We have not checked the clause numbers against IEEE 1666-2011 (SystemC and TLM-2.0).
 
-## 参考にした一次資料
+## Primary sources
 
-- IEEE 1666-2011（SystemCの言語とTLM-2.0）。汎用のペイロード、ブロッキングの転送、緩い時間の考え方を参考にしました。節番号は未照合です。
-- Accellera公式のSystemC 2.3.4（[固定したコミット](https://github.com/accellera-official/systemc/tree/5fc1469339775b54b1fcc2020ac744a58be5b50e)）に含まれる`tlm_utils`の簡易ソケット。ソースは転載していません。
+- IEEE 1666-2011 (SystemC language and TLM-2.0). Referenced generic payloads, blocking transfers, and loose timing concepts. The clause number is unmatched.
+- Simple sockets from `tlm_utils` included in the Accellera official SystemC 2.3.4 ([Fixed commit](https://github.com/accellera-official/systemc/tree/5fc1469339775b54b1fcc2020ac744a58be5b50e)). The source is not reproduced.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、Python 3.13、Apple clang、Verilator 5.052、SystemC 2.3.4で次を実行し、合格しました。
+On 2026-11-21, executed the following with Python 3.13, Apple clang, Verilator 5.052, and SystemC 2.3.4, and passed.
 
-- smoke（seed 17・3・100）とnightly（`--timeout 60`）。JUnitは28件と36件。`race`の場面は、`wait0`・`wait2`の両方のRTLで競合に到達し、TLMでは到達しませんでした。
-- セルフテスト14件。
-- RTLのlint（Verilator 5.052 `--Wall`）：`periph_sys`の`WAIT`＝0・2、`irq_timer`、`periph_sram`、変異1〜7で警告0件。
-- 手元ではVerilatorのビルドにccacheが効いていて、smoke全体は約10秒でした。ccacheのない環境の時間は測っていません。
+- smoke (seed 17, 3, 100) and nightly (`--timeout 60`). JUnit counts are 28 and 36. The `race` scenario reached a race condition in both `wait0` and `wait2` RTLs, but not in TLM.
+- 14 self-tests.
+- RTL lint with Verilator 5.052 `--Wall` reported zero warnings for `periph_sys` at `WAIT`=0 and 2, for `irq_timer` and `periph_sram`, and for mutations 1–7.
+- Locally, ccache was effective for building Verilator, and the entire smoke test took about 10 seconds. The time in an environment without ccache has not been measured.
 
-**計画外の誤りの注入**：作業用の写しのRTLへ12個の誤りを入れ、smokeにかけました。
+**Injection of unplanned errors**: 12 errors were injected into a working copy of the RTL, and the smoke test was run.
 
-| 誤り | 見つけた検査 |
+| Fault | Checks found |
 | --- | --- |
-| overrunの条件が、同じエッジのクリアを見ない | `race`で`PLAT_ACCESS`（STATUSが3になる） |
-| 満了の再装填が1つ短い | ハーネスの`PLAT_PERIOD` |
-| 有効にしたときEXPIREDを1から数える | `PLAT_ACCESS` |
-| タイマーの空き（`0x1014`）がエラーにならない | `PLAT_ACCESS` |
-| タイマーの範囲が`0x103f`まで広い | `PLAT_ACCESS`（`0x1020`がエラーにならない） |
-| メモリの範囲が`0x01ff`まで広い | `PLAT_ACCESS`（`0x0100`がエラーにならない） |
-| 境界の検査がない | `PLAT_ACCESS` |
-| `pready`が待ちを入れない | `wait2`で、競合に届かず、待ちの網羅も満たさない（結果そのものは変わらない） |
-| 割り込みの許可が一度立つと消えない | `PLAT_ACCESS`（最後のCTRLの読み返し） |
-| リセットがメモリの半分しか消さない | `PLAT_MEMORY`（乱数の初期値が残る） |
-| `pslverr`が転送の外でも上がる | ハーネスの`PLAT_PROTOCOL` |
-| pendingのクリアがビット1を見る | `PLAT_ACCESS` |
+| The overrun condition does not check for clearing on the same edge. | `race` and `PLAT_ACCESS` (STATUS becomes 3) |
+| One fewer reload on expiration | Harness `PLAT_PERIOD` |
+| When enabled, count EXPIRED starting from 1 | `PLAT_ACCESS` |
+| Timer idle (`0x1014`) does not cause an error | `PLAT_ACCESS` |
+| Timer range is wide up to `0x103f` | `PLAT_ACCESS` (`0x1020` does not cause an error) |
+| Memory range is wide up to `0x01ff` | `PLAT_ACCESS` (`0x0100` does not cause an error) |
+| No boundary checks | `PLAT_ACCESS` |
+| `pready` does not insert waits | With `wait2`, contention is not reached, and wait coverage is not satisfied (the result itself does not change) |
+| Once the interrupt enable is set, it does not clear | `PLAT_ACCESS` (re-reading the last CTRL) |
+| Reset clears only half of the memory | `PLAT_MEMORY` (random seed value remains) |
+| `pslverr` asserts even outside of transfers | Harness `PLAT_PROTOCOL` |
+| Clearing the pending state checks bit 1. | `PLAT_ACCESS` |
 
-誤りの候補を考える段階で、最初の作りでは見えないものが4つありました。番地の空きを遠い番地しか試していなかったので、範囲の1つ先と境界に合わない番地を足しました。最後にCTRLを読み返していなかったので、許可が消えない誤りが見えず、読み返しを足しました。満了の間隔の誤りと、転送の外の`pslverr`は、時間に依らない結果を比べるだけでは見えないので、ハーネスの検査を足しました。そのうえで1回目の注入を行うと、リセットの抜けだけが合格のまま残りました。Verilatorの初期値0に隠れていたので、乱数の初期値にし、2回目の注入で12個すべてが見つかることを確かめました。注入の記録は作業用のディレクトリにあり、リポジトリには入れていません。
+In the stage of considering error candidates, there were four cases that were not visible with the initial implementation. The previous tests exercised only unmapped addresses far from the mapped region. We added the first address beyond the region and a misaligned access. Since CTRL was not read back at the end, an error where the permission did not clear remained invisible, so a read-back was added. Errors in the expiration interval and `pslverr` outside the transfer cannot be detected by simply comparing time-independent results, so harness checks were added. Upon performing the first injection, only the reset omission remained as a pass. It was hidden by Verilator's initial value of 0, so the random number seed was changed, and it was confirmed that all 12 cases were found in the second injection. The injection records are in the working directory and have not been included in the repository.
 
-LinuxとGCC、kirimasim、統合ランナー経由では実行していません。
+Not executed via Linux and GCC, kirimasim, or the integrated runner.

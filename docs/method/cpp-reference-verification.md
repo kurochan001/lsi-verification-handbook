@@ -1,46 +1,48 @@
-# C++参照モデルを使うRTL検証
+# Verifying RTL against a C++ reference model
 
-C++で期待値を計算し、RTLの入出力と照合する構成を扱います。[ストリーミングFIRの実行例](../../examples/local-cpp-reference/README.md)では、独立したC++参照モデル、Verilator上のRTL、タイミング・保持・完了件数の検査を一緒に動かします。
+[日本語](cpp-reference-verification.ja.md)
 
-## 演算モデルとタイミングの検査を分ける
+This section covers a configuration that computes expected values in C++ and cross-checks them against the RTL inputs and outputs. In [Streaming FIR execution example](../../examples/local-cpp-reference/README.md), an independent C++ reference model, RTL on Verilator, and checks for timing, hold, and completion counts are run together.
 
-参照モデルの入力は、DUTが受け付けたトランザクションです。入力値が提示されただけでは履歴を進めず、`valid && ready`の観測で更新します。結果をすぐ計算できても、RTLの出力がすぐ有効になるとは限らないため、提示予定時刻は別のキューで管理します。
+## Separate the operation model from the timing check
+
+The reference model input consists of transactions accepted by the DUT. Update history when `valid && ready` is observed. Presenting an input without acceptance leaves history unchanged. Even if results can be computed immediately, the RTL output is not necessarily valid immediately, so scheduled presentation times are managed in a separate queue.
 
 ```mermaid
 flowchart TD
-  accTitle: 受付から出力照合まで
-  accDescr: 入力の受付時に演算モデルを更新し、結果と予定サイクルを保存して、出力の提示・保持・受付を別々に検査する。
-  A["入力valid・readyを観測"] --> M["C++の演算モデルを更新"]
-  M --> Q["期待データ・提示予定サイクルを保存"]
-  Q --> V["早すぎる／遅すぎる提示を検査"]
-  V --> H["出力待ち中の保持を検査"]
-  H --> R["出力受付で比較・キューから除去"]
-  Q --> X["リセット時は中断を記録"]
+  accTitle: From acceptance to output cross-checking
+  accDescr: Update the arithmetic model upon accepting the input, save the result and the expected cycle, and separately verify the output's presentation, retention, and acceptance.
+  A["Observe input valid and ready"] --> M["Update the C++ arithmetic model"]
+  M --> Q["Save the expected data and the expected presentation cycle"]
+  Q --> V["Verify premature or late presentation"]
+  V --> H["Verify retention while waiting for output"]
+  H --> R["Compare and remove from the queue upon output acceptance"]
+  Q --> X["Record aborted operations on reset"]
 ```
 
-| 役割 | FIR例での実装 | 確認する点 |
+| Role | Implementation in the FIR example | Points to verify |
 | --- | --- | --- |
-| 演算参照 | 64ビット整数の積和、商・余りによる丸め | 符号、桁幅、中間値、丸め、飽和、履歴 |
-| スコアボード | 期待値と提示予定サイクルのキュー | 順序、欠落、重複、早期／遅延出力 |
-| プロトコル検査 | ready/valid、待ち中の出力保持 | 非受付時の変更、誤った受付可能通知 |
-| 完了判定 | 受付・出力受付・中断の計数 | 排出後の残り、リセットで消えた結果、余分な出力 |
+| Operation reference | Multiply and accumulate using 64-bit integers, then use the quotient and remainder to round. | Sign, bit width, intermediate values, rounding, saturation, and history |
+| Scoreboard | Queue of expected values and scheduled cycles | Order, missing items, duplicates, early/late outputs |
+| Protocol checking | ready/valid: holding outputs while waiting | Changes during non-acceptance, incorrect ready notification |
+| Completion determination | Counting of acceptance, output acceptance, and interruption | Remainder after drain, results cleared by reset, extra outputs |
 
-リセットで消した結果を「比較済み」と数えず、中断として残します。入力の受付数と出力の受付数が一致しない理由を、リセット仕様と対応付けて説明できるようにします。
+Record results discarded by reset as aborted. They do not count as compared. Be able to explain the reason for the mismatch between the number of accepted inputs and the number of accepted outputs by correlating it with the reset specification.
 
-## 同じ誤りを共有しにくくする
+## Make it difficult to share the same error
 
-RTLのレジスターと分岐をC++へそのまま移すと、期待値も同じ誤りを持つ可能性があります。FIR例ではRTLのシフト・符号拡張と、C++の64ビット積和・除算を分けています。C++モデルはさらにPythonの有理数計算で単独検査します。
+Translating RTL registers and branches directly into C++ may carry the same errors in the expected values. The FIR example uses shifts and sign extension in the RTL, and a separate C++ reference based on 64-bit multiply-accumulate operations and division. The C++ model is further independently checked using Python rational arithmetic.
 
-モデルへの故障注入も行い、正しいRTLと誤った参照モデルの不一致を検出します。これはモデルの全誤りを検出できる証明ではありません。モデルの根拠、単独テスト、RTLとの比較、不具合検出を別々に記録します。[ミューテーション検証](mutation-verification.md)の判定範囲も参照してください。
+Fault injection into the model is also performed to detect mismatches between the correct RTL and the erroneous reference model. This is not a proof that all model errors can be detected. Model basis, independent tests, comparison with RTL, and defect detection are recorded separately. Also refer to the judgment scope of [Mutation testing](mutation-verification.md).
 
-## 数値とインターフェースを契約にする
+## Make numerical values and interfaces contractual
 
-入力・係数・積・累積値・出力それぞれの幅と符号、スケール、丸め、飽和を決めます。C++の符号付きオーバーフローや負数の右シフトへ期待値を依存させず、モデルの演算範囲が型に収まることを確認します。
+Determine the width, signedness, scale, rounding, and saturation for each of the input, coefficient, product, accumulated value, and output. Do not rely on expectations dependent on C++ signed overflow or right shift of negative numbers; verify that the model's computation range fits within the type.
 
-C++からRTLポートへ渡す値は宣言幅へ収め、読出し時はその幅の符号を復元します。モデルには論理的な符号付きサンプルを渡し、シミュレーターの格納型と区別します。
+Fit each value passed from C++ into the declared RTL port width. On readback, interpret its sign bit at that width. Pass logically signed samples to the model, distinguishing them from the simulator's storage type.
 
-## 証跡と拡張
+## Evidence and extensions
 
-構成・seed・入力列・コンパイルコマンド・モデルとRTLのハッシュを保存します。比較だけでなく、待ち・リセット・最終排出を含む完了件数も照合してください。複数未完了へ拡張する場合は、IDや並べ替えの規則と、リセット時にどの期待値を取り消すかを追加します。
+Save the configuration, seed, input sequence, compile command, and hashes of the model and RTL. Cross-check not only comparisons but also the count of completions including waits, resets, and final drain. To allow multiple outstanding transactions, add the ID and response-ordering rules and specify which expected results reset cancels.
 
-この例は独立したC++モデルの接続を学ぶ入口です。[Cドライバー](../../examples/local-c-driver/README.md)、[SystemCのSoCLibモデル](../../examples/local-vci-soclib/README.md)、[SPICEとの協調](spice-cosimulation.md)は、実行ソフト・別粒度のモデル・アナログ回路を組み合わせる関連例です。
+This example serves as an introduction to connecting independent C++ models. [C driver](../../examples/local-c-driver/README.md), [SystemC SoCLib model](../../examples/local-vci-soclib/README.md), and [SPICE co-simulation](spice-cosimulation.md) are related examples that combine execution software, models of different granularities, and analog circuits.

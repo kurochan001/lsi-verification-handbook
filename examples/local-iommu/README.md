@@ -1,71 +1,73 @@
-# DMAメモリのアドレス変換とTLB無効化を検証する
+# DMA address translation and TLB invalidation
 
-4つのマスター向けにVPN→PFN変換を行うIOMMU風の小型変換ユニットの教材です。TLBヒットの1サイクル応答、テーブルミスの2サイクルウォーク、書込み権限フォールト、テーブル更新時のTLB無効化、ウォーク中のリクエスト保持（バックプレッシャ）を別々のラベルで判定します。
+[日本語](README.ja.md)
 
-## 回路の契約
+This small IOMMU-style unit translates virtual page numbers to physical frame numbers (VPN to PFN) for four masters. Distinct diagnostic labels cover one-cycle TLB hits, a two-cycle walk on a miss, write permission faults, TLB invalidation on a table update, and request handling under backpressure during a walk.
+
+## Circuit contract
 
 ```mermaid
 flowchart LR
-  accTitle: IOMMU風のアドレス変換ユニット
-  accDescr: リクエストをTLBで引き、ミスならテーブルを2サイクル歩き、権限チェック付きで応答する。テーブル更新は一致するTLBスロットを無効化する。
-  RQ["req_valid / req_vpn / req_write"] --> TLB["TLB（TLB個のスロット）"]
-  TLB -->|ヒット: 次サイクル| RS["gnt / pfn / fault"]
-  TLB -->|ミス| WK["テーブルウォーク（2サイクル）"]
-  WK --> TB["ページテーブル4件<br/>valid・vpn・pfn・writable"]
-  WK -->|TLBにロード| TLB
+  accTitle: IOMMU-style address translation unit
+  accDescr: Look up each request in the TLB. On a miss, walk the table for two cycles, then return a response after checking permissions. A table update invalidates matching TLB slots.
+  RQ["req_valid / req_vpn / req_write"] --> TLB["TLB (slot count set by the TLB parameter)"]
+  TLB -->|Hit: next cycle| RS["gnt / pfn / fault"]
+  TLB -->|Miss| WK["Table walk (two cycles)"]
+  WK --> TB["Four page table entries<br/>valid, vpn, pfn, writable"]
+  WK -->|Load into TLB| TLB
   WK --> RS
-  UP["テーブル更新 tup_*"] --> TB
-  UP -->|一致スロットを無効化| TLB
+  UP["Table update tup_*"] --> TB
+  UP -->|Invalidate matching slots| TLB
 ```
 
-| 条件 | 要求する動作 |
+| Condition | Required behavior |
 | --- | --- |
-| TLBヒット | 次のサイクルに`gnt`。書き込みでスロットが書込み不可なら`fault=10` |
-| TLBミス | 2サイクルのテーブルウォーク後に応答。ヒットした表エントリはTLBへロード |
-| 表に有効なエントリなし | `fault=01`（ミス）。TLBは埋めない |
-| 権限拒否 | `fault=10`。`pfn`は読み出せる。読み書きの区別は`req_write`だけ |
-| ウォーク中のリクエスト | `gnt`は立たない。受け付けた要求は失わず、完了後に自前のTLBヒット経路で応答 |
-| テーブル更新 | 旧VPNと新VPNに一致するTLBスロットを無効化する。**更新と同じエッジで埋まったスロットも無効化する**（古いヒットは起こり得ない） |
-| 既に登録済みの応答 | 後から来た更新で書き換わらない（`fault=00`の応答が`10`へ変わることもない） |
-| 範囲外の更新 | `tup_sel`が4以上ならテーブルもTLBも無変化 |
+| TLB hit | Assert `gnt` in the following cycle. If a write targets a non-writable slot, report `fault=10` |
+| TLB miss | Respond after a two-cycle table walk. Load a matching table entry into the TLB |
+| No valid entry in the table | Return `fault=01` for a miss. Leave the TLB unfilled |
+| Permission denied | `fault=10`. `pfn` is readable. Only `req_write` distinguishes reads from writes |
+| Request during a walk | `gnt` stays low. Retain the accepted request. After completion, the unit can respond through its own TLB hit path |
+| Table update | Invalidate TLB slots matching the old or new VPN. **Invalidate even a slot filled on the same edge as the update**, preventing stale hits |
+| Already registered response | A later update cannot change it. A `fault=00` response cannot turn into `10` |
+| Out-of-range update | If `tup_sel` is 4 or greater, both the table and TLB retain their state |
 
-リセットはテーブル・TLB・ウォーク状態をすべてクリアします。
+Reset clears the table, the TLB, and the walk state.
 
-## ウォークとTLBの状態
+## Walk and TLB states
 
 ```mermaid
 stateDiagram-v2
-  待機 --> ウォーク: TLBミス（要求を保持）
-  ウォーク --> 待機: 2サイクル後に応答登録
-  待機 --> 待機: ヒット（次サイクル応答）
-  ウォーク --> ウォーク: 到着した追加要求は無視
+  Idle --> PageWalk: TLB miss (hold request)
+  PageWalk --> Idle: Register response after two cycles
+  Idle --> Idle: Hit (respond next cycle)
+  PageWalk --> PageWalk: Ignore additional incoming requests
 ```
 
-応答は`gnt`1サイクルのパルスです。ヒット応答の権限判定はヒットした行のTLBエントリで行い、応答が登録されたあとは同じサイクルのテーブル更新でも変わりません。テーブル更新とスロットのロードが同じエッジで起きたときは無効化が勝ちます。
+A response pulses `gnt` for one cycle. On a TLB hit, the matching entry determines permission. Once registered, the response is unaffected even by a table update in that same cycle. When a table update and a slot fill coincide on an edge, invalidation takes priority.
 
-## 独立した期待値と構成
+## Independent expected results and testbench structure
 
-Pythonはテーブル4件・TLBスロット・ウォーク状態・保持要求・応答レジスタをRTLと別に持ち、毎サイクルの`busy`・`gnt`・`pfn`・`fault`・TLBピン（スロットの有効ビットとVPNを8ビットにパック）をRTLと独立に計算します。固定シナリオはヒット、ミスウォーク、権限拒否、無効テーブルエントリのミス、更新による無効化と再取得、ウォーク中の更新、バックプレッシャ中の要求、応答と同じサイクルの更新、範囲外の更新、リセット復帰と再設定を含みます。
+The Python model independently maintains four table entries, TLB slots, walk state, the held request, and response registers. Every cycle it computes `busy`, `gnt`, `pfn`, `fault`, and the TLB pins (slot valid and VPN packed into eight bits) for comparison with the RTL. Directed scenarios cover hits, walks on a miss, denied writes, misses on invalid table entries, invalidation and refill, updates during a walk, requests under backpressure, updates in the response cycle, out-of-range updates, and reset followed by reconfiguration.
 
-| 構成 | TLBスロット数 |
+| Configuration | Number of TLB slots |
 | --- | --- |
-| `tlb1` | 1（常に同じスロットへロード） |
-| `tlb3` | 3（ラウンドロビンで置換） |
+| `tlb1` | One (always refill the same slot) |
+| `tlb3` | Three (round-robin replacement) |
 
-[要求カタログ](requirements.json)は5要求・14目標です。TLBスロットの有効ビットとVPNはピンとして毎サイクル比較するため、応答が同じでも無効化漏れは状態ピンで先に捕まります。
+[Requirements catalog](requirements.json) has five requirements and 14 goals. Checking TLB slot valid bits and VPNs at the pins every cycle catches missed invalidations even when the response itself is unchanged.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | TLBヒットが書込みビットを見ない（権限拒否が起きない） | IOMMU_FAULT |
-| 2 | テーブル更新がTLBを無効化しない（古いヒットが残る） | IOMMU_STATE |
-| 3 | ウォークが1サイクルで終わる（応答が1サイクル早い） | IOMMU_XLAT |
-| 4 | 無効な表エントリで変換してしまう | IOMMU_XLAT |
+| 1 | A TLB hit ignores writability, so a prohibited write does not fault | IOMMU_FAULT |
+| 2 | A table update leaves a stale TLB hit valid | IOMMU_STATE |
+| 3 | A walk finishes in one cycle and responds one cycle early | IOMMU_XLAT |
+| 4 | The unit translates an invalid table entry | IOMMU_XLAT |
 
-判定は`gnt`・`pfn`（IOMMU_XLAT）→`fault`（IOMMU_FAULT）→状態ピン（IOMMU_STATE）の順で行い、検出ラベルを決定的にしています。変異2は更新の翌行のTLBピンで、変異4は応答の`pfn`で落ちるため、どちらも同じ手順で再現します。
+The check order is `gnt` and `pfn` (IOMMU_XLAT), then `fault` (IOMMU_FAULT), then state pins (IOMMU_STATE), giving deterministic diagnostic labels. Mutant 2 fails on the TLB pins in the row after the update. Mutant 4 fails on response `pfn`. The same procedure reproduces both failures.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-iommu/run.py --out artifacts/local-iommu-smoke
@@ -73,10 +75,10 @@ python3 examples/local-iommu/run.py --profile nightly --out artifacts/local-iomm
 python3 -m unittest discover -s examples/local-iommu/tests -v
 ```
 
-smokeは200操作×1 seed、nightlyは1000操作×3 seedを固定シナリオへ加えます。各構成6／8件、全体12／16件の回帰に構成別の目標ゲート2件を足したJUnitです。
+In addition to directed scenarios, smoke runs 200 operations with one seed and nightly runs 1,000 operations for each of three seeds. Each configuration has six smoke or eight nightly cases. The JUnit totals include all 12 or 16 regression cases plus two per-configuration coverage verdicts.
 
-## 確認範囲
+## Verification scope
 
-2026-11-23にPython 3.14.7、Icarus Verilog 14.0開発版で両構成のsmoke（回帰12件・JUnit 14・目標14/14・変異は各構成4/4検出）とnightly（回帰16件・JUnit 18）が成功し、セルフテスト10件も成功しました。各実行の `summary.json` に合否と件数、`coverage.json` に構成別の到達目標を記録します。
+On 2026-11-23, both configurations passed smoke (12 regression cases, 14 JUnit cases, 14/14 goals, 4/4 mutants detected per configuration) and nightly (16 regression cases, 18 JUnit cases) with Python 3.14.7 and Icarus Verilog 14.0 development. All 10 self-tests also passed. Each run records verdicts and counts in `summary.json` and per-configuration coverage goals in `coverage.json`.
 
-この教材は実際のSMMUやIOMMUの仕様には対応しません。大ページ・多段テーブル・ATCとリクエストの並列発行・割り込みやイベントレポート・アドレス空間ID・キャッシュ属性・共有テーブルの排他制御・スコアボードによる複数アウトスタンディング取引の照合は対象外です。ウォークは常に見かけ上2サイクルで、テーブル内容による分岐はありません。
+The example implements a teaching interface distinct from commercial SMMU or IOMMU specifications. Large pages, multilevel tables, ATCs, parallel request issue, interrupts and event reporting, address space IDs, cache attributes, mutual exclusion on shared tables, and scoreboard matching of multiple outstanding transactions are outside scope. The observable walk latency is always two cycles and does not branch on table contents.

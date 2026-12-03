@@ -1,50 +1,52 @@
-# 固定小数点FIRの符号・丸め・飽和を検証する
+# Fixed-point FIR signed arithmetic, rounding, and saturation
 
-2タップの積和演算器を使い、数値演算とハンドシェイクを照合する教材です。入力・係数・出力は符号付き8ビットで、小数部のビット数FRACを3／4に設定します。期待値はPythonの任意精度整数で計算します。
+[日本語](README.ja.md)
 
-## 広い積和から丸め・飽和まで
+This is a teaching material that cross-checks numerical operations and handshakes using a 2-tap multiply-accumulate (MAC) unit. Inputs, coefficients, and outputs are signed 8-bit values. Set the number of fractional bits, FRAC, to 3 or 4. Expected values are computed using Python's arbitrary-precision integers.
 
-受理時の入力と係数で広い整数の積和を作り、丸めてから8ビット範囲へ飽和させます。
+## Rounding and saturation from a wide MAC result
+
+Form a wide integer MAC from the input and coefficients at acceptance, round it, and then saturate it to the 8-bit range.
 
 ```mermaid
 flowchart LR
-  accTitle: 広い積和から丸め・飽和まで
-  accDescr: 受理時の入力と係数で広い整数の積和を作り、丸めてから8ビット範囲へ飽和させます。
-  I["受理したsample・係数"] --> A["現在値と前回値の2タップ積和"]
-  A --> R["FRAC分の丸め"] --> S["-128〜127へ飽和"] --> O["result・clippedを保持"]
-  H["受理時だけ更新する履歴"] --> A
+  accTitle: Rounding and saturation from a wide MAC result
+  accDescr: Form a wide integer MAC from the input and coefficients at acceptance, round it, and then saturate it to the 8-bit range.
+  I["Accepted sample and coefficients"] --> A["2-tap MAC of the current value and the previous value"]
+  A --> R["Rounding for the FRAC portion"] --> S["Saturation to -128 to 127"] --> O["Hold result and clipped values"]
+  H["History updated only upon acceptance"] --> A
 ```
 
-図は数値処理の順序です。各箱が独立したパイプライン段を表すものではありません。
+The figure shows the order of numerical processing. Each box does not represent an independent pipeline stage.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 丸めの中間値 | 0から遠い側へ丸める | 正負それぞれの境界 |
-| 上下限と飽和 | 広い値を判定してから縮小 | resultとclipped |
-| 出力待ち | 結果を保持し、新規受付を制限 | READY・VALID・保持 |
+| Rounding midpoint | Round away from zero | Boundaries for positive and negative values |
+| Upper and lower limits and saturation | Check the full-width result before narrowing it | result and clipped |
+| Waiting for output | Hold the result and limit new acceptance | READY, VALID, and hold |
 
-## 数値とサイクルの仕様
+## Numerical and cycle specifications
 
-整数表現値（raw値）での計算を次のように定義します。
+Define calculations using integer representation values (raw values) as follows.
 
 ```text
 A = signed(sample) × signed(c0) + signed(previous_sample) × signed(c1)
-R = A / 2^FRAC を最近傍へ丸める（ちょうど中間は0から遠い方）
-result = Rを -128〜127 へ飽和
-clipped = 飽和が必要だったか
+R = round(A / 2^FRAC)       Round to nearest, ties away from zero
+result = clamp(R, -128, 127)
+clipped = (result != R)
 ```
 
-前回サンプルは**入力を受理したときだけ**更新し、現在の入力と係数は受理時に取り込みます。リセットでは履歴を0へ戻します。Pythonは絶対値の商・余りから丸め、RTLは広い整数で積和を作ってから丸め・飽和するため、8ビットへ縮めてから判定しません。
+Update the previous sample **Only when an input is accepted**, and capture the current input and coefficient upon acceptance. The reset returns the history to zero. Python rounds from the quotient and remainder of the absolute value, whereas RTL forms the dot product with wide integers and then rounds and saturates, so it does not reduce to 8 bits before comparison.
 
-処理は1件ずつです。`LATENCY`クロック後に結果レジスタを有効にし、入力受付から最初の出力ハンドシェイク可能エッジまではLATENCY+1クロックです。出力READY待ちは値とclippedを保持します。1クロックごとに新規入力を受けるFIRパイプラインではありません。
+Processing is performed one item at a time. The result register is enabled `LATENCY` clock cycles later, and the time from input acceptance to the first output handshake-possible edge is LATENCY+1 clock cycles. Waiting for output READY holds the value and clipped state. It is not an FIR pipeline that accepts new inputs every clock cycle.
 
-構成は`q3-latency1`と`q4-latency3`です。全パラメーターの直積ではありません。
+The configurations are `q3-latency1` and `q4-latency3`. It is not the Cartesian product of all parameters.
 
-## 検査と実行
+## Inspection and execution
 
-固定刺激はゼロ、正負、上下限ちょうどの値、中間値の丸め、丸めの境界、正負の飽和、履歴項、出力待ち、処理中リセットです。ランダム検証は8ビット全域の入力・係数と出力待ちを変更します。処理中・出力待ち中も別の入力VALIDを出し続け、受け付けないことを確認します。毎クロックのREADY／VALID、有効結果、clipped、出力保持、受付・完了・飽和件数を照合します。
+Fixed stimuli include zero, positive and negative, exact upper and lower limits, rounding of midpoints, rounding boundaries, positive and negative saturation, history terms, output wait, and reset during processing. Random tests vary inputs and coefficients across their full 8-bit ranges and vary the output stall duration. Continue issuing other input VALID during processing and output wait, and confirm that they are not accepted. Cross-check READY/VALID per clock, valid results, clipped values, output hold, and counts of accepted, completed, and saturated items.
 
-[要求カタログ](requirements.json)は2要求・10目標。符号の誤り、丸め省略、飽和省略、出力LSB反転の4種類の変異を検出します。`OBS`は有効な観測だけを出す差分検証用ログで、[複数シミュレータ例](../local-differential/README.md)でも利用します。
+[Requirements catalog](requirements.json) has 2 requests and 10 targets. Detects four types of mutations: sign errors, rounding omissions, saturation omissions, and output LSB inversion. `OBS` is a diff-verification log that outputs only valid observations, and it is also used with [Multiple simulator examples](../local-differential/README.md).
 
 ```sh
 python3 examples/local-dsp/run.py
@@ -52,6 +54,6 @@ python3 examples/local-dsp/run.py --profile nightly
 python3 -m unittest discover -s examples/local-dsp/tests -v
 ```
 
-[共通手順](../local-common/README.md)を利用します。smokeは64演算×1 seed、nightlyは500×3 seed。固定演算と処理中断の試験は別です。checksはクロック数、JUnitは14／18件です。
+Use [Shared procedure](../local-common/README.md). smoke is 64 operations × 1 seed, nightly is 500 × 3 seeds. Tests for fixed operations and processing interruptions are separate. checks are in clock counts, JUnit has 14/18 items.
 
-係数量子化による周波数特性、浮動小数点、FFT、信号品質、演算器の合成効率・タイミングは対象外です。整数演算・丸め方・飽和範囲を先に仕様化し、比較する値の表現をそろえる教材です。
+Frequency characteristics due to coefficient quantization, floating-point, FFT, signal quality, and arithmetic unit synthesis efficiency/timing are out of scope. It is a teaching material that specifies integer operations, rounding methods, and saturation ranges first, and aligns the representations of values to be compared.

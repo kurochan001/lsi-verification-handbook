@@ -1,78 +1,80 @@
-# 7つのシステム検証例をまとめて実行する
+# Running seven system verification examples together
 
-これまでのバス・周辺回路の例から、結合、障害回復、電源制御、証明へ進むローカル教材です。
+[日本語](README.ja.md)
 
-- [DMA](../local-dma/README.md)：APB設定→AXI4コピー→割り込み。境界分割・エラー・中断・リセット。
-- [複数マスター接続](../local-interconnect/README.md)：2×2 AXI4、応答先・ID・競合・仲裁。
-- [非同期APBブリッジ](../local-cdc-bridge/README.md)：要求／応答FIFO、異なるクロック、片側リセットによる全体破棄。
-- [タイムアウト復旧](../local-recovery/README.md)：古い応答の排除、期限境界、tagを再利用する前の停止と協調リセット。
-- [低電力制御](../local-power/README.md)：排出・隔離・保持・復帰。RTL動作モデル。
-- [AXI4フォーマル](../local-axi4-formal/README.md)：制御証明、直列化したデータBMC、並行受付の到達性。
-- [FIFO等価性](../local-equivalence/README.md)：シフト方式とリング方式のサイクル等価性、誤変更の反例。
+From previous bus and peripheral examples, this is a local tutorial progressing toward integration, fault recovery, power control, and proof.
 
-## シミュレーションと証明の分担
+- [DMA](../local-dma/README.md): APB configuration → AXI4 copy → interrupt. Boundary partitioning, errors, abortion, and reset.
+- [Multiple-master interconnect](../local-interconnect/README.md): 2×2 AXI4, response destination, ID, contention, and arbitration.
+- [Asynchronous APB bridge](../local-cdc-bridge/README.md): Request/response FIFO, different clocks, and global discard due to one-sided reset.
+- [Timeout recovery](../local-recovery/README.md): Elimination of stale responses, deadline boundaries, and stop and coordinated reset before tag reuse.
+- [Low-power control](../local-power/README.md): Drain, isolation, hold, and recovery. RTL behavioral model.
+- [AXI4 formal](../local-axi4-formal/README.md): control proof, serialized data BMC, concurrent acceptance reachability.
+- [FIFO equivalence](../local-equivalence/README.md): cycle equivalence of shift and ring methods, counterexample for erroneous modification.
 
-5つのシミュレーション例と2つのフォーマル例を、異なる計画・判定のまま集約します。
+## Division of labor between simulation and proof
+
+Aggregates five simulation examples and two formal examples with different plans and verdicts.
 
 ```mermaid
 flowchart TD
-  accTitle: シミュレーションと証明の分担
-  accDescr: 5つのシミュレーション例と2つのフォーマル例を、異なる計画・判定のまま集約します。
-  P["local-system-regression"] --> S["simulation：DMA・接続・CDC・復旧・低電力"]
-  P --> F["formal：AXI4・FIFO等価性"]
-  S --> C["機能・カバレッジ・変異検出"]
-  F --> T["証明・BMC・到達・予定反例"]
-  C --> E["子の詳細結果を保存"]
+  accTitle: Division of labor between simulation and proof
+  accDescr: Aggregates five simulation examples and two formal examples with different plans and verdicts.
+  P["local-system-regression"] --> S["simulation: DMA, connection, CDC, recovery, low power"]
+  P --> F["formal: AXI4, FIFO equivalence"]
+  S --> C["Functionality, coverage, and mutation detection"]
+  F --> T["Proof, BMC, reachability, and planned counterexamples"]
+  C --> E["Save detailed results of child runs"]
   T --> E
-  E --> G["親：各子の成功・完了を判定"]
+  E --> G["Parent: determine success and completion of each child"]
 ```
 
-図は選択範囲と依存関係です。シミュレーション例に対して、別のRTLの証明結果を流用する意味ではありません。
+The figure shows selection ranges and dependencies. This does not mean reusing proof results of a different RTL for the simulation examples.
 
-| 直下の子の区分 | smoke JUnit | nightly JUnit |
+| Classification of direct children | smoke JUnit | nightly JUnit |
 | --- | --- | --- |
-| シミュレーション5例 | 63件 | 81件 |
-| AXI4フォーマル | 18件 | 18件 |
-| FIFO等価性 | 16件 | 16件 |
+| Five simulation examples | 63 items | 81 tests |
+| AXI4 formal | 18 tests | 18 tests |
+| FIFO equivalence | 16 tests | 16 tests |
 
-## 実行
+## Run the example
 
-シミュレーションの5例はPOSIX、Python 3.10以上、Icarus Verilogで実行できます。
+The five simulation examples can be run with POSIX, Python 3.10 or later, and Icarus Verilog.
 
 ```sh
 python3 examples/local-system-regression/run.py --stage simulation --out artifacts/system-smoke
 python3 examples/local-system-regression/run.py --stage simulation --profile nightly --out artifacts/system-nightly
 ```
 
-全7例を実行する場合は、[フォーマル用の一時仮想環境](../local-formal-common/README.md)を準備してactivateします。
+When running all seven examples, prepare [Temporary virtual environment for formal verification](../local-formal-common/README.md) and activate it.
 
 ```sh
 . artifacts/toolchains/formal-venv/bin/activate
 python3 examples/local-system-regression/run.py --out artifacts/system-all
 ```
 
-既定のstageは`all`です。`--stage formal`で証明の2例だけも実行できます。`--profile`と`--seed`はシミュレーションへ渡し、フォーマルのタスク・深さは各例の既定を使います。詳細な構成・タスク選択は各例のランナーを直接使ってください。
+The default stage is `all`. `--stage formal` can also run only the two formal verification examples. Pass `--profile` and `--seed` to the simulation, and use the default task and depth for each formal verification example. For detailed configuration and task selection, use each example's runner directly.
 
-`--python`で子を動かすPythonを指定できます。既定は親と同じ実行ファイルです。`--timeout`（別名`--child-timeout`）は**子リグレッション全体**の上限で既定1800秒、`--formal-timeout`は各SBYタスクの上限で既定300秒です。ツールを自動インストールせず、不在や異常は失敗にします。既存の`--out`は上書きしません。
+You can specify the Python script to run the child with `--python`. The default is the same executable as the parent. `--timeout` (alias `--child-timeout`) is the upper limit for **Entire child regression**, defaulting to 1800 seconds; `--formal-timeout` is the upper limit for each SBY task, defaulting to 300 seconds. Do not automatically install tools; treat missing or abnormal conditions as failures. An existing directory specified by `--out` will not be overwritten.
 
-シミュレーションの各ビルド・実行の上限は、`--simulation-timeout`で5例の子へ渡せます。省略時は子の既定値（各10秒）を使います。負荷の高い環境でnightlyがタイムアウトする場合は、例えば`--simulation-timeout 60`を指定し、子全体の上限も必要に応じて調整します。入力件数や合格条件は変わらず、タイムアウトした実行は失敗として記録します。この値はフォーマルのタスク上限には適用しません。
+The upper limit for each simulation build and run can be passed to up to five children via `--simulation-timeout`. When omitted, the child defaults (10 seconds each) are used. If nightly runs time out in a high-load environment, specify `--simulation-timeout 60` and adjust the upper limit for the entire child as needed. The number of inputs and pass criteria remain unchanged; timed-out executions are recorded as failures. This value does not apply to the formal task limit.
 
-## 結果の読み方
+## How to read the results
 
-親には7件のJUnitと、ケース一覧・入力ハッシュのマニフェスト・子ログ・summaryを保存します。各子ディレクトリには元のランナー形式で、個別ケース・入力／期待値・構成・ソースハッシュ・ログ・波形／反例・カバレッジ・JUnitを保存します。
+The parent saves 7 JUnit files, a manifest of case lists and input hashes, child logs, and a summary. Each child directory preserves the original runner's layout for individual cases, inputs and expected values, configuration, source hashes, logs, waveforms and counterexamples, coverage, and JUnit results.
 
-親は子の終了コード0だけでなく、summaryの成功、予定数と結果数の一致も要求します。親の7件は**子リグレッションの集約時の合否判定**です。子の個別JUnitと同じテストとして数えないでください。
+The parent requires not only a child exit code of 0, but also success in the summary and a match between the planned and actual result counts. The seven parent cases are **Aggregated pass/fail decision for child regressions**. Keep these aggregate verdicts separate from the individual JUnit tests reported by the children.
 
-シミュレーション子は合計9構成、JUnitはsmoke 63／nightly 81件です。フォーマル子はAXI4 18件・等価性16件で、smoke／nightlyによって変えません。初期の11例の311／384件、AHB／AXI-Liteフォーマル45件、従来のバス検証親64件とは別計画です。
+The simulation children total 9 configurations; JUnit has 63 smoke and 81 nightly tests. The formal children have 18 AXI4 and 16 equivalence tests, unchanged by smoke/nightly. This is a separate plan from the initial 311/384 of 11 examples, 45 AHB/AXI-Lite formal tests, and 64 conventional bus verification parent tests.
 
-2026-10-27に、Python 3.14.7、Icarus Verilog 14.0開発版、固定版YoWASP・Z3で全7例のsmoke、5例のnightly、各構成4種類の変異を確認しました。この7例の追加時点のセルフテストは、既存99件＋追加44件＝143件です。後続例を含む現在の全体は[ルートREADME](../../README.md)を参照してください。
+On 2026-10-27, using Python 3.14.7, Icarus Verilog 14.0 development version, fixed YoWASP and Z3, we confirmed smoke for all 7 examples, nightly for 5 examples, and 4 types of mutations for each configuration. At the time of adding these 7 examples, the self-tests totaled 143 tests (existing 99 + added 44). Refer to [Handbook home](../../README.md) for the current overall including subsequent examples.
 
 ```sh
 python3 -m unittest discover -s examples/local-system-regression/tests -v
 ```
 
-この親ランナーの確認6件は、子の成功フラグだけでは結果欠落・失敗を隠せないこと、実行Python不在、既存出力先の保護に加え、シミュレーションの時間上限が子へ渡ること、不正な値を子の起動前に拒否すること、結果IDの重複・欠落を拒否することを確認します。
+The six parent-runner tests check that a child success flag cannot hide a missing or failed result, that missing Python and existing output directories are handled correctly, and that the simulation timeout reaches the child. They also verify rejection of invalid settings before launch and of duplicate or missing result IDs.
 
-各例の制限を読み、デジタルモデルと物理検証、BMCと非有界証明、到達性と正しさを区別して使ってください。商用VIP、CDC／RDC、UPF、合成・STAの実行結果を示す教材ではありません。
+Read the constraints for each example, and use digital model and physical verification, BMC and unbounded proof, reachability and correctness separately. This is not a tutorial that shows execution results for commercial VIP, CDC/RDC, UPF, synthesis, and STA.
 
-一覧形式の子結果は、空でない一意のチェックIDも要求します。IDの欠落・重複、不正な結果要素を成功にしません。
+The list-style child results also require non-empty unique check IDs. Missing or duplicate IDs and invalid result elements are not treated as success.

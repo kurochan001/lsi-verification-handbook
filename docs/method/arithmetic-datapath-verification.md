@@ -1,197 +1,199 @@
-# 演算データパスの検証
+# Verifying arithmetic datapaths
 
-乗算・除算・フィルター・量子化・ハッシュ・CRCなどの演算回路の検証を、判定の方法（ビット一致・許容誤差・統計）、固定小数点の丸めと飽和、入力の選び方（全数・境界・ランダム・フォーマル）、独立したモデルの作り方へ分けて整理します。入口は[固定小数点FIR](../../examples/local-dsp/README.md)と[多サイクル除算器](../../examples/local-divider/README.md)です。
+[日本語](arithmetic-datapath-verification.ja.md)
 
-演算回路は、制御の回路と違って状態が少なく、仕様を数式で書けます。その代わり、入力の空間が大きく（32ビットの2入力で2の64乗）、誤りは特定の値でだけ現れます。「ランダムに1万件通った」ことは、境界の1点の誤りについて何も言いません。
+This guide covers arithmetic circuits such as multipliers, dividers, filters, quantizers, hash functions and CRCs. It explains how to choose a verdict method (bit-exact, tolerance-based or statistical), handle fixed-point rounding and saturation, select inputs (exhaustive, boundary, random or formal) and build an independent model. Start with [Fixed-point FIR filter](../../examples/local-dsp/README.md) and [Multicycle divider](../../examples/local-divider/README.md).
 
-## 1. 判定の方法を先に決める
+Unlike control circuits, arithmetic circuits have few states and their specifications can be expressed as mathematical formulas. Conversely, the input space is large (2^64 for two 32-bit inputs), and errors appear only for specific values. "Passing 10,000 random cases" says nothing about errors at a single boundary point.
 
-演算の仕様は、3つの種類に分かれます。どれに当たるかで、期待値の作り方も合否の書き方も変わります。
+## 1. Decide the judgment method first
 
-| 判定 | 使う場面 | 期待値 | 合否の条件 |
+Arithmetic specifications fall into three categories. Depending on which category applies, both the method for generating expected values and the pass/fail criteria change.
+
+| Verdict | Usage scenarios | Expected result | Pass/fail criteria |
 | --- | --- | --- | --- |
-| ビット一致 | 仕様が、すべての入力について出力のビット列を決めている（整数演算、丸めの方式まで決めた固定小数点、CRC、ハッシュ） | 仕様と同じ演算を、別の方法で厳密に計算したモデル | 全ビットの一致 |
-| 許容誤差 | 仕様が、数学的な関数への近さを決めている（近似の関数、CORDIC、係数を量子化したフィルターの特性） | 数学的に正確な値（有理数または十分な精度の浮動小数点） | 誤差が上限以下。上限の根拠を書く |
-| 統計 | 仕様が、多数の試行での性質を決めている（ビット誤り率、信号対雑音比、乱数の偏り） | 理論値と信頼区間 | 測定値が区間に入る。試行の数とseedを決める |
+| Bit-exact match | The specification determines the output bit sequence for all inputs (integer arithmetic, fixed-point with specified rounding mode, CRC, hash) | A model that strictly computes the same operation as the specification using a different method | Exact match of all bits |
+| Tolerance | The specification determines closeness to a mathematical function (approximate functions, CORDIC, filter characteristics with quantized coefficients) | Mathematically exact value (rational number or floating-point with sufficient precision) | Error is within the upper bound. Write the basis for the upper limit. |
+| Statistics | The specification determines the properties over many trials (bit error rate, signal-to-noise ratio, random number bias). | Theoretical values and confidence intervals | Measured values fall within the interval. Determine the number of trials and seed. |
 
 ```mermaid
 flowchart TD
-  accTitle: 演算回路の判定の方法の選び方
-  accDescr: 仕様がすべての入力について出力のビット列を決めていれば、ビット一致で判定する。数学的な関数への近さを決めていれば、許容誤差で判定し、上限の根拠を書く。多数の試行での性質を決めていれば、統計で判定し、試行の数と信頼区間を決める。
-  Q1{"出力のビット列が<br/>仕様で決まるか"} -->|はい| B["ビット一致<br/>厳密な整数・有理数のモデル"]
-  Q1 -->|いいえ| Q2{"1回ごとの誤差の<br/>上限が決まるか"}
-  Q2 -->|はい| T["許容誤差<br/>上限とその根拠"]
-  Q2 -->|いいえ| S["統計<br/>理論値・信頼区間・試行数"]
+  accTitle: How to choose the method for judging the arithmetic circuit.
+  accDescr: If the specification determines the output bit sequence for all inputs, judge by bit matching. If the closeness to the mathematical function is defined, judge by tolerance and document the upper bound basis. If the properties across many trials are defined, judge by statistics and determine the number of trials and confidence interval.
+  Q1{"Whether the output bit sequence is determined by the <br/> specification"} -->|Yes| B["Bit match <br/> exact integer/rational model"]
+  Q1 -->|No| Q2{"Can the error in each trial<br/>be bounded?"}
+  Q2 -->|Yes| T["Tolerance <br/> upper bound and its basis"]
+  Q2 -->|No| S["Statistics <br/> theoretical value, confidence interval, number of trials"]
 ```
 
-実装では、3つを組み合わせます。例えばフィルターは、「RTLは、ビット単位で定義したモデルとビット一致する」と、「そのモデルの周波数特性は、理想の特性から許容誤差の範囲にある」の2段に分けます。RTLを直接、理想の特性と許容誤差で比べると、丸めの1ビットの誤りが許容の中に隠れます。
+In the implementation, combine these three. For a filter, use two checks. First verify that the RTL matches a bit-accurate model exactly. Then verify that the model’s frequency response is within the allowed tolerance of the ideal response. Comparing the RTL directly with the ideal response using a tolerance can hide a one-bit rounding error.
 
-### 許容誤差の上限の根拠
+### Basis for the upper limit of the tolerance
 
-許容の値は、合格するまで広げた値にしません。次のどれかから導きます。
+The tolerance value is not expanded to a value that passes. Derive from one of the following:
 
-- **仕様の要求**：上位の仕様が求める精度。
-- **方式の解析**：近似の方式から求まる誤差の上限（区分線形なら区間の幅と2階微分、反復の方式なら反復の回数）と、量子化・丸めによる誤差の上限の和。
-- **全数の測定**：入力が小さければ、全入力での最大の誤差を測り、解析の上限以下であることを確かめる。
+- **Specification requirements**: Precision required by the upper-level specification.
+- **Analysis of the method**: The sum of the upper bound of the error derived from the approximation method (interval width and second derivative for piecewise linear, number of iterations for iterative methods) and the upper bound of the error due to quantization and rounding.
+- **Measurement of all cases**: If the input is small, measure the maximum error across all inputs and verify that it is below the analytical upper bound.
 
-[活性化関数の例](../../examples/local-activation/README.md)は、正確な関数値と許容の幅をベクトルに入れ、テストベンチが誤差の上限で判定します。比較のときの丸めの幅も、判定に含めて書いています。
+[Examples of activation functions](../../examples/local-activation/README.md) places the exact function values and the tolerance width into a vector, and the testbench performs the judgment using the error upper bound. The rounding width at the time of comparison is also included in the judgment criteria.
 
-## 2. 対象境界を決める
+## 2. Define the verification boundary
 
-| 対象 | 判定 | このリポジトリの入口 |
+| Target | Verdict | Where to start in this repository |
 | --- | --- | --- |
-| フィルター（FIR） | ビット一致 | [固定小数点FIR](../../examples/local-dsp/README.md)、[C++参照モデルとFIR](../../examples/local-cpp-reference/README.md) |
-| 除算 | ビット一致（商と余り） | [多サイクル除算器](../../examples/local-divider/README.md) |
-| 近似の関数 | 許容誤差 | [活性化関数](../../examples/local-activation/README.md) |
-| 量子化 | ビット一致（丸めを2段階で定義） | [再量子化](../../examples/local-requantize/README.md) |
-| 浮動小数点に近い形式 | ビット一致（有理数のモデル） | [FP16／MXFP8／MXFP4](../../examples/local-mxfp4/README.md) |
-| 積和の配列 | ビット一致 | [シストリックアレイ](../../examples/local-systolic-array/README.md) |
-| 選択・整列 | ビット一致（全入力の証明） | [Top-K選択](../../examples/local-topk/README.md) |
-| ハッシュ | ビット一致（公開ベクトル） | [SHA-256](../../examples/local-sha256/README.md) |
-| 誤り検出・訂正の符号 | ビット一致 | [CRC](../../examples/local-packet-crc/README.md)、[ECC](../../examples/local-ecc/README.md) |
-| 制御の演算 | ビット一致（有理数のモデル） | [閉ループ制御](../../examples/local-motion-control/README.md) |
-| 画像の演算 | ビット一致 | [Sobelフィルター](../../examples/local-image-sobel/README.md) |
+| Filter (FIR) | Bit-exact match | [Fixed-point FIR filter](../../examples/local-dsp/README.md), [C++ reference model and FIR](../../examples/local-cpp-reference/README.md) |
+| Division | Bitwise match (quotient and remainder) | [Multicycle divider](../../examples/local-divider/README.md) |
+| Approximation function | Tolerance | [Activation function](../../examples/local-activation/README.md) |
+| Quantization | Bitwise match (rounding defined in two stages) | [Requantization](../../examples/local-requantize/README.md) |
+| Floating-point-like format | Bit matching (rational number model) | [FP16 / MXFP8 / MXFP4](../../examples/local-mxfp4/README.md) |
+| Multiply-accumulate array | Bit-exact match | [Systolic array](../../examples/local-systolic-array/README.md) |
+| Selection and alignment | Bit matching (proof for all inputs) | [Top-K selection](../../examples/local-topk/README.md) |
+| Hash | Bit matching (public vector) | [SHA-256](../../examples/local-sha256/README.md) |
+| Error detection and correction code | Bit-exact match | [CRC](../../examples/local-packet-crc/README.md), [ECC](../../examples/local-ecc/README.md) |
+| Control operations | Bit matching (rational number model) | [Closed-loop control](../../examples/local-motion-control/README.md) |
+| Image operations | Bit-exact match | [Sobel filter](../../examples/local-image-sobel/README.md) |
 
-演算の仕様には、次を必ず書きます：入力と出力の幅と符号、小数点の位置、丸めの方式、あふれたときの扱い（飽和か折返しか）、途中の計算の幅、結果が出るまでのサイクル数、途中の取消しの扱い。丸めと飽和を書かずに「8ビットへ変換する」とだけ書いた仕様は、実装とモデルが別々の解釈をします。
+Specify the input and output widths and signedness, binary-point position, rounding method, overflow behavior (saturate or wrap), widths of intermediate results, latency in cycles, and what happens if the operation is cancelled. A specification that merely states 'convert to 8 bits' without specifying rounding and saturation will lead to different interpretations between the implementation and the model.
 
-## 3. 固定小数点の丸めと飽和
+## 3. Fixed-point rounding and saturation
 
-丸めの方式は、ちょうど中間の値と負の値で差が出ます。
+Rounding methods differ for values exactly at the midpoint and for negative values.
 
-| 方式 | 2.5 | −2.5 | 3.5 | 特徴 |
+| Method | 2.5 | −2.5 | 3.5 | Features |
 | --- | --- | --- | --- | --- |
-| 切捨て（負の無限大へ） | 2 | −3 | 3 | 下位ビットを捨てるだけ。平均が負へずれる |
-| 0へ向かう切捨て | 2 | −2 | 3 | 符号で処理が変わる |
-| 中間は0から遠い側へ | 3 | −3 | 4 | 0.5を足して切り捨てる形に、負の補正が要る |
-| 中間は正の無限大へ | 3 | −2 | 4 | 0.5を足して切り捨てるだけ。負の中間で上の方式と違う |
-| 中間は偶数へ | 2 | −2 | 4 | 平均のずれがない。回路は少し増える |
+| Truncation (towards negative infinity) | 2 | −3 | 3 | Discarding only the lower bits. The average is biased negative |
+| Truncation towards zero | 2 | −2 | 3 | Processing differs by sign |
+| The midpoint is on the side away from zero | 3 | −3 | 4 | Add 0.5 and truncate, requiring negative correction |
+| The midpoint is towards positive infinity | 3 | −2 | 4 | Just add 0.5 and truncate. Differs from the above method for negative intermediates. |
+| Round the intermediate to even. | 2 | −2 | 4 | No average offset. The circuit area increases slightly. |
 
-検証では、次の値を固定の試験に入れます。
+In verification, the following values are used as fixed test inputs.
 
-| 入れる値 | 理由 |
+| Input values. | Reason |
 | --- | --- |
-| ちょうど中間になる値（正と負の両方） | 丸めの方式の違いは、ここでしか出ない |
-| 丸めた結果が、ちょうど最大値・最大値＋1・最小値・最小値−1になる値 | 丸めと飽和の順序の誤り |
-| 途中の計算が最大の幅を使う値（全係数と全入力が最大・最小） | 途中のあふれ |
-| 0、±1、符号だけが違う値 | 符号拡張の誤り |
-| シフト量が0・1・最大の値 | シフト量0での丸めの定数の扱い |
+| Values that result in an exact midpoint (both positive and negative). | Differences in rounding modes only appear here |
+| Values that result in exactly the maximum value, maximum value + 1, minimum value, or minimum value - 1 after rounding | Errors in the order of rounding and saturation |
+| Values where intermediate calculations use the maximum width (all coefficients and all inputs are at maximum or minimum) | Intermediate overflows |
+| 0, ±1, and values that differ only in sign | Errors in sign extension |
+| Shift amounts of 0, 1, or the maximum value | Handling of rounding constants at shift amount 0 |
 
-丸めてから飽和させるか、飽和させてから丸めるかで、境界の結果が変わります。仕様で順序を決め、モデルもその順序で書きます。2段階の丸め（[再量子化の例](../../examples/local-requantize/README.md)）では、1回にまとめた丸めと結果が違う入力を、固定の試験に入れます。
+Boundary results differ depending on whether rounding is performed before saturation or saturation is performed before rounding. The specification defines the order, and the model is written in that order. In two-stage rounding ([Example of requantization](../../examples/local-requantize/README.md)), inputs that produce different results from single-rounding are included in fixed tests.
 
-## 4. 入力の選び方
+## 4. Input selection method
 
-| 方法 | 使える範囲 | 得られる保証 | 注意 |
+| Method | Available range | Guarantees obtained | Notes |
 | --- | --- | --- | --- |
-| 全数 | 入力の合計が20〜24ビット程度まで | その幅については完全 | 幅を縮めた構成での全数は、実際の幅の保証ではない。幅に依存する回路（桁上げの連鎖）は別に見る |
-| 境界 | どの幅でも | 選んだ点だけ | 境界を仕様とモデルの構造の両方から選ぶ（区間の端、桁上げが最長になる値、中間の値） |
-| ランダム | どの幅でも | 確率的。まれな値には届かない | 一様な乱数は境界に当たらない。境界の近くを厚くする分布を混ぜる |
-| フォーマル | 加算・比較・選択・シフトは広い幅まで。乗算・除算は狭い幅まで | その幅については完全 | 乗算器どうしの比較は、ソルバーが終わらないことが多い。幅を縮めるか、分割する |
-| 公開ベクトル | 標準のある演算（ハッシュ、暗号、CRC） | 標準の解釈の一致 | ベクトルの数は少ない。中間の境界（ブロックの境界など）を自分で足す |
+| Exhaustive | Input sum up to about 20–24 bits | Complete for that width | Exhaustive testing at a reduced width does not establish the property at the implementation width. Circuits dependent on width (carry chains) are examined separately |
+| Boundary | At any width | Only at selected points | Select boundaries from both the specification and the model structure (interval endpoints, values that maximize carry propagation, and intermediate values) |
+| Random | At any width | Probabilistic. Rare values are not reached | Uniform random stimulus can miss boundary values. Mix in a distribution that thickens the area near boundaries |
+| Formal verification | Addition, comparison, selection, and shift up to wide widths. Multiplication and division up to narrow widths | Complete for that width | When comparing multipliers, the solver often does not finish within the available time. Reduce the width or split it. |
+| Public vectors | Operations with a standard (hash, cryptography, CRC) | Consistency in standard interpretation | The number of vectors is small. Add intermediate boundaries (such as block boundaries) yourself. |
 
-実用上は、次のように組み合わせます。
+In practice, combine them as follows.
 
-1. 縮めた幅で、全数またはフォーマルによって方式の正しさを確かめる。
-2. 実際の幅で、境界の固定の試験と、境界を厚くしたランダムを実行する。
-3. 幅に依存する性質（最長の桁上げ、最上位ビットの扱い）は、実際の幅の境界の試験で狙う。
+1. Verify the correctness of the method using full enumeration or formal verification with a reduced width.
+2. Test at the actual width using directed boundary cases and random inputs biased toward the boundaries.
+3. Target properties dependent on width (longest carry chain, handling of the most significant bit) with actual-width boundary tests.
 
-[除算器の例](../../examples/local-divider/README.md)は、32ビットをシミュレーション、4ビットと8ビットをフォーマルで確かめ、16ビット以上の証明が時間内に終わらなかったことも記録しています。[Top-Kの例](../../examples/local-topk/README.md)は、比較と選択だけの回路なので、全入力についての証明が終わります。
+[Division example](../../examples/local-divider/README.md) simulated 32-bit designs, verified 4-bit and 8-bit designs with formal verification, and recorded that proofs for 16-bit and above did not complete within the time limit. [Top-K example](../../examples/local-topk/README.md) is a circuit consisting only of comparison and selection, so proofs for all inputs complete.
 
-## 5. 独立したモデルを作る
+## 5. Create an independent model
 
-RTLと同じ式を同じ順序で書いたモデルは、同じ誤りを持ちます。モデルは、次のように別の考え方で書きます。
+A model that writes the same expression in the same order as the RTL will have the same errors. Write the model using a different approach as follows.
 
-| モデルの作り方 | 内容 | 例 |
+| How to build the model | Description | Example |
 | --- | --- | --- |
-| 任意精度の整数 | 途中の幅を気にせず、数学的な値を計算してから、最後に丸めと飽和を適用する。RTLの途中の幅の誤りを写さない | [FIR](../../examples/local-dsp/README.md)、[シストリックアレイ](../../examples/local-systolic-array/README.md) |
-| 有理数（Pythonの`fractions`） | 割り算と中間の値を厳密に扱う。浮動小数点の誤差が判定に入らない | [MXFP4](../../examples/local-mxfp4/README.md)、[閉ループ制御](../../examples/local-motion-control/README.md) |
-| 逆演算による検算 | 商×除数＋余り＝被除数、のように結果を逆から確かめる。モデルを持たずに性質で判定できる | [除算器](../../examples/local-divider/README.md) |
-| 標準ライブラリ | `hashlib`、`zlib`など、広く使われている実装と比べる | [SHA-256](../../examples/local-sha256/README.md) |
-| 別の言語の実装 | C++のモデル。モデル自身は有理数の計算で確かめる | [C++参照モデル](../../examples/local-cpp-reference/README.md) |
-| 性質 | 出力が整列している、出力が入力の並べ替えである、など | [Top-K](../../examples/local-topk/README.md) |
+| Arbitrary-precision integers | Calculate the mathematical value without worrying about intermediate widths, then apply rounding and saturation at the end. Do not replicate intermediate width errors from the RTL | [FIR](../../examples/local-dsp/README.md), [Systolic array](../../examples/local-systolic-array/README.md) |
+| Rational numbers (Python's `fractions`) | Handle division and intermediate values exactly. Floating-point errors are not factored into the judgment | [MXFP4](../../examples/local-mxfp4/README.md), [Closed-loop control](../../examples/local-motion-control/README.md) |
+| Verification by inverse operation | Verify the result in reverse, such as quotient × divisor + remainder = dividend. Judgment can be made based on properties without a model | [Divider](../../examples/local-divider/README.md) |
+| Standard library | Compare with widely used implementations such as `hashlib` and `zlib` | [SHA-256](../../examples/local-sha256/README.md) |
+| Implementation in another language | C++ model. Verify the model itself using rational arithmetic. | [C++ reference model](../../examples/local-cpp-reference/README.md) |
+| Properties | Outputs are sorted, outputs are a permutation of inputs, etc. | [Top-K](../../examples/local-topk/README.md) |
 
-倍精度の浮動小数点をモデルに使うときは、その誤差が判定に与える影響を書きます。53ビットの仮数で厳密に表せる範囲の整数演算なら問題ありませんが、ビット一致の判定で中間の値を浮動小数点で丸めると、モデルの方が誤ります。
+When using double-precision floating-point in the model, document the impact of its error on the judgment. Integer arithmetic within the range exactly representable with a 53-bit significand is fine, but rounding intermediate values to floating-point in bit-exact comparison causes the model to err.
 
-モデルそのものも検査します。モデルに意図的な誤り（係数の誤りなど）を入れ、RTLとの比較で検出されることを確かめます。これはRTLの変異とは別の分類にします。
+Inspect the model itself. Introduce intentional errors (such as coefficient errors) into the model and verify that they are detected by comparison with the RTL. Classify this separately from RTL mutations.
 
-## 6. 時間の観点を分ける
+## 6. Separate the time perspective
 
-演算回路にも、制御の部分があります。値の正しさと分けて検査します。
+The arithmetic circuit also has a control part. Check the correctness of values separately.
 
-| 観点 | 要求の例 | 確認方法 |
+| Aspect | Example requirement | How to verify |
 | --- | --- | --- |
-| レイテンシ | 結果は、受付から決めたサイクル数で出る | 受付と完了の時刻の照合 |
-| 逆圧 | 出力を待たせている間、結果を保持する。入力を止める | 待ちを入れた構成 |
-| 取消し | 途中の取消しの後、古い結果が出ない | 多サイクル演算の途中の取消しと、直後の開始 |
-| リセット | 途中のリセットで、内部の状態（フィルターの履歴など）を消す | リセットの後の最初の出力 |
-| 連続入力 | 前の入力の影響が、次の結果へ混ざらない | 連続した入力と、間を空けた入力の結果の一致 |
-| データに依存しない時間 | 処理のサイクル数が、値によって変わらない（必要な場合） | [定時間の証明](../../examples/local-constant-time/README.md) |
+| Latency | The result is output after the specified number of cycles from acceptance. | Cross-checking the timing of acceptance and completion. |
+| Backpressure | While waiting for the output, hold the result. Stop the input | Configuration with wait |
+| Cancellation | No old result after an in-progress cancellation | Cancellation during a multi-cycle operation and immediate restart |
+| Reset | Clear internal state (e.g., filter history) on an in-progress reset | First output after reset |
+| Consecutive inputs | No influence of previous input on the next result | Consistency of results between consecutive inputs and inputs with gaps |
+| Time independent of data | Number of processing cycles does not vary depending on the value (if required) | [Prove constant-time behavior](../../examples/local-constant-time/README.md) |
 
-## 7. 検出力を確かめる
+## 7. Assess fault detection
 
-| 変異 | 検出に必要な入力 |
+| Mutation | Inputs required for detection |
 | --- | --- |
-| 丸めの定数を足さない（切捨てになる） | 小数部が0.5以上の値 |
-| 負の値の丸めの補正を落とす | 負の、ちょうど中間の値 |
-| 飽和の境界を1ずらす | 丸めた結果が、ちょうど最大値＋1になる値 |
-| 飽和を折返しにする | あふれる値 |
-| 途中の幅を1ビット削る | 途中の計算が最大になる値 |
-| 係数を1つ取り違える | その係数だけが効く入力（インパルス） |
-| 符号拡張を落とす | 負の入力 |
-| 反復を1回減らす | 最下位ビットが効く値 |
+| Do not add rounding constants (results in truncation) | Values with a fractional part of 0.5 or greater |
+| Omit negative value rounding correction | Negative, exactly intermediate values |
+| Shift the saturation boundary by 1 | A value that results in exactly maximum value + 1 after rounding |
+| Use wraparound for saturation | Overflowing values |
+| Reduce the intermediate width by 1 bit | A value that maximizes the intermediate calculation |
+| Misidentifying a coefficient by one | An input (impulse) where only that coefficient is effective |
+| Drop sign extension | Negative inputs |
+| Reduce iterations by one | Values where the least significant bit is effective |
 
-許容誤差の判定では、「誤差が上限を少しだけ超える」変異を入れます。上限を広く取りすぎていると、この変異が合格します。区間を1つずらす、表の値を1 LSB変える、などです。
+In tolerance checks, inject a mutation where the error slightly exceeds the upper limit. If the upper limit is set too wide, this mutation passes. For example, shift the interval by one or change the table value by 1 LSB.
 
-## 8. 既存の実行例との対応
+## 8. Related runnable examples
 
-| 項目 | 実行例 | 判定と入力 |
+| Item | Runnable example | Checks and inputs |
 | --- | --- | --- |
-| FIRの符号・丸め・飽和 | [固定小数点FIR](../../examples/local-dsp/README.md) | ビット一致。境界とランダム |
-| C++のモデルとの照合 | [C++参照モデル](../../examples/local-cpp-reference/README.md) | ビット一致。モデルは有理数の計算で照合 |
-| 除算 | [多サイクル除算器](../../examples/local-divider/README.md) | ビット一致。32ビットはシミュレーション、4・8ビットはフォーマル |
-| 近似の関数 | [活性化関数](../../examples/local-activation/README.md) | 許容誤差。上限つき |
-| 2段階の丸め | [再量子化](../../examples/local-requantize/README.md) | ビット一致。中間の値 |
-| 小さい浮動小数点の形式 | [FP16／MXFP8／MXFP4](../../examples/local-mxfp4/README.md) | ビット一致。有理数のモデル。nightlyで全65,536通りの要素の組 |
-| IEEE 754の加算器 | [浮動小数点の加算器](../../examples/local-fp-adder/README.md) | ビット一致。8ビットの形式は全数、8・10ビットの形式は全入力のフォーマル証明、binary32は有理数のモデルで境界値とランダム |
-| 積和の時間合わせ | [シストリックアレイ](../../examples/local-systolic-array/README.md) | ビット一致。サイクル単位 |
-| 選択 | [Top-K](../../examples/local-topk/README.md) | 全入力のフォーマル証明 |
-| ハッシュ | [SHA-256](../../examples/local-sha256/README.md) | ビット一致。`hashlib`と公開ベクトル |
-| CRC | [CRC](../../examples/local-packet-crc/README.md)、[E2E通信保護](../../examples/local-e2e-guard/README.md) | ビット一致。既知の値 |
-| ECC | [ECC](../../examples/local-ecc/README.md) | ビット一致。1ビット・2ビットの誤りの全数 |
-| PIの制御 | [閉ループ制御](../../examples/local-motion-control/README.md) | ビット一致。有理数のモデル |
-| 画像のフィルター | [Sobelフィルター](../../examples/local-image-sobel/README.md)、[ラインバッファ](../../examples/local-conv-window/README.md) | ビット一致。端と角 |
-| アナログとの比較 | [RC回路とSPICE](../../examples/local-spice-cosim/README.md)、[ADCの変換](../../examples/local-adc-conversion/README.md) | 許容誤差（電圧）、量子化 |
+| FIR sign, rounding, and saturation | [Fixed-point FIR filter](../../examples/local-dsp/README.md) | Bit-exact match. Boundaries and randomness |
+| Cross-checking with the C++ model | [C++ reference model](../../examples/local-cpp-reference/README.md) | Bit-exact match. The model is cross-checked using rational arithmetic |
+| Division | [Multicycle divider](../../examples/local-divider/README.md) | Bit-exact match. 32-bit is simulated; 4-bit and 8-bit are formal |
+| Approximation function | [Activation function](../../examples/local-activation/README.md) | Tolerance. With an upper limit |
+| Two-stage rounding | [Requantization](../../examples/local-requantize/README.md) | Bit-exact match. Intermediate values |
+| Small floating-point formats | [FP16 / MXFP8 / MXFP4](../../examples/local-mxfp4/README.md) | Bit-exact match. Rational-number model All 65,536 element pairs in nightly |
+| IEEE 754 adder | [Floating-point adder](../../examples/local-fp-adder/README.md) | Bit-exact match. 8-bit format: all values; 8- and 10-bit formats: all inputs with formal proof; binary32: rational-number model with boundary values and random |
+| Pipelining of multiply-accumulate | [Systolic array](../../examples/local-systolic-array/README.md) | Bit-exact match. Cycle-level |
+| Selection | [Top-K](../../examples/local-topk/README.md) | Formal verification of all inputs |
+| Hash | [SHA-256](../../examples/local-sha256/README.md) | Bit-exact match. `hashlib` and public vectors |
+| CRC | [CRC](../../examples/local-packet-crc/README.md), [End-to-end communication protection](../../examples/local-e2e-guard/README.md) | Bit-exact match. Known values |
+| ECC | [ECC](../../examples/local-ecc/README.md) | Bit-exact match. Exhaustive 1-bit and 2-bit errors |
+| PI control | [Closed-loop control](../../examples/local-motion-control/README.md) | Bit-exact match. Rational number model |
+| Image filtering | [Sobel filter](../../examples/local-image-sobel/README.md), [Line buffer](../../examples/local-conv-window/README.md) | Bit-exact match. Edges and corners |
+| Comparison with analog | [RC circuits and SPICE](../../examples/local-spice-cosim/README.md), [ADC conversion](../../examples/local-adc-conversion/README.md) | Tolerance (voltage), quantization |
 
-公開プロジェクトでは、[CVFPUの参照例](../../examples/reference-cvfpu-uvm/README.md)（浮動小数点）と[NVDLAの参照例](../../examples/reference-nvdla/README.md)（演算のトレースの比較）が入口です。
+In open-source projects, [CVFPU reference example](../../examples/reference-cvfpu-uvm/README.md) (floating-point) and [NVDLA reference example](../../examples/reference-nvdla/README.md) (comparison of operation traces) are entry points.
 
-### まだ例がない項目
+### Items without examples
 
-| 項目 | 判定 | 状態 |
+| Item | Verdict | State |
 | --- | --- | --- |
-| IEEE 754の乗算 | ビット一致。小さい形式の全数とフォーマル、binary32は有理数のモデル | 未着手。加算器には[実行例](../../examples/local-fp-adder/README.md)がある |
-| CORDIC | 許容誤差。反復ごとの誤差の上限、16ビットの角度の全数 | [実行例あり](../../examples/local-cordic/README.md)。整数モデルとのビット一致と分けて判定する |
-| CICデシメーター | ビット一致。ビット成長、途中の段の折返し | [実行例あり](../../examples/local-cic-decimator/README.md)。途中の段を切り詰める構成は未着手 |
-| IIR（バイクアッド） | ビット一致と、周波数特性の許容誤差の2段 | [実行例あり](../../examples/local-iir-biquad/README.md)。直接形Iだけ |
-| 誤り訂正とビット誤り率 | 統計。理論値と信頼区間、試行の数の決め方 | [実行例あり](../../examples/local-fec-ber/README.md)。統計的な判定の最初の例。通信路は二元対称だけ |
-| FFT | 許容誤差 | [実行例あり](../../examples/local-fft/README.md)。ビット一致、導出した上限つきの許容誤差、二乗和の検算の3段。逐次型の16点・64点だけ |
-| ΔΣ変調器 | 統計（信号対雑音比の下限） | [実行例あり](../../examples/local-sigma-delta/README.md)。CICの出力はビット一致、SNRは予測と記録した包絡からの上下限。1ビットの1次と2次だけ |
-| AES | ビット一致。公開ベクトル | [実行例あり](../../examples/local-aes/README.md)。S-boxを逆元から求める独立モデルと、FIPS 197の例 |
+| IEEE 754 multiplication | Bit-exact match. Full enumeration of small formats and formal methods; binary32 uses a rational number model | Not started. The adder has [Runnable example](../../examples/local-fp-adder/README.md). |
+| CORDIC | Tolerance. Upper bound of error per iteration, full enumeration of 16-bit angles | [Runnable example available](../../examples/local-cordic/README.md). Judged separately from bit-wise agreement with the integer model |
+| CIC decimator | Bit-exact match. Bit growth, folding of intermediate stages | [Runnable example available](../../examples/local-cic-decimator/README.md). Configuration to truncate intermediate stages is not yet started |
+| IIR (biquad) | Bit matching and two-stage tolerance of frequency characteristics | [Runnable example available](../../examples/local-iir-biquad/README.md). Direct form I only |
+| Error correction and bit error rate | Statistics. Theoretical values and confidence intervals, and how to determine the number of trials | [Runnable example available](../../examples/local-fec-ber/README.md). First example of a statistical judgment. The communication channel is binary symmetric only. |
+| FFT | Tolerance | [Runnable example available](../../examples/local-fft/README.md). Three stages: bit match, tolerance with derived upper bound, and verification of the sum of squares. Sequential type, 16-point and 64-point only. |
+| Delta-sigma modulator | Statistics (lower bound of signal-to-noise ratio). | [Runnable example available](../../examples/local-sigma-delta/README.md). CIC output is a bit match; SNR has upper and lower bounds from the predicted and recorded envelope. First-order and second-order 1-bit only. |
+| AES | Bit-exact match. Public vectors | [Runnable example available](../../examples/local-aes/README.md). Independent model that derives the S-box from inverses, and the example from FIPS 197. |
 
-## 9. 製品で追加する確認
+## 9. Additional checks for a production implementation
 
-| 追加する確認 | 内容 |
+| Additional checks | Description |
 | --- | --- |
-| システムでの精度 | 演算回路の誤差が、システムの性能（画質、認識率、制御の安定性、誤り率）へ与える影響。実際のデータでの評価 |
-| 上位のモデルとの対応 | アルゴリズムの検討に使ったモデル（浮動小数点）と、ビット単位のモデルの差の評価 |
-| 構成の行列 | 幅、係数、段数、丸めの方式などのパラメーターごとの回帰 |
-| 合成後 | 演算器の最適化（乗算器の構成の変更、リタイミング）の後の等価性。演算器は等価性検証が難しく、専用の方法が要ることがある |
-| タイミング | 最長の桁上げの経路、マルチサイクルの指定（[ゲートレベルとタイミングの検証](gate-level-and-timing-verification.md)） |
-| 標準への適合 | 浮動小数点（IEEE 754）、暗号（公開の試験ベクトル）などの、標準の試験による確認 |
+| Precision in the system | Impact of arithmetic circuit errors on system performance (image quality, recognition rate, control stability, error rate). Evaluation with actual data |
+| Correspondence with the higher-level model | Evaluation of the difference between the model used for algorithm study (floating-point) and the bit-level model |
+| Configuration matrix | Regression for each parameter such as width, coefficient, number of stages, and rounding method |
+| Post-synthesis | Equivalence after arithmetic unit optimizations (changing multiplier configuration, retiming). Arithmetic units are difficult to verify for equivalence and may require dedicated methods. |
+| Timing | Longest carry path and multicycle path constraints ([Gate-level and timing verification](gate-level-and-timing-verification.md)) |
+| Compliance with the standard. | Verification by standard tests, such as floating-point (IEEE 754) and cryptography (public test vectors). |
 
-## 10. 参考にした一次資料
+## 10. Primary sources
 
-- IEEE Std 754（浮動小数点演算）：丸めモード、例外、特別な値の定義。本文は引用していません。
-- [Berkeley TestFloat](http://www.jhauser.us/arithmetic/TestFloat.html)：浮動小数点の実装を試験するための公開のベクトル生成器。このリポジトリでは使っていません。
-- [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)：SHA-2の定義と例。[CRC RevEngのカタログ](https://reveng.sourceforge.io/crc-catalogue/all.htm)：CRCのパラメーターと既知の値。
-- [Pythonの`fractions`](https://docs.python.org/3/library/fractions.html)：有理数のモデルに使う標準ライブラリ。
-- [Yosysの文書](https://yosyshq.readthedocs.io/projects/yosys/en/latest/)と[SBYの文書](https://yosyshq.readthedocs.io/projects/sby/en/latest/)：フォーマルの実行環境。
-- [フォーマル検証](formal-verification.md)、[C++参照モデルによる検証](cpp-reference-verification.md)：このリポジトリの関連する手順書。
+- IEEE Std 754 (floating-point arithmetic): rounding modes, exceptions, and definitions of special values. The text of the standard is not reproduced here.
+- [Berkeley TestFloat](http://www.jhauser.us/arithmetic/TestFloat.html): A publicly available test-vector generator for floating-point implementations. Not used in this repository.
+- [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final): SHA-2 definition and examples. [CRC RevEng catalog](https://reveng.sourceforge.io/crc-catalogue/all.htm): CRC parameters and known values.
+- [Python `fractions`](https://docs.python.org/3/library/fractions.html): Standard library used for rational number modeling.
+- [Yosys documentation](https://yosyshq.readthedocs.io/projects/yosys/en/latest/) and [SBY documentation](https://yosyshq.readthedocs.io/projects/sby/en/latest/): Formal execution environment.
+- [Formal verification](formal-verification.md), [Verification using a C++ reference model](cpp-reference-verification.md): Relevant procedure documents in this repository.

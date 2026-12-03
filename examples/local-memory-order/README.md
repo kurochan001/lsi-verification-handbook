@@ -1,48 +1,50 @@
-# 同一番地への複数マスターアクセスを検証する
+# Verifying multiple masters accessing the same address
 
-[既存インターコネクト](../local-interconnect/README.md)で除外していた、書込み同士・読書きの同一領域競合を別の検証計画で扱います。RTLは同じ2マスター×2 AXI4 RAMを使い、元の例の除外方針は変更しません。
+[日本語](README.ja.md)
 
-## 書込みの反映時点と読出し値の確定時点
+The write-write and read-write conflicts in the same region, which were excluded in [Existing interconnect](../local-interconnect/README.md), are handled in a separate verification plan. The example uses the same RTL with two masters and two AXI4 RAMs and retains the exclusions from the original example.
 
-ターゲットの実ハンドシェイクと読出し取込み時刻で、独立したバイトメモリを更新・参照します。
+## Timing of write reflection and determination of read values
+
+Using the actual target handshake and read capture timing, an independent byte memory is updated and referenced.
 
 ```mermaid
 flowchart TD
-  accTitle: 書込みの反映時点と読出し値の確定時点
-  accDescr: ターゲットの実ハンドシェイクと読出し取込み時刻で、独立したバイトメモリを更新・参照します。
-  W["実Wハンドシェイク"] --> D["発行元・ビート・データ・WSTRBを照合"]
-  D --> M["独立バイトメモリを更新"]
-  R["予定したR取込みエッジ"] --> S["更新前のメモリをスナップショット"]
-  M -. "時刻を対応付け" .-> S
-  S --> C["ターゲット側と要求元側のRDATAを比較"]
+  accTitle: Timing of write reflection and determination of read values
+  accDescr: Using the actual target handshake and read capture timing, an independent byte memory is updated and referenced.
+  W["Actual W handshake"] --> D["Cross-checking source, beat, data, and WSTRB"]
+  D --> M["Update independent byte memory"]
+  R["Scheduled R capture edge"] --> S["Snapshot memory before update"]
+  M -. "Map timestamps" .-> S
+  S --> C["Compare target-side and requester-side RDATA"]
 ```
 
-図の処理順は同一エッジ内のソフトウェア実行順ではありません。同一エッジでは必ず更新前の値を取り込みます。
+The processing order in the figure is not the software execution order within the same edge. The same edge always captures the value before the update.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| W受理 | 有効なバイトだけ反映 | データの出所も検査 |
-| 同一エッジの読書き | 読出しは書込み前の値 | 本RAMの仕様で固定 |
-| R応答の保留中 | スナップショットを保持 | 後続書込みで追従しない |
+| W acceptance | Reflect only valid bytes | Data source is also checked |
+| Read and write on the same edge | Read returns the value before the write | Fixed by this RAM specification |
+| R response pending | Maintains snapshot | Does not follow subsequent writes |
 
-## このRAM構成の順序を定義する
+## Defines the ordering of this RAM configuration
 
-期待値を「入力した要求の順」で先に決めることはしません。上位で受理した要求を独立台帳へ記録し、ターゲット側のAW／W／ARと応答を実際に観測して、次の仕様モデルを進めます。
+We do not predetermine the expected values in the order of the issued requests. Record requests accepted upstream in an independent ledger. Observe AW, W, AR, and responses at the targets to advance the specification model described below.
 
-- 書込みはターゲットのWハンドシェイクで、WSTRBに従ってバイト参照メモリへ反映します。
-- 読出しはターゲットのAR受付後、RAMがRビートをレジスタへ取り込むエッジでスナップショットを作ります。
-- 同じエッジの読出し取込みと書込みでは、読出しは**更新前**の値を取り込みます。
-- RVALIDで保持している結果は、後続の書込みでメモリが変わっても更新しません。
+- At the target's W handshake, update the byte-addressed reference memory in the lanes selected by WSTRB.
+- Read operations take a snapshot at the edge when the RAM latches the R beat into the register after the target accepts the AR.
+- For read latching and write at the same edge, the read latches the value of **Before update**.
+- While RVALID holds a result, later writes to the same memory cannot change that result.
 
-読出し時刻は独立した予定時刻・ビート番号・VALID状態で管理し、DUTのメモリや読出しポインターを参照しません。既存RAMのRビート間の空きも照合します。ターゲットのタイミング契約を持つスコアボードであり、任意レイテンシのAXIターゲットへそのまま使えるものではありません。
+The read time is managed with an independent scheduled time, beat number, and VALID state, without referencing the DUT's memory or read pointer. It also cross-checks the gaps between R beats of the existing RAM. It is a scoreboard with the target timing contract, and cannot be used as-is with AXI targets of arbitrary latency.
 
-書込みデータも、発行元のパターン・ビート番号・ストローブと照合してから参照メモリを更新します。誤ったDUT出力を期待値として取り込むことを防ぎます。RAM側だけでなく、要求元へ返るRVALID・RDATAも予定のスナップショットと照合します。接続途中のデータ破損も失敗です。ルーティング、ID、RESP、LASTと応答保持は元のポート検査も利用します。元の例と同じく、AW／ARの受付後は上流の番地・長さ・IDを別の値へ変えます。
+It updates the reference memory after cross-checking the write data against the issuer's pattern, beat number, and strobe. It prevents incorporating incorrect DUT outputs as expected values. It cross-checks not only the RAM side but also the RVALID and RDATA returned to the requester against the planned snapshots. Data corruption during connection is also a failure. The original port checks also cover routing, ID, RESP, LAST, and stability of the response while it is held. As in the original example, after accepting AW/AR, the upstream address, length, and ID are changed to different values.
 
-## 試験
+## Tests
 
-固定ケースは読出し前／後の書込み、同一エッジの競合、保留R応答中の書込み、2マスターの重なる部分書込み、ゼロWSTRB、書込み後の両マスターからの読出しです。両ターゲットで行い、ランダム検証では方向・長さ・ID・データ・マスク・開始遅延・応答待ちを変えます。
+Fixed cases include writes before/after reads, same-edge races, writes during pending R responses, overlapping partial writes from two masters, zero WSTRB, and reads from both masters after a write. Performed on both targets; in random verification, direction, length, ID, data, mask, start delay, and response wait are varied.
 
-[要求カタログ](requirements.json)は2要求・9目標。ネガティブテストは、応答先・デコード先・Wデータの3種類のRTL変異と、同時エッジで書込みを先に反映する**誤った期待値モデル**1種類です。後者は正しいRTLを誤判定する例で、RTL変異の検出率に算入する意味ではありません。ランナーの変異件数は注入先を問わない検出確認件数です。
+[Requirements catalog](requirements.json) has 2 requirements and 9 goals. Negative tests involve three types of RTL mutations (response destination, decode destination, and W data) and one type of **Incorrect expected-value model** that reflects writes first at the same edge. The latter is an example of incorrectly judging correct RTL and is not included in the detection rate calculation for RTL mutations. The number of mutations for the runner is the count of detection confirmations regardless of injection destination.
 
 ```sh
 python3 examples/local-memory-order/run.py
@@ -50,8 +52,8 @@ python3 examples/local-memory-order/run.py --profile nightly
 python3 -m unittest discover -s examples/local-memory-order/tests -v
 ```
 
-[共通手順](../local-common/README.md)を利用します。構成は`two-by-two`、smokeは48ペア×1 seed、nightlyは500×3 seed。固定12ペアは別枠です。JUnitは7／9件です。セルフテスト6件には、ターゲットと要求元の間へ意図的にRDATA破損を入れる検出確認もあります。
+Use [Shared procedure](../local-common/README.md). Configuration is `two-by-two`; smoke is 48 pairs × 1 seed; nightly is 500 × 3 seeds. The fixed 12 pairs are in a separate category. JUnit reports 7/9 cases. Among the 6 self-test items, there is also a detection check that intentionally injects RDATA corruption between the target and the requester.
 
-2026-11-21のレビューで、[複数マスター接続の例](../local-interconnect/README.md)と同じ試験の抜けが見つかりました。テストベンチのモニターに「自分の書込み・読出しが未完了の間、`awready`・`arready`は0」の検査（`IC_READY`）を足し、作業用の写しでreadyを常時1にする誤りがsmokeで不合格になることを確かめました。受理後もvalidを出し続ける刺激は、あちらの例にあります。あわせて、ターゲット側の`RRESP`の比較を、Xを見逃さない`!==`に直しました。
+In the 2026-11-21 review, the same test omission as [Example of multiple master connections](../local-interconnect/README.md) was found. The testbench monitor now checks that `awready` stays low while the master’s write is outstanding and `arready` stays low while its read is outstanding (`IC_READY`). The smoke run rejected a working copy modified to hold ready at 1. Stimuli that continue to drive valid even after acceptance are found in the other example. Additionally, the comparison of `RRESP` on the target side was changed to `!==`, which does not overlook X.
 
-これは本RAMの書込みの反映時点、読出し値の確定時点、ストローブ規則の検証です。AXIが全マスター間へ単一のメモリ順序を要求するという説明ではありません。キャッシュ整合性、メモリバリア、排他アクセス、アウトオブオーダー、動作中リセットの計画は含めません。一般規則は[Arm AXI仕様](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c)、対象回路の範囲は[元の接続例](../local-interconnect/README.md)を参照してください。
+These checks verify when a write takes effect in this RAM, when read data becomes final, and how the byte strobes are applied. This does not mean that AXI requires a single memory order among all masters. It does not include plans for cache coherency, memory barriers, exclusive access, out-of-order execution, or reset during operation. Refer to [Arm AXI specification](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c) for general rules and [Original connection example](../local-interconnect/README.md) for the scope of the target circuit.

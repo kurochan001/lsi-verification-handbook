@@ -1,74 +1,76 @@
-# APB＋割り込みでクロス網羅と追加ケースの選択を実行する
+# Cross coverage and additional test selection for APB and interrupts
 
-[機能クロス網羅の提案](../../docs/feature-interaction-coverage-proposal.md)を、既存の[APB＋割り込み回路](../local-apb-irq/README.md)へ適用したローカル教材です。元のRTL、通常時の判定、44／45必須目標を使い、事前状態を含むクロスと時間関係を追加計測します。Python 3.10以上とIcarus Verilogで実行します。
+[日本語](README.ja.md)
 
-## 1. 既存テストの実績から追加ケースを選ぶ
+This is a local tutorial applying [Proposal for functional cross coverage](../../docs/feature-interaction-coverage-proposal.md) to the existing [APB + interrupt circuit](../local-apb-irq/README.md). Using the original RTL, normal-case checks, and the 44/45 mandatory targets, it adds cross and temporal relationship measurements including preconditions. Executed with Python 3.10 or later and Icarus Verilog.
+
+## 1. Select additional cases from existing test results
 
 ```mermaid
 flowchart TD
-  accTitle: APBの観測実績から追加ケースを選び再実行する
-  accDescr: モデルと候補を固定し、既存ケースと追加候補を学習実行する。実績から不足を選び、全候補と選択後を新しく実行して到達・合格・検出力・コストを比較する。
-  M["モデル・必須目標<br/>既存ケース・追加候補"] --> L["RTLで学習実行<br/>実際の到達と判定を保存"]
-  L --> B["既存ケースの不足を列挙"]
-  B --> S["既存ケースを保持<br/>追加目標数／サイクル数で選択"]
-  S --> F["全候補を新しく実行"]
-  S --> R["選択後を新しく実行"]
-  F --> C["目標と検出力を照合<br/>サイクル数・CPU時間<br/>実行コストを比較"]
+  accTitle: Select additional cases from APB observation results and re-execute
+  accDescr: Fix the model and candidates, and execute learning with existing cases and additional candidates. Select deficiencies from the results, re-execute all candidates and the selected set, and compare reachability, pass rate, detection power, and cost.
+  M["Model, mandatory targets<br/>Existing cases, additional candidates"] --> L["Learn and execute in RTL<br/>Save actual reachability and judgments"]
+  L --> B["Enumerate deficiencies in existing cases"]
+  B --> S["Retain existing cases<br/>Select based on the number of additional targets and cycle count"]
+  S --> F["Re-execute all candidates"]
+  S --> R["Re-execute the selected set"]
+  F --> C["Cross-check targets and detection power<br/>Cycle count, CPU time<br/>Compare execution cost"]
   R --> C
 ```
 
-既存の境界ケースとランダムケースを保持し、追加候補を含む集合から、実観測に基づくgreedy法で追加を選びます。学習ケースが失敗した場合や、全候補でも目標を満たせない場合は選択へ進みません。学習結果を検証結果へ流用せず、全候補と選択後の両方を再実行します。
+Keep existing boundary and random cases, and select additions from the set of candidates using a greedy method based on actual observations. If the learning cases fail, or if the goal cannot be met even with all candidates, do not proceed to selection. Do not reuse learning results for verification results; re-execute both all candidates and the post-selection set.
 
-この比較用ランナーでは、まず既存ケースと追加候補をすべて実行して到達実績を得ます。その学習費用も保存します。比較ジョブ全体を導入するだけで、元のリグレッションより費用が下がるという意味ではありません。必要な目標の定義は固定し、最小ケース数やバグ不在を保証しません。
+In this comparison runner, first execute all existing cases and additional candidates to obtain reachability records. Also save the learning cost. Introducing the entire comparison job does not mean the cost will be lower than the original regression. The required targets are fixed. The method guarantees neither a minimum-size test set nor freedom from bugs.
 
-## 2. モデルと分母
+## 2. Model and denominator
 
-このモデルの因子・次数・重点範囲を選ぶ考え方は、[クロス検証の選定実例](../../docs/method/cross-test-selection-walkthrough.md)で説明しています。2因子を覆う行集合にも重要な高次条件が抜けること、重点を追加した後も未選択の合法条件が残ることを、小さな数値例で確認できます。
+We explain the approach to selecting factors, degrees, and focus areas in [Worked example of selecting cross-coverage conditions](../../docs/method/cross-test-selection-walkthrough.md). You can confirm with small numerical examples that important higher-order conditions are missing from the row set covering two factors, and that unselected valid conditions remain even after adding focus areas.
 
-[`model.json`](model.json)の版を保存し、各割り込み要因とwait=0／1／3の構成を独立に判定します。通常のクロスの因子は事前PENDING・マスク・W1Cクリアビット・イベントの4つで、いずれも0／1です。要因番号は因子として混ぜず、要因ごとに同じモデルを適用します。
+Save the revision of [`model.json`](model.json) and evaluate each interrupt source and wait=0/1/3 configuration independently. The ordinary coverage cross has four factors: prior PENDING, mask, W1C clear bit, and event. Each is 0 or 1. Apply the same model separately to each interrupt source. The source number is outside the set of combinatorial factors.
 
-| 目標群 | 分母／wait構成 | 到達条件・役割 |
+| Objective groups | Denominator per wait configuration | Reachability conditions/roles |
 | --- | --- | --- |
-| `pairwise` | 96 | 4要因×因子対6通り×水準対4通り。正常なW1C転送完了の実観測から数える |
-| `priority` | 32 | 事前PENDING=1に限定した、4要因×マスク×クリア×イベントの全組。既存の重点クロスを維持 |
-| `temporal` | 48 | 4要因×初期PENDING 2通り×マスク2通り×イベントの受理エッジ差3通り |
-| `legacy` | 44／45 | 既存カタログの全目標。wait=0は44、wait=1／3は45。元のカタログと適用条件を保持 |
-| `full4_diagnostic` | 64 | 4要因×4因子の全16通り。比較用の診断であり、選択後の必須条件にはしない |
+| `pairwise` | 96 | 4 interrupt sources × 6 factor pairs × 4 level pairs. Count from the actual observation of a normal W1C transfer completion |
+| `priority` | 32 | All combinations of 4 interrupt sources × mask × clear × event with PENDING=1 before the operation. Maintain existing focused cross-products |
+| `temporal` | 48 | 4 interrupt sources × 2 initial PENDING states × 2 mask states × 3 event-acceptance edge offsets |
+| `legacy` | 44 / 45 | All targets of the existing catalog wait=0 is 44, wait=1/3 is 45 Retain the original catalog and application conditions |
+| `full4_diagnostic` | 64 | All 16 combinations of the four factors for each of the four interrupt sources. Diagnostic for comparison; not a mandatory requirement after selection |
 
-各群の分母・意味は異なるため、合算した率を検証完了の指標にはしません。元の手順書にある単一PENDの12目標と、新しい実回路の48目標も別のモデルです。4因子の全組が未達でも、選定した2因子・重点・時間関係を満たす場合があります。これは対象に選ばなかった高次条件の正しさまで確認した結果ではありません。
+Since the denominators and meanings for each group differ, the aggregated rate is not used as an indicator of verification completion. The 12 targets for single PEND in the original procedure and the 48 targets for the new actual circuit are separate models. The selected two-factor, priority, and timing targets can be met while some four-factor combinations remain unexercised. This is not a result confirming the correctness of higher-order conditions that were not selected as targets.
 
-### 時間関係の観測条件
+### Timing relationship observation conditions
 
-W1Cを実際に受理したPCLKエッジを0とし、対象ビットの唯一のイベントが-1／0／+1のどこで受理されたかを数えます。初期PENDINGはエッジ-1の更新前です。3エッジともリセット非アクティブで、マスクが更新前後を通して一定、前後エッジに同じビットの別のW1Cクリアがない場合に記録します。別実行のイベントや状態を持ち寄りません。
+Set the PCLK edge that actually accepted the W1C as 0, and count where the single event of the target bit was accepted at -1, 0, or +1. Initial PENDING is before the edge -1 update. Record a hit only if reset is inactive at all three edges, the mask stays constant across the update, and no other W1C clears the same bit at either neighboring edge. Does not carry over events or states from other executions.
 
-通常クロスも、SETUP、待ち中、エラー応答、読出しからは計上しません。事前PENDING=0を含む新しい2因子目標と、事前PENDING=1だけの既存32クロスを区別します。
+The normal cross coverage likewise receives no hits during SETUP, wait states, error responses, or reads. Distinguishes between a new two-factor target including pre-PENDING=0 and existing 32 cross products with only pre-PENDING=1.
 
-### 計画・到達・合格の分離
+### Separation of plan, reach, and pass
 
-| 記録 | 根拠 |
+| Record template | Evidence |
 | --- | --- |
-| 計画上の充足 | 仕様に基づくPythonの状態モデルと、保存した入力列から求めた予定目標 |
-| 観測した到達 | テストベンチが出力する実際のAPB信号・更新前後のPENDING／CONFIG・IRQと、同じケースのクロック列 |
-| 判定付きの合格 | 通常ケースの全チェックと終了を確認し、全サイクルの観測と判定記録がそろった場合の目標 |
+| Planned coverage | A Python state model based on the specification and a planned target derived from saved input sequences |
+| Observed reach | Actual APB signals, PENDING/CONFIG before and after updates, and IRQs output by the testbench, along with the clock sequence for the same case |
+| Pass with judgment | Goal when all cycles of observation and judgment records are complete after checking all normal cases and confirming completion |
 
-既存テストベンチへ任意の`+TRACE=path`出力を追加しています。`OBS`は状態のチェッカーが失敗する前に実値を保存し、`OK`はそのサイクルのAPB・状態・IRQの全比較を終えた後に出力します。観測の欠落・重複、X/Z、入力列との不一致、更新前後の状態の不連続、終了不足はエラーです。途中まで到達しても、失敗・未完了のケースを合格には数えません。
+Adds an arbitrary `+TRACE=path` output to the existing testbench. `OBS` saves the actual value before the state checker fails, and `OK` outputs after completing all comparisons of APB, state, and IRQ for that cycle. Missing or duplicate observations, X/Z, mismatch with input sequences, discontinuities in state before and after updates, and insufficient termination are errors. Cases that fail or remain incomplete are not counted as passed, even if reached partway.
 
-`legacy`は既存の`COVER`ログ、新しい群は`TRACE`を基にしたPythonコレクターで計測します。ネイティブcovergroup DBやSVAの実行例ではありません。期待値は既存の独立した参照モデルで判定し、DUTの出力を期待値へ戻しません。
+`legacy` is measured using a Python collector based on the existing `COVER` log, and the new group is based on `TRACE`. Not a native covergroup DB or SVA execution example. An existing independent reference model supplies the expected values. The DUT outputs are never fed back into that calculation.
 
-## 3. 候補と選択の範囲
+## 3. Scope of candidates and selection
 
-| ケース群 | smoke | nightly | 内容 |
+| Test cases | smoke | nightly | Description |
 | --- | --- | --- | --- |
-| 既存ケース | 2 | 4 | 元の境界ケースと、1／3 seedのランダム操作。選択後も全件保持 |
-| 状態の追加候補 | 64 | 64 | 要因ごとの4因子の全組。各ケースでリセット・初期化・W1C・読戻しまで実行 |
-| 時間関係の追加候補 | 48 | 48 | 要因・初期PENDING・マスク・エッジ差を変えて実行 |
-| 全候補 | 114 | 116 | 学習と、全候補側の再実行で使用 |
+| Existing test cases | 2 | 4 | The original boundary cases plus random operations with one smoke seed or three nightly seeds. All cases are retained after selection |
+| Additional state candidates | 64 | 64 | All combinations of four factors for each interrupt source. Execute reset, initialization, W1C, and read-back for each case |
+| Additional candidates related to timing | 48 | 48 | Execute with variations in cause, initial PENDING, mask, and edge difference |
+| All candidates | 114 | 116 | Used for learning and re-execution of all candidates |
 
-選択には、合格した学習実行で新しく満たせる必須目標数／予定サイクル数を使います。元の境界・ランダムケースを先に保持し、不足を埋める候補だけを追加します。ケースIDによる順序も固定し、同じソース・モデル・カタログ・構成・profile・seed・ランダム操作数・ツール版を再現条件とします。
+Selection uses the number of additional required goals covered in a passing training run divided by the candidate's planned cycle count. Retain the original boundary and random cases first, and add only candidates that fill the gaps. Fix the order by case ID as well. Reproduction requires the same sources, model, catalog, configuration, profile, seed, random operation count, and tool versions.
 
-## 4. 実行
+## 4. Run the example
 
-macOS／LinuxなどのPOSIX環境で、PATH上の`iverilog`と`vvp`を使います。追加のPythonパッケージは不要です。例同士のRTL・ランナーを再利用するため、リポジトリ全体を取得し、ルートから実行してください。
+On POSIX environments such as macOS/Linux, use `iverilog` and `vvp` on the PATH. No additional Python packages are required. To reuse the RTL and runners across examples, clone the entire repository and run from the root.
 
 ```sh
 python3 examples/local-apb-irq-coverage/run.py --out artifacts/apb-irq-coverage-smoke
@@ -77,61 +79,61 @@ python3 examples/local-apb-irq-coverage/run.py --wait 1 --seed 73 --transactions
 python3 -m unittest discover -s examples/local-apb-irq-coverage/tests -v
 ```
 
-- `--wait all|0|1|3`：既定はall。構成の結果を混ぜず、必須目標を構成ごとに照合します。
-- `--profile smoke|nightly`：既定はsmoke。既存ランダム操作は200×1 seed／2000×3 seedです。nightlyはローカルの実行量を増やす指定で、自動スケジュールではありません。
-- `--transactions`：既存ランダムケースの各seedの操作数。1〜10000。固定の境界・追加候補は削減しません。
-- `--seed`：非負整数。nightlyはseed・seed+1・seed+2です。
-- `--model`・`--requirements`：モデルと元のカタログの入力。現実装の因子・要因数・次数は固定で、汎用のcovering array生成器ではありません。追加の未到達目標による失敗確認にも使えます。
-- `--timeout`：各版取得・ビルド・実行の秒数。全体の時間上限ではありません。
-- `--iverilog`・`--vvp`：使用ツールを指定します。
-- `--out`：新規の出力先。既存ディレクトリは上書きしません。
+- `--wait all|0|1|3`: default is all. Do not mix configuration results; cross-check the mandatory targets for each configuration.
+- `--profile smoke|nightly`: default is smoke. The existing random tests run 200 operations with one seed for smoke and 2,000 operations per seed with three seeds for nightly. nightly is a setting to increase the local execution volume, not an automatic schedule.
+- `--transactions`: Number of operations per seed of existing random cases. 1〜10000. Do not reduce fixed boundaries or additional candidates.
+- `--seed`: Non-negative integer. nightly is seed, seed+1, and seed+2.
+- `--model`, `--requirements`: Inputs to the model and the original catalog. The implementation fixes the factors, number of interrupt sources, and interaction strength. General-purpose covering-array generation is outside its scope. Can also be used to verify failures due to additional unmet targets.
+- `--timeout`: Seconds per version acquisition, build, and execution. This is not the overall time limit.
+- `--iverilog` and `--vvp`: Specify the tool.
+- `--out`: New output destination. Existing directories are not overwritten.
 
-## 5. 検出力と異常時の判定
+## 5. Detection output and error-case judgment
 
-通常RTLを変えず、検出力確認用のパラメータで次の6種類を注入します。追加したレジスタ側の変異はテストベンチの`REGISTER_MUTATION`から指定し、既定値0では元の動作を維持します。
+The normal RTL configuration is preserved. Use fault-injection parameters to introduce the following six mutations and assess detection capability. Specify the added register-side mutation from the testbench's `REGISTER_MUTATION`; the default value of 0 maintains the original behavior.
 
-| 誤実装 | 注入先 | 必須の検出ラベル |
+| Faulty implementation | Injection destination | Required detection label |
 | --- | --- | --- |
-| マスク中のイベントを保存しない | 結合部 | `APB_IRQ_PENDING` |
-| マスクを無視してIRQを出す | 結合部 | `APB_IRQ_OUTPUT` |
-| クリア後もIRQを保持する | 結合部 | `APB_IRQ_RELEASE` |
-| イベントよりW1Cクリアを優先する | レジスタ | `APB_IRQ_PENDING` |
-| SETUPで書込みを反映する | レジスタ | `APB_STATE` |
-| 不正書込みがCONFIGを変更する | レジスタ | `APB_ERROR_SIDE_EFFECT` |
+| Do not save events during masking | Coupling section | `APB_IRQ_PENDING` |
+| Issue IRQ while ignoring the mask | Coupling section | `APB_IRQ_OUTPUT` |
+| Retain IRQ after clearing | Coupling section | `APB_IRQ_RELEASE` |
+| Prioritize W1C clear over events | Register | `APB_IRQ_PENDING` |
+| Reflect writes during SETUP | Register | `APB_STATE` |
+| Invalid writes modify CONFIG | Register | `APB_ERROR_SIDE_EFFECT` |
 
-両方式に含まれる既存ケースを先にし、固定順に実行して、予定した違反を最初に検出したところで止めます。全ケース×全変異を実行したという集計にはしません。予定ラベルと異常終了、観測・波形の存在を照合し、クラッシュ・ビルド失敗・タイムアウトを検出成功へ数えません。変異ケースの到達は通常の合格数に加算しません。
+Prioritize existing cases included in both methods, execute them in a fixed order, and stop at the point where the first expected violation is detected. Do not report that every combination of test case and mutation was run. Check the expected labels, termination status, and presence of observations and waveforms. A crash, build failure, or timeout does not count as successful detection. Coverage hits from mutation cases do not count toward normal-run passes.
 
-次は、終了コード1となることを確認する診断です。
+Next is a diagnostic that confirms an exit code of 1.
 
 ```sh
 python3 examples/local-apb-irq-coverage/run.py --wait 1 --omit-additions --out artifacts/apb-irq-without-additions
 python3 examples/local-apb-irq-coverage/run.py --wait 0 --demo-bug clear-priority --out artifacts/apb-irq-priority-bug
 ```
 
-追加候補を省くと、既存44／45目標が埋まっていても、新モデルの不足で失敗します。通常実行へ誤実装を入れた場合は、観測した到達を残して学習を失敗させ、合格の証跡を作りません。
+If additional candidates are omitted, even if the existing 44/45 targets are met, it fails due to insufficiency in the new model. If a normal run uses faulty RTL, retain the observed coverage hits, fail the exercise and produce no passing evidence.
 
-## 6. 証跡とコストの読み方
+## 6. How to read evidence and cost
 
-- `manifest.json`：モデル・元のカタログ・使用ソースのSHA-256、候補の全入力列と予定目標、必須群、保持対象、選択・変異実行の方針。
-- `model.json`・`requirements.json`：使用したモデルと既存カタログ。
-- `tools.json`・`builds.json`：ツール版、ビルド引数、終了コード、ログ。
-- ケースごとの`vectors.txt`・`trace.txt`・`wave.vcd`・`simulation.log`・`result.json`：実行ID、実際の到達サイクル、判定付き目標、観測ファイルのSHA-256。
-- `coverage.json`：構成別の既存実績、学習、選択、再実行の計画・到達・合格と不足。4因子の診断も別表示。
-- `selection.json`：保持した既存ケース、追加したケース、各段階で新しく満たす目標と選択根拠。
-- `costs.json`：ランナー全体、モデルとマニフェストの準備、版取得、ビルド、全シミュレーションの壁時計時間。シミュレーションのCPU時間は各実行前後の子プロセス使用量から測定。
-- `summary.json`・`junit.xml`：ツール版取得1件＋各wait構成19件の合否判定。全3構成では58件、1構成では20件。選択後の再実行は、選択の根拠とした学習時のトレースと判定付き目標を再現することも照合します。各シミュレーションの件数とは別です。
+- `manifest.json` records SHA-256 hashes for the model, original catalog, and input sources, plus every candidate input sequence and its planned targets, mandatory groups, cases to retain, and the policies for selection and mutation runs.
+- `model.json` and `requirements.json`: the model used and the existing catalog.
+- `tools.json` and `builds.json`: tool version, build arguments, exit code, and log.
+- Per-case `vectors.txt`, `trace.txt`, `wave.vcd`, `simulation.log`, `result.json`: execution ID, actual reachability cycles, target with judgment, and SHA-256 of observation files.
+- `coverage.json`: existing results by configuration, learning, selection, plans for re-execution, reachability, pass/fail, and gaps. Diagnosis of the four factors is also displayed separately.
+- `selection.json`: retained existing cases, added cases, targets newly satisfied at each stage, and selection rationale.
+- `costs.json`: overall runner, preparation of model and manifest, version acquisition, build, and wall-clock time for all simulations. Simulation CPU time is measured from the child process usage before and after each execution.
+- `summary.json` and `junit.xml`: Pass/fail determination for 1 tool version acquisition plus 19 wait configurations. 58 cases for all 3 configurations, 20 cases for 1 configuration. Re-execution after selection also cross-checks that the trace and the judgment-based target from the learning phase, which served as the basis for selection, are reproduced. This is separate from the number of cases for each simulation.
 
-全候補／選択後の正常実行のケース数・検査サイクル数・CPU時間・壁時計時間を比較します。この教材のクロック数は、実際に観測した入力列の検査サイクル数で、起動直後など計測区間外のクロックは含みません。学習・ビルド・変異検出の負担は別に保存し、ランナー全体の時間から消しません。ライセンス使用量、計測の最大メモリ、手作業の解析コストは未測定と明記します。ケース数とクロック数の比率を、同じ割合の費用削減へ読み替えません。
+It compares the number of cases, check cycles, CPU time, and wall-clock time for all candidates and for normal execution after selection. The clock count for this material is the number of check cycles for the input sequence actually observed, and does not include clocks outside the measurement interval, such as immediately after startup. The burden of learning, building, and mutation detection is saved separately and is not subtracted from the total time of the runner. We explicitly state that license usage, maximum memory for measurement, and manual analysis cost are unmeasured. The ratio between case counts and the ratio between clock counts do not establish an equivalent reduction in cost.
 
-## 7. 対応範囲と確認記録
+## 7. Scope and Verification Records
 
-単一PCLKの4要因IRQ回路を対象にした教材です。因子間モデルは要因ごとに分けており、要因間の全組合せ、全APB規格への適合性、任意の初期状態、CDC、実製品の削減効果を確認したものではありません。複数要因・待ち・エラー・リセットの既存シナリオは、元のカタログと既存ケースを保持して確認します。
+This exercise uses a four-source interrupt circuit with a single PCLK. The factor model is applied separately per interrupt source. Coverage of all inter-source combinations, full APB conformance, arbitrary initial states, CDC, and reduction benefits in a production design are outside its scope. Preserve and check the original catalog and cases for existing scenarios with multiple interrupt sources, waits, errors, and resets.
 
-2026-10-29にIcarus Verilogでwait=0／1／3のsmoke・nightly、各方式の目標、6種類の誤実装を確認しました。新しいセルフテスト16件と、既存APB＋割り込みの12件が成功しています。セルフテストでは、欠落・重複・X・入力不一致の観測、前件が成立しない時間関係、通常実行の誤実装、未到達の追加目標、追加ケースの省略、ビルド失敗を合格にしないことも確認します。
+On 2026-10-29, smoke and nightly tests with wait=0/1/3 using Icarus Verilog, target goals for each method, and six types of erroneous implementations were verified. The 16 new self-tests and the 12 existing APB-plus-interrupt self-tests passed. Self-tests also verify that missing, duplicate, X, and input mismatches, temporal relationships where the antecedent does not hold, misimplementations in normal execution, unmet additional goals, omitted additional cases, and build failures are not treated as passing.
 
-元のケースだけの実績は次のとおりです。既存44／45目標と重点32目標はすべて合格していても、事前状態を含む2因子や時間関係には不足があります。選択後は、その不足を埋める追加ケースも再実行して合格を確認しています。
+The results for the original cases are as follows. Even if all 44/45 existing goals and 32 focused goals pass, there are deficiencies in two-factor conditions including preconditions and temporal relationships. After selection, additional cases are re-executed to fill these deficiencies and verify passing.
 
-| profile | wait | 元ケースの2因子合格数／96 | 元ケースの時間関係合格数／48 | 追加した候補数 |
+| profile | wait | Two-factor combinations passed by the original cases / 96 | Number of temporal relationship passes for original cases / 48 | Number of added candidates |
 | --- | --- | --- | --- | --- |
 | smoke | 0 | 92 | 14 | 34 |
 | smoke | 1 | 94 | 14 | 34 |
@@ -140,15 +142,15 @@ python3 examples/local-apb-irq-coverage/run.py --wait 0 --demo-bug clear-priorit
 | nightly | 1 | 96 | 43 | 5 |
 | nightly | 3 | 96 | 40 | 8 |
 
-以下はseed=17、ランダム操作数は既定値での正常再実行の記録です。両方式とも2因子96・重点32・時間関係48・既存44／45目標が合格しています。実行数はモデルとseedに依存し、一般的な削減率ではありません。
+The following is a record of normal re-execution with seed=17 and the default number of random operations. Both methods pass 96 two-factor goals, 32 priority goals, 48 timing goals, and 44 of the 45 existing goals. The execution count depends on the model and seed; it is not a general reduction rate.
 
-| profile | wait | 全候補のケース数→選択後 | 正常実行のクロック数：全候補→選択後 |
+| profile | wait | Number of cases for all candidates → after selection | Clock count for normal execution: all candidates → after selection |
 | --- | --- | --- | --- |
-| smoke | 0 | 114→36 | 1847→1124 |
-| smoke | 1 | 114→36 | 2512→1556 |
-| smoke | 3 | 114→30 | 3823→2284 |
-| nightly | 0 | 116→6 | 15911→14874 |
-| nightly | 1 | 116→9 | 22315→20987 |
-| nightly | 3 | 116→12 | 35230→33317 |
+| smoke | 0 | 114 → 36 | 1847 → 1124 |
+| smoke | 1 | 114 → 36 | 2512 → 1556 |
+| smoke | 3 | 114 → 30 | 3823 → 2284 |
+| nightly | 0 | 116 → 6 | 15911 → 14874 |
+| nightly | 1 | 116 → 9 | 22315 → 20987 |
+| nightly | 3 | 116 → 12 | 35230 → 33317 |
 
-nightlyでは保持する既存ランダムケースの比重が大きいため、ケース数は大幅に減っても、クロック数の削減は約5〜7%です。元のAPBリグレッションより短くなったという比較ではありません。詳細な実行IDとソースハッシュは各出力のマニフェストへ保存しています。
+In nightly builds, the proportion of retained existing random cases is large, so even if the case count decreases significantly, the clock count reduction is only about 5–7%. This is not a comparison showing a shorter duration than the original APB regression. Detailed execution IDs and source hashes are saved in the manifest of each output.

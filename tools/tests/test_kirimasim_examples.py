@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -130,8 +131,8 @@ class KirimasimResultsTests(unittest.TestCase):
         self.assertIn('**3／3 PASS**', text)
         self.assertIn(f'[`aaaaaaaaaaaa`](https://github.com/kurochan001/kirimasim/commit/{self.COMMIT})', text)
         self.assertIn('終了コード0が6回、1が2回', text)
-        self.assertIn('| [fifo](base/fifo/README.md) | 2 | PASS | 4 | 7 | 0 |', text)
-        self.assertIn('| [uart](base/uart/README.md) | 1 | PASS | 1 | 1 | 0 |', text)
+        self.assertIn('| [fifo](base/fifo/README.ja.md) | 2 | PASS | 4 | 7 | 0 |', text)
+        self.assertIn('| [uart](base/uart/README.ja.md) | 1 | PASS | 1 | 1 | 0 |', text)
         self.assertIn('| 合計 | 3 | 3／3 | 5 | 8 | 0 |', text)
         self.assertNotIn('不合格の構成', text)
 
@@ -152,6 +153,14 @@ class KirimasimResultsTests(unittest.TestCase):
                 self.assertIn(expected, text)
                 self.assertIn(' FAIL**', text)
                 self.assertNotIn(' PASS**', text)
+
+    def test_english_summary_records_failed_or_incomplete_runs(self):
+        rows = campaign()['results']
+        bad = dict(rows[0], success=False, native=native(2, 3, 1), message='crashed')
+        text = R.render(campaign(complete=False, success=False, passed=1, results=[bad, rows[1]]), self.COMMIT, 'base', 'en')
+        for expected in ('**1/3 FAIL**', '**Incomplete** (2 results)', '### Failed configurations',
+                         'crashed (1 abnormal termination)', '[fifo](base/fifo/README.md)', '**FAIL** (1/2)'):
+            self.assertIn(expected, text)
 
     def test_commit_must_be_full_and_bad_input_is_an_error(self):
         for commit in ('b279f56', 'main', self.COMMIT + '; x', ''):
@@ -179,10 +188,9 @@ class KirimasimResultsTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         study = root / 'docs/case-study-kirimasim'
         record = json.loads((study / 'results-20261107.json').read_text())
-        page = (study / 'results.md').read_text()
         commit = record['kirimasim']['source_commit']
         self.assertIn(f'(commit {commit[:12]})', record['kirimasim']['version'])
-        self.assertIn(R.render(record, commit, '../../examples'), page)
+
         rows = record['results']
         self.assertTrue(record['success'] and record['complete'])
         self.assertEqual((len(rows), record['passed']), (record['planned'], record['planned']))
@@ -192,11 +200,17 @@ class KirimasimResultsTests(unittest.TestCase):
         codes = record['simulation_returncodes']
         self.assertEqual(sum(codes.values()), record['native']['simulations'])
         # The table of versions states the same values as the record.
-        row = next(line for line in page.splitlines() if line.startswith(f'| 2026-11-07 | [`{commit[:12]}`]'))
-        self.assertIn(f"| {record['passed']}／{record['planned']} PASS | {record['native']['lowering']} | "
-                      f"{record['native']['simulations']:,} | {codes['0']:,}／{codes['1']:,} | "
-                      f"{record['native']['abnormal']} |", row)
-        self.assertIn('(docs/case-study-kirimasim/results.md)', (root / 'README.md').read_text())
+        for language, suffix, slash in [('en', '.md', '/'), ('ja', '.ja.md', '／')]:
+            with self.subTest(language=language):
+                page = (study / ('results' + suffix)).read_text()
+                # The handbook retains old incoming links across editions.
+                without_anchors = re.sub(r'^<a (?:id|name)="[^"]+"></a>\n(?:\n)?', '', page, flags=re.M)
+                self.assertIn(R.render(record, commit, '../../examples', language), without_anchors)
+                row = next(line for line in page.splitlines() if line.startswith(f'| 2026-11-07 | [`{commit[:12]}`]'))
+                self.assertIn(f"| {record['passed']}{slash}{record['planned']} PASS | {record['native']['lowering']} | "
+                              f"{record['native']['simulations']:,} | {codes['0']:,}{slash}{codes['1']:,} | "
+                              f"{record['native']['abnormal']} |", row)
+                self.assertIn(f'(docs/case-study-kirimasim/results{suffix})', (root / ('README' + suffix)).read_text())
 
 
 class KirimasimUvmCheckTests(unittest.TestCase):

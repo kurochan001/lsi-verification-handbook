@@ -1,68 +1,70 @@
-# SPIの4モードをランダムに検証する
+# Randomized verification of all four SPI modes
 
-8ビット・MSB firstのSPIマスターを、送信／受信データ、転送間隔、busy中の開始要求、転送中リセットを変えて検証します。CPOL／CPHAの4モードと2種類の分周を、ローカルで独立に判定する教材です。
+[日本語](README.ja.md)
 
-## 仕様の予定時刻で送受信を照合
+Verify an 8-bit MSB-first SPI master by varying transmitted/received data, transfer intervals, start requests during busy, and resets during transfers. This example independently checks all four CPOL/CPHA modes and two clock-divider settings locally.
 
-DUTのSCLKへ刺激を追従させず、開始時刻・モード・分周から独立にMISOの駆動時刻を決めます。
+## Cross-check transmission and reception at the scheduled times specified in the specification.
+
+Schedule MISO drives independently of the DUT's SCLK using the transfer start time, mode, and clock-divider setting.
 
 ```mermaid
 flowchart TD
-  accTitle: 仕様の予定時刻で送受信を照合
-  accDescr: DUTのSCLKへ刺激を追従させず、開始時刻・モード・分周から独立にMISOの駆動時刻を決めます。
-  P["開始時刻・CPOL・CPHA・分周"] --> T["独立した予定エッジ時刻"]
-  T --> I["MISOを駆動"] --> U["SPI DUT"]
-  T --> C["SCLK・CS・MOSI・完了を比較"]
+  accTitle: Cross-check transmission and reception at the scheduled times specified in the specification.
+  accDescr: Schedule MISO drives independently of the DUT's SCLK using the transfer start time, mode, and clock-divider setting.
+  P["Start time, CPOL, CPHA, prescaler"] --> T["Independent scheduled edge times"]
+  T --> I["Drive MISO"] --> U["SPI DUT"]
+  T --> C["Compare SCLK, CS, MOSI, and completion."]
   U --> C
-  C --> D["受信データも照合"]
+  C --> D["Also cross-check received data"]
 ```
 
-DUTのクロック異常に刺激側が追従して誤りを隠さない構成です。4モードと2分周を個別に判定します。
+The stimulus timing is independent of the DUT clock, so a clock fault in the DUT cannot move the stimulus and hide itself. Evaluate each of the four modes and each of the two clock-divider settings separately.
 
-## 1. この回路の仕様
+## 1. Circuit specification
 
-`spi_master`は1つのベースクロック`clk`で動き、`SCLK`、アクティブLowの`CS`、`MOSI`を出力し、`MISO`を入力します。モードと分周はビルド時に固定します。
+The `spi_master` uses one base clock, `clk`. It drives `SCLK`, active-low `CS`, and `MOSI`, and receives `MISO`. Mode and division ratio are fixed at build time.
 
-| モード | CPOL | CPHA | 最初のエッジ（leading） | 次のエッジ（trailing） |
+| Mode | CPOL | CPHA | Leading edge | Trailing edge |
 | --- | --- | --- | --- | --- |
-| 0 | 0 | 0 | 立上りでサンプル | 立下りで次ビットを出す |
-| 1 | 0 | 1 | 立上りでビットを出す | 立下りでサンプル |
-| 2 | 1 | 0 | 立下りでサンプル | 立上りで次ビットを出す |
-| 3 | 1 | 1 | 立下りでビットを出す | 立上りでサンプル |
+| 0 | 0 | 0 | Sample on rising edge | Output next bit on falling edge |
+| 1 | 0 | 1 | Output bit on rising edge | Sample on falling edge |
+| 2 | 1 | 0 | Sample on falling edge | Output next bit on rising edge |
+| 3 | 1 | 1 | Output bit on falling edge | Sample on rising edge |
 
-この対応は[MicrochipのSPI Transfer Modes](https://onlinedocs.microchip.com/oxy/GUID-A299F4E7-F38C-4DF5-96C0-A87B9F519156-en-US-4/GUID-8A5B8750-B99E-4176-834E-E44E98F4A098.html)を参照しています。以下の開始・完了のタイミングは、この教材独自の仕様です。
+This mapping refers to [Microchip SPI Transfer Modes](https://onlinedocs.microchip.com/oxy/GUID-A299F4E7-F38C-4DF5-96C0-A87B9F519156-en-US-4/GUID-8A5B8750-B99E-4176-834E-E44E98F4A098.html). The following start and completion timings are specifications unique to this course material.
 
-- `busy=0`の立上りで1クロックの`start`を受理し、`tx_data`を保持します。同時に`CS=0`、`busy=1`となり、最上位ビットをMOSIへプリロードします。CPHA=1でも早いプリロードを許します。
-- `HALF_DIV`はSCLKの半周期をベースクロック数で表し、2または4です。最初のエッジは受理から`HALF_DIV`クロック後で、合計16エッジを出します。
-- 最後のエッジからさらに半周期CSを保持し、受理から`17×HALF_DIV`クロック後に`CS=1`、`busy=0`、`done=1`、受信データ確定となります。`done`は1クロック幅です。
-- `busy=1`中の`start`は無視し、キューへ残しません。MOSIはアイドル中も最後の値を保持します。SCLKのアイドル値はCPOLです。
-- 同期アクティブLowリセットで転送を中断し、CS=1、SCLK=CPOL、MOSI=0、受信データ=0、busy=done=0へ戻ります。中断した転送の完了は通知しません。
+- On a rising clock edge while `busy=0`, accept a one-cycle `start` pulse and latch `tx_data`. Simultaneously set `CS=0` and `busy=1`, and preload the most significant bit to MOSI. Even with CPHA=1, early preloading is permitted.
+- `HALF_DIV` is the SCLK half-period in base-clock cycles and can be either 2 or 4. The first edge occurs `HALF_DIV` base-clock cycles after acceptance. There are 16 edges in total.
+- Keep CS asserted for another half-period after the final edge. `17×HALF_DIV` base-clock cycles after acceptance, `CS=1`, `busy=0`, and `done=1` hold, and the received data is final. `done` has a width of one clock.
+- Ignore `start` within `busy=1` and do not leave it in the queue. MOSI holds its last value even during idle. The idle value of SCLK is CPOL.
+- The synchronous active-low reset aborts the transfer and restores CS=1, SCLK=CPOL, MOSI=0, receive data=0, and busy=done=0. Do not notify completion of the aborted transfer.
 
-## 2. 独立したシリアル刺激と照合
+## 2. Independent serial stimulus and cross-checking
 
-Pythonは送受信バイトと操作列を作ります。テストベンチは、DUTのSCLKを待って動くスレーブではなく、**開始時刻と仕様の分周・位相から計算した予定時刻**でMISOを駆動します。DUTの遅すぎる／早すぎるSCLKに刺激側まで追従することを避け、毎ベースクロック、SCLK・CS・busy・done・MOSIを照合します。アイドル中もMOSIが直前の値を保持することを毎クロック確認します。送信ビットを予定サンプル時刻で別に収集し、受信データは完了前の保持と完了時の値を確認します。
+Python generates transmit/receive bytes and operation sequences. The testbench drives MISO at **Scheduled time calculated from the start time and the specified clock divider and phase**. The simulated slave does not wait for SCLK from the DUT. Compare SCLK, CS, busy, done, and MOSI on every base clock so the stimulus cannot follow an incorrectly slow or fast SCLK from the DUT. It verifies every clock cycle that MOSI holds its previous value during idle. Transmitted bits are collected separately at the scheduled sample times, and received data is verified for its held value before completion and its value at completion.
 
-固定シナリオは7完了転送＋1中断です。0、全1、交互、LSBのみ、MSBのみのデータを双方向で使い、busy中に別データのstartを入れ、中断後の待機と次転送の復帰まで確認します。中断は第5エッジ後の固定位置で行います。追加ランダム操作は、送受信バイト、busy中startの有無、転送間の待ち0〜3を変え、約1/10で転送中リセットを選びます。末尾に正常転送を追加し、中断後の復帰を確認します。
+The fixed scenario consists of 7 completed transfers plus 1 abortion. Exercise zero, all ones, alternating bits, LSB-only, and MSB-only patterns in both directions. Issue start with different data while busy, then check the idle state after an abort and recovery on the next transfer. Abortion occurs at a fixed position after the 5th edge. Additional random operations vary transmitted and received bytes, the presence or absence of start during busy, and the wait between transfers from 0 to 3, selecting reset during transfer with a probability of approximately 1/10. Add a normal transfer at the end and verify recovery after interruption.
 
-[要求カタログ](requirements.json)は4要求・16目標です。双方向の代表データ10、全二重転送、16エッジ、アイドル、busy中要求の無視、動作中リセット、復帰を各構成で独立に判定します。あるモードの観測で別モードの不足を埋めません。
+[Requirements catalog](requirements.json) lists 4 requirements and 16 targets. For each configuration, independently check the 10 representative bidirectional data goals, full-duplex transfers, 16 clock edges, idle behavior, ignored requests while busy, reset during a transfer, and recovery. Observations in one mode do not fill gaps in another mode.
 
-## 3. 意図的な誤実装の検出
+## 3. Detection of intentional misimplementation
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | 送信データのLSBを反転 | SPI_MOSI |
-| 2 | 完了時の受信データのLSBを反転 | SPI_RX |
-| 3 | 最初のエッジでCSを解除 | SPI_CS |
-| 4 | 半周期を1クロック短縮 | SPI_CLOCK |
-| 5 | MISOを各ビットの反対のエッジでサンプル | SPI_RX |
+| 1 | Invert the LSB of the transmitted data | SPI_MOSI |
+| 2 | Invert the LSB of the received data at completion | SPI_RX |
+| 3 | Deassert CS at the first edge | SPI_CS |
+| 4 | Shorten the half period by one clock | SPI_CLOCK |
+| 5 | Sample MISO on the opposite edge of each bit | SPI_RX |
 
-テストベンチは、MISOの各ビットをサンプルするエッジまでだけ保持し、その後は反転した値を出します。反対のエッジで読むマスターは、どのモードでも誤ったデータを受け取ります。
+The testbench holds only until the edge that samples each bit of MISO, then outputs the inverted value. A master reading on the opposite edge receives incorrect data in all modes.
 
-変異検出が合格するには、予定のラベルと非ゼロ終了が必要です。通常回路の検証と区別し、変異ケースの観測を通常の16目標には算入しません。
+To pass mutation detection, the expected label and a non-zero exit code are required. Distinguish from normal circuit verification; do not include observations of the mutation case in the normal 16 targets.
 
-## 4. 実行
+## 4. Run the example
 
-[共通の準備・証跡の説明](../local-common/README.md)に従い、リポジトリのルートから実行します。
+Follow [Common preparation and evidence description](../local-common/README.md) and run the commands from the repository root.
 
 ```sh
 python3 examples/local-spi/run.py --out artifacts/spi-smoke
@@ -71,16 +73,16 @@ python3 examples/local-spi/run.py --profile nightly --out artifacts/spi-nightly
 python3 -m unittest discover -s examples/local-spi/tests -v
 ```
 
-構成名は`mode0-div2`から`mode3-div4`までの8構成（mode 0／1／2／3×div 2／4）です。smokeは各構成で32ランダム操作＋末尾の正常転送、nightlyは256操作＋末尾転送を3 seedで実行します。正常時のJUnitは、構成当たりsmoke **8件**、nightly **10件**で、全8構成では**64／80件**です（固定1＋ランダム1／3＋変異5＋合否判定1）。`checks`は操作の検査完了数であり、ベースクロック数ではありません。
+The eight configurations, named `mode0-div2` through `mode3-div4`, cover modes 0, 1, 2, and 3 with both divider settings, 2 and 4. Smoke runs 32 random operations plus a final normal transfer per configuration; nightly runs 256 operations plus a final transfer with 3 seeds. Normal-case JUnit counts are **8 items** per configuration for smoke and **10 items** for nightly, totaling **64/80 items** across all 8 configurations (1 fixed + 1 random / 3 + 5 mutations + 1 pass/fail judgment). `checks` counts completed operation checks. Each operation may span multiple base-clock cycles.
 
 ```sh
 python3 examples/local-spi/run.py --configuration mode0-div2 --demo-bug 4 --out artifacts/spi-intentional-failure
 ```
 
-このコマンドは通常回路側もクロック周期を誤らせるため、終了コード1と`SPI_CLOCK`による失敗が期待結果です。
+This command gives even the unmodified circuit the wrong clock period. The expected result is a `SPI_CLOCK` failure with exit code 1.
 
-## 5. 適用範囲と実行確認
+## 5. Scope and execution confirmation
 
-2026-10-27にIcarus Verilog 14.0開発版とPython 3.14.7で全8構成のsmoke／nightly、各16目標、各4種類の変異、セルフテスト4件をローカルで確認しました。
+On 2026-10-27, local confirmation was performed for all 8 configurations of smoke/nightly (16 targets each), 4 types of mutations each, and 4 self-tests using the Icarus Verilog 14.0 development version and Python 3.14.7.
 
-単一スレーブの8ビット転送で、CSを保持した複数バイト、複数スレーブ、LSB first、動作中のモード／分周変更、APB接続は含みません。デジタルの決められたタイミングで比較する教材であり、実デバイスのsetup／hold、配線遅延、ノイズ、周波数限界や規格適合性を保証するものではありません。
+The example implements single-slave, 8-bit transfers. It excludes multibyte transfers with CS held, multiple slaves, LSB-first transfers, mode or divider changes during a transfer, and an APB connection. It is an educational tool for comparison at specified digital timing and does not guarantee real-device setup/hold times, wiring delays, noise, frequency limits, or standard compliance.

@@ -1,118 +1,122 @@
-# TMR・ECC・ウォッチドッグを接続したFDIRサブシステム
+# An FDIR subsystem integrating TMR, ECC, and a watchdog
 
-上位制御器から計測値の書込み・読出し命令を受ける、小規模な機器制御の教材です。TMRで保護した上限値、SECDED RAM、ウォッチドッグを接続し、故障検出・封じ込め・復旧（FDIR: Fault Detection, Isolation and Recovery）を確認します。上位制御器と保守操作はテストベンチから駆動します。
+[日本語](README.ja.md)
 
-[航空宇宙・高信頼システムの検証手順](../../docs/method/aerospace-verification.md)と[単体TMRレジスタ](../local-tmr/README.md)を土台に、複数の保護機構とコマンドの副作用を同じ時系列で照合します。
+This is a small-scale device control teaching material that receives write and read commands for measured values from the host controller. Connects TMR-protected upper limits, SECDED RAM, and a watchdog to verify Fault Detection, Isolation, and Recovery (FDIR). The host controller and maintenance operations are driven from the testbench.
 
-## 接続と機能
+Based on [Verification procedures for aerospace and high-reliability systems](../../docs/method/aerospace-verification.md) and [Standalone TMR register](../local-tmr/README.md), cross-checks multiple protection mechanisms and command side effects within the same timeline.
+
+## Connections and functions
 
 ```mermaid
 flowchart LR
-  accTitle: 保護メモリと制御レジスタを監視するFDIRサブシステム
-  accDescr: 上位制御器の命令を1スロットで保持し、SECDEDメモリへ書くか訂正データを読み出す。TMRで保護した上限値で出力を制限する。ECC訂正不能、TMR不一致の継続、ウォッチドッグ満了、不正命令でSAFEへ移り、処理を取り消す。保守修復と全アドレスの再走査で復帰する。
-  HOST["上位制御器モデル<br/>valid/ready・連番"] --> CMD["1スロットの命令保持"]
-  CMD <--> MEM["SECDED RAM<br/>読出し修復・背景スクラブ"]
-  TMR["TMR保護の上限値"] --> CLAMP["訂正データの上限制限"]
+  accTitle: FDIR subsystem that monitors protection memory and control registers
+  accDescr: Holds one command from the upper controller in a single slot and writes to or reads corrected data from SECDED memory. Limits the output with a TMR-protected upper limit. Transitions to SAFE and cancels processing upon an uncorrectable ECC error, a continuing TMR mismatch, a watchdog timeout, or an illegal instruction. Recovers through maintenance repair and a full address rescan.
+  HOST["Higher-level controller model<br/>valid/ready and sequence numbers"] --> CMD["Holding one command in a single slot"]
+  CMD <--> MEM["SECDED RAM<br/>Read repair and background scrubbing"]
+  TMR["TMR-protected upper limit"] --> CLAMP["Upper limit constraint for correction data"]
   MEM --> CLAMP --> OUT["actuator"]
-  TMR --> FDIR["FDIR制御<br/>RUN / SAFE / CHECK"]
+  TMR --> FDIR["FDIR control<br/>RUN / SAFE / CHECK"]
   MEM --> FDIR
-  WD["ウォッチドッグ"] --> FDIR
+  WD["Watchdog"] --> FDIR
   CMD --> FDIR
-  FDIR -->|完了・取消・IRQ| HOST
-  FDIR -->|出力抑止| OUT
-  MAINT["保守モデル<br/>修復・明示復帰要求"] --> FDIR
+  FDIR -->|Completion / Cancellation / IRQ| HOST
+  FDIR -->|Output suppression.| OUT
+  MAINT["Maintenance model<br/>Repair and explicit recovery request"] --> FDIR
   MAINT --> MEM
 ```
 
-[既存SECDED回路](../local-ecc/README.md)と[タイマー／ウォッチドッグ](../local-timer-watchdog/README.md)、新しいTMRレジスタを実際に接続します。メモリの調停は、この例の`protected_store`で定めます。単体例をまとめて起動する集約ランナーとは別の、接続したRTLです。
+Connect [Existing SECDED circuit](../local-ecc/README.md), [Timer / Watchdog](../local-timer-watchdog/README.md), and the new TMR register. Memory arbitration is defined by `protected_store` in this example. An aggregated runner that launches unit examples together is a separate connected RTL.
 
-| 構成 | RAM | ウォッチドッグ再設定値 | TMR不一致の継続しきい値 |
+| Configuration | RAM | Watchdog reset value | TMR mismatch persistence threshold |
 | --- | --- | --- | --- |
-| depth4-wd5 | 4ワード×8データビット、各13ビットの符号語 | 5 | 3サイクル |
-| depth8-wd9 | 8ワード×8データビット、各13ビットの符号語 | 9 | 2サイクル |
+| depth4-wd5 | 4 words × 8 data bits, each with a 13-bit codeword | 5 | 3 cycles |
+| depth8-wd9 | 8 words × 8 data bits, each with a 13-bit codeword | 9 | 2 cycles |
 
-## 命令の受理・完了・取消
+## Instruction acceptance, completion, and cancellation
 
-`cmd_valid && cmd_ready`の立上りエッジで1命令を受理し、次のエッジで完了を判定します。スロット使用中、SAFE、CHECK、開始前、既に観測できる致命的異常がある場合はreadyを下げます。完了出力は`commit`の1サイクルパルスで、受信側にreadyを持たない通知です。
+Accept one instruction on the rising edge of `cmd_valid && cmd_ready` and determine completion on the next edge. Deassert ready while the slot is occupied, in SAFE or CHECK, before startup, or when a fatal fault is already observable. The completion output is a one-cycle pulse of `commit`, serving as a notification to the receiver without ready.
 
-| 項目 | 契約 |
+| Item | Contract |
 | --- | --- |
-| opcode 0 | `cmd_data`を指定RAMワードへ書き、同じ値を`result`へ返す。actuatorは保持 |
-| opcode 1 | ECC訂正後のデータとTMR上限値の小さい方を`result`と`actuator`へ反映 |
-| opcode 2／3 | 不正命令として受理後にSAFEへ移行。RAMやactuatorへ反映しない |
-| 連番 | 8ビット。`expected_seq`に一致する命令だけ実行し、commit時に1加算。255の次は0 |
-| 不正な連番 | 重複・飛越しを拒否してSAFEへ移行。期待連番は進めない |
-| 設定値更新 | `cfg_write`は開始前とSAFEだけ有効。RUN／CHECK中は無視 |
-| 副作用 | RAMへの命令書込みとactuator更新はcommit時だけ。受理時には行わない |
-| 致命的異常と完了の競合 | 異常を優先し、pending命令は`cancelled`で取消。commitと連番更新を行わない |
+| opcode 0 | Write `cmd_data` to the specified RAM word and return the same value to `result`. The actuator is held. |
+| opcode 1 | Reflect the smaller value between the ECC-corrected data and the TMR upper limit to `result` and `actuator`. |
+| opcode 2 / 3 | Accept as an illegal instruction and transition to SAFE. Do not reflect to RAM or the actuator. |
+| Sequential numbers | 8 bits. Execute only instructions matching `expected_seq`, increment by 1 at commit. After 255, it is 0. |
+| Invalid sequential numbers | Reject duplicates and skips, transition to SAFE. Expected sequential numbers do not advance |
+| Configuration value update | `cfg_write` is valid only before start and in SAFE. Ignored during RUN/CHECK |
+| Side effects | Write to RAM and actuator update occur only at commit. Not performed at acceptance |
+| Conflict between fatal error and completion | A fatal fault takes priority. Cancel the pending command and assert `cancelled`. Do not perform commit and sequence number update |
 
-`actuator`はRUN以外で0です。ここでは、故障後に要求される出力を0とする仕様を教材用に固定しています。実機の安全出力はシステム要求から定めます。命令の返答やactuatorを一般のAXI／ネットワークインターフェースとは扱いません。
+`actuator` is 0 outside of RUN. Here, the specification that sets the required output to 0 after a fault is fixed for instructional purposes. System requirements determine the safe output for the actual equipment. Instruction responses and actuators are not treated as general AXI/network interfaces.
 
-各キャンペーンで、**受理数＝commit数＋異常取消数＋reset取消数＋不正命令数**も照合します。resetによる取消を通常完了へ加えず、終了時にはpendingとCHECKの処理が残っていないことを確認します。
+In each campaign, cross-check **Accepted count = commit count + abnormal abort count + reset abort count + illegal instruction count**. Exclude operations canceled by reset from the normal completion count. At the end, verify that no pending operations or CHECK work remain.
 
-## 故障検出とIRQ
+## Fault detection and IRQ
 
-| causeビット | RUN中の検出条件 | 反応 |
+| Cause bit | Detection conditions during RUN | Response |
 | --- | --- | --- |
-| bit 0 | TMR不一致がTRIP回の観測エッジにわたって継続 | SAFE、出力0、pending取消 |
-| bit 1 | 命令読出しでECC訂正不能、または背景スクラブが訂正不能を通知 | 同上 |
-| bit 2 | ウォッチドッグ残数1でkickなし | 同上。完了と競合しても異常を優先 |
-| bit 3 | 受理した命令のopcode／連番が不正 | SAFE、不正命令の副作用を禁止 |
+| bit 0 | TMR mismatch persists across the observation edge of the TRIP pulse | SAFE, output 0, pending cancellation |
+| bit 1 | ECC uncorrectable error on instruction fetch, or background scrubbing reports an uncorrectable error | As above |
+| bit 2 | Watchdog counter at 1 with no kick | Same as above. Prioritize error even if it conflicts with completion |
+| bit 3 | Invalid opcode or sequence number of the accepted instruction | SAFE prohibits side effects of illegal instructions |
 
-RUNで同じエッジに観測した原因はORして保持します。SAFEでは既存の原因を保持し、CHECKの失敗時に追加原因とIRQを記録します。`ack`はIRQだけを解除し、cause・SAFE・出力抑止を解除しません。RUNの異常またはCHECKの失敗とackが競合した場合はIRQセットが優先です。
+In RUN, observed causes on the same edge are ORed and held In SAFE, existing causes are held, and additional causes and IRQ are recorded upon CHECK failure `ack` clears the IRQ only. The cause, SAFE state, and output inhibition remain in effect. If RUN abnormality or CHECK failure competes with ack, IRQ set takes priority
 
-単一系統のTMR反転は多数決でマスクし、修復します。ECCの1ビット反転は読出し／スクラブで訂正し、SAFEの原因にはしません。繰り返す同一系統への反転は、多数決が正しい場合でも、不一致の継続としてSAFEへ移します。2系統以上の同時故障や共通原因故障に対する正しい上限値の維持は保証しません。
+Single-system TMR bit flips are masked and corrected by majority voting ECC single-bit flips are corrected by readout or scrubbing, and are not treated as SAFE causes Repeated bit flips to the same system are transitioned to SAFE as persistent mismatch, even if majority voting is correct The design does not guarantee the correct limit value if two or more channels fail simultaneously or experience a common-cause fault.
 
-開始時と復帰成功時にウォッチドッグをWD_LIMITへ設定し、RUN中はkickで再設定、kickなしで1減算します。残数1のエッジでkickがあれば再設定を優先し、なければSAFEへ移行します。SAFE／CHECKでは監視を止めます。同じクロックを使うため、そのクロック自体の停止を検出する独立監視器ではありません。
+Sets the watchdog to WD_LIMIT at start and upon successful recovery; resets it via kick during RUN; decrements by one if no kick occurs. If a kick occurs on the edge when one count remains, reloading the counter takes priority. Otherwise the controller enters SAFE. Stops monitoring in SAFE/CHECK. Since the same clock is used, it is not an independent monitor that detects the stoppage of the clock itself.
 
-## ECCメモリの調停と故障注入
+## Arbitration and fault injection of ECC memory
 
-短縮拡張Hamming（13,8）の符号語を使います。機能更新は、**通常書込み＞前景の読出し修復＞背景スクラブ＞保持**の順です。保守書込みはSAFEだけで有効です。CHECKでは背景スクラブを止め、再走査の読出し修復を行います。
+Uses a shortened extended Hamming (13,8) codeword. Functional updates follow this priority order: **Normal write > foreground read repair > background scrub > hold**. Maintenance writes are valid only with SAFE. CHECK stops background scrubbing and performs read repair via rescan.
 
-注入は、そのエッジの機能更新後の符号語へXORします。書込みと同時の1ビット反転でも「新しい値の符号語を反転」し、古い値へ戻すモデルにはしません。アドレスは4／8ワードの範囲で、マスクは13ビットです。3ビット以上の故障の誤訂正や未検出を、SECDEDが保護できた結果として扱いません。
+Injection applies XOR to the codeword of the functional update at that edge. If a single-bit fault coincides with a write, flip the bit in the new codeword. The model does not restore the old value. The address range is 4 or 8 words, and the mask is 13 bits. A miscorrection or undetected error affecting three or more bits earns no SECDED protection credit.
 
-## 復帰手順
+<a id="復帰手順"></a>
+
+## Recovery procedure
 
 ```mermaid
 stateDiagram-v2
-  accTitle: FDIRの開始・異常停止・検査付き復帰
-  accDescr: OFFからstartでRUNへ入る。RUNの異常はSAFEへ移る。ackではSAFEに残り、明示recoverとTMR一致でCHECKへ入る。全RAMワードの走査に成功すればRUNへ戻り、不一致や訂正不能があればSAFEへ戻る。resetはOFFへ戻す。
+  accTitle: FDIR start, abnormal stop, and recovery with inspection
+  accDescr: Transition to RUN from OFF via start. Abnormal conditions in RUN transition to SAFE. Remain in SAFE upon ack, and enter CHECK upon explicit recover and TMR agreement. Return to RUN upon successful scanning of all RAM words, return to SAFE upon mismatch or uncorrectable errors. Reset returns to OFF.
   [*] --> OFF
   OFF --> RUN: start
-  RUN --> SAFE: 致命的異常
-  SAFE --> SAFE: ack / 保守書込み
-  SAFE --> CHECK: recover かつ TMR一致
-  CHECK --> SAFE: TMR不一致 / ECC訂正不能
-  CHECK --> RUN: 全ワードの走査成功
+  RUN --> SAFE: Fatal abnormality
+  SAFE --> SAFE: ack / maintenance write
+  SAFE --> CHECK: recover and TMR match
+  CHECK --> SAFE: TMR mismatch / uncorrectable ECC error
+  CHECK --> RUN: Successful scan of all words
 ```
 
-1. 上位がIRQを確認してackする。SAFEと原因は保持する。
-2. 保守側が必要ならTMR設定を書き直し、訂正不能ワードを正しいデータで書き換える。
-3. `recover`を要求する。TMR不一致があれば開始しない。
-4. CHECKで全アドレスを1ワードずつ読み、1ビット誤りは修復する。途中の不一致や訂正不能ではSAFEへ戻り、IRQと`recovery_failed`を通知する。
-5. 最終ワードまで成功した場合だけRUNへ戻り、cause／IRQを解除し、ウォッチドッグを再設定して`recovered`を通知する。
+1. The upper layer confirms the IRQ and acknowledges it. Retain SAFE and the cause.
+2. If maintenance is required, rewrite the TMR settings and overwrite the uncorrectable word with correct data.
+3. Request `recover`. Do not start if there is a TMR mismatch.
+4. Read all addresses one word at a time with CHECK, and correct single-bit errors. Return to SAFE on any mismatch or uncorrectable error, and notify IRQ and `recovery_failed`.
+5. Only return to RUN if the final word is successfully processed; clear cause/IRQ, reset the watchdog, and notify `recovered`.
 
-復帰は各アドレスの走査時点での健全性を確認する処理です。走査済みの場所への新たな故障を永久に防ぐ保証ではありません。復帰後も読出し検査・スクラブ・TMR監視を続けます。期待連番は最後のcommitの次を保持し、取り消した命令は同じ連番で再送できます。
+Recovery is a process that verifies the health of each address at the time of scanning. It does not guarantee permanent prevention of new faults in already-scanned locations. After recovery, continue read checks, scrubbing, and TMR monitoring. Expected sequence numbers hold the next value after the last commit, and canceled instructions can be retransmitted with the same sequence number.
 
-## 検証計画と実行
+## Verification plan and execution
 
-固定ケースは、通常の全ワードアクセス、13ビット全位置の単一反転、スクラブ、繰返しTMR故障、期限とkick、誤連番・不正命令、再走査の失敗・保守修復、設定不一致による復帰拒否、pending／CHECK中のreset、書込みと注入、書込みとスクラブ、同時原因、連番折返しです。保留中RAM書込みと期限満了の競合、スクラブだけが見つける訂正不能、CHECK中のTMR反転（走査途中と最終ワード）、opcode 2と連番の飛越し、SAFE以外での保守書込み、異常が観測できる時点の受付拒否も固定ケースで確保します。さらにseed付きのデータ・アドレス・故障位置を加えます。
+Fixed cases include normal full-word access, single-bit inversion at all 13-bit positions, scrubbing, repeated TMR faults, timeouts and kicks, invalid sequences and illegal instructions, failure and maintenance repair during rescan, rejection of recovery due to configuration mismatch, reset during pending/CHECK, write and injection, write and scrubbing, simultaneous causes, and sequence wraparound. Fixed cases also cover the race between pending RAM writes and timeouts, uncorrectable errors found only by scrubbing, TMR inversion during CHECK (mid-scan and last word), opcode 2 and sequence skipping, maintenance writes outside SAFE, and rejection of acceptance at the point where anomalies can be observed. Additionally, data, address, and fault positions with seeds are included.
 
-PythonモデルはECCの符号語集合からHamming距離を調べて訂正・検出を決め、RTLのsyndrome補正を複写しません。全サイクルで外部出力、TMRの3系統、RAMの全符号語、ウォッチドッグ、連番、IRQ、状態を比較します。メモリモデルのセルに故障を入れるテストと、テストの検出力を確かめる変異は分けます。
+The Python model determines correction and detection by examining Hamming distances from the ECC codeword set and does not replicate RTL syndrome correction. All outputs, the three TMR systems, all RAM codewords, watchdog, sequence numbers, IRQs, and states are compared across all cycles. Tests that inject faults into memory model cells are separated from mutations used to verify the test's detection capability.
 
-[要求カタログ](requirements.json)は5要求・29観測目標です。各構成の通常成功ケースから全目標を集計し、変異の到達では未達を埋めません。4変異は、異常時の誤commitを`FDIR_CONTAIN`、不正な復帰・IRQ優先順位・ackによる復帰を`FDIR_STATE`で検出します。
+[Requirements catalog](requirements.json) lists 5 requirements and 29 observation targets. All targets are aggregated from normal success cases for each configuration; mutations do not fill in unmet targets. Of the four mutations, `FDIR_CONTAIN` detects an erroneous commit during a fault. `FDIR_STATE` detects invalid recovery, wrong IRQ priority, and recovery on ack.
 
 ```sh
 python3 examples/local-fdir/run.py --profile smoke --out artifacts/fdir-smoke
 python3 examples/local-fdir/run.py --profile nightly --out artifacts/fdir-nightly
 ```
 
-Python 3・Icarus Verilog・vvpを使います。2構成でJUnitはsmoke 56件／nightly 60件です。nightlyはseedを1→3、各seedのランダムな書込み・故障・読出しの組を16→48へ増やします。
+Use Python 3, Icarus Verilog, and vvp. With two configurations, JUnit has 56 smoke tests and 60 nightly tests. Nightly uses three random seeds instead of one and exercises 48 write/fault/read triples per seed instead of 16.
 
-ソース・構成・seed・生成入力のハッシュ、`vectors.txt`、全状態の`expected.hex`、VCD、ログ、受理・commit・取消・復帰・注入・reset件数を保存します。[全体ランナー](../../tools/REGRESSION.md)と[実行記録](../../PROVENANCE.md#aerospace-20261101)で予定と証跡を照合できます。
+Save the hashes of source, configuration, seed, and generated inputs, `vectors.txt`, `expected.hex` of all states, VCD, logs, and counts of acceptance, commit, cancellation, recovery, injection, and reset. Cross-check plans and evidence using [Regression runner](../../tools/REGRESSION.md) and [Run record](../../PROVENANCE.md#aerospace-20261101).
 
-## 適用範囲
+## Scope
 
-単一クロック・同期resetのRTL教材です。SEU等の論理的なビット反転と、定めた故障条件下の反応を確認します。実際の放射線感度・発生率、SETパルス、SEL、SEFI、TID、配置配線・電気特性、独立クロック監視、CPUソフトウェアや通信規格全体は対象外です。FDIR制御器・多数決回路・連番や状態レジスタの全てを三重化した設計でもありません。
+This is RTL teaching material for single-clock and synchronous reset. Verify logical bit flips such as SEU and responses under specified fault conditions. Actual radiation sensitivity and occurrence rates, SET pulses, SEL, SEFI, TID, placement and routing/electrical characteristics, independent clock monitoring, CPU software, and communication standards are out of scope. Triple modular redundancy does not cover every component of this design, including the FDIR controller, voter, sequence-number registers, and state registers.
 
-機能カバレッジは手続き的な観測ログです。ネイティブcovergroup DB・コードカバレッジ、サブシステム全体のフォーマル証明、航空機認証・宇宙機の保証要求への適合を確認した結果にはしません。
+Functional coverage consists of procedural observation logs. This exercise provides no native covergroup database or code coverage result, no formal proof of the complete subsystem, and no evidence of conformance to aircraft certification or spacecraft assurance requirements.

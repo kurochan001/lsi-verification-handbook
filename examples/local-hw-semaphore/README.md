@@ -1,32 +1,34 @@
-# セマフォの獲得、カウントフェンス、IRQ受付窓の境界を検証する
+# Semaphore acquisition, count fences, and IRQ acceptance windows
 
-同一クロック上の共有資源を題材に、獲得と解放の競合、8ビットの飽和、2系統の割り込みが同時に到着する境界を検査します。Pythonの参照モデルはスロットの所有集合、整数カウンタ、窓が期限を迎える絶対サイクルを保持します。
+[日本語](README.ja.md)
 
-## 入出力の規約
+This single-clock shared-resource example checks acquisition/release conflicts, eight-bit saturation, and the boundary where two interrupt sources arrive together. The Python reference model maintains a set of owned slots, integer counters, and the absolute cycle at which the active window expires.
 
-- **セマフォ4スロット**。選択スロットが空いているときだけclaimを許可し、1サイクルのgrantを返します。所有中の再要求は保留し、releaseで解放します。同時にclaimとreleaseを与えると解放を優先します。
-- **カウントフェンス2本**。各入力の増分パルスを255まで独立に数え、255に到達したときdoneを立てます。doneは再armまで保持するレベル出力です。再armと増分が重なると再armを優先し、対象のカウンタとdoneをクリアします。
-- **IRQ受付窓**。最初の通過イベントで窓を開き、その時刻からWINサイクル後が期限です。期限のサイクルは両入力を抑止して窓を閉じます。期限前にKMAX本目が通過した場合も、そのイベントで窓を閉じます。同じエッジに2入力が立つ場合はlane 0、lane 1の順に処理するため、lane 0が窓を閉じ、lane 1が次の窓を開くことがあります。
+## Input and output contract
+
+- **Four semaphore slots**. Accept a claim only when the selected slot is free and return a one-cycle grant. Hold off a repeated claim while the slot is owned. A release frees it. Release takes priority over a simultaneous claim.
+- **Two count fences**. For each input, independently count increment pulses up to 255. Assert done when that count reaches 255. Done is a level output that remains asserted until rearmed. When rearm and increment coincide, rearm takes priority and clears that counter and its done flag.
+- **IRQ acceptance window**. The first admitted event opens the window. The deadline is WIN cycles after that event. On the deadline cycle, suppress both inputs and close the window. If the KMAXth event passes before the deadline, that event closes the window. If both inputs assert on the same edge, process lane 0 before lane 1. Lane 0 can close the current window and lane 1 can open the next.
 
 ```mermaid
 flowchart LR
-  accTitle: IRQの通過数と窓の期限
-  accDescr: 閉じた窓は最初のイベントで開き、通過数が上限に届くか期限に達すると閉じる。
-  A["閉"] -->|最初の通過| B["開・期限を記録"]
-  B -->|期限前のKMAX本目が通過| A
-  B -->|期限でイベントを抑止| A
+  accTitle: Admitted IRQ count and window deadline
+  accDescr: The first event opens a closed window. It closes when the count reaches the limit or the deadline arrives.
+  A["Closed"] -->|First admitted event| B["Open and record deadline"]
+  B -->|KMAXth event admitted before deadline| A
+  B -->|Suppress events at deadline| A
 ```
 
-`w8k2` はWIN=8、KMAX=2、`w16k3` はWIN=16、KMAX=3です。各サイクルで所有状態、grant、両カウンタとdone、両IRQの通過・抑止と窓の開閉を照合します。固定試験で255到達後の追加パルス、片側だけの再arm、期限上の同時要求、同一エッジでの窓の開き直しを通ります。[13目標の要求カタログ](requirements.json)
+`w8k2` sets WIN=8 and KMAX=2. `w16k3` sets WIN=16 and KMAX=3. Each cycle, compare ownership, grant, both counters and done flags, the admitted or suppressed result for each IRQ, and whether the window is open. Directed tests cover extra pulses after 255, rearming just one counter, simultaneous requests at the deadline, and a window reopening on the same edge. [Requirements catalog with 13 goals](requirements.json)
 
-## 変異と観測点
+## Mutants and observation points
 
-1. 必要なreleaseが来る前に所有権を解放する変異は `SEM_STATE`。
-2. カウンタが255を越えて0へ巻き戻り、doneが落ちる変異は `FENCE`。
-3. 窓を1サイクル長く開く変異は、期限サイクルの通過・抑止の違いで `IRQ_LIMIT`。
-4. 通過するたびに通過数を1へ戻す変異は、KMAX本目の窓の開閉で `IRQ_LIMIT`。
+1. Releasing ownership before the required release produces `SEM_STATE`.
+2. Wrapping from 255 to zero and clearing done produces `FENCE`.
+3. Holding the window open one cycle too long changes admission at the deadline and produces `IRQ_LIMIT`.
+4. Resetting the admitted count to one on every event gives the wrong window state at the KMAXth event and produces `IRQ_LIMIT`.
 
-## 実行と確認範囲
+## Running the example and verification scope
 
 ```sh
 python3 examples/local-hw-semaphore/run.py --out artifacts/hw-semaphore-smoke
@@ -34,4 +36,4 @@ python3 examples/local-hw-semaphore/run.py --profile nightly --out artifacts/hw-
 python3 -m unittest discover -s examples/local-hw-semaphore/tests -v
 ```
 
-2026-11-23にIcarus Verilogで両構成を実行しました。各構成のsmokeは固定列＋ランダム200サイクル×1 seed＋変異4件、nightlyは1000サイクル×3 seedです。全体12／16実行、JUnitは14／18件、各構成13／13目標、各4／4変異を検出しました。セルフテストは6件です。所有者ID、ソフトウェア間の公平性、異なるクロック間のイベント同期は本例の対象外です。
+Both configurations were run with Icarus Verilog on 2026-11-23. For each configuration, smoke runs the directed sequence, 200 random cycles with one seed, and four mutants. Nightly uses 1,000 random cycles for each of three seeds. The totals were 12 smoke and 16 nightly runs, with 14 and 18 JUnit cases. Each configuration reached 13/13 goals and detected 4/4 mutants. There are six self-tests. Owner IDs, fairness between software requesters, and event synchronization across different clocks are outside scope.

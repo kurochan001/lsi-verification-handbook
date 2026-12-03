@@ -1,78 +1,82 @@
-# ツール
+# Tools
 
-## このリポジトリ単独で使うツール
+[日本語](README.ja.md)
 
-| ツール | 用途と手順 |
+## Tools that run in this repository
+
+| Tools | Purpose and procedure |
 | --- | --- |
-| [`check_docs.py`](check_docs.py) | [文書・図・用語集・FAQの検査](QUALITY.md)。内部リンクと見出し、表、フェンス、実際のMermaid構文を判定する。 |
-| [`setup_environment.py`](setup_environment.py)／[`check_environment.py`](check_environment.py) | [環境の一括準備と診断](ENVIRONMENT.md)。docs・smoke・fullを選び、版・import・コンパイル・UVMを確認する。 |
-| [`build_native.py`](build_native.py) | [固定コミットからのネイティブツール構築](ENVIRONMENT.md#2-os側の依存を用意する)。CIでも同じソース版を使う。 |
-| [`setup_oss_cad.py`](setup_oss_cad.py)／[`setup_ngspice.py`](setup_ngspice.py) | [OSS CAD Suiteの固定版](ENVIRONMENT.md#oss-cad-suiteの固定版)の取得と照合、[ngspice共有ライブラリー](ENVIRONMENT.md#ngspiceとspice協調例)の構築と照合。どちらも`--check`で既存の導入先だけを確かめられる。 |
-| [`run_selftests.py`](run_selftests.py) | [グループ別セルフテスト](QUALITY.md#セルフテスト)。未実行・空・skip・失敗を拒否し、JSON・JUnitを保存する。 |
-| [`verification_plan.py`](verification_plan.py) | [検証項目表と実行証跡の照合](../docs/method/verification-plan-automation.md)。出典・要求・項目・構成・実績・版を確認する。 |
-| [`check_tb_races.py`](check_tb_races.py) | テストベンチの実行順の競合を探す。クロック同期ブロックがブロッキング代入した信号を、同じエッジで別の場所が読む形をテキスト検索で見つける。全数は保証しない。`tools/tests`の中で毎回実行する。 |
-| [`run_fpga.py`](run_fpga.py) | [FPGA専用回帰](../examples/manual-fpga-icebreaker/README.md)。固定版OSS CAD SuiteでRTL・マップ後機能・負例・合成・配置配線・ビットストリームを自動判定。 |
-| [`run_regression.py`](run_regression.py) | [全検証例の統合実行](REGRESSION.md)。構成行列、依存確認、並列数、時間上限、JUnitとソースの照合を管理する。 |
-| [`select_regression.py`](select_regression.py) | [変更箇所からの検証例の選択](AFFECTED.md)。Gitの差分と[`regression_dependencies.json`](regression_dependencies.json)から、実行する例を保守的に選ぶ。台帳にない入力があれば全例へ広げる。 |
-| [`run_kirimasim_examples.py`](run_kirimasim_examples.py) | [kirimasimでの実行と実測記録](../docs/case-study-kirimasim/README.md)。Icarus向けの既存計画・判定を使い、Icarusだけで動く例を選択して実行する。`--list`は、選択する例と構成数を表示するだけで、何も実行しない。実コマンド・版・ハッシュ・異常終了を記録する。 |
-| [`kirimasim_results.py`](kirimasim_results.py) | [kirimasimの実行結果](../docs/case-study-kirimasim/results.md)の表を作る。完了して全構成が合格した実行だけをPASSと表示する。 |
-| [`kirimasim_uvm_check.py`](kirimasim_uvm_check.py) | [kirimasimがUVMを処理できるか](../docs/case-study-kirimasim/README.md#kirimasimがuvmに対応したら)を確かめて報告する。CIの合否には使わない。 |
-| [`regression_report.py`](regression_report.py) | [履歴と採用結果の照合](REPORTING.md)。初回失敗を保持し、現在の計画に対する最後の試行を判定する。 |
-| [`regressions.json`](regressions.json) | 全体実行の入口・構成・依存・親子関係の登録表。未登録の例を自動的に省略しない。 |
-| [`run_lint.py`](run_lint.py) | [共通DUT lint](../docs/method/lint-and-waivers.md)。[`lint_targets.json`](lint_targets.json)の構成を読み、[`lint_baseline.json`](lint_baseline.json)からの新規・解消・版変更を拒否する。既知の未解決指摘は警告0件と区別する。 |
+| [`check_docs.py`](check_docs.py) | [Checking documents, figures, the glossary, and the FAQ](QUALITY.md). Checks internal links and heading targets, tables, fenced blocks, and Mermaid syntax with the actual parser.  |
+| [`setup_environment.py`](setup_environment.py) / [`check_environment.py`](check_environment.py) | [Environment setup and diagnostics](ENVIRONMENT.md). Select docs, smoke, or full to check versions, imports, compilation, and UVM.  |
+| [`build_native.py`](build_native.py) | [Building native tools from pinned commits](ENVIRONMENT.md#2-prepare-operating-system-dependencies). CI uses the same source revisions.  |
+| [`setup_oss_cad.py`](setup_oss_cad.py) / [`setup_ngspice.py`](setup_ngspice.py) | Fetch and verify [Pinned OSS CAD Suite](ENVIRONMENT.md#pinned-oss-cad-suite), and build and verify [ngspice shared library](ENVIRONMENT.md#ngspice-and-the-spice-co-simulation-example). Both installers support `--check` to check an existing installation.  |
+| [`run_selftests.py`](run_selftests.py) | [Self-tests by group](QUALITY.md#self-tests). Rejects groups that did not run, empty groups, skips, and failures, and saves JSON and JUnit results.  |
+| [`verification_plan.py`](verification_plan.py) | [Matching the verification plan to execution evidence](../docs/method/verification-plan-automation.md). Checks sources, requirements, verification items, configurations, actual results, and revisions.  |
+| [`check_tb_races.py`](check_tb_races.py) | Finds potential execution-order races in testbenches. Searches for a clocked block that updates a signal with a blocking assignment while another block reads it on the same edge. The search is not exhaustive. Runs as part of `tools/tests` on every invocation.  |
+| [`run_fpga.py`](run_fpga.py) | [FPGA regression](../examples/manual-fpga-icebreaker/README.md). Uses the pinned OSS CAD Suite to check RTL, post-mapping functionality, negative cases, synthesis, place and route, and bitstream generation.  |
+| [`run_regression.py`](run_regression.py) | [Integrated regression for all examples](REGRESSION.md). Manages the configuration matrix, dependencies, parallelism, time limits, JUnit results, and source identity checks.  |
+| [`select_regression.py`](select_regression.py) | [Selecting examples affected by a change](AFFECTED.md). Uses the Git diff and [`regression_dependencies.json`](regression_dependencies.json) to select examples conservatively. An input missing from the registry triggers a run of all examples.  |
+| [`run_kirimasim_examples.py`](run_kirimasim_examples.py) | [Running and recording measurements with kirimasim](../docs/case-study-kirimasim/README.md). Reuses the existing Icarus plans and verdicts to select and run examples that depend only on Icarus. `--list` displays the selected examples and configuration counts without executing them. Records the actual commands, versions, hashes, and abnormal exits.  |
+| [`kirimasim_results.py`](kirimasim_results.py) | Builds the tables in [kirimasim run results](../docs/case-study-kirimasim/results.md). Reports PASS only for a completed run in which every configuration passed. Use `--language en` for English tables. The default is Japanese. |
+| [`kirimasim_uvm_check.py`](kirimasim_uvm_check.py) | Checks and reports [Can kirimasim run UVM](../docs/case-study-kirimasim/README.md#when-kirimasim-supports-uvm). This diagnostic does not determine the CI verdict.  |
+| [`regression_report.py`](regression_report.py) | [Reconciling run history with accepted results](REPORTING.md). Preserves the initial failure and evaluates the final attempt against the current plan.  |
+| [`regressions.json`](regressions.json) | Registry of top-level entry points, configurations, dependencies, and parent–child relationships. An unregistered example cannot be silently omitted.  |
+| [`run_lint.py`](run_lint.py) | [Common DUT lint](../docs/method/lint-and-waivers.md). Loads the configurations in [`lint_targets.json`](lint_targets.json) and rejects new or resolved findings and version changes relative to [`lint_baseline.json`](lint_baseline.json). Distinguishes known unresolved findings from a run with zero warnings.  |
 
-セルフテストは[文書用環境](ENVIRONMENT.md)を準備して実行します。単独なら`artifacts/toolchains/docs/python/bin/python -m unittest discover -s tools/tests -v`、証跡付きなら`run_selftests.py --scope tools`です。[CIの起動条件と保存範囲](CI.md)も参照してください。
+To run the self-tests, first set up [Documentation environment](ENVIRONMENT.md). Use `artifacts/toolchains/docs/python/bin/python -m unittest discover -s tools/tests -v` for a standalone run or `run_selftests.py --scope tools` to save evidence. See also [CI triggers and retained artifacts](CI.md).
 
 <a id="case-study-reference-tools"></a>
 
-## ケーススタディ由来の参照ツール
+## Reference tools from the case study
 
-以下の3ディレクトリは、ケーススタディ（[kirimasim-tests](https://github.com/kurochan001/kirimasim-tests)）で使ったツールの写しです。
-照合キットには、2026-10-26に承認時スナップショットと入力変更時の停止を追加しています。上流からの複製元とローカル改訂は[由来](../PROVENANCE.md)に記録しています。
-どれもkirimasim-testsのディレクトリ構成（`coverage/`の台帳、`tests/`のテスト、`tools/suite_results.py`）を前提にしています。
-このリポジトリ単独では動きません。動かすときは、kirimasim-testsの同じ場所に置いて使います。
-汎用化（台帳の形式とテストの構成からの切り離し）は、[今後の計画](../README.md#今後の計画)の項目です。
+The following three directories contain copies of tools used in the case study ([kirimasim-tests](https://github.com/kurochan001/kirimasim-tests)).
+On 2026-10-26 the matching kit gained snapshots at approval and a stop when the inputs change. [Provenance and revision history](../PROVENANCE.md) records the upstream source and subsequent local changes.
+All three assume the kirimasim-tests directory layout, including the ledgers in `coverage/`, tests in `tests/`, and `tools/suite_results.py`.
+They cannot run in this repository alone. To run them, restore them to the corresponding paths in kirimasim-tests.
+[Planned work](../README.md#planned-work) includes plans to generalize the tools by decoupling them from the ledger format and test layout.
 
-| ディレクトリ | kirimasim-testsでの場所 | 内容 |
+| Directory | Location in kirimasim-tests | Description |
 | --- | --- | --- |
-| `matching_kit/` | `tools/matching_kit/`（テストは`tools/test_matching_kit.py`） | 担当範囲の作成、照合案の受付と即時検査、検証者の判定、統合、2つのシミュレータでの実行、Claude CodeのWorkflowスクリプト（[README](matching_kit/README.md)） |
-| `generators/` | `generators/` | 生成テストの枠組み（`common.py`、`generate.py`）と、表形式の要求の例（`keywords.py`：予約語ごとの違法系テスト） |
-| `reference/` | `tools/` | 要求台帳の検査・計測・基準値・履歴（`behavior_coverage.py`）、出典監査（`requirement_audit.py`）、仕様の段落の読み出し（`requirement_source.py`）、照合台帳（`requirement_matching.py`）、テストのメタデータと入力ハッシュ（`suite_results.py`） |
+| `matching_kit/` | `tools/matching_kit/` (tests in `tools/test_matching_kit.py`) | Assigning scope, submitting and immediately checking proposed matches, verifier decisions, integration, dual-simulator runs, and the Claude Code Workflow script ([README](matching_kit/README.md)) |
+| `generators/` | `generators/` | Generated-test framework (`common.py`, `generate.py`) and an example of tabulated requirements (`keywords.py`, negative tests for each reserved word) |
+| `reference/` | `tools/` | Requirement ledger validation, metrics, baselines, and history (`behavior_coverage.py`), source audits (`requirement_audit.py`), retrieving specification paragraphs (`requirement_source.py`), the matching ledger (`requirement_matching.py`), and test metadata and input hashes (`suite_results.py`) |
 
-一般化したときに、それぞれのツールがどの役割に当たるかは、[一般化した手順書の付録B](../docs/method/spec-to-verification-method.md#付録b元の手順で使った道具との対応)にあります。
+[Appendix B of the general methodology](../docs/method/spec-to-verification-method.md#appendix-b--tools-from-the-original-procedure) maps each tool to its role in the general procedure.
 
-## 参照ツールを確認する場所
+## Where to run the reference tools
 
-このリポジトリの写しを、由来に記載した元の構成へ対応付けて復元してから実行します。
+Use the provenance record to restore the copies from this repository to their original layout before running them.
 
 ```mermaid
 flowchart TD
-  accTitle: 参照ツールを確認する場所
-  accDescr: このリポジトリの写しを、由来に記載した元の構成へ対応付けて復元してから実行します。
-  C["本リポジトリ：ツールの写し"] --> P["複製元のパス・版を確認"]
-  P --> R["kirimasim-testsの対応先へ復元"]
-  D["元の台帳・テスト・ランナー依存"] --> R
-  R --> T["単体テスト・台帳検査・計測"]
+  accTitle: Where to run the reference tools
+  accDescr: Use the provenance record to restore the copies from this repository to their original layout before running them.
+  C["This repository's tool copies"] --> P["Check the upstream path and revision"]
+  P --> R["Restore the corresponding kirimasim-tests paths"]
+  D["Original ledgers, tests, and runner dependencies"] --> R
+  R --> T["Unit tests, ledger checks, and metrics"]
 ```
 
-toolsディレクトリ全体を単純に重ねる配置ではありません。このリポジトリ単独には台帳やテストがそろっていません。
+The files map to different upstream directories. This repository alone does not contain the required ledgers and tests.
 
-## 動作確認する場所と依存ファイル
+<a id="動作確認する場所と依存ファイル"></a>
 
-元の構成を持つkirimasim-testsのチェックアウトを用意します。このリポジトリの`tools/`全体をそのまま重ねるのではなく、上表の対応先へ復元します。特に、`reference/*.py`は元の`tools/`直下、`test_matching_kit.py`は元の`tools/test_matching_kit.py`、`generators/`は元のリポジトリ直下です。複製元のパスと版は[由来](../PROVENANCE.md)で確認できます。`test_matching_kit.py`は復元先で動かすテストで、このリポジトリのセルフテストには入れておらず、ここでは実行しません。
+## Working directory and dependencies
 
-次の依存ファイルは、このリポジトリには含めていません。
+Prepare a checkout of kirimasim-tests with the original layout. Restore each entry to the destination shown in the table. Copying the entire `tools/` directory over the upstream tree would use the wrong layout. Place `reference/*.py` directly under the upstream `tools/`, put `test_matching_kit.py` at the upstream `tools/test_matching_kit.py`, and place `generators/` at the upstream repository root. See [Provenance and revision history](../PROVENANCE.md) for the upstream paths and revision. `test_matching_kit.py` is a test for the restored upstream tree. This repository's self-tests do not include or run it.
 
-- `coverage/`の要求・節・出典監査・照合・判定の台帳と、証跡。
-- `tests/`のテスト、期待値、補助ファイル。
-- `tools/run_icarus.py`と`tools/run_verilator.py`など、シミュレータのランナーとその依存モジュール。
-- `generators/generate.py`が読み込む、予約語以外の生成器。`generate.py`は元の全生成器を前提にするため、ここにある3ファイルだけでは実行できません。
-- 規格のPDFと抽出テキスト。出典を読み出す場合は、リポジトリ外の配置先を`IEEE1800_SOURCE`または`requirement_source.py --source`で指定します。
+The following dependencies are absent from this repository.
 
-参照ツールの同期基準である`3faf239`の構成に復元した場合、元のリポジトリのルートで、ツールの単体テストを次のように実行できます。ケーススタディ文書の取り込み版`0da4f2fc`や、READMEの集計参照版とは区別します。このコマンドはシミュレータによる全スイート実行とは別の確認です。
+- The requirements, clauses, source audit, matching and decision ledgers in `coverage/`, and their evidence.
+- Tests, expected results, and supporting files in `tests/`.
+- Simulator runners such as `tools/run_icarus.py` and `tools/run_verilator.py`, and the modules they require.
+- Generators other than the reserved-word generator loaded by `generators/generate.py`. `generate.py` requires the complete original generator set. The three files here cannot run it on their own.
+- The standard's PDF and the extracted text. To read the source, use `IEEE1800_SOURCE` or `requirement_source.py --source` to specify its location outside the repository.
+
+After restoring the layout at `3faf239`, the revision used to synchronize the reference tools, run the tool unit tests from the original repository root as follows. The case study documents were imported at `0da4f2fc`. The README statistics also have their own reference revision. This command checks the tools separately from the full simulator test suites.
 
 ```sh
 python3 -m unittest discover -s tools -p 'test_*.py'
 ```
 
-参照ツールで台帳の検査・計測を行う場合も、元のリポジトリのルートで行います。ここで実行してパスだけを修正しても、台帳とテストが欠けたままでは検証にはなりません。構成別の実績照合には独立した[`verification_plan.py`](verification_plan.py)を使えますが、参照ツールの台帳を直接読み込む形式ではありません。要求の抽出・照合案の承認・統合や、サインオフ記録の自動検査は、今後の汎用化の対象です。
+Run ledger checks and measurements with the reference tools from the original repository root as well. Adjusting paths in this repository cannot validate the tools while their ledgers and tests are absent. The standalone [`verification_plan.py`](verification_plan.py) can match actual results by configuration. It uses a different input format from the reference tool ledgers. Planned generalization includes requirement extraction, approval and integration of proposed matches, and automated checks of sign-off records.

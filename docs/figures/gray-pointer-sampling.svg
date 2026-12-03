@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception -->
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="530" viewBox="0 0 960 530" style="max-width:100%;height:auto" role="img" aria-labelledby="gray-pointer-sampling-title gray-pointer-sampling-desc">
-<title id="gray-pointer-sampling-title">Gray符号：送信元の1ビット変化と飛び越し観測</title>
-<desc id="gray-pointer-sampling-desc">送信元の3ビットGray値は000、001、011、010、110と1ビットずつ変わる。受信側の連続観測が000から011へ進むと2ビット異なるが、更新を飛び越す場合には正常である。同期段数と時間は省略する。</desc>
+<title id="gray-pointer-sampling-title">Gray pointers across clock domains</title>
+<desc id="gray-pointer-sampling-desc">At the source, the three-bit Gray pointer changes one bit at each step: 000, 001, 011, 010, 110. The destination can sample 000 and then 011, a two-bit difference, when it skips a source update. Synchronizer depth and latency are omitted.</desc>
 <defs>
 <marker id="arrow" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 Z" fill="#243746"/></marker>
 <pattern id="outside" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#eef2f5"/><path d="M-2 2 L2 -2 M0 8 L8 0 M6 10 L10 6" stroke="#cbd5dc" stroke-width="1"/></pattern>
 </defs>
 <style>text{font-family:system-ui,-apple-system,"Hiragino Sans","Yu Gothic",sans-serif} .mono{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace} .wire{fill:none;stroke:#243746;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}</style>
 <rect x="0" y="0" width="960" height="530" fill="white"/>
-<text x="36" y="44" font-size="26" text-anchor="start" fill="#243746" font-weight="700">Gray符号：送信元の1ビット変化と飛び越し観測</text>
-<text x="36" y="79" font-size="18" text-anchor="start" fill="#243746" font-weight="400">送信元の各更新と、受信側の連続サンプルでは、確認する条件が異なる。</text>
-<text x="36" y="118" font-size="21" text-anchor="start" fill="#243746" font-weight="600">送信元の更新順</text>
+<text x="36" y="44" font-size="26" text-anchor="start" fill="#243746" font-weight="700">Gray pointers across clock domains</text>
+<text x="36" y="79" font-size="18" text-anchor="start" fill="#243746" font-weight="400">Check each update at the source. The destination can skip intermediate values between samples.</text>
+<text x="36" y="118" font-size="21" text-anchor="start" fill="#243746" font-weight="600">Source updates</text>
 <g id="gray-0" data-binary="0" data-gray="000">
 <rect x="100" y="150" width="120" height="88" fill="#e8f2ff" stroke="#175ca6" stroke-width="2" rx="8"/>
 <text x="160" y="176" font-size="18" text-anchor="middle" fill="#243746" font-weight="400" class="mono">bin = 0</text>
@@ -45,8 +45,8 @@
 <text x="800" y="176" font-size="18" text-anchor="middle" fill="#243746" font-weight="400" class="mono">bin = 4</text>
 <text x="800" y="216" font-size="31" text-anchor="middle" fill="#175ca6" font-weight="600" class="mono">110</text>
 </g>
-<text x="36" y="300" font-size="21" text-anchor="start" fill="#243746" font-weight="600">受信側の</text>
-<text x="36" y="328" font-size="21" text-anchor="start" fill="#243746" font-weight="600">連続観測の例</text>
+<text x="36" y="300" font-size="21" text-anchor="start" fill="#243746" font-weight="600">Consecutive</text>
+<text x="36" y="328" font-size="21" text-anchor="start" fill="#243746" font-weight="600">destination samples</text>
 <g id="sampled-0" data-sampled-binary="0" data-sampled-gray="000">
 <rect x="220" y="365" width="180" height="82" fill="#dff2ee" stroke="#087b75" stroke-width="2" rx="8"/>
 <text x="310" y="418" font-size="32" text-anchor="middle" fill="#087b75" font-weight="600" class="mono">000</text>
@@ -58,6 +58,6 @@
 </g>
 <line x1="480" y1="246" x2="680" y2="355" stroke="#087b75" stroke-width="2" marker-end="url(#arrow)" stroke-dasharray="7 5"/>
 <line x1="415" y1="406" x2="575" y2="406" stroke="#087b75" stroke-width="2" marker-end="url(#arrow)"/>
-<text x="495" y="384" font-size="19" text-anchor="middle" fill="#087b75" font-weight="600">2 bit異なる</text>
-<text x="36" y="500" font-size="18" text-anchor="start" fill="#243746" font-weight="400">同期FFの段数・遅延は省略。受信側の連続サンプルに1 bit変化を要求しない。</text>
+<text x="495" y="384" font-size="19" text-anchor="middle" fill="#087b75" font-weight="600">2 bits differ</text>
+<text x="36" y="500" font-size="18" text-anchor="start" fill="#243746" font-weight="400">Synchronizer depth and delay are omitted. Consecutive destination samples may differ by several bits.</text>
 </svg>

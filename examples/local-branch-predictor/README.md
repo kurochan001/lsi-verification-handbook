@@ -1,96 +1,98 @@
-# 分岐予測器を、結果を変えないことと性能カウンターで確かめる
+# Checking branch prediction with architectural results and performance counters
 
-分岐予測は、分岐の行き先を先に推測して命令を取り込み、パイプラインの空きを減らす仕組みです。予測は性能だけに効き、命令の実行結果を変えてはいけません。一方で、予測が外れたときの戻し方を誤ると結果が変わります。予測の当たり外れの数を誤ると、結果は正しいまま遅くなります。この例では、[ISSとの逐次比較の例](../local-riscv-iss/README.md)のRV32Iコアに予測器を加え、2つの方法で確かめます。どの予測器でも退出の列がISSと一致すること、性能カウンターの値が期待どおりであることです。
+[日本語](README.ja.md)
 
-## 予測して、外れたら戻す
+Branch prediction is a mechanism that speculatively fetches instructions by predicting branch targets, thereby reducing pipeline stalls. Prediction affects only performance and must not alter the execution results of instructions. Conversely, if the recovery procedure upon a misprediction is incorrect, the results will change. If the count of prediction hits and misses is incorrect, the results remain correct but execution becomes slower. This example adds a predictor to the [Example of sequential comparison with the ISS](../local-riscv-iss/README.md) RV32I core and verifies it using two methods. For any predictor, the retirement sequence matches that of the ISS, and the performance counter values are as expected.
+
+## Predict, and if mispredicted, recover.
 
 ```mermaid
 flowchart LR
-  accTitle: 分岐予測と予測外れからの回復
-  accDescr: IFで取り込んだ命令語が分岐かJALなら、予測器が成立と予測したときは飛び先を次に取り込む。EXで実際の成否と予測を比べ、異なれば正しい番地から取り込み直し、後続の2命令を取り消す。性能カウンターは、解決した分岐・ジャンプの数と取消しの数を数える。
-  F["IF：命令語を取り込む<br/>分岐・JALなら予測"] -->|成立と予測| T["飛び先を次に取り込む"]
-  F -->|不成立と予測| N["pc+4を次に取り込む"]
-  T --> E["EX：実際の成否と比べる"]
+  accTitle: Branch prediction and recovery from misprediction
+  accDescr: If IF fetches a branch or JAL and the predictor predicts taken, fetch from the target address next. Compare the actual outcome with the prediction in EX, if they differ, re-fetch from the correct address and invalidate the subsequent two instructions. The performance counters record resolved branches and jumps and the number of pipeline flushes.
+  F["IF: Fetch instruction <br/> If branch or JAL, predict"] -->|Predict success| T["Fetch the target next"]
+  F -->|Predict failure| N["Fetch pc+4 next"]
+  T --> E["EX: Compare with actual success/failure"]
   N --> E
-  E -->|一致| C["そのまま進む"]
-  E -->|不一致| R["正しい番地から取り込み直し<br/>後続の2命令を取り消す"]
-  E --> P["性能カウンター<br/>分岐・ジャンプ数、取消し数"]
+  E -->|Match| C["Proceed as is"]
+  E -->|Mismatch| R["Refetch from the correct address<br/>Cancel the subsequent two instructions"]
+  E --> P["Performance counters<br/>Branches and jumps resolved, pipeline flushes"]
 ```
 
-コア[`rv32i_core.sv`](../local-riscv-iss/rtl/rv32i_core.sv)の`PREDICT`パラメーターで、予測器を選びます。
+Select the predictor with the core[`rv32i_core.sv`](../local-riscv-iss/rtl/rv32i_core.sv)'s`PREDICT` parameter.
 
-| 構成 | `PREDICT` | 予測の方法 |
+| Configuration | `PREDICT` | Prediction method |
 | --- | --- | --- |
-| `none` | 0 | 予測しない（常にpc+4を取り込む）。ISSとの比較の例と同じ |
-| `static` | 1 | JALと、後ろへ飛ぶ分岐を成立と予測する |
-| `dynamic` | 2 | JALは成立。分岐は、pcのビット5:2で選ぶ16個の2ビット飽和カウンターで予測する |
+| `none` | 0 | Do not predict (always fetch pc+4). Same as the example of comparison with the ISS |
+| `static` | 1 | Predict JAL and backward branches as taken |
+| `dynamic` | 2 | JAL is taken. Predict branches using 16 2-bit saturating counters selected by bits 5:2 of the PC |
 
-予測の正誤は、成立と予測したかどうかと、実際に成立したかどうかの一致で決めます。分岐とJALの飛び先は、取り込んだ命令語からpc＋即値として求めるので、EXで計算する飛び先と常に同じです。JALRとEBREAKは予測しません。カウンターは、EXで分岐の結果を使って更新します。
+Prediction accuracy is determined by whether the prediction of taken matches the actual outcome. The branch and JAL targets are calculated as PC plus the immediate value from the fetched instruction word, so they are always the same as the targets calculated in the EX stage. JALR and EBREAK are not predicted. The counters are updated in the EX stage using the branch result.
 
-性能カウンターは2つです。`perf_ctrl`は、EXで解決した分岐・JAL・JALRの数、`perf_flush`は、予測外れによる取消しの数（EBREAKの分を除く）です。
+There are two performance counters. `perf_ctrl` is the number of branches, JALs, and JALRs resolved in EX; `perf_flush` is the number of misprediction flushes (excluding EBREAK flushes).
 
-## 2つの照合
+## Two cross-checks
 
-1. **結果**：3つの構成で同じ命令列を実行し、退出の列をISSの記録と1命令ずつ比べます。予測器が何をしても、退出の列は同じでなければなりません。
-2. **性能**：ISSの実行記録から、分岐・ジャンプの数と、予測の方向が外れる数を計算し、停止したときのカウンターと比べます（`ISS_PERF`）。予測しない構成と静的予測は、予測が命令語だけで決まるので、どの命令列でも取消しの数を正確に計算できます。動的予測は、予測が命令の取り込みのタイミングにも依存します。同じカウンターを使う分岐の間隔が3命令未満だと、前の分岐がEXでカウンターを更新する前に、次の分岐がIFで読むことがあるからです。そこで、動的予測では、固定の命令列とランダムな命令列については分岐・ジャンプの数だけを比べ、間隔を3命令以上にした`counters`の命令列でだけ取消しの数も比べます。
+1. **Result**: Run the same instruction sequence in three configurations. Compare the retirement trace with the ISS trace one instruction at a time. Regardless of what the predictor does, the retirement sequence must be identical.
+2. **Performance**: Calculate the number of branches and jumps and the number of mispredictions from the ISS execution record, and compare them with the counters at stop (`ISS_PERF`). For configurations with no prediction and static prediction, since the prediction is determined solely by the instruction, the number of flushes can be calculated accurately for any instruction sequence. For dynamic prediction, the prediction also depends on the instruction fetch timing. Branches sharing the same counter may have the next branch read in IF before the previous branch updates the counter in EX if the interval is less than 3 instructions. With dynamic prediction, the fixed and random instruction streams check only the number of branches and jumps. Only the `counters` stream, which spaces branches at least three instructions apart, also checks the flush count.
 
-テストベンチとISS、ベクトルの作り方は、ISSとの比較の例と共通です。期待するカウンターの値は、ベクトルの最後の行（種別4）で渡します。
+The testbench, ISS, and vector generation method are common with the example of comparison with the ISS. The expected counter values are provided in the last row of the vector (type 4).
 
-## 固定の命令列とランダムな命令列
+## Directed and randomized instruction sequences
 
-固定の命令列は次を含みます。
+The fixed instruction sequence includes the following.
 
-1. 6回まわるループ、3×3の二重ループ（ループの出口で、成立の予測が外れる）
-2. 前方へ成立する分岐と不成立の分岐
-3. 予測が外れた分岐の2つ後ろ（pc+8）に、成立と予測されるJALや後ろへの分岐がある場面
-4. 成立・不成立が交互になる分岐、ロードした値ですぐ判定する分岐、JAL、直前に書いたレジスタを基底にするJALR
+1. A loop that iterates 6 times, and a 3x3 nested loop (where the taken prediction fails at the loop exit)
+2. Forward branches that are taken and branches that are not taken
+3. A scenario where a JAL or a backward branch predicted as taken is located two instructions after (pc+8) a mispredicted branch
+4. Branches where outcomes alternate, branches where the decision is made immediately using a loaded value, JAL, and JALR using a register written in the previous cycle as the base
 
-3は、予測のある構成では、EXで予測外れを戻すのと同じサイクルに、IFが別の予測をする場面です。どちらを優先するかを誤ると、取り消すはずの道へ進みます。
+Case 3 is a scenario in a configuration with prediction where IF makes a different prediction in the same cycle that EX returns a misprediction. If priority is assigned incorrectly, execution proceeds down a path that should have been canceled.
 
-`dynamic`だけは、もう1つの固定の命令列`counters`も実行します。同じカウンターを使う分岐の間隔を3命令以上にして、次を含めます。
+Only `dynamic` also runs a second fixed instruction sequence, `counters`. Set the interval between branches sharing the same counter to three or more instructions, and include the following.
 
-- 成立の連続と不成立の連続（カウンターが両方向で飽和し、反対の結果が1回あっても予測の向きが変わらない）
-- pcのビット5:2が同じになる、64バイト離れた分岐（カウンターを共有する）
-- 4バイトと32バイト離れた、結果が逆の分岐（カウンターを共有しない）
+- Runs of taken branches and runs of not-taken branches saturate the counter in each direction. One opposite outcome then does not reverse the prediction.
+- Branches separated by 64 bytes where bits 5:2 of the PC are the same (sharing a counter)
+- Branches separated by 4 bytes and 32 bytes with opposite results (not sharing a counter)
 
-期待する取消しの数は、Pythonのカウンターのモデル（`dynamic_flushes`）で計算します。このモデルは、間隔が3命令未満の分岐があるとエラーにします。カウンターの誤りは退出の列を変えないので、この命令列の`ISS_PERF`でしか見えません。セルフテストで、飽和しない、索引のビットが違う（`pc[3:0]`、`pc[4:2]`、`pc[6:3]`）、学習しない、逆に学習する、分岐を予測しない、の7つの誤りをRTLに入れ、すべて`ISS_PERF`で検出することを確かめます。
+The Python counter model (`dynamic_flushes`) computes the expected number of cancellations. This model errors on branches with an interval of less than 3 instructions. Counter errors do not change the retirement sequence, so they are visible only in `ISS_PERF` for this instruction sequence. In the self-test, seven errors are injected into the RTL: no saturation, different index bits (`pc[3:0]`, `pc[4:2]`, `pc[6:3]`), no learning, reverse learning, no branch prediction, and all are verified to be detected by `ISS_PERF`.
 
-ランダムな命令列は、ISSとの比較の例の生成器に、回数を数えるループ（`x11`を数え、後ろへ`bne`で戻る）を足したものです。ループを足さないと、分岐がすべて前方へ飛ぶので、予測器の違いがほとんど現れません。ループを足さない既定の生成結果は、ISSとの比較の例と1語も変わりません。
+The random instruction sequence adds a loop that counts iterations (counting `x11` and looping back with `bne`) to the example generator for comparison with the ISS. Without the loop, all branches jump forward, so differences in prediction are hardly visible. With no loops added, the default generator output matches the ISS comparison example word for word.
 
-[要求カタログ](requirements.json)は3要求・10目標です。ループの出口（後ろへの分岐が不成立になる）と、`branch/shadowed-predictable`（成立する前方の分岐の2つ後ろに、JALか後ろへの分岐がある）の2つは、この例で加えた目標です。後者は命令語の形だけで決まるので、予測をしない`none`でも到達します。IFがその語を実際に予測するかどうかは、構成によります。どの構成でも、固定の命令列だけで10目標に達します。
+[Requirements catalog](requirements.json) has three requirements and 10 goals. The two targets added in this example are the loop exit (where the backward branch is not taken) and `branch/shadowed-predictable` (where a JAL or backward branch exists two instructions after a taken forward branch). The latter is determined solely by the instruction format, so it is reached even with `none`. Whether IF actually predicts that instruction depends on the configuration. With any configuration, the fixed instruction sequence alone reaches the target of 10.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-コアの変異5〜8です（1〜4はISSとの比較の例のパイプラインの誤り）。`--demo-bug 1..4`は、変異5〜8を通常の実行に入れます。
+Core mutations 5–8 (1–4 are pipeline errors in the example comparison with the ISS). `--demo-bug 1..4` injects mutations 5–8 into the normal runs.
 
-| 番号 | 誤実装 | `none` | `static` | `dynamic` |
+| ID | Faulty implementation | `none` | `static` | `dynamic` |
 | --- | --- | --- | --- | --- |
-| 5 | 成立と予測して外れた分岐を、pc+4ではなく飛び先から再開する | 影響なし | `ISS_FLOW` | `ISS_FLOW` |
-| 6 | 成立の予測が当たっても、後続を取り消す | 影響なし | `ISS_PERF` | `ISS_PERF`（`counters`で検出） |
-| 7 | 静的予測で、前方の分岐を成立、後ろへの分岐を不成立と予測する | 影響なし | `ISS_PERF` | 影響なし |
-| 8 | EXの取り込み直しより、IFの予測を優先する | 影響なし | `ISS_FLOW` | `ISS_FLOW` |
+| 5 | Resume from the branch target instead of pc+4 for a mispredicted branch that was predicted to be taken. | No effect | `ISS_FLOW` | `ISS_FLOW` |
+| 6 | Cancel subsequent instructions even if the taken prediction was correct. | No effect | `ISS_PERF` | `ISS_PERF` (detected by `counters`) |
+| 7 | In static prediction, predict forward branches as taken and backward branches as not taken. | No effect | `ISS_PERF` | No effect |
+| 8 | Prioritize IF prediction over EX refetch. | No effect | `ISS_FLOW` | `ISS_FLOW` |
 
-「影響なし」の組合せは、変異を入れても合格しなければならない確認（診断）として実行します。予測しない構成では、予測に関わる誤りは何も変えません。変異6・7は結果を変えないので、退出の比較だけでは見つからず、性能カウンターで初めて分かります。動的予測の変異6は、取消しの数を照合する`counters`の命令列でだけ検出します。性能の誤りを確かめるには、正確な期待値を作れる命令列が必要だということです。
+Execute combinations of "no effect" as checks that must pass even with mutations injected. In configurations without prediction, errors related to prediction do not change anything. Mutations 6 and 7 leave the results unchanged. Comparing retired instructions alone misses them. Only the performance counters reveal them. With dynamic prediction, only the `counters` instruction stream detects mutation 6 because it checks the flush count. To verify performance errors, instruction sequences that can produce exact expected values are required.
 
-seed 17〜19のランダムな命令列だけで実行すると、変異5・6・7は、静的予測の300命令でもすべてのseedで検出できます。変異8は、静的予測の300命令では1つのseedだけ、2000命令では3つすべてで検出しました。動的予測では、変異5・8を300命令でもすべてのseedで検出します。
+When executed only with random instruction sequences for seeds 17 to 19, mutations 5, 6, and 7 can be detected in all seeds even with 300 instructions in static prediction. With static prediction and 300 instructions, only one seed detected mutation 8. At 2,000 instructions, all three seeds detected it. For dynamic prediction, mutations 5 and 8 were detected with all seeds even for 300 instructions.
 
-## 構成ごとの性能
+## Performance per configuration
 
-| 命令列 | 構成 | サイクル数 | 分岐・ジャンプ | 取消し |
+| Instruction sequence | Configuration | Cycle count | Branches and jumps | Cancellation |
 | --- | --- | --- | --- | --- |
-| 固定 | `none` | 166 | 41 | 30 |
-| 固定 | `static` | 136 | 41 | 15 |
-| 固定 | `dynamic` | 150 | 41 | 22 |
-| ランダム2000命令（seed 17） | `none` | 3437 | 541 | 355 |
-| ランダム2000命令（seed 17） | `static` | 3143 | 541 | 208 |
-| ランダム2000命令（seed 17） | `dynamic` | 3277 | 541 | 275 |
+| Fix the reproduction case | `none` | 166 | 41 | 30 |
+| Fix the reproduction case | `static` | 136 | 41 | 15 |
+| Fix the reproduction case | `dynamic` | 150 | 41 | 22 |
+| Random 2000 instructions (seed 17) | `none` | 3437 | 541 | 355 |
+| Random 2000 instructions (seed 17) | `static` | 3143 | 541 | 208 |
+| Random 2000 instructions (seed 17) | `dynamic` | 3277 | 541 | 275 |
 | `counters` | `dynamic` | 223 | 52 | 14 |
 
-固定の命令列でも、ランダムな命令列でも、静的予測が最も速くなりました。動的予測のカウンターは弱い不成立から始まるので、各カウンターの最初の成立は必ず外れます。静的予測は、後ろへの分岐を最初から成立と予測します。
+Static prediction was the fastest for both fixed and random instruction sequences. The dynamic prediction counters start from weakly not-taken, so the first taken outcome for each counter always misses. Static prediction initially predicts backward branches as taken.
 
-EXでの予測と結果を分岐ごとに記録して数えると、固定の命令列の分岐39回では、静的予測の外れ14回はすべて動的予測でも外れ、動的予測だけが外したのは7回でした。3回は、3つのループの後ろへの分岐の最初の成立です。残りの4回は、成立と不成立が交互になる前方の分岐です。この分岐で動的予測は8回すべて外します。カウンターが1と2を往復し、予測がいつも直前の結果と同じになるためです。静的予測はこの分岐を常に不成立と予測し、成立の4回だけ外します。表の取消しの数は、これらの外れにJALRの1回を足した値です。ランダムな命令列の分岐464回では、静的予測だけが外したのが46回、動的予測だけが外したのが113回、両方が外したのが119回でした。この2つの命令列からは、動的予測の方が速いとは言えません。`counters`は確認用の命令列で、`dynamic`でだけ実行します。
+When recording and counting predictions and results per branch in EX, among 39 branch outcomes for a fixed instruction sequence, all 14 static prediction misses were also misses in dynamic prediction, and there were 7 cases where only dynamic prediction missed. In 3 cases, these are the first taken outcomes of backward branches in the three loops. The remaining 4 cases are forward branches where taken and not-taken outcomes alternate. Dynamic prediction misses all 8 outcomes for this branch. This is because the counter oscillates between 1 and 2, causing the prediction to always match the immediately preceding result. Static prediction always predicts this branch as not-taken, missing only the 4 taken outcomes. The flush count in the table includes these mispredictions plus one flush for JALR. Of the 464 branches in the random instruction stream, only the static predictor missed 46, only the dynamic predictor missed 113, and both missed 119. From these two instruction sequences, it cannot be said that dynamic prediction is faster. `counters` is a verification instruction sequence, executed only with `dynamic`.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-branch-predictor/run.py --out artifacts/branch-predictor
@@ -98,10 +100,10 @@ python3 examples/local-branch-predictor/run.py --profile nightly --out artifacts
 python3 -m unittest discover -s examples/local-branch-predictor/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使い、構成は`none`・`static`・`dynamic`の3つです。smokeは300命令×1 seed、nightlyは2000命令×3 seedです。JUnitは`none`と`static`が各7／9件、`dynamic`が8／10件、全体22／28件で、セルフテストは8件です。テストベンチは停止時に、サイクル数とカウンターの値を`PERF`の行としてログへ出します。
+Use [Shared procedure](../local-common/README.md) with three configurations: `none`, `static`, and `dynamic`. smoke is 300 instructions × 1 seed, and nightly is 2000 instructions × 3 seeds. JUnit has 7/9 cases each for `none` and `static`, 8/10 cases for `dynamic`, and 22/28 cases in total; self-tests have 8 cases. When the testbench stops, it logs the cycle count and counter values as a row in `PERF`.
 
-## 確認範囲
+## Verification scope
 
-2026-11-07に、Python 3.14.7、Icarus Verilog 14.0開発版で、3構成のsmoke／nightly、10目標、変異5〜8の検出と診断、セルフテスト8件が成功しました。Verilator 5.052の`--lint-only -Wall`では、`PREDICT`0〜2と変異0〜8のどの組合せでも警告はありません。予測器を加えた後も、ISSとの比較の例（`PREDICT=0`）の回帰とセルフテストは成功しています。
+On 2026-11-07, smoke and nightly passed for three configurations with Python 3.14.7 and the Icarus Verilog 14.0 development build. The runs met all 10 goals and detected and diagnosed mutations 5 through 8. All eight self-tests passed. In Verilator 5.052 `--lint-only -Wall`, there are no warnings for any combination of `PREDICT`0 to 2 and mutations 0 to 8. Even after adding the predictor, regression of the comparison example with the ISS (`PREDICT=0`) and self-tests have succeeded.
 
-分岐の方向の予測だけを扱います。飛び先の予測（BTB）、戻り番地のスタック、JALRの予測、大域的な分岐履歴、予測器の面積・動作周波数は扱いません。
+Only branch direction prediction is handled. Target address prediction (BTB), return address stack, JALR prediction, global branch history, and predictor area and operating frequency are not handled.

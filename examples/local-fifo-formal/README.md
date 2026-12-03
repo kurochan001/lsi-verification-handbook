@@ -1,85 +1,87 @@
-# 商用ツールを使わずFIFOをフォーマル検証する
+# Formal verification of a FIFO with open-source tools
 
-オープンソースのYosys・SymbiYosys（SBY）・Z3をPythonの仮想環境に用意し、既存の[同期FIFO](../local-fifo/README.md)を検査する例です。商用ツールも、管理権限でのツールのインストールも不要です。
+[日本語](README.ja.md)
 
-制御プロパティの非有界証明、データの有界検査、必要な状態への到達確認を別のタスクにします。意図的な不具合で反例が出ること、過剰な仮定では正常動作を確認できないことも試します。
+An example of preparing open-source Yosys, SymbiYosys (SBY), and Z3 in a Python virtual environment and verifying the existing [Synchronous FIFO](../local-fifo/README.md). Commercial tools and installation of tools with administrative privileges are not required.
 
-## フォーマルモデルから3種類の結果へ
+Perform unbounded proofs for control properties, bounded verification for data, and reachability checks for required states as separate tasks. Verify that counterexamples are produced by intentional faults and that normal operation cannot be confirmed with overconstraints.
 
-FIFOと独立参照モデルをハーネスで接続し、制御・データ・到達の問いを別々に実行します。
+## Three types of results from the formal model
+
+Connect the FIFO and independent reference model in a harness and execute control, data, and reachability queries separately.
 
 ```mermaid
 flowchart TD
-  accTitle: フォーマルモデルから3種類の結果へ
-  accDescr: FIFOと独立参照モデルをハーネスで接続し、制御・データ・到達の問いを別々に実行します。
-  R["同期FIFO・参照キュー・入力仮定"] --> Y["Yosysで検証モデル生成"] --> S["SBY・Z3"]
-  S --> P["制御prove：非有界証明"]
-  S --> B["データBMC：深さ10まで"]
-  S --> C["cover：6目標の到達経路"]
-  S --> N["変異・過剰な仮定の診断"]
+  accTitle: Three types of results from the formal model
+  accDescr: Connect the FIFO and independent reference model in a harness and execute control, data, and reachability queries separately.
+  R["Synchronous FIFO, reference queue, input assumptions"] --> Y["Verification model generation with Yosys"] --> S["SBY, Z3"]
+  S --> P["Control prove: unbounded proof"]
+  S --> B["Data BMC: up to depth 10"]
+  S --> C["Cover: reachability of 6 targets"]
+  S --> N["Diagnosis of mutations and excessive assumptions"]
 ```
 
-図は本例の固定タスクです。BMCやcoverのPASSを、任意時間の全データ動作の証明へ読み替えません。
+The figure is a fixed task for this example. Do not reinterpret BMC or cover PASS as a proof of all data behavior over arbitrary time.
 
-## 1. 使用するツール
+## 1. Tools used
 
-| ツール | この例での役割 |
+| Tools | Role in this example |
 | --- | --- |
-| Yosys | RTLとハーネスを読み込み、検証用のモデルを生成する |
-| SymbiYosys（SBY） | 証明・有界検査・到達性のタスクとエンジンを実行・管理する |
-| Z3 | SMTソルバーとして、反例・到達経路や帰納法の成立を調べる |
-| YoWASP | WebAssembly版のYosysとSBY関連コマンドをPythonパッケージとして提供する |
+| Yosys | Load the RTL and harness, and generate a verification model |
+| SymbiYosys (SBY) | Execute and manage proof, bounded-check, and reachability tasks and engines |
+| Z3 | Use an SMT solver to examine counterexamples, reachability paths, and the validity of induction |
+| YoWASP | Provide the WebAssembly version of Yosys and SBY-related commands as a Python package |
 
-[`tools-requirements.txt`](tools-requirements.txt)で確認済みのパッケージ版を固定し、Pythonの仮想環境へpipでインストールします。商用EDAライセンスは使いません。
+Pin the package version confirmed in [`tools-requirements.txt`](tools-requirements.txt) and install it into a Python virtual environment via pip. No commercial EDA license is used.
 
-YoWASPはYosysの非公式な配布パッケージです。使用版はマニフェストとツールの版表示へ残します。[YoWASPの説明](https://yowasp.org/)、[SBYの導入方法](https://yosyshq.readthedocs.io/projects/sby/en/stable/install.html)
+YoWASP is an unofficial distribution package of Yosys. The used version is recorded in the manifest and the tool version display. [YoWASP description](https://yowasp.org/), [SBY installation method](https://yosyshq.readthedocs.io/projects/sby/en/stable/install.html)
 
-## 2. 検証対象と前提
+## 2. Verification target and assumptions
 
-対象RTLは[`../local-fifo/rtl/sync_fifo.sv`](../local-fifo/rtl/sync_fifo.sv)をそのまま使います。データ幅8、深さ1・3の2構成をそれぞれ検査します。FIFOの同時読出し・書込み、空・満杯時の受付条件はシミュレーション例と共通です。
+The target RTL uses [`../local-fifo/rtl/sync_fifo.sv`](../local-fifo/rtl/sync_fifo.sv) as is. Two configurations with a data width of 8 and depths of 1 and 3 are checked respectively. The FIFO's simultaneous read/write and acceptance conditions when empty or full are the same as in the simulation example.
 
-[`fifo_formal.sv`](fifo_formal.sv)は、仕様から作った占有数と線形の参照キューをDUTの出力と比較します。最初のサンプリングエッジだけリセットを仮定し、その後のリセット、書込み・読出し要求、入力データは任意です。満杯時の書込み要求や空での読出し要求も禁止しません。
+[`fifo_formal.sv`](fifo_formal.sv) compares the occupancy count derived from the specification and a linear reference queue with the DUT output. Reset is assumed only at the first sampling edge; subsequent resets, write/read requests, and input data are arbitrary. It does not prohibit write requests when full or read requests when empty.
 
-単一クロック、同期リセット、2値モデルです。起動前の状態は初回リセット後の保証と分け、履歴のない最初のサンプルで`$past`を検査しません。非同期FIFO、CDC、X/Z、複数クロック、無期限の活性は対象外です。
+Single-clock, synchronous reset, and two-valued model. The state before startup is distinguished from the guarantee after the first reset, and `$past` is not checked in the first sample with no history. Asynchronous FIFO, CDC, X/Z, multiple clocks, and unbounded liveness are out of scope.
 
-ネイティブのYosysフロントエンドが扱う即時の`assert`・`assume`・`cover`と`$past`を使います。SystemVerilogの並行アサーションをすべて読める環境ではありません。[SBYの構文と履歴の説明](https://yosyshq.readthedocs.io/projects/sby/en/stable/verilog.html)
+Uses immediate `assert`, `assume`, `cover`, and `$past` handled by the native Yosys frontend. Not an environment that can read all SystemVerilog concurrent assertions. [SBY syntax and history description](https://yosyshq.readthedocs.io/projects/sby/en/stable/verilog.html)
 
-## 3. 証明・有界検査・到達性を分ける
+## 3. Separate proof, bounded checking, and reachability
 
-| タスク | 対象と期待する結果 | この結果で言えること |
+| Task | Target and expected results | What can be concluded from this result |
 | --- | --- | --- |
-| `control-proof` | `prove`で6つの制御プロパティがPASS | 仮定と対象構成の下で、対象の制御プロパティを帰納法で非有界に証明した |
-| `data-bmc` | `bmc`・深さ10でPASS | データ比較を含む7プロパティについて、その有限深さまで反例が見つからなかった |
-| `scenario-cover` | `cover`・深さ10で6目標へ到達 | 目標へ至る経路を得た。全経路の正しさや非有界のデータ整合性を証明した結果ではない |
+| `control-proof` | `prove` passed six control properties | Under the assumptions and target configuration, the target control properties were proved unbounded by induction |
+| `data-bmc` | `bmc` passed at depth 10 | No counterexamples were found up to the finite depth for seven properties involving data comparison |
+| `scenario-cover` | `cover` reached six targets at depth 10 | Paths to the targets were obtained. Not a result of proving correctness of all paths or unbounded data consistency |
 
-制御の6プロパティは、占有数の一致、占有数の範囲、full／empty、読出し有効信号、リセット、読出しのないサイクルの出力保持です。データ比較`ap_data`は、`data-bmc`と通常のcoverタスクで有効にします。`control-proof`がPASSしても、データ順序を非有界に証明したとは報告しません。
+The six control properties are occupancy count match, occupancy count range, full/empty, read valid signal, reset, and output hold during cycles with no reads. Enable `ap_data` in `data-bmc` and the normal cover task. Passing `control-proof` supplies no unbounded proof of data ordering.
 
-6つのcoverは、リセット解除後の空、満杯、同時要求、データ保持中リセット、その後の読出し、折り返しを含む反復転送です。同時要求のcoverは要求信号の同時成立を見ます。深さ1では、読出しと書込みの両方を同時に受け付けることを要求しません。
+The six cover targets are empty after reset, full, simultaneous requests, reset while holding data, a subsequent read, and repeated transfers that exercise wraparound. The cover property for concurrent requests checks that the request signals are asserted at the same time. At depth 1, it does not require accepting both reads and writes simultaneously.
 
-通常のcoverでは`cover_assert on`を指定し、アサーションを破る経路を目標の達成には使いません。これら6目標は、シミュレーション例の18／22目標とは別の計画です。フォーマルの到達だけでシミュレーションのカバレッジを埋めません。モードと深さの意味は[SBYの設定資料](https://yosyshq.readthedocs.io/projects/sby/en/stable/reference.html)に従います。
+Specify `cover_assert on` in the normal cover, and do not use paths that violate assertions toward goal achievement. These six goals are a separate plan from the 18/22 goals in the simulation example. Formal reachability alone does not fill simulation coverage. For the meanings of mode and depth, see [SBY configuration documentation](https://yosyshq.readthedocs.io/projects/sby/en/stable/reference.html).
 
-## 4. 不具合と過剰な仮定を検出する
+## 4. Detect bugs and overconstraints
 
-通常モデルとは別に、3つの変異へBMCを実行します。
+In addition to the normal model, run BMC on three mutations.
 
-| タスク | 意図的な不具合 | 必須の反例ラベル |
+| Task | Intentional bugs | Mandatory counterexample labels |
 | --- | --- | --- |
-| `detect-mutation1` | 読出しデータの最下位ビットを反転 | `ap_data` |
-| `detect-mutation2` | 満杯でも書込みを受け付ける | `ap_count` |
-| `detect-mutation3` | データ保持中のリセットを無視 | `ap_reset` |
+| `detect-mutation1` | Invert the least significant bit of read data | `ap_data` |
+| `detect-mutation2` | Accepts writes even when full | `ap_count` |
+| `detect-mutation3` | Ignore resets during data hold | `ap_reset` |
 
-SBYのFAILだけでは検出成功にしません。想定したアサーションの違反、SBYの終了状態と終了コード、反例VCDの存在を確認します。エラー、タイムアウト、unknown、別の理由のFAILは検出成功になりません。
+A FAIL from SBY alone does not constitute a successful detection. Verify violations of intended assertions, SBY termination status and exit code, and the presence of counterexample VCDs. FAILs due to errors, timeouts, unknowns, or other reasons do not constitute successful detection.
 
-さらに、常時リセットという意図的に過剰な仮定を加えます。
+Additionally, apply an intentionally overconstrained assumption of constant reset.
 
-1. `overconstrained-proof`：制御の証明はPASSする。
-2. `detect-overconstraint`：正常動作の6つのcoverがすべて深さ10で未到達となり、FAILする。
+1. `overconstrained-proof`: The control proof passes.
+2. `detect-overconstraint`. All six normal-operation covers remain unreached through depth 10 and the task fails.
 
-この組で、証明がPASSしただけでは必要な動作を確認したことにならないと分かります。リセット値の検査まで無効になったという意味ではありません。有限深さのcover未到達を一般的な到達不能の証明とはせず、この例では仮定の式もレビューして原因を確認します。2タスクの結果は診断用であり、通常モデルの検証実績へ加算しません。
+With this set, it becomes clear that a passing proof alone does not confirm the required behavior. The reset-value check remains active. A missed cover at finite depth cannot establish general unreachability. This example also reviews the assumptions to establish the cause. The two tasks are diagnostic. Neither result counts toward verification of the normal model.
 
-## 5. 実行する
+## 5. Run the tests
 
-ツールは、Linux・macOSなどのPOSIX環境とPython 3.10以上で、一時ディレクトリの仮想環境へ用意できます。リポジトリのルートで実行します。
+The tool can be prepared in a virtual environment for a temporary directory using POSIX environments such as Linux and macOS with Python 3.10 or later. Run from the repository root.
 
 ```sh
 python3 -m venv /tmp/lsi-formal-venv
@@ -90,26 +92,28 @@ python3 examples/local-fifo-formal/run.py --depth 1
 python3 -m unittest discover -s examples/local-fifo-formal/tests -v
 ```
 
-正常モデルのリグレッションでは、通常タスクのPASS、3種類の変異の反例、過剰な仮定による未到達の確認がそろうと、ランナーが終了コード0になります。診断用タスク内のSBYのFAILと、リグレッション全体の失敗を区別してください。
+For the correct model, the regression runner exits with code 0 only after the normal tasks pass, counterexamples are found for all three mutations, and the covers are shown to remain unreached under the overly restrictive assumption. Distinguish between SBY FAIL in the diagnostic task and failure of the entire regression.
 
-`--demo-bug 1`は、通常モデル側にもデータ不具合を入れます。正常系の`data-bmc`が失敗し、ランナーは終了コード1になります。判定・証跡のセルフテスト8件は、フォーマル検証ツールがなくても実行できます。
+`--demo-bug 1` also introduces a data defect on the normal model side. The normal-case `data-bmc` fails, and the runner exits with code 1. The eight self-tests for judgment and evidence can be executed without a formal verification tool.
 
-## 6. 保存する証跡と判定
+## 6. Evidence and judgment to save
 
-既定の出力先は`artifacts/formal-local-日時/`です。新しいディレクトリを使い、古い結果は上書きしません。
+The default output destination is `artifacts/formal-local-timestamp/`. Use a new directory and do not overwrite old results.
 
-マニフェストには、対象RTL・ハーネス・設定・ランナーのハッシュ、構成、探索深さ、仮定を含む予定タスク、パッケージ版を保存します。タスクごとに、生成したSBY設定、モデル、最終状態、全ログ、反例・到達のVCDとwitness、個別判定を保存します。
+The manifest records hashes for the target RTL, harness, configuration files, and runner, together with the selected configuration, search depth, planned tasks and their assumptions, and package versions. For each task, save the generated SBY configuration, model, final status, complete logs and verdict, along with VCD and witness files for counterexamples and reached cover goals.
 
-読み込み後の`model/design.json`から、assert・assume・coverの名前を固定した一覧と照合します。プロパティの欠落や、計画にない仮定があれば成功にしません。証明では帰納法の完了、coverでは全目標の到達とトレースを確認します。タスクの欠落・エラー・未完了を0件の失敗と取り違えません。
+From `model/design.json` after reading, cross-check with a fixed list of assert, assume, and cover names. Do not consider it a success if there are missing properties or assumptions not in the plan. In proofs, verify induction completion; in coverage, verify reachability of all goals and traces. Do not mistake missing tasks, errors, or incomplete tasks for zero failures.
 
-`summary.json`はタスク別の実際のSBY状態と、この教材の期待結果に対する判定を分けて保存します。タイムアウトやSIGTERM／SIGINTでは実行中のプロセスグループを停止します。途中終了の場合、最終JUnit・summaryの完成は保証しません。
+`summary.json` separately saves the actual SBY status per task and the judgment against the expected results of this material. On timeout or SIGTERM/SIGINT, stop the running process group. In case of premature termination, completion of the final JUnit and summary is not guaranteed.
 
-パッケージ版を固定しても、コンテナタグ・Python版・配布バイナリまで同一になるとは限りません。実際の版と入力を証跡に残し、厳密な再現が必要な運用ではイメージdigestなども固定します。
+Even if the package version is fixed, the container tag, Python version, and distributed binaries are not necessarily identical. Record the actual version and inputs as evidence; in operations requiring strict reproducibility, also fix the image digest.
 
-## 7. 実行確認の記録
+<a id="7-実行確認の記録"></a>
 
-2026-10-26に、ローカルの一時仮想環境で深さ1・3の全8タスクをそれぞれ実行し、通常タスクと診断タスクが予定どおりに判定されることを確認しました。`--demo-bug 1`では、制御の証明がPASSしてもデータのBMCがFAILし、リグレッションの終了コードが1になることを確認しました。証跡の判定テスト8件も合格しています。
+## 7. Record of execution verification
 
-同日に、Python 3.11.17の環境でも固定版のツールをpipで入れ、深さ1・3の全16タスクが予定どおりの結果になりました。マニフェストから、依存パッケージが`tools-requirements.txt`の版と一致することも確認しました。
+On 2026-10-26, all 8 tasks of depth 1 and 3 were executed in a local temporary virtual environment, and it was confirmed that normal tasks and diagnostic tasks were judged as scheduled. In `--demo-bug 1`, even when the control proof passed, the data BMC failed, and the regression exit code was 1. All 8 trace judgment tests also passed.
 
-この環境でも、各構成の`summary.json`で、制御の証明、深さ10のデータBMC、6目標の到達、3種類の変異の反例、過剰な仮定の診断を照合しました。この結果は2節・3節の対象と証明範囲に限ります。
+On the same day, the fixed version of the tool was installed via pip in a Python 3.11.17 environment, and all 16 tasks of depth 1 and 3 yielded the expected results. From the manifest, it was also confirmed that the dependency packages match the version of `tools-requirements.txt`.
+
+In this environment, using `summary.json` for each configuration, the control proof, data BMC at depth 10, reachability of 6 targets, counterexamples for 3 types of mutations, and diagnosis of overconstraints were cross-checked. These results are limited to the targets and proof scope of Sections 2 and 3.

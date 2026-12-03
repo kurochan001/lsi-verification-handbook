@@ -1,66 +1,68 @@
-# Top-K選択回路をすべての入力についてフォーマルに証明する
+# Proving a Top-K selection circuit for all inputs
 
-分類モデルの出力（ロジット）から上位K個とその番号を選ぶ回路の教材です。ソーティングネットワークで並べ替え、先頭のK個をレジスタに出します。N=8では入力の組み合わせが2^64通りあり、シミュレーションでは全数を確かめられません。そこでフォーマル検証で、すべての入力について結果が正しいことを証明します。
+[日本語](README.ja.md)
 
-## 並べ替えて上位K個を出す
+This is a tutorial for a circuit that selects the top K values and their indices from the output (logits) of a classification model. It sorts using a sorting network and outputs the top K values to registers. For N=8, there are 2^64 input combinations, so simulation cannot verify all of them. Therefore, formal verification is used to prove that the results are correct for all inputs.
+
+## Sort and output the top K values
 
 ```mermaid
 flowchart LR
-  accTitle: Top-K選択回路とフォーマル検証の構成
-  accDescr: N個の符号付きスコアに番号を付け、奇偶転置ソートのネットワークでスコアの高い順、同点なら番号の小さい順に並べる。先頭のK個をレジスタに出し、フォーマル検証用のハーネスが前のエッジの入力と照合する。
-  I["N個の符号付き8ビットスコア<br/>番号0〜N-1を付ける"] --> S["奇偶転置ソート<br/>N段の比較・交換"]
-  S --> R["先頭K個のスコアと番号<br/>出力レジスタ"]
-  I --> H["ハーネス：前のエッジの入力を保持"]
-  R --> A["6つのassertで照合"]
+  accTitle: Configuration of the Top-K selection circuit and formal verification
+  accDescr: Assign indices to N signed scores and sort them in descending order of score, and in ascending order of index for ties, using an odd-even transposition sort network. Output the top K values to registers, and the formal verification harness cross-checks them against the inputs at the previous edge.
+  I["Assign signed 8-bit scores <br/> to numbers 0 through N-1"] --> S["Odd-even transposition sort <br/> N stages of compare-and-swap"]
+  S --> R["Top K scores and numbers <br/> output registers"]
+  I --> H["Harness: hold inputs from the previous edge"]
+  R --> A["Cross-check with six assertions"]
   H --> A
 ```
 
-比較・交換では、スコアが高い方、同点なら番号が小さい方を前にします。同点の扱いまで決めておくと、出力が入力ごとに一意に定まり、性質として書けます。
+In compare-and-swap, the higher score comes first; in case of a tie, the smaller number comes first. Defining how ties are handled makes the output uniquely determined for each input, allowing it to be expressed as a property.
 
-| 構成 | N | K | 入力の組み合わせ |
+| Configuration | N | K | Input combinations |
 | --- | --- | --- | --- |
 | `n4-k2` | 4 | 2 | 2^32 |
 | `n8-k3` | 8 | 3 | 2^64 |
 
-## 証明する性質
+## Properties to prove
 
-ハーネス[`topk_formal.sv`](topk_formal.sv)は、前のエッジの入力を回路の外に保持し、出力と比べます。
+The [`topk_formal.sv`](topk_formal.sv) harness stores the preceding edge’s inputs outside the circuit and compares them with the outputs.
 
-| assert | 内容 |
+| assert | Description |
 | --- | --- |
-| `ap_valid` | `out_valid`は前のエッジの`in_valid`と一致し、リセット中は0 |
-| `ap_index` | 各出力のスコアは、出力した番号の入力スコアと一致 |
-| `ap_distinct` | K個の番号に重複がない |
-| `ap_sorted` | スコアが高い順に並ぶ |
-| `ap_ties` | 同点なら番号の小さい方が前 |
-| `ap_topk` | 選ばれなかった入力は、同じ順序の付け方でK番目より後ろ |
+| `ap_valid` | `out_valid` matches `in_valid` from the previous edge, and is 0 during reset. |
+| `ap_index` | The score of each output matches the input score of the output number. |
+| `ap_distinct` | The K numbers have no duplicates. |
+| `ap_sorted` | They are sorted in descending order of score. |
+| `ap_ties` | In case of a tie, the smaller number comes first. |
+| `ap_topk` | Unselected inputs are placed after the Kth position using the same ordering method. |
 
-`ap_index`と`ap_distinct`で「出力は入力の一部を重複なく取り出したもの」を、`ap_sorted`と`ap_ties`で並び順を、`ap_topk`で「選ばれなかったものが上位に入っていない」ことを表します。並べ替えだけを確かめても、上位K個を正しく選んだことにはなりません。
+`ap_index` and `ap_distinct` indicate that the output is a non-duplicate subset of the inputs, `ap_sorted` and `ap_ties` indicate the sort order, and `ap_topk` indicates that unselected items are not in the upper ranks. Verifying only the sort order does not confirm that the top K elements were correctly selected.
 
-## タスク
+## Task
 
-各構成6タスク、計12件のJUnitです。
+Six tasks per configuration, totaling 12 JUnit tests.
 
-- `topk-proof`：6つのassertを、k-induction（深さ4）で時間無制限に証明します。出力は前のエッジの入力だけで決まるので、帰納法は深さ2で閉じます。深さ4にしたのは、ベースケースにリセット・入力・出力・検査の4ステップを含め、誤った回路では反例が出るようにするためです。深さ2でも正しい回路の証明は完了しますが、ベースケースが有効な出力の検査に届かず、`--demo-bug`で誤りを入れた回路はUNKNOWNになります。深さ1では帰納法が閉じません。
-- `scenario-cover`：全入力が同点、選ばれる・選ばれないの境界での同点、全入力が負、昇順の入力（並べ替えの最悪の場合）、最大値が最後の番号、K番目に-128が入る、の6目標に到達することを確認します。
-- 4種類の変異：深さ8のBMCで、予定したassertの反例を要求します。
+- `topk-proof`: Prove the six assertions using k-induction (depth 4) with no time limit. Since the output is determined solely by the previous edge's input, the induction closes at depth 2. Depth 4 was chosen to include four steps in the base case (reset, input, output, and check) so that counterexamples appear in incorrect circuits. Although proof of a correct circuit completes at depth 2, the base case does not reach checking for valid outputs, and the circuit with `--demo-bug` becomes UNKNOWN. Induction does not close at depth 1.
+- `scenario-cover`: Confirm coverage of the six targets: all inputs are tied, ties at the boundary of selected/unselected, all inputs are negative, inputs in ascending order (worst case for sorting), the maximum value is at the last index, and -128 is at the K-th position.
+- Four types of mutations: at BMC depth 8, request the counterexample of the intended assertion.
 
-| 番号 | 誤実装 | 期待する反例 |
+| ID | Faulty implementation | Expected counterexample |
 | --- | --- | --- |
-| 1 | 同点でも交換する（番号の順が崩れる） | `ap_ties` |
-| 2 | 位置K-1とKを比べる最後の比較・交換を省く | `ap_topk` |
-| 3 | スコアだけ交換し、番号を交換しない | `ap_index` |
-| 4 | スコアを符号なしで比べる | `ap_topk` |
+| 1 | Swap even on ties (which disrupts index order). | `ap_ties` |
+| 2 | Omit the final comparison and swap that compares positions K-1 and K | `ap_topk` |
+| 3 | Swap only the scores, not the indices | `ap_index` |
+| 4 | Compare scores as unsigned values | `ap_topk` |
 
-変異2で省くのは、選ばれる側と選ばれない側の境目にある比較です。最初は最終段の位置1と2の比較を省いていました。すると、`n4-k2`では選択の誤り（`ap_topk`）、`n8-k3`では選ばれたK個の中の並び順の誤り（`ap_sorted`）と、構成によって反例の出る性質が変わりました。`n8-k3`では位置1と2がどちらも選ばれる側にあるためです。そこで、どの構成でも選択そのものに影響する境目の比較を省く変異にしました。
+Mutation 2 omits the comparison at the boundary between the selected and unselected sides. Initially, the comparison between positions 1 and 2 in the final stage was omitted. In `n4-k2` the counterexample violates the selection property `ap_topk`. In `n8-k3` the same fault instead violates `ap_sorted`, the ordering property for the selected K entries. This is because, in `n8-k3`, both positions 1 and 2 are on the selected side. Therefore, for all configurations, the mutation was changed to omit the boundary comparison that directly affects the selection itself.
 
-## シミュレーションによる別の確認
+## Another verification by simulation
 
-セルフテストでは、Icarus Verilogで回路を動かし、Pythonの安定ソートで求めた上位K個と比べます。N=4は5種類の値（-128、-1、0、1、127）の全625通り、N=8は同点の多い1500ベクトルです。正しい回路は全件一致し、4種類の変異はどれも不一致になります。フォーマルの性質とは別の方法で、性質の書き方と変異の効果を確かめるものです。
+In self-tests, the circuit is run with Icarus Verilog and compared with the top K values obtained using Python's stable sort. For N=4, all 625 combinations of five values (-128, -1, 0, 1, 127) are used; for N=8, 1500 vectors with many ties are used. The correct circuit matches all cases, and all four mutations result in mismatches. This verifies the property formulation and the effect of mutations by a method different from formal properties.
 
-## 実行
+## Run the example
 
-[共通フォーマル手順](../local-formal-common/README.md)の固定版ツールを使います。
+Use the fixed version of [Shared formal verification procedure](../local-formal-common/README.md).
 
 ```sh
 . artifacts/toolchains/formal-venv/bin/activate
@@ -69,10 +71,10 @@ python3 examples/local-topk/run.py --configuration n8-k3 --task topk-proof
 python3 -m unittest discover -s examples/local-topk/tests -v
 ```
 
-既定のBMC・coverの深さは8、証明の深さは4、各タスクの上限は600秒です。`--demo-bug 1..4`は証明のタスクにも変異を入れ、証明がFAILになることを確かめます。セルフテストは4件で、シミュレーションの1件にはIcarus Verilogが必要です。
+The default BMC and cover depth is 8, the proof depth is 4, and the time limit per task is 600 seconds. `--demo-bug 1..4` introduces mutations into proof tasks and verifies that proofs fail. There are four self-tests, and one of the simulations requires Icarus Verilog.
 
-## 確認範囲
+## Verification scope
 
-2026-10-30に、Python 3.14.7とYoWASP版Yosys・SBY・Z3（[共通フォーマル手順](../local-formal-common/README.md)の固定版）で、両構成の12タスクが成功しました。`n8-k3`の証明には約115秒、ほかのタスクは各2秒程度かかりました。`n4-k2`の証明に4種類の変異を入れると、どれもベースケースの反例でFAILになりました。セルフテスト4件も成功しています。
+On 2026-10-30, all 12 tasks for both configurations succeeded with Python 3.14.7 and the fixed versions of Yosys, SBY, and Z3 ([Shared formal verification procedure](../local-formal-common/README.md)). Proof of `n8-k3` took about 115 seconds; other tasks took about 2 seconds each. When four types of mutations were injected into the proof of `n4-k2`, all failed with counterexamples in the base case. All four self-tests also passed.
 
-出力レジスタ1段、逆圧なし、同期リセットの回路です。大きなNでの比較器数・段数の最適化、ビットニックソートなどほかのネットワーク、浮動小数点のスコア、NaNの扱いは対象外です。証明はRTLの論理についてのもので、合成後のネットリストやタイミングは含みません。
+The circuit has one output register stage, no backpressure, and synchronous reset. Optimization of comparator count and depth for large N, other networks such as bitonic sort, floating-point scores, and NaN handling are out of scope. The proof concerns RTL logic and does not include post-synthesis netlists or timing.

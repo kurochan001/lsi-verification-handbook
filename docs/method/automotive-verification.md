@@ -1,147 +1,157 @@
-# オートモーティブ分野の検証
+# Automotive verification
 
-車載の通信・実行進捗・故障反応を、要求、観測時点、合格条件へ展開します。[通信保護の単体例](../../examples/local-e2e-guard/README.md)から、保護回路を接続する[小規模ECU](../../examples/local-automotive-ecu/README.md)へ進み、単体の検出が実際の指令抑止まで届くことを確認します。
+[日本語](automotive-verification.ja.md)
 
-## 車載で信頼性が重視される理由
+Define requirements, observation points, and pass criteria for vehicle communication, execution progress, and fault response. Proceed from [Communication protection unit test](../../examples/local-e2e-guard/README.md) to [Small ECU](../../examples/local-automotive-ecu/README.md) to connect the protection circuit, and verify that the unit detection reaches actual command suppression.
 
-車載の電子回路には、所定の使用条件と期間にわたって機能を維持する信頼性が求められます。搭載場所によって高温・低温、温度の繰返し変化、振動、湿気、電源変動などを受け、走行・駐車・起動を含む長期の使用を考える必要があります。また、故障による機能停止が利用者の不便や修理負担を生み、制動・操舵など安全に関係する機能では危険につながる可能性もあります。
+<a id="車載で信頼性が重視される理由"></a>
 
-要求水準は、機能、搭載場所、使用条件、故障の影響から決めます。例えば、計器表示と制御指令では、更新停止や誤った値の影響が異なります。各IPへ割り当てる寿命・環境・安全要求も、そのシステム内での役割に対応させます。
+## Reasons for prioritizing reliability in in-vehicle systems
 
-### 信頼性・品質・可用性・機能安全を分ける
+In-vehicle electronic circuits are required to have reliability that maintains functionality over specified usage conditions and periods. Depending on the mounting location, they are subject to high and low temperatures, repeated temperature changes, vibration, humidity, and power supply fluctuations, requiring consideration of long-term usage including driving, parking, and startup. Additionally, functional stoppages due to faults can cause inconvenience to users and repair burdens, and in safety-related functions such as braking and steering, they may lead to danger.
 
-以下は検証計画を立てるための観点です。信頼性の向上で故障の発生を抑え、機能安全では故障が起きた場合の危険を抑える、という両方の要求を扱います。
+Determine the required level based on functionality, mounting location, usage conditions, and the impact of faults. For example, a stale or incorrect value has different consequences on an instrument display and in a control command. Assign lifetime, environment, and safety requirements to each IP in correspondence with its role within the system.
 
-| 観点 | 確認したいこと | 確認の例 |
+<a id="信頼性品質可用性機能安全を分ける"></a>
+
+### Separate reliability, quality, availability, and functional safety.
+
+The following are perspectives for creating a verification plan. Address both requirements: improving reliability to suppress fault occurrences, and functional safety to suppress hazards when faults occur.
+
+| Aspect | Items to verify | Examples of verification |
 | --- | --- | --- |
-| 信頼性 | 所定の条件・期間で要求された機能を維持できるか | 使用時間、温度・電圧の履歴、劣化、故障率、部品・接続の寿命 |
-| 品質・品質保証 | 製品が要求に適合し、その適合を開発・製造・変更管理などの活動で裏付けられるか | 設計レビュー、検証、製造ばらつき、出荷検査、工程・版・変更の追跡 |
-| 可用性 | 必要なときに機能を利用できるか | 故障頻度に加え、検出・復旧・修理・保守に要する時間 |
-| 機能安全 | 安全に関係する電気・電子（E/E）システムの機能不全による危険を、要求に応じて抑えられるか | 故障検出、影響の封じ込め、期限内の停止・縮退、復帰条件 |
+| Reliability | Whether the required functions can be maintained under specified conditions and duration | Usage time, temperature and voltage history, degradation, failure rate, and component and connection lifetimes |
+| Quality and quality assurance | Whether the product conforms to requirements and whether such conformity is substantiated by activities such as development, manufacturing, and change management | Design reviews, verification, manufacturing variations, outgoing inspections, and traceability of processes, revisions, and changes |
+| Availability | Whether functions can be utilized when needed | In addition to failure frequency, the time required for detection, recovery, repair, and maintenance |
+| Functional safety | Whether hazards arising from malfunctions of safety-related electrical/electronic (E/E) systems can be mitigated as required | Fault detection, containment of the effects, shutdown or degraded operation within the deadline, and recovery conditions |
 
-機能安全の対象と開発活動は[ISO 26262-5の公開概要](https://www.iso.org/standard/68387.html)も参照してください。高い信頼性を持つ部品の選択と、システムとしての故障反応の検証は、それぞれの要求・証跡を対応付けます。故障時に停止する設計では、停止が安全上適切かという判断に加え、必要な機能継続や復旧時間も確認します。
+Refer to [Public overview of ISO 26262-5](https://www.iso.org/standard/68387.html) for the scope of functional safety and development activities. Selection of components with high reliability and verification of system fault responses map to their respective requirements and evidence. For designs that shut down on fault, in addition to determining whether the shutdown is safe, confirm required functional continuity and recovery time as well.
 
 ```mermaid
 flowchart TD
-  accTitle: 信頼性と機能安全の二つの観点
-  accDescr: 用途・環境・使用期間・故障の影響から、故障を抑える評価と故障時の危険を抑える評価を分け、要求と証跡を対応付ける。
-  R["用途・搭載環境・使用期間・故障の影響"] --> L["信頼性：故障の発生を抑える"]
-  R --> S["機能安全：故障時の危険を抑える"]
-  L --> P["設計・部品・工程・寿命・環境の評価"]
-  S --> F["検出・封じ込め・停止／縮退・復帰の評価"]
-  P --> E["要求と評価範囲をそろえた証跡"]
+  accTitle: Two perspectives: reliability and functional safety
+  accDescr: Separate evaluations that suppress faults from those that mitigate hazards during faults based on application, environment, usage period, and fault impact, and map requirements to evidence.
+  R["Application, mounting environment, usage period, and fault impact"] --> L["Reliability: Suppressing fault occurrence"]
+  R --> S["Functional safety: Mitigating hazards during faults"]
+  L --> P["Evaluation of design, components, processes, lifespan, and environment"]
+  S --> F["Evaluate detection, containment, shutdown or degraded operation, and recovery"]
+  P --> E["Evidence aligned with requirements and evaluation scope"]
   F --> E
 ```
 
-### RTL検証と実部品・製品評価をつなぐ
+<a id="rtl検証と実部品製品評価をつなぐ"></a>
 
-| 対象 | 主な確認・評価 | この教材との関係 |
+### Connecting RTL verification with actual component and product evaluations
+
+| Target | Main verification and evaluation | Relationship with this material |
 | --- | --- | --- |
-| RTLの機能 | 条件・順序・境界、異常時の状態遷移、取消、期限、出力 | 独立モデル、アサーション、到達目標、故障注入で確認する |
-| 実装の動作条件 | プロセス・電圧・温度（PVT）に応じたタイミング、電源・リセット、CDC/RDCなど | RTLの論理検証に、実装・制約・セルの解析と評価を組み合わせる |
-| IC部品の適格性 | 故障メカニズムに基づくストレス試験、試験前後の電気的・機能的な特性 | AEC-Q100等に基づく実部品の評価。RTL試験とは異なる証跡を使う |
-| ECUなどの搭載環境 | 搭載場所に応じた電気的・機械的・気候的な負荷への耐性 | ISO 16750シリーズ等の環境評価。基板・筐体・接続なども対象になる |
-| 使用期間中の信頼性 | 使用条件と時間配分、劣化・故障モード、故障率や寿命の根拠 | 部品情報・信頼性試験・解析を対応付ける。テストケースの成功率とは分ける |
-| 故障時の安全な振る舞い | 検出から出力・システム反応までの期限、監視の独立性、故障原因と復帰 | 本例では同一クロック上のデジタルな検出・取消・出力抑止を確認する |
+| RTL functionality | Conditions, order, boundaries, state transitions during errors, cancellation, deadlines, and outputs | Verify using independent models, assertions, coverage goals, and fault injection |
+| Implementation operating conditions | Timing according to process, voltage, and temperature (PVT), power supply and reset, CDC/RDC, etc. | Combine implementation, constraint, and cell analysis and evaluation with RTL logic verification |
+| IC component qualification | Stress testing based on failure mechanisms, electrical and functional characteristics before and after testing | Evaluation of actual components based on AEC-Q100, etc. Use evidence different from that of RTL tests |
+| Deployment environment, such as an ECU | Resistance to electrical, mechanical, and climatic loads depending on the mounting location | Environmental evaluation based on ISO 16750 series, etc. Targets include boards, housings, and connections |
+| Reliability during the service period | Usage conditions and time allocation, degradation and failure modes, and the basis for failure rate and lifespan | Map component information, reliability tests, and analysis. Separate from the success rate of test cases |
+| Safe behavior during failures | Deadlines from detection to output and system response, monitoring independence, fault causes, and recovery | In this example, confirm digital detection, cancellation, and output inhibition on the same clock |
 
-AEC-Q100の役割は[Renesasの適格性評価の説明](https://www.renesas.com/en/products/automotive-products/aec-q100)、搭載環境の評価は[ISO 16750-1の公開概要](https://www.iso.org/standard/77578.html)を参照してください。ISO 16750-1の対象にはEMCは含まれないため、EMCは別の評価として計画します。採用する規格の版、対象部品、顧客要求、搭載条件を明示し、部品の適格性評価とECU・車両としての安全要求の達成を別々に確認します。
+For the role of AEC-Q100, refer to [Explanation of Renesas's qualification assessment](https://www.renesas.com/en/products/automotive-products/aec-q100); for the evaluation of the mounting environment, refer to [ISO 16750-1 Public Overview](https://www.iso.org/standard/77578.html). Since EMC is not included in the scope of ISO 16750-1, plan EMC as a separate evaluation. Specify the version of the adopted standard, target components, customer requirements, and mounting conditions, and separately verify the component qualification and the achievement of safety requirements for the ECU and vehicle.
 
-実案件への展開では、次を検証計画へ記録します。
+In deployment to actual projects, record the following in the verification plan.
 
-- **使用条件と期間**：ミッションプロファイルとして、温度・電圧、動作モードと時間配分、起動・停止回数、想定する使用期間を定める。
-- **要求と担当の対応**：論理機能、実装条件、部品の適格性、製造品質、環境・寿命、安全反応の要求を分け、評価担当と必要な証跡を決める。
-- **正常時の余裕**：境界条件や負荷、クロック・リセット・電源状態、必要な性能とタイミングを確認する。
-- **故障時の反応**：検出漏れと誤検出、監視回路自身の故障、共通原因、停止・縮退・復帰を含め、反応期限を割り当てる。
-- **指標の根拠**：故障率・寿命・診断網羅率の対象集合と仮定を残し、機能カバレッジや意図した誤実装の検出率と区別する。
+- **Usage conditions and duration**: Define the mission profile, including temperature and voltage, operating modes and time allocation, number of start/stop cycles, and expected usage duration.
+- **Mapping of requirements and responsibilities**. Separate requirements for logic functions, implementation conditions, component qualification, manufacturing quality, environment and lifetime, and safety responses. Identify who evaluates each requirement and what evidence is needed.
+- **Margin during normal operation**. Check boundary conditions, load, clock, reset and power states, and the required performance and timing.
+- **Response during fault conditions**. Assign response deadlines that account for missed detections, false positives, faults in the monitor itself, common causes, shutdown, degraded operation, and recovery.
+- **Basis for metrics**. Record the population and assumptions behind failure rate, lifetime, and diagnostic coverage. Report these separately from functional coverage and the detection rate for deliberately introduced faults.
 
-ウォッチドッグやE2E保護の試験は、指定した異常を検出し反応できるかを確認します。物理的な故障率の低減や、温度・振動・経年劣化への耐性を測定する試験ではありません。本例の全目標・変異検出の合格から、実部品の寿命や市場故障率を算出することはできません。[製品の保証活動](#5-製品の保証活動へつなぐ)へ、これらの評価をつなぎます。
+Tests for watchdogs and end-to-end protection verify that they can detect and respond to specified anomalies. These are not tests to measure reductions in physical failure rates or resistance to temperature, vibration, and aging degradation. Passing every target and detecting all planned mutations in this example cannot establish a real component’s lifetime or field failure rate. Link these evaluations to [Product warranty activities](#5-link-to-product-warranty-activities).
 
-## 1. 最初に対象境界を決める
+## 1. Define the verification boundary
 
-| 対象 | 主な確認事項 | このリポジトリの入口 |
+| Target | What to check | Where to start in this repository |
 | --- | --- | --- |
-| ECU間のデータ | CRC、Data ID、番号、重複・欠落、更新期限 | [E2Eガード](../../examples/local-e2e-guard/README.md) |
-| ECU内の監視と出力 | 窓付きウォッチドッグ、指令の範囲、取消、故障保持、復帰 | [小規模ECU](../../examples/local-automotive-ecu/README.md) |
-| 演算・記憶の故障 | 比較、訂正・検出、封じ込め、再同期・スクラブ | [ロックステップ](../../examples/local-lockstep-monitor/README.md)、[ECCメモリ](../../examples/local-ecc-memory/README.md) |
-| センサーとアクチュエータ | 取得、演算期限、PWM、異常停止と再開 | [モーションI/O](../../examples/local-motion-io/README.md)、[閉ループ制御](../../examples/local-motion-control/README.md) |
-| 電源・アナログ接続 | 電圧応答、変換、時刻と初期化 | [RC回路とSPICE](../../examples/local-spice-cosim/README.md) |
-| 車載バスのデータリンク層 | フレーム形式、スタッフ、CRC・チェックサム、ビットレートの切替、ヘッダーと応答、ビット誤り | [CAN 2.0A](../../examples/local-can/README.md)、[CAN FDの送信](../../examples/local-canfd/README.md)、[LINの応答ノード](../../examples/local-lin/README.md) |
+| Data between ECUs | CRC, Data ID, number, duplication/missing, update deadline | [End-to-end communication guard](../../examples/local-e2e-guard/README.md) |
+| Monitoring and output within the ECU | Windowed watchdog, command range, cancellation, fault hold, recovery | [Small ECU](../../examples/local-automotive-ecu/README.md) |
+| Arithmetic and memory faults | Comparison, correction and detection, containment, resynchronization and scrubbing | [Lockstep](../../examples/local-lockstep-monitor/README.md), [ECC memory](../../examples/local-ecc-memory/README.md) |
+| Sensors and actuators | Fetch, arithmetic deadline, PWM, abnormal stop and restart | [Motion I/O](../../examples/local-motion-io/README.md), [Closed-loop control](../../examples/local-motion-control/README.md) |
+| Power supply and analog connections | Voltage response, conversion, time and initialization | [RC circuits and SPICE](../../examples/local-spice-cosim/README.md) |
+| Data link layer of automotive buses | Frame format, stuffing, CRC/checksum, bit rate switching, header and response, bit errors | [CAN 2.0A](../../examples/local-can/README.md), [CAN FD transmission](../../examples/local-canfd/README.md), [LIN responder node](../../examples/local-lin/README.md) |
 
-CAN／CAN FD、LIN、車載Ethernetは、フレーム形式・仲裁・時間・エラー処理が異なります。教材の48ビット保護フレームは通信コントローラーより後を扱い、これらのバス規格への適合を検査するものではありません。バスそのものの例も、規格への適合の検査ではありません。
+CAN/CAN FD, LIN, and automotive Ethernet differ in frame format, arbitration, timing, and error handling. The 48-bit protected frame in the training material handles the portion after the communication controller and does not verify compliance with these bus standards. Examples of the bus itself are not for verifying compliance with the standard.
 
-| 例 | 扱う範囲 | 扱わない範囲 |
+| Example | Scope | Out-of-scope items |
 | --- | --- | --- |
-| [CAN 2.0A](../../examples/local-can/README.md) | 3ノードのフレーム・調停・エラー処理、エラーカウンター、再同期 | CAN FD、物理層 |
-| [CAN FD](../../examples/local-canfd/README.md) | 1台の送信器のビット列。FDのDLC、CRC17・CRC21、スタッフ数、固定スタッフ、BRSによる速度切替 | 仲裁、ACKの観測、再送、物理層の遅延 |
-| [LIN](../../examples/local-lin/README.md) | 応答ノード。ブレークの検出、同期、保護IDのパリティ、classic・enhancedのチェックサム、応答スペース、ビット誤りでの解放 | 物理層、ボーレートの補正、応答時間の上限、スケジュール表、スリープとウェイクアップ |
+| [CAN 2.0A](../../examples/local-can/README.md) | 3-node frame arbitration, error handling, error counters, resynchronization | CAN FD, physical layer |
+| [CAN FD](../../examples/local-canfd/README.md) | Bit sequence of a single transmitter. FD DLC, CRC17/CRC21, stuffing count, fixed stuffing, speed switching via BRS | Arbitration, ACK observation, retransmission, physical layer delay |
+| [LIN](../../examples/local-lin/README.md) | Response node. Break detection, synchronization, parity of protection ID, classic/enhanced checksum, response space, release on bit error | Physical layer, baud rate correction, response time upper limit, schedule table, sleep and wake-up |
 
-既存の[Ethernet例](../../examples/local-network-echo/README.md)も、車載Ethernet・TSNの実装とは区別します。
+Existing [Ethernet example](../../examples/local-network-echo/README.md)s are also distinguished from automotive Ethernet and TSN implementations.
 
-LINは、コマンダーがヘッダーを送り、IDで決まる1台が応答する方式です。検証では、ヘッダーとして受けてはいけないドミナントの長さ（データ0x00は最長9ビット）と、受けなければならない長さ（ブレーク）の境界、IDごとに決まるチェックサムの種類（診断フレームはclassic）、ノードが送るビットをバスから読み返して誤りで止まることを、それぞれ要求にします。誤りの後に、次のブレークで受け直せることも確かめます。
+LIN is a scheme in which the commander sends a header and one node determined by the ID responds. In verification, require the boundary between the dominant length that must not be received as a header (data 0x00 is the longest at 9 bits) and the length that must be received (break), the type of checksum determined per ID (classic for diagnostic frames), and the node stopping due to an error when reading back the bits it sent from the bus. After an error, also verify that it can be re-received at the next break.
 
-## 2. 通信の保護を判定へ落とす
+## 2. Shift communication protection determination to the decision
 
-[AUTOSARのE2E要求](https://www.autosar.org/fileadmin/standards/R18-10_R4.4.0_R1.5.0/CP/AUTOSAR_SRS_E2E.pdf)では、シーケンス番号・CRC・識別子・受信タイムアウトを組み合わせる考え方が整理されています。本例はその検証観点を学ぶ独自仕様で、AUTOSARの実装コードや規格本文を収録していません。
+In [AUTOSAR E2E requirements](https://www.autosar.org/fileadmin/standards/R18-10_R4.4.0_R1.5.0/CP/AUTOSAR_SRS_E2E.pdf), the approach of combining sequence numbers, CRCs, identifiers, and receive timeouts is organized. This example uses a unique specification to learn verification perspectives and does not include AUTOSAR implementation code or the standard text.
 
-| 検証項目 | 刺激 | 観測と合格条件 |
+| Verification items | Stimulus | Observations and pass conditions |
 | --- | --- | --- |
-| データ破損 | 保護範囲の各ビットを反転 | 検査対象のCRC理由で破棄し、出力・期待番号を更新しない |
-| 誤配送 | 異なるData IDと正しいCRC | CRCだけで通さず、ID理由で破棄 |
-| 重複・順序 | 同じ番号、番号飛び、折返し | 定義した順序規則で判定。誤った番号へ自動で同期しない |
-| 更新停止 | 正常フレームを止め、不正フレームだけを継続 | 到着件数で期限を延ばさず、正常指令の反映時刻から期限を判定 |
-| 受信と出力の待ち | readyを下げて有効入力を継続 | フレーム保持、出力保持、誤受付なし、解除後の一度だけの完了 |
-| 初期化 | 未完了中のreset／flush | 取消と履歴初期化を確認し、再開番号を送受信側で一致させる |
+| Data corruption | Inverting each bit of the protection scope | Discarding due to CRC check failure on the target, without updating the output or expected sequence number |
+| Misdelivery | Different Data IDs and correct CRC | Reject the frame for the ID mismatch even when its CRC passes. |
+| Duplicates and order | Same numbers, skipped numbers, and wraparound | Determine according to defined order rules. Do not automatically synchronize to incorrect numbers |
+| Stop updates | Stop normal frames and continue only with invalid frames | Determine the deadline from when a valid command took effect. Additional arrivals do not extend it. |
+| Wait for reception and output. | Lower ready and continue valid input. | Frame hold, output hold, no false acceptance, and completion only once after release. |
+| Initialization | Reset/flush during incomplete state. | Confirm cancellation and history initialization, and match the restart number between the transmission and reception sides. |
 
-CRC-8/SAE-J1850のパラメーターと既知値は[CRC RevEngのカタログ](https://reveng.sourceforge.io/crc-catalogue/all.htm#crc.cat.crc-8-sae-j1850)で照合しています。CRC多項式が同じでも、初期値・最終XOR・Data IDの入れ方・カウンター範囲が異なれば、同じE2Eプロファイルにはなりません。実製品では採用するプロファイルと版、送受信設定の一致を確認します。
+Cross-check the CRC-8/SAE-J1850 parameters and known values with [CRC RevEng catalog](https://reveng.sourceforge.io/crc-catalogue/all.htm#crc.cat.crc-8-sae-j1850). Even if the CRC polynomial is the same, if the initial value, final XOR, Data ID insertion method, or counter range differ, it will not result in the same E2E profile. Verify that the profile, version, and transmit/receive settings match those adopted in the actual product.
 
-CRCと番号では、悪意ある送信者によるCRCの再計算や、番号の一巡をまたぐ再送まで認証できません。機能安全の故障保護と、SecOC等のセキュリティ保護を同じ検査項目で完了扱いにしません。
+CRC and sequence numbers cannot authenticate retransmissions that span sequence number rollovers or CRC recomputation by a malicious sender. Do not mark functional safety fault protection and security protection such as SecOC as complete within the same check item.
 
-## 3. 窓と期限の境界を決める
+## 3. Define the boundaries of the window and deadline
 
-通常のウォッチドッグでは遅延を監視し、窓付きでは早すぎるサービスも検査します。[TIの窓付きウォッチドッグ解説](https://www.ti.com/document-viewer/lit/html/SSZTAF7/GUID-9341B028-6BC0-4376-BB5D-46222BF57B82)も参照してください。本例は同一クロック上の論理監視で、外部ICの電気特性や独立発振器を再現しません。
+Normal watchdogs monitor delays, while windowed watchdogs also check for service that is too early. See also [TI's explanation of windowed watchdogs](https://www.ti.com/document-viewer/lit/html/SSZTAF7/GUID-9341B028-6BC0-4376-BB5D-46222BF57B82). This example uses logic monitoring on the same clock and does not reproduce the electrical characteristics of external ICs or independent oscillators.
 
-| 境界 | 小規模ECUの合格条件 |
+| Boundary | Pass criteria for small-scale ECUs |
 | --- | --- |
-| MIN−1／MIN | 前者は早期故障、後者のserviceは正常 |
-| MAX−1／MAX | MAXちょうどのserviceは正常。MAXまで要求なしならそのエッジで故障 |
-| 指令期限の直前／ちょうど | 入力受付と反映を分け、期限ちょうどの正常反映は許可 |
-| serviceと不正フレーム | CPUの進捗を示しても、通信の更新期限は延長しない |
-| 故障と反映の同時発生 | 故障を優先し、未完了指令を取消す |
-| ackと新規故障 | 原因を保持してIRQを再セット。ackだけで出力を再開しない |
+| MIN−1 / MIN | The former is an early failure; the latter's service is normal. |
+| MAX−1 / MAX | A service at exactly MAX is normal. If there is no request up to MAX, a failure occurs at that edge. |
+| Just before or exactly at the command deadline. | Separate input acceptance from reflection, and allow normal reflection exactly at the deadline. |
+| Service and invalid frames. | Even if CPU progress is indicated, the communication update deadline is not extended. |
+| Simultaneous occurrence of failure and reflection. | Give faults priority and cancel pending commands |
+| ack and new faults | Retain the cause and reset the IRQ Do not resume output with ack alone |
 
-RTLの減算・加算カウンターをそのまま期待値へ写さず、Pythonでは最後のサービス・指令反映の絶対時刻から期限を求めます。境界の固定試験を先に置き、ランダム試験を加えます。
+The Python model computes deadlines from the absolute time of the last service or command application, independently of the RTL's up- and down-counters. Place fixed boundary tests first, then add random tests
 
-## 4. 故障の検出から出力抑止まで追う
+## 4. Trace from fault detection to output suppression
 
 ```mermaid
 sequenceDiagram
-  accTitle: 検査通過と指令反映の間で故障する場合
-  accDescr: 検査を通過してキューへ入った指令でも、反映エッジと同時の故障を優先して取り消す。
-  participant G as 通信保護
-  participant Q as 未完了キュー
-  participant S as ECU監視
-  participant O as 出力
-  G->>Q: フレーム検査を通過
-  S->>S: 次のエッジで外部故障を検出
-  S->>Q: 未完了指令を取消
-  S->>O: enable=0・指令=0
-  S->>S: 原因とIRQを保持
+  accTitle: When a fault occurs between inspection pass and instruction reflection
+  accDescr: Even if a command has passed the guard and entered the queue, a fault on its commit edge takes priority and cancels the command.
+  participant G as Communication protection
+  participant Q as Outstanding transaction queue
+  participant S as ECU monitoring
+  participant O as Output
+  G->>Q: Passed frame inspection
+  S->>S: Detect external fault at the next edge
+  S->>Q: Cancel incomplete commands
+  S->>O: enable=0, command=0
+  S->>S: Hold the cause and IRQ
 ```
 
-故障注入表には、注入点、継続時間、検出ラベル、反応期限、出力、解除条件を記録します。教材では両例それぞれ5種類の誤実装を構成ごとに実行し、指定したチェッカーによる検出を要求します。ビルド失敗、別の例外、単なる停止は予定した検出として採用しません。
+Record the injection point, duration, detection label, reaction deadline, output, and release condition in the fault injection table. The training material executes five types of misimplementations for each example per configuration and requires detection by the specified checker. Do not adopt build failures, other exceptions, or mere halts as intended detections.
 
-検出の合格だけでなく、`検査通過数=反映数+取消数+リセット取消数`を確認します。復帰許可のない要求、故障入力が残る要求、復帰とARMの同時提示も試験し、以前の指令が復帰後に遅れて出ないことを検査します。
+Confirm not only detection pass but also `checks_passed=applied+cancelled+reset_cancellations`. Test requests without recovery permission, requests with residual fault input, and simultaneous presentation of recovery and ARM, and verify that previous commands do not appear late after recovery.
 
-## 5. 製品の保証活動へつなぐ
+<a id="5-製品の保証活動へつなぐ"></a>
 
-[ISO 26262の概要](https://www.iso.org/publication/PUB200262.html)を入口に、車両側の危険事象と要求、ハードウェアとソフトウェアの責務、採用する安全機構、分析・検証の証跡を対応付けます。HARA・ASIL・FMEDA・FTTIは[用語集](../glossary.md#21-オートモーティブ)へまとめています。
+## 5. Link to product warranty activities
 
-| 計画に残すもの | 教材から製品へ追加する確認 |
+Use [ISO 26262 overview](https://www.iso.org/publication/PUB200262.html) as an entry point to map vehicle-side hazard events and requirements, hardware and software responsibilities, adopted safety mechanisms, and analysis and verification evidence. HARA, ASIL, FMEDA, and FTTI are consolidated in [Glossary](../glossary.md#21-automotive-systems).
+
+| Items to retain in the plan | Verification items to add from training materials to the product |
 | --- | --- |
-| 停止・縮退の方針 | 出力0が安全か、制動・保持・継続動作が必要かを車両の状況から決める |
-| 時間の配分 | 故障発生、検出、通信、出力抑止、駆動回路・機械の反応までを積み上げる |
-| 故障モデル | 単一・複数、共通原因、潜在故障、クロック・電源、監視回路自身を含める |
-| 分析と測定 | 故障率・対象集合・診断機構の仮定を明示し、機能目標の到達率と区別する |
-| 構成と版 | E2E設定、クロック、監視窓、制御ソフト、通信負荷、環境条件を固定する |
+| Policy for shutdown or degraded operation | Determine from the vehicle's situation whether an output of 0 is safe and whether braking, holding, or continued operation is required |
+| Time allocation | Accumulate from fault occurrence, detection, communication, output suppression, to the response of the drive circuit and machinery |
+| Fault models | Include single and multiple, common cause, latent faults, clock and power, and the monitoring circuit itself |
+| Analysis and measurement | Explicitly state assumptions about failure rates, target sets, and diagnostic mechanisms, and distinguish them from the achievement rate of functional goals |
+| Configuration and version | Fix the E2E configuration, clock, monitoring window, control software, communication load, and environmental conditions |
 
-本例の論理シミュレーションと変異検出は、ASIL達成・診断網羅率・規格認証の証明ではありません。UVMへ発展させる場合は[上位環境の再利用](uvm-practical-design.md)と、[要求からの項目展開](spec-to-test-items-walkthrough.md)を使い、通信・サービス・故障を独立した刺激系列として組み合わせます。存在しない組合せを大量に数える前に、[クロス条件の選択](cross-test-selection-walkthrough.md)で同時故障と境界を優先します。
+The logic simulation and mutation detection in this example do not prove ASIL achievement, diagnostic coverage, or standard certification. When evolving to UVM, use [Reuse of the upper-level environment](uvm-practical-design.md) and [Item expansion from requirements](spec-to-test-items-walkthrough.md), combining communication, services, and faults as independent stimulus sequences. Before counting a large number of non-existent combinations, prioritize simultaneous faults and boundaries with [Selection of cross-conditions](cross-test-selection-walkthrough.md).

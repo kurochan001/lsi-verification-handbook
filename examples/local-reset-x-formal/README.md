@@ -1,126 +1,128 @@
-# リセット後に値が決まることを、不定の初期値から証明する
+# Proving that reset produces known values from arbitrary initial states
 
-電源を入れた直後のレジスタの値は決まっていません。RTLシミュレーションはこれをXで表しますが、`if`や`case`の条件がXのとき、シミュレータは「偽」や「どれにも一致しない」側の枝を実行します。その枝がたまたま正しい値を代入していると、Xは消え、波形はきれいに見えます。実際の回路では、そのレジスタは0か1のどちらかで、もう一方の枝を通ることがあります。これがXの楽観（X-optimism）です。
+[日本語](README.ja.md)
 
-この教材では、リセットのあるレジスタとないレジスタが混ざった小さなパイプラインについて、次の2つを、レジスタの最初の値を一切決めずにフォーマルで証明します。
+The register value immediately after power-on is undetermined. RTL simulation represents this as X, but when `if` or `case` conditions are X, the simulator executes the branch on the "false" or "no match" side. If that branch happens to assign the correct value, X disappears and the waveform looks clean. In the actual circuit, the register is either 0 or 1, and the other branch may be taken. This is X optimism.
 
-- リセットから決まったサイクル数のうちに、指定した出力とレジスタの値が決まること。
-- リセットのないデータレジスタの不定値が、`out_valid`が立っている間の`out_data`以外へ流れないこと。
+In this material, for a small pipeline mixing registers with reset and registers without reset, we formally prove the following two items without determining the initial value of any register.
 
-あわせて、Xから始めるシミュレーションでは合格するのに、証明では反例が出る誤りを2つ示します。
+- Within a specified number of cycles from reset, the specified output and register values become determined.
+- Unknown initial values in unreset data registers must not propagate anywhere except to `out_data` while `out_valid` is asserted.
 
-リセットとクロック停止の動作そのものは[クロック停止とリセットの例](../local-clock-reset/README.md)、電源を切った領域のXは[複数電源領域の例](../local-power-domains/README.md)で扱います。フォーマル検証の進め方は[フォーマル検証の手順](../../docs/method/formal-verification.md)にあります。
+Additionally, two errors are shown that pass in simulation starting from X but produce counterexamples in formal verification.
 
-## 対象回路
+The behavior of reset and clock stop is handled by [Example of clock stop and reset](../local-clock-reset/README.md), and X in powered-off regions is handled by [Example of multiple power domains](../local-power-domains/README.md). The formal verification procedure is described in [Formal verification procedure](../../docs/method/formal-verification.md).
 
-[`reset_x_unit.sv`](rtl/reset_x_unit.sv)は、`STAGES`段のパイプラインです。入力を受け取り、`STAGES`サイクル後に出力します。
+## Circuit under test
 
-| レジスタ | リセット | 値が決まる時点 |
+[`reset_x_unit.sv`](rtl/reset_x_unit.sv) is a pipeline with `STAGES` stages. It accepts input and outputs after `STAGES` cycles.
+
+| Register | Reset | Point at which the value is determined |
 | --- | --- | --- |
-| フラッシュカウンター`init`、先頭の有効ビット`v[0]`、加算幅の設定`step`、出力数のカウンター`count`、エラーフラグ`err` | あり（同期） | `rst`が1のクロックエッジ |
-| 2段目以降の有効ビット`v[1]`〜 | なし | 前段の値が流れてくる。j段目は、リセットのエッジからjエッジ後 |
-| データレジスタ`d[0]`〜 | なし | 有効なデータが書かれたとき。それまでは不定のまま |
+| Flush counter `init`, first-stage valid bit `v[0]`, addition-width setting `step`, output counter `count`, and error flag `err` | Yes (synchronous) | Clock edge where `rst` is 1 |
+| Valid bits for stage 2 onward, starting at `v[1]` | None | The value from the preceding stage flows in. Stage j is j edges after the reset edge |
+| Data register `d[0]` onwards | None | When valid data is written. Until then, it remains undefined. |
 
-2段目以降の有効ビットにリセットがないので、リセットの直後には不定の有効ビットがパイプラインに残っています。回路は、リセットのエッジから`STAGES-1`エッジのあいだ`ready`を下げ、その間は最後の有効ビットを`out_valid`へ出しません。この`STAGES-1`サイクルが、仕様の「Nサイクル」です。リセットは1サイクルで足ります。
+Since there is no reset for valid bits from the second stage onward, undefined valid bits remain in the pipeline immediately after reset. The circuit lowers `ready` between the reset edge and the `STAGES-1` edge, and does not output the last valid bit to `out_valid` during that period. This `STAGES-1` cycle corresponds to the "N cycles" in the specification. Reset is sufficient for one cycle.
 
-出力の仕様は次のとおりです。
+The output specification is as follows.
 
-| 出力 | 仕様 |
+| Output | Specification |
 | --- | --- |
-| `ready` | リセットのエッジから`STAGES-1`エッジ後に1。それまで0 |
-| `out_valid` | `ready`が1で、最後の段が有効なとき1 |
-| `out_data` | `out_valid`が1のときだけ意味を持つ。0のときは不定でよい |
-| `odd` | `out_valid`が1のときの`out_data`のパリティ。0のときは0 |
-| `count` | 出力1個につき1（`step`が1なら2）増える4ビットのカウンター |
-| `err` | `ready`が0のときに入力が来たら1。リセットまで保持 |
+| `ready` | Goes high `STAGES-1` edges after the reset edge. Zero until then. |
+| `out_valid` | One when `ready` is 1 and the last stage is valid. |
+| `out_data` | Only meaningful when `out_valid` is 1. May be undefined when 0. |
+| `odd` | Parity of `out_data` when `out_valid` is 1. 0 when 0. |
+| `count` | A 4-bit counter that increments by 1 per output (or by 2 if `step` is 1). |
+| `err` | Becomes 1 if an input arrives when `ready` is 0. Held until reset. |
 
-`stage_valid_o`などの観測用の出力は、検査のためのもので、機能には含めません。
+Observational outputs such as `stage_valid_o` are for checking and are not included in the functionality.
 
-## 不定の初期値の表し方
+## Unconstrained initial state
 
-Yosys 0.70とSBY（smtbmc、Z3）で、次の2つを試しました。
+With Yosys 0.70 and SBY (smtbmc, Z3), I tried the following two.
 
-- 初期値を書かないレジスタ。smtbmcは最初の状態で任意の値を取らせます。
-- `(* anyinit *)`を付けたレジスタ。同じく最初の値が任意になります。
+- Registers without an initial value specified. smtbmc assigns an arbitrary value in the initial state.
+- Registers with `(* anyinit *)` attached. Likewise, the initial value becomes arbitrary.
 
-小さな回路で到達性を調べ、どちらのレジスタも最初のステップで1になれることを確かめました。この教材は前者を使います。対象のRTLに何も足さずに済むためです。RTLには`initial`も、宣言での初期値もありません（セルフテストが確かめます）。
+I checked reachability in a small circuit and confirmed that both registers can become 1 in the first step. This tutorial uses the former. This is because nothing needs to be added to the target RTL. The RTL has neither `initial` nor initial values in declarations (self-tests verify this).
 
-証明には、最初にリセットがかかるという仮定も置きません。仮定は0個です。すべての検査は、`rst`が1のエッジを一度見た後（`f_seen`）にだけ働きます。
+The proof does not assume that reset is asserted first. There are zero assumptions. All checks start only after observing a clock edge with `rst` high (`f_seen`).
 
-## フォーマルで証明すること
+## Properties to prove formally
 
-[`reset_x_formal.sv`](reset_x_formal.sv)は、検査を2組持ちます。パラメーター`VALUES`で切り替えます。
+[`reset_x_formal.sv`](reset_x_formal.sv) has two sets of checks. Switched by parameter `VALUES`.
 
-### 2つの複製を比べる（`VALUES=0`）
+### Compare two replicas (`VALUES=0`)
 
-同じ回路を2つ置き、同じ入力を与えます。2つの複製のレジスタは、それぞれ別の任意の値から始まります。リセットの後、ある信号が2つの複製で必ず等しければ、その信号は最初の値に依存せず、入力だけで決まっています。これを「値が決まる」ことの定義にします。
+Place two copies of the same circuit and provide the same inputs. The registers in the two copies start from independently chosen arbitrary values. After reset, if a signal is always equal in both copies, the signal does not depend on the initial value and is determined solely by the inputs. Define this as the definition of "value being determined".
 
-| 検査 | 内容 |
+| Checks | Description |
 | --- | --- |
-| `ap_known_ready` | `ready`が等しい |
-| `ap_known_stream` | `out_valid`が等しく、1のときは`out_data`も等しい |
-| `ap_known_odd` | `odd`が等しい |
-| `ap_known_count`、`ap_known_err`、`ap_known_step` | カウンター、エラーフラグ、設定が等しい |
-| `ap_known_stages` | j段目の有効ビットは、リセットからjエッジ後には等しい |
-| `ai_known_init`、`ai_known_data` | 帰納法の補助。フラッシュカウンターが経過サイクル数と等しい。有効な段のデータが等しい |
+| `ap_known_ready` | `ready` are equal |
+| `ap_known_stream` | `out_valid` is equal in both copies, and when it is 1, `out_data` is also equal |
+| `ap_known_odd` | `odd` are equal |
+| `ap_known_count`, `ap_known_err`, `ap_known_step` | The counter, error flag, and settings are equal |
+| `ap_known_stages` | The valid bit at stage j is equal after j edges from reset |
+| `ai_known_init`, `ai_known_data` | Induction auxiliary. The flash counter equals the elapsed cycle count. Data in valid stages are equal. |
 
-`out_data`は、`out_valid`が0のあいだは比べません。到達性の検査`cp_unknown_data`は、その間に2つの複製の`out_data`が実際に違う値になれることを確かめます。不定値は本当にあり、隠れているだけです。
+Do not compare `out_data` while `out_valid` is 0. The `cp_unknown_data` reachability check confirms that during this interval the two copies can actually have different values of `out_data`. Undefined values truly exist; they are merely hidden.
 
-### 値と比べる（`VALUES=1`）
+### Compare with values (`VALUES=1`)
 
-2つの複製が同じ誤った値にそろうことがあります。たとえばカウンターのリセット値が1でも、2つの複製は一致します。そこで、1つの複製を値と比べる検査を別に持ちます。
+The two replicas may converge to the same incorrect value. For example, even if the counter reset value is 1, the two replicas match. Therefore, a separate check compares one replica against the value.
 
-| 検査 | 内容 |
+| Checks | Description |
 | --- | --- |
-| `ap_reset_values` | リセットのエッジの直後に、`out_valid`・`odd`・`count`・`err`・`step`・`v[0]`が0 |
-| `ap_ready_time` | `ready`は、リセットから`STAGES-1`エッジ後にちょうど1になる |
-| `ap_valid_model`、`ap_count_model`、`ap_err_model` | 初期値を決めた小さなモデルと一致する |
-| `ai_step_model`、`ai_init_model`、`ai_stage_model` | 帰納法の補助 |
+| `ap_reset_values` | Immediately after the reset edge, `out_valid`, `odd`, `count`, `err`, `step`, and `v[0]` are 0 |
+| `ap_ready_time` | `ready` becomes exactly 1 after the `STAGES-1` edge following reset |
+| `ap_valid_model`, `ap_count_model`, `ap_err_model` | Matches a small model with a defined initial value |
+| `ai_step_model`, `ai_init_model`, `ai_stage_model` | Induction auxiliary |
 
-どちらの組も、k帰納法（深さ5）で非有界に証明します。データの値そのものは、モデルと比べていません。
+Both sets are proven unbounded using k-induction (depth 5). The data values themselves are not compared against the model.
 
-## シミュレーションで確かめること
+## What simulation checks
 
-[`reset_x_tb.sv`](tb/reset_x_tb.sv)は、1行を1サイクルとして入力を与え、エッジの後の出力を[参照モデル](model.py)の期待値と`!==`で比べます。仕様が値を決めている出力にXが出れば不合格です。参照モデルは不定を`None`で持ち、仕様が値を決めていない所（`out_valid`が0のときの`out_data`、まだ流れきっていない有効ビット）は比べません。
+[`reset_x_tb.sv`](tb/reset_x_tb.sv) provides input one line per cycle and compares the output after the edge with the expected value of [Reference model](model.py) using `!==`. If X appears on an output whose value is determined by the specification, it fails. The reference model holds undefined as `None` and does not compare locations where the specification does not determine a value (`out_data` when `out_valid` is 0, valid bits that have not yet flowed through).
 
-電源投入時のレジスタの値は、4通りを試します。
+The register values at power-on are tested in four combinations.
 
-| 始め方 | 内容 |
+| Initial setup | Description |
 | --- | --- |
-| X | 何も設定しない。RTLシミュレーションの通常の始め方 |
-| zeros | 全レジスタを0にしてから始める |
-| ones | 全レジスタを1にしてから始める |
-| mixed | フラッシュカウンターを0、`step`と`err`を1にしてから始める |
+| X | Do not set anything. Normal initial setup for RTL simulation |
+| zeros | Start with all registers set to 0 |
+| ones | Start with all registers set to 1. |
+| mixed | Start with the flash counter at 0, `step` at 1, and `err` at 1. |
 
-期待値は4通りとも同じです。出力が電源投入時の値に依存しないことが仕様だからです。
+The expected values are the same for all four cases. This is because the specification requires that the output does not depend on the power-on value.
 
-### 目標
+### Goals
 
-[`requirements.json`](requirements.json)は6要求・21目標です。
+[`requirements.json`](requirements.json) lists 6 requirements and 21 targets.
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| RX-POWER | X・zeros・ones・mixedの4通りの始め方 |
-| RX-RESET | 1サイクルのリセット、長いリセット、データが流れている途中のリセット |
-| RX-FLUSH | `ready`の立上り、そのとき全段の有効ビットが決まっていること、フラッシュ中の入力の拒否 |
-| RX-DATA | 無効な間の不定の`out_data`、通過、連続、パリティの奇と偶 |
-| RX-COUNT | 加算幅1と2、一周 |
-| RX-ERR | セット、保持、リセットでの解除 |
+| RX-POWER | Four starting conditions: X, zeros, ones, and mixed. |
+| RX-RESET | One-cycle reset, long reset, and reset while data is flowing. |
+| RX-FLUSH | The rising edge of `ready`, known values for every stage's valid bit at that edge, and rejection of inputs during a flush |
+| RX-DATA | Indeterminacy during invalid `out_data`, pass, continuous, odd and even parity |
+| RX-COUNT | Addition width 1 and 2, one cycle |
+| RX-ERR | Release in set, hold, and reset |
 
-## 6つの誤りと、見つける検査
+## Six errors and the tests that find them
 
-| 番号 | 誤り | Xからのシミュレーション | 証明（2つの複製） | 証明（値） |
+| ID | Fault | Simulation from X | Proof (two replicas) | Proof (value) |
 | --- | --- | --- | --- | --- |
-| 1 | カウンターにリセットがない | `RX_COUNT` | `ap_known_count` | 実行せず |
-| 2 | `odd`を`out_valid`で絞っていない | `RX_ODD` | `ap_known_odd` | 実行せず |
-| 3 | `ready`が1サイクル早い | `RX_READY` | `ap_known_stream` | `ap_ready_time` |
-| 4 | エラーフラグのリセットが、フラッシュカウンターが0の間だけ抜ける（`if`） | **合格する** | `ap_known_err` | 実行せず |
-| 5 | 設定`step`のリセットが、フラッシュカウンターが0の間だけ抜ける（`case`） | **合格する** | `ap_known_step` | 実行せず |
-| 6 | カウンターのリセット値が1 | `RX_COUNT` | **合格する** | `ap_reset_values` |
+| 1 | No reset in the counter | `RX_COUNT` | `ap_known_count` | Do not execute |
+| 2 | Not constraining `odd` with `out_valid` | `RX_ODD` | `ap_known_odd` | Do not execute |
+| 3 | `ready` is one cycle early | `RX_READY` | `ap_known_stream` | `ap_ready_time` |
+| 4 | The error flag reset exits only while the flash counter is 0 (`if`) | **Passes** | `ap_known_err` | Do not execute |
+| 5 | The reset of setting `step` exits only while the flash counter is 0 (`case`) | **Passes** | `ap_known_step` | Do not execute |
+| 6 | The counter's reset value is 1 | `RX_COUNT` | **Passes** | `ap_reset_values` |
 
-### シミュレーションが見逃す誤り（4と5）
+### Errors missed by simulation (4 and 5)
 
-誤り4は、エラーフラグのリセットの条件に、フラッシュカウンターが0でないことを足したものです。
+Fault 4 clears the error flag on reset only if the flush counter is nonzero.
 
 ```systemverilog
 if (rst && init != 0) err <= 1'b0;
@@ -128,25 +130,25 @@ else if (err)         err <= 1'b1;
 else                  err <= refuse;
 ```
 
-一度正しくリセットされた後は、`rst`が1でフラッシュカウンターが0になるのは長いリセットの2サイクル目以降だけで、そのとき`err`はもう0です。正しい回路と同じ動作をします。違いが出るのは電源投入の直後だけです。フラッシュカウンターがたまたま0、`err`がたまたま1で始まると、最初のリセットは`err`を消さず、`err`は1のまま残ります。
+After the first correct reset, `rst` can be 1 while the flush counter is 0 only from the second cycle of an extended reset onward. By then `err` is already 0. It behaves identically to the correct circuit. Differences occur only immediately after power-on. If the flush counter powers up at 0 and `err` at 1, the initial reset leaves `err` uncleared, so `err` stays at 1.
 
-Xから始めるシミュレーションでは、`init`がXなので最初の条件はXです。`if`はXを偽として扱い、次の`else if (err)`もXで偽になり、最後の枝が`err`へ0を代入します。Xは1サイクルで消え、期待値と一致します。誤り5は同じことを`case (init)`の`default`で起こします。
+In a simulation starting from X, `init` is X, so the first condition is X. `if` treats X as false, the subsequent `else if (err)` also becomes false due to X, and the final branch assigns 0 to `err`. X disappears within one cycle, matching the expected value. Error 5 causes the same issue with `default` in `case (init)`.
 
-始め方ごとの結果は次のとおりです。
+The results for each starting point are as follows.
 
-| 始め方 | 誤り4 | 誤り5 |
+| Initial setup | Error 4 | Error 5 |
 | --- | --- | --- |
-| X | 合格（見逃す） | 合格（見逃す） |
-| ones | 合格（見逃す）。フラッシュカウンターが0でないので、リセットが効く | 合格（見逃す） |
+| X | Pass (missed) | Pass (missed) |
+| ones | Pass (missed). The reset takes effect because the flash counter is not zero. | Pass (missed) |
 | mixed | `RX_ERR` | `RX_COUNT` |
 
-初期値を0や1で埋める方法でも、見つかるかどうかは埋め方しだいです。証明は、埋め方を選ばずに反例（フラッシュカウンターが0、フラグが1で始まる状態）を出します。nightlyのランダム試験3 seedも、Xから始まる構成ではこの2つを見つけません。
+Whether the error is found by filling the initial value with 0 or 1 depends on how it is filled. Without choosing an initial fill pattern, formal verification finds a counterexample that starts with the flush counter at 0 and the flag at 1. In the configuration that starts from X, none of the three nightly random seeds detects these two faults.
 
-### 2つの複製の比較が見逃す誤り（6）
+### Errors missed by two-copy comparison (6)
 
-リセット値が誤っていても、2つの複製は同じ誤った値になります。`known-misses-mutation6`は、2つの複製の検査が深さ12まで合格することを診断として記録します。値と比べる検査は反例を出します。「値が決まる」ことと「正しい値になる」ことは、別に確かめます。
+Even if the reset value is incorrect, both copies will have the same incorrect value. `known-misses-mutation6` records as diagnosis that two-copy checks pass up to depth 12. Value-comparison checks produce counterexamples. "Value determination" and "correct value" are verified separately.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-reset-x-formal/run.py --out artifacts/reset-x
@@ -156,41 +158,41 @@ python3 examples/local-reset-x-formal/formal.py --out artifacts/reset-x-formal
 python3 -m unittest discover -s examples/local-reset-x-formal/tests
 ```
 
-`run.py`は[共通シミュレーションランナー](../local-common/README.md)、`formal.py`は[共通フォーマル手順](../local-formal-common/README.md)を使います。オプションは両者の説明のとおりです。
+`run.py` uses [Shared simulation runner](../local-common/README.md), and `formal.py` uses [Shared formal verification procedure](../local-formal-common/README.md). The options are as described for both.
 
-構成は2つです。`stages3`は3段・データ8ビット、`stages2`は2段・データ4ビットで、シミュレーションとフォーマルで同じです。
+There are two configurations. `stages3` has 3 stages and 8-bit data, `stages2` has 2 stages and 4-bit data, and this is the same for simulation and formal verification.
 
-| 実行 | 1構成の内訳 | JUnit |
+| Run the example | Breakdown of 1 configuration | JUnit |
 | --- | --- | --- |
-| シミュレーションsmoke | 固定シナリオ4（始め方ごと）＋ランダム1 seed（300サイクル）＋検出6＋見逃しの診断4、合否判定1 | 32件 |
-| シミュレーションnightly | ランダムが3 seed（各3000サイクル） | 36件 |
-| フォーマル | 証明2＋到達1＋反例7＋見逃しの診断1 | 22件 |
+| Simulation smoke | Four directed scenarios (one per startup method), one random seed over 300 cycles, six detections, four diagnostics for missed detections, and one pass/fail check | 32 items |
+| Simulation nightly | 3 random seeds (3000 cycles each) | 36 items |
+| Formal verification | 2 proofs + 1 reachability + 7 counterexamples + 1 missed diagnosis | 22 items |
 
-`--demo-bug 1..6`（フォーマルは`1..4`）は、正常な検査の側へ誤りを入れます。シミュレーションでは、4と5はmixedの固定シナリオだけが不合格になり、Xの固定シナリオは合格します。
+`--demo-bug 1..6` (formal is `1..4`) injects errors into the normal check side. In simulation, mutations 4 and 5 fail only the fixed scenario with mixed initial values. The fixed scenario starting from X passes.
 
-## 証跡
+## Evidence
 
-シミュレーションは、行ごとの入力と期待値、波形、`COVER`と`COUNT`のログ、`manifest.json`・`coverage.json`・`summary.json`・`junit.xml`を保存します。フォーマルは、タスクごとのSBYの設定とログ、読み込んだassert・coverの一覧、反例と到達例の波形とwitnessを保存します。
+Simulation saves per-line inputs and expected values, waveforms, logs for `COVER` and `COUNT`, and `manifest.json`, `coverage.json`, `summary.json`, and `junit.xml`. Formal saves SBY settings and logs per task, a list of loaded assert and cover items, waveforms and witnesses for counterexamples and reachability examples.
 
-## 確認範囲
+## Verification scope
 
-- 対象は、単一クロック・同期リセットの小さな回路です。非同期リセット、リセットの解除のタイミング（recovery／removal）、複数のクロックやリセット領域は扱いません。
-- 「値が決まる」ことは、2値の初期値を任意にした2つの複製が一致することで定義しています。メタスタビリティや、0でも1でもない電圧は表しません。
-- 証明は2値です。Xそのものを伝搬させる検査（シミュレータのX伝搬の拡張や、Xを扱うフォーマルの機能）は使っていません。Xの悲観（実際には決まる値がシミュレーションでXになること）は扱いません。
-- データの値はモデルと比べていません。2つの複製で等しいことと、シミュレーションでの一致だけです。
-- メモリ（配列）の初期値は扱いません。データレジスタは1本のベクトルです。
-- シミュレーションで電源投入時の値を設定する方法は、テストベンチからの階層参照による代入です。シミュレータの初期値ランダム化の機能は使っていません。
-- `if`と`case`がXをどう扱うかは、IEEE 1800の言語仕様で決まっている動作です。節番号は未照合です。
-- 確かめたツールは下の記録のものだけです。Verilatorはlintにだけ使っています。
+- The target is a small circuit with a single clock and synchronous reset. It does not handle asynchronous reset, reset deassertion timing (recovery/removal), multiple clocks, or multiple reset domains.
+- We define "value is determined" as two replicas with arbitrary two-valued initial values matching. We do not represent metastability or voltages that are neither 0 nor 1.
+- Proofs are two-valued. We do not use checks that propagate X itself (such as simulator X-propagation extensions or formal features that handle X). We do not handle X pessimism (where a value that is actually determined becomes X in simulation).
+- We do not compare data values against the model. Equality between the two replicas and matching in simulation are the only considerations.
+- We do not handle initial values of memory (arrays). The data register is a single vector.
+- The method to set the power-on value in simulation is hierarchical assignment from the testbench. The simulator's initial-value randomization feature is not used.
+- How `if` and `case` handle X is determined by the behavior specified in the IEEE 1800 language standard. The clause number is unmatched.
+- The only tools verified are those recorded below. Verilator is used only for linting.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13.15（フォーマルは3.14.7）、Icarus Verilog 14.0開発版、YoWASP版Yosys 0.70とSBY、Z3 4.15.3、Verilator 5.052（lintのみ）で確かめました。
+Verification was performed on 2026-11-21 using macOS arm64, Python 3.13.15 (formal 3.14.7), Icarus Verilog 14.0 development version, YoWASP version Yosys 0.70 and SBY, Z3 4.15.3, and Verilator 5.052 (lint only).
 
-- シミュレーション：smoke 32件、nightly 36件が合格。2構成とも21目標、検出12件、見逃しの診断8件。数秒で終わります。
-- フォーマル：22件が合格（証明4、到達2、反例14、見逃しの診断2）。全体で約40秒です。
-- `--demo-bug 4`と`5`をnightlyで実行し、Xから始まる固定シナリオとランダム試験は合格、mixedから始まるものだけが不合格になることを確かめました。
-- セルフテスト23件が合格。
-- RTLは、2構成・変異0〜6で`verilator --lint-only -Wall`の警告0件です。
+- Simulation: 32 smoke and 36 nightly tests passed. Both configurations have 21 goals, 12 detected, and 8 missed diagnoses. It finishes in a few seconds.
+- All 22 formal tasks produced the expected result: four proofs, two cover tasks, 14 counterexamples, and two diagnostic runs demonstrating missed faults. The total time is about 40 seconds.
+- Ran `--demo-bug 4` and `5` in nightly, and confirmed that fixed scenarios starting with X and random tests passed, while only those starting with mixed failed.
+- 23 self-tests passed.
+- RTL has 0 warnings for `verilator --lint-only -Wall` across 2 configurations and 0 to 6 mutations.
 
-Linuxとkirimasimでは実行していません。
+This example has not been run on Linux or with kirimasim.

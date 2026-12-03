@@ -1,149 +1,155 @@
-# 低電力設計の検証
+# Verifying low-power designs
 
-電源を切る領域、クロックを止める領域を持つ回路の検証を、電源状態の表、領域の境界（隔離・保持・レベルシフター）、起動と停止の順序、クロックゲーティング、wake-upへ分けて整理します。入口は[低電力制御の例](../../examples/local-power/README.md)と[クロック停止・リセットの例](../../examples/local-clock-reset/README.md)です。
+[日本語](low-power-verification.ja.md)
 
-この資料とリポジトリの例は、RTLで書いた動作モデルの範囲を扱います。電源の意図を記述するUPF（IEEE 1801）を読み込むパワーアウェアなシミュレーションは、このリポジトリのオープンソースのツールでは実行できません。[実行できない範囲](#2-rtlの動作モデルとパワーアウェアなシミュレーションの違い)を先に確認してください。
+For circuits with switchable power or gated clocks, plan checks of power states, domain boundaries (isolation, retention, and level shifting), startup and shutdown sequencing, clock gating, and wake-up. Start with [Example of low-power control](../../examples/local-power/README.md) and [Example of clock stop and reset](../../examples/local-clock-reset/README.md).
 
-## 低電力の検証が別の分野になる理由
+This guide and its examples use RTL behavioral models. Power-aware simulation that loads UPF (IEEE 1801) describing power intent cannot be executed with the open-source tools in this repository. Please check [Checks outside the runnable examples](#2-rtl-behavioral-models-and-power-aware-simulation) first.
 
-電源を切った領域の信号は、0でも1でもない不定の値になります。通常のRTLシミュレーションは電源を扱わないので、領域を切っても中のレジスタは値を持ち続け、出力も正しい値のままです。次のような誤りは、電源の振る舞いを足さないと見えません。
+## Why low power needs separate verification
 
-| 誤り | 通常のRTLシミュレーションで起きること |
+Signals in powered-off regions become indeterminate values, neither 0 nor 1. Ordinary RTL simulation does not model power removal. Registers can keep their old values and outputs can still look correct after their domain shuts down. The following errors are not visible unless power behavior is added.
+
+| Fault | What occurs in normal RTL simulation |
 | --- | --- |
-| 隔離の抜け | OFFの領域の出力が、切る前の値のまま常時動作側へ届く。誤りが見えない |
-| 隔離の順序 | 隔離より先に電源を切っても、値が残るので合格する |
-| 保持の抜け | 保持しないはずのレジスタが値を持ち続け、復帰後の初期化漏れが見えない |
-| 復帰後の初期化漏れ | リセットを忘れても、切る前の値で動いてしまう |
-| OFF中の領域への依存 | 常時動作側がOFFの領域の信号を使って判断しても、値があるので動く |
+| Missing isolation | A powered-off domain continues to drive its last value into the always-on domain. Errors are not visible |
+| Isolation ordering | Passes because values remain even if power is turned off before isolation |
+| Missing retention | A register that should lose its value retains it and masks missing initialization after recovery. |
+| Initialization omissions after resume | Even if reset is forgotten, the design continues to operate with the pre-power-off values |
+| Dependency on the OFF region | The always-on domain still sees a defined value and can appear to work even when it incorrectly depends on a powered-off signal |
 
-## 1. 最初に対象境界を決める
+## 1. Define the verification boundary
 
-| 対象 | 主な確認事項 | このリポジトリの入口 |
+| Target | What to check | Where to start in this repository |
 | --- | --- | --- |
-| 電源状態と遷移 | 合法な状態の組、遷移の順序、遷移中の要求 | [低電力制御](../../examples/local-power/README.md) |
-| 領域の境界 | 隔離の値と時刻、保持と復元、レベルシフターの有無 | 同上（隔離値0、保持の有無）、[複数電源領域](../../examples/local-power-domains/README.md) |
-| クロックの停止 | 停止前の排出、停止中の保持、再開後の最初のエッジ | [クロック停止とリセット](../../examples/local-clock-reset/README.md)、[クロックゲーティング](../../examples/local-clock-gating/README.md) |
-| クロックの供給源 | PLLのロック待ち、停止の検出、切替え | [PLLの復帰](../../examples/local-pll-recovery/README.md) |
-| wake-up | 要因の保持、停止との競合、非同期の要因 | [CDCハンドシェイク](../../examples/local-cdc-handshake/README.md)（同期化の部分） |
-| 電源の立上り | パワーオンリセット、電圧の検出 | [RC回路とSPICE](../../examples/local-spice-cosim/README.md)（電圧応答の部分） |
+| Power state and transitions | Valid state combinations, transition order, and requests during transitions | [Low-power control](../../examples/local-power/README.md) |
+| Power-domain boundaries | Isolation values and timing, retention and restoration, presence of level shifters | Same as above (isolation value 0, with and without retention), [Multiple power domains](../../examples/local-power-domains/README.md) |
+| Clock stopping | Drain before stop, retention during stop, first edge after restart | [Clock stoppage and reset](../../examples/local-clock-reset/README.md), [Clock gating](../../examples/local-clock-gating/README.md) |
+| Clock source | PLL lock wait, stop detection, and switching | [PLL recovery](../../examples/local-pll-recovery/README.md) |
+| wake-up | Retention of wake-up causes, a wake-up racing with shutdown, and asynchronous wake-up sources | [CDC handshake](../../examples/local-cdc-handshake/README.md) (synchronization part) |
+| Power-up | Power-on reset, voltage detection | [RC circuits and SPICE](../../examples/local-spice-cosim/README.md) (voltage response part) |
 
-最初に、電源領域の一覧を作ります。各領域について、常時動作か切れるか、電圧、保持するレジスタ、境界の信号と隔離値、制御する回路の所在（必ず常時動作側）を表にします。この表が、UPFを書くときにも、動作モデルを作るときにも元になります。
+First, create a list of power domains. For each domain, list whether it is always on or switchable, its voltage, retained registers, boundary signals and clamp values, and the location of the control logic, which must be in the always-on domain. Use the table as the source for both the UPF and the behavioral model.
 
-## 2. RTLの動作モデルとパワーアウェアなシミュレーションの違い
+<a id="2-rtlの動作モデルとパワーアウェアなシミュレーションの違い"></a>
 
-| 観点 | RTLの動作モデル（このリポジトリ） | パワーアウェアなシミュレーション |
+## 2. RTL behavioral models and power-aware simulation
+
+| Aspect | RTL behavioral model (this repository) | Power-aware simulation |
 | --- | --- | --- |
-| 電源の意図の書き方 | RTLやテストベンチの中に、電源の状態と不定値の注入を書く | UPFに領域・電源網・スイッチ・隔離・保持・レベルシフターを書く |
-| OFFの表現 | モデルが選んだレジスタへXを入れる | 領域内の全レジスタと出力をシミュレーターが破壊する |
-| 隔離・保持セル | 論理として手で書く | UPFの方針から挿入され、制御信号と電源が検査される |
-| 電源網とスイッチ | 1本の`power_good`などの信号 | 電源網ごとの電圧と、スイッチの応答 |
-| 見つかる誤り | 制御の順序、隔離値、保持の方針、復帰後の初期化（モデルに入れた範囲） | 上に加えて、UPFと回路の不整合、隔離・レベルシフターの抜け、電源の供給元の誤り |
-| 見つからない誤り | モデルに書かなかったレジスタと経路。UPFの記述の誤り | 実際の電圧降下、突入電流、スイッチの段階的な投入の電気的な影響 |
+| How to write power intent | Write power state and X-value injection into the RTL or testbench | Specify domains, supply nets, switches, isolation, retention, and level shifters in UPF |
+| OFF representation | Inject X into registers selected by the model | The simulator corrupts register and output values throughout the domain |
+| Isolation and retention cells | Write manually as logic | Cells are inserted according to UPF strategies, and their control signals and supplies are checked |
+| Supply nets and switches | A single signal such as `power_good` | Voltage on each supply net and the response of each switch |
+| Errors the test detects | Control sequencing, clamp values, retention policy, and initialization after restoration within the modeled scope | In addition to the above, mismatches between UPF and the circuit, missing isolation and level shifters, and errors in power supply sources |
+| Undetected errors | Registers and paths not described in the model Errors in the UPF description | Electrical effects of actual voltage drops, inrush current, and gradual switch turn-on |
 
-動作モデルで合格しても、UPFが正しいことは分かりません。逆に、UPFを使うシミュレーションでも、制御の順序の仕様が曖昧なら誤りは見つかりません。動作モデルの段階では、次の3つを固めます。
+Even if the behavioral model passes, it does not confirm that the UPF is correct. Conversely, even with UPF-based simulation, errors will not be found if the control sequence specification is ambiguous. At the behavioral model stage, fix the following three items.
 
-- 電源状態の表と、合法な遷移。
-- 各境界の信号の隔離値と、隔離・電源・リセット・保持の順序。
-- 保持するレジスタと、復帰後に初期化するレジスタの一覧。
+- The power state table and legal transitions.
+- Isolation values for signals at each boundary, and the sequence for isolation, power, reset, and retention.
+- A list of registers to retain and registers to initialize after resuming.
 
-### このリポジトリで実行できない範囲
+<a id="このリポジトリで実行できない範囲"></a>
 
-- UPFの読込み、UPFから隔離セル・保持セル・レベルシフター・電源スイッチを挿入した状態でのシミュレーション。
-- UPFと回路の静的な検査（隔離やレベルシフターの抜け、電源の供給元の誤り）。
-- 電源網の電圧、突入電流、IRドロップ、スイッチの投入順による電気的な影響。
-- 低電力要素を挿入した後のネットリストと、RTL＋UPFの等価性検証。
-- 実際のライブラリと配線での消費電力の見積りと、実測。架空のライブラリで活動率から見積もる手順だけは、[電力見積りの例](../../examples/local-power-estimate/README.md)で実行できます。
+### Checks outside this repository's execution scope
 
-これらは、UPFに対応した商用のシミュレーター・静的検査ツール・等価性検証ツール、または実機の評価で確認します。このリポジトリは商用ツールを実行しないので、結果も載せていません。
+- Loading the UPF, and simulation with isolation cells, retention cells, level shifters, and power switches inserted from the UPF.
+- Static checks of UPF and the circuit (missing isolation or level shifters, incorrect power supply sources).
+- Electrical effects of the power grid voltage, inrush current, IR drop, and switch turn-on sequence.
+- Equivalence verification between the netlist after inserting low-power elements and the RTL+UPF.
+- Power estimation using actual libraries and wiring, and measurements. The [Example of power estimation](../../examples/local-power-estimate/README.md) demonstrates estimating power from switching activity using a synthetic library.
 
-## 3. 要求へ分解する
+These are verified using commercial simulators, static checkers, and equivalence verification tools that support UPF, or by hardware evaluation. This repository does not run commercial tools, so results are not included.
 
-| 要求の領域 | 要求の例 | 確認方法 |
+## 3. Break down the requirements
+
+| Requirement area | Example requirement | How to verify |
 | --- | --- | --- |
-| 電源状態の表 | 合法な状態の組だけが現れる。表にない組へ入らない | 状態のアサーションと、全状態・全遷移の到達 |
-| 停止の順序 | 受付の停止→排出→保存→隔離→リセットまたはクロック停止→電源断 | 各段の完了を待つこと。順序を入れ替えた変異 |
-| 起動の順序 | 電源投入→安定の待ち→リセット→復元→隔離の解除→受付の再開 | 安定の前に隔離を解かない。復元の前に使わない |
-| 隔離 | OFF中、境界の信号が決めた値（0／1／直前の値）である | 常時動作側の入力でのXの検査と値の検査 |
-| 保持 | 保持するレジスタは復帰後に同じ値。しないレジスタはリセット値 | 停止前と復帰後の比較。保持の対象を1つ外す変異 |
-| 復帰後の初期化 | 保持しないレジスタを、使う前に必ず初期化する | OFF中にXを入れ、復帰後の出力にXが出ないこと |
-| クロックゲーティング | イネーブルの変化で短いパルスが出ない。止めている間に状態が変わらない | ゲートの出力のパルス幅の検査、停止中の状態の比較 |
-| wake-up | 要因を取りこぼさない。停止の途中に来た要因で戻る。要因が消えても記録が残る | 要因の時刻を停止の各段へずらす |
-| 遷移中の要求 | 停止の途中の新規要求、起動の途中の停止要求 | 受け付けない・待たせる・取り消すのどれかを仕様で決めて検査 |
-| ソフトウェアとの取り決め | 停止前に保存するもの、復帰後に再設定するもの | ドライバーの手順とレジスタの値の照合 |
+| Power state table | Only valid state combinations appear. Do not enter combinations not in the table. | State assertions and reachability of all states and all transitions |
+| Stop sequence | Stop accepting requests → drain → save state → isolate → assert reset or stop the clock → remove power | Wait for completion of each stage. Mutations with reordered sequence |
+| Startup sequence | Power on → wait for stability → reset → restore → release isolation → resume acceptance | Keep isolation asserted until the supply is stable. Do not use before restoration |
+| Isolation | During OFF, boundary signals are at a determined value (0, 1, or previous value) | Check the inputs of the always-on domain for X and for the specified clamp values |
+| Hold | Registers that are retained must hold the same value after resumption. Registers that are not retained must hold the reset value. | Comparison between before suspension and after resumption. Mutation that excludes one target from retention. |
+| Initialization after resumption. | Registers that are not retained must be initialized before use. | Inject X during OFF state, and ensure X does not appear at the output after resumption. |
+| Clock gating | No short pulses shall be generated due to changes in the enable signal. State does not change while stopped | Check pulse width of gate output, compare states during stop |
+| wake-up | Capture every wake-up event. A wake-up event arriving during shutdown must return the system to operation. The event record persists after its source deasserts | Vary the arrival time of the wake-up event across all shutdown stages |
+| Request during transition | New request during stop, stop request during startup | Specify and check whether to reject, stall, or cancel the request |
+| Software contract | Items to save before stopping, and items to reconfigure after resuming | Cross-checking between driver procedures and register values |
 
-## 4. 重点にするクロス
+## 4. Priority coverage crosses
 
-| クロス | 見つかる誤り |
+| Cross | Errors the test detects |
 | --- | --- |
-| 停止要求 × 処理の各段（待機、受付直後、完了直前） | 未完了の処理の喪失、二重の完了 |
-| 停止の各段 × wake-up要因の到着 | 要因の取りこぼし、途中で止まる状態機械 |
-| 停止の各段 × リセット | 隔離や保持の制御が残ったままの再起動 |
-| 保持の有無 × 復帰後の最初の操作 | 初期化前の値の使用 |
-| 領域Aの状態 × 領域Bの状態 × 境界をまたぐ転送 | OFFの領域への要求、OFFの領域からの応答の待ち続け |
-| 電源の投入順 × 領域間の依存 | 供給元より先に立ち上がる領域 |
-| クロックの停止 × 非同期の入力 | 止まったクロックで同期化できない要因 |
+| Stop request × each stage of processing (waiting, immediately after acceptance, immediately before completion) | Lost in-flight operations or duplicate completions |
+| Each shutdown stage × arrival of a wake-up event | Missed wake-ups or a state machine stuck partway through shutdown |
+| Each power-down stage × reset | Restart with isolation or retention controls still active |
+| Presence or absence of retention × first operation after resume | Use of values before initialization |
+| State of region A × state of region B × transfer crossing the boundary | Access to a powered-off domain or an indefinite wait for its response |
+| Power-on sequence × dependencies between regions | Region that powers up before its supply source |
+| Clock stop × asynchronous input | A wake-up event that cannot be synchronized while the clock is stopped |
 
-## 5. 独立した期待値を用意する
+## 5. Derive expected results independently
 
-制御回路の状態機械を期待値へ写すと、順序の誤りを一緒に写します。期待値は次のように作ります。
+Copying the controller's state machine into the reference model can reproduce its sequencing defect. The expected value is constructed as follows.
 
-- **電源状態の表から**：各時刻の「あるべき電源状態」を、要求（sleep、wake）と完了の事実から求めます。RTLの状態の符号化は使いません。
-- **保存値の台帳から**：停止を受け付けた時点の値を台帳に取り、復帰後の値と比べます。
-- **不定値の伝搬で**：OFFの領域の全レジスタへXを入れ、常時動作側の観測点にXが現れないことを見ます。隔離値を知らなくても、抜けは検出できます。
-- **電源意図の表からの生成**：領域・保持・隔離値を表（JSONなど）に書き、Xを入れるラッパーと隔離のチェッカーを表から生成します。モデルに書き忘れたレジスタが残らないようにするためです。
+- **From the power state table**. Derive the expected power state at each point from sleep and wake requests and observed completions. RTL state encoding is not used.
+- **From the saved value ledger**: Record the values when the stop request is accepted and compare them with the values after recovery.
+- **Using X propagation**: Inject X into all registers in the powered-off domain and check that X does not reach observation points in the always-on domain. Even without knowing the isolation values, omissions can be detected.
+- **Generation from the power intent table**: List the domains, retention settings, and isolation values in a table such as JSON. Use it to generate an X-injection wrapper and an isolation checker. Generating from the table helps catch registers omitted from the model.
 
-4値のシミュレーションが必要です。2値のシミュレーター（Verilatorの既定）では、Xの流出を観測できません。
+Four-state simulation is required. A two-state simulator, such as Verilator in its default mode, cannot observe X escaping the domain.
 
-## 6. 検出力を確かめる
+## 6. Assess fault detection
 
-| 変異 | 検出する検査 |
+| Mutation | Check that detects the fault |
 | --- | --- |
-| 排出を待たずに止める | 受付数と完了数の照合 |
-| 隔離より先に電源を切る、隔離を早く解く | 境界のXの検査 |
-| 隔離値が違う（0のはずが1） | 境界の値の検査。Xの検査だけでは見えない |
-| 保持の対象を1つ外す | 復帰後の値の比較 |
-| 保持しないレジスタの初期化を忘れる | 復帰後の出力のXの検査 |
-| 停止の途中のwake-upを落とす | 要因の件数と復帰の件数の照合、時間切れ |
-| クロックゲートをANDだけで作る | ゲートの出力の最小パルス幅の検査 |
+| Stop without waiting for drain. | Cross-checking the number of accepted requests and the number of completed requests. |
+| Powering off before isolation, or releasing isolation too early. | Checking X at the boundary. |
+| Isolation values differ (should be 0 but is 1). | Checking values at the boundary. Cannot be seen by checking X alone. |
+| Omit one of the items subject to retention | Compare values after resumption |
+| Omit initialization of a nonretained register | Inspect X values in outputs after resumption |
+| Drop wake-ups in the middle of a stop | Compare wake-up event and recovery counts, and check the timeout |
+| Implement clock gating using only AND gates | Inspect the minimum pulse width of gate outputs |
 
-Xの検査は、Xを入れた箇所からしか始まりません。変異「Xを入れるレジスタの一覧から1つ外す」を用意し、チェッカーの元になる一覧そのものも確かめます。
+The check on X can only begin from the location where X is inserted. Prepare a mutation that removes one item from the list of registers into which X is inserted, and also verify the list itself that serves as the basis for the checker.
 
-## 7. 既存の実行例との対応
+## 7. Related runnable examples
 
-| 項目 | 実行例 | 範囲 |
+| Item | Runnable example | Scope |
 | --- | --- | --- |
-| 排出・保存・隔離・停止・復帰の順序 | [低電力制御](../../examples/local-power/README.md) | 1領域。隔離値0。保持の有無。実クロックは止めない |
-| 複数電源領域 | [電源意図の表とX注入](../../examples/local-power-domains/README.md) | 常時動作側と2つの停止領域。隔離・保持・復帰順序のRTL動作モデル |
-| クロックゲート・切替・奇数分周 | [出力エッジの検査](../../examples/local-clock-gating/README.md) | 短いパルスと余分なエッジを検出 |
-| クロックの切替と分周比の更新 | [グリッチのない切替](../../examples/local-clock-switch/README.md) | 凍結の窓、両方がLowでの切替、安全な窓だけでの分周比の反映。電圧の変更（DVFSの電圧側）は扱わない |
-| 活動率からの電力見積り | [VCDとOpenSTA](../../examples/local-power-estimate/README.md) | 架空のライブラリを使い、クロックゲートの効果を比較 |
-| クロックの停止と再開、リセットとの重なり | [クロック停止とリセット](../../examples/local-clock-reset/README.md) | 同じクロック源の2領域 |
-| 供給クロックのロック待ちと停止の検出 | [PLLの復帰](../../examples/local-pll-recovery/README.md)、[PLL出力の測定](../../examples/local-pll-clock-quality/README.md) | デジタルの監視回路。PLLそのものは動作モデル |
-| リセットの同期解除、非同期の要因の受渡し | [CDCハンドシェイク](../../examples/local-cdc-handshake/README.md)、[割り込みのCDC](../../examples/local-irq-cdc/README.md) | 同期器を通る経路の機能 |
-| ライフサイクルとの関係 | [セキュリティ・ライフサイクル](../../examples/local-secure-lifecycle/README.md) | 電源・リセットの分離は対象外 |
+| Order of drain, save, isolate, stop, and resume | [Low-power control](../../examples/local-power/README.md) | One region. Isolation value 0. Presence or absence of retention. The example keeps the actual clock running |
+| Multiple power domains | [Table of power intent and X injection](../../examples/local-power-domains/README.md) | One always-on domain and two switchable domains. RTL behavioral model of isolation, retention, and resume sequence. |
+| Clock gating, clock switching, and odd-ratio division | [Output edge inspection](../../examples/local-clock-gating/README.md) | Detection of short pulses and extra edges. |
+| Clock switching and update of the division ratio. | [Glitch-free switching](../../examples/local-clock-switch/README.md) | Freeze the clocks, switch when both are low, and apply a new divide ratio only within the safe window. Voltage changes (the voltage aspect of DVFS) are not handled. |
+| Estimate power from switching activity | [VCD and OpenSTA](../../examples/local-power-estimate/README.md) | Comparing the effects of clock gating using a synthetic library |
+| Clock stop and resume, overlap with reset | [Clock stoppage and reset](../../examples/local-clock-reset/README.md) | Two regions of the same clock source |
+| Wait for the source clock to lock and detect a stopped source | [PLL recovery](../../examples/local-pll-recovery/README.md), [Measurement of PLL output](../../examples/local-pll-clock-quality/README.md) | Digital monitoring circuit. The PLL itself is a behavioral model |
+| Synchronous reset release and transfer of asynchronous wake-up events | [CDC handshake](../../examples/local-cdc-handshake/README.md), [Interrupt CDC](../../examples/local-irq-cdc/README.md) | Function of paths passing through synchronizers |
+| Relationship with the lifecycle | [Security lifecycle](../../examples/local-secure-lifecycle/README.md) | Power/reset separation is out of scope |
 
-### まだ例がない項目
+### Items without examples
 
-| 項目 | 内容 | 状態 |
+| Item | Description | State |
 | --- | --- | --- |
-| 電源の立上りとパワーオンリセット | 電源のランプと検出回路（SPICE）、リセットの同期解除 | [実行例あり](../../examples/local-por-sequence/README.md)。比較器の基準電圧が立上りの途中でも正しいという仮定を置く |
-| UPFを使う検証 | [実行できない範囲](#このリポジトリで実行できない範囲)のすべて | このリポジトリでは実行しない |
+| Supply ramp and power-on reset | Supply ramp and detector (SPICE), and synchronous reset release | [Runnable example available](../../examples/local-por-sequence/README.md). Assumption that the comparator reference voltage is correct even during power-up |
+| Verification using UPF | All of [Checks outside the runnable examples](#checks-outside-this-repositorys-execution-scope) | Not executed in this repository |
 
-## 8. 製品で追加する確認
+## 8. Additional checks for a production implementation
 
-| 追加する確認 | 内容 |
+| Additional checks | Description |
 | --- | --- |
-| UPFの静的な検査 | 隔離・レベルシフター・保持の抜けと余分、制御信号の電源領域、供給元 |
-| パワーアウェアなシミュレーション | 主要な電源シナリオ（起動、各低電力モードへの出入り、wake-up、遷移中のリセット）をRTL＋UPFで実行 |
-| 電源状態のカバレッジ | 電源状態の表の全状態と全遷移、遷移中の要求との組合せ |
-| 低電力要素の挿入後 | ネットリスト＋UPFでの等価性検証と、ゲートレベルのシミュレーション |
-| クロックとリセット | 停止・再開・切替えのグリッチ、電源領域をまたぐCDC・RDC（[非同期検証](asynchronous-verification.md)） |
-| ソフトウェアとの結合 | 実際のドライバー・ファームウェアによる保存と復元、時間の制約 |
-| 電気的な確認 | 突入電流、IRドロップ、スイッチの投入順、保持電圧、復帰時間、消費電力の実測 |
+| Static UPF checks | Missing or unnecessary isolation, level shifting, and retention, control-signal power domains, and supply sources |
+| Power-aware simulation | Execute major power scenarios (power-on, entry and exit from each low-power mode, wake-up, resets during transitions) with RTL and UPF |
+| Power state coverage | All states and all transitions in the power state table, combined with requests during transitions |
+| After insertion of low-power elements | Equivalence checking with netlist and UPF, and gate-level simulation |
+| Clocks and resets | Glitches during stop, resume, and switching; CDC and RDC across power domains ([Asynchronous verification](asynchronous-verification.md)) |
+| Software integration | Save and restore using the real driver and firmware, with timing constraints |
+| Electrical verification | Measure inrush current, IR drop, switch sequencing, retention voltage, recovery time, and power consumption |
 
-## 9. 参考にした一次資料
+## 9. Primary sources
 
-- IEEE Std 1801（Unified Power Format）：電源領域、電源状態、隔離、保持、レベルシフターの記述。本文は引用せず、概念の名称だけを使っています。規格の全体を読むには入手が必要です。
-- [OpenTitanの電源管理の説明](https://opentitan.org/book/hw/top_earlgrey/ip_autogen/pwrmgr/index.html)：低電力への出入りの順序、wake-up要因の記録、クロック・リセット管理との連携の公開された実例。
-- [検証計画の抜けの点検 8節](verification-gap-review.md#8-低電力電源状態の遷移)：このリポジトリの計画上の位置付け。
-- [一般化した検証手順 14.3節](spec-to-verification-method.md#143-低電力設計と電源)：消費電力・電源の解析と実測へのつなぎ。
+- IEEE Std 1801 (Unified Power Format): descriptions of power domains, power states, isolation, retention, and level shifters. This guide uses the standard's terminology. Its prose was written independently. Access to the standard is required to read it in its entirety.
+- [OpenTitan power management description](https://opentitan.org/book/hw/top_earlgrey/ip_autogen/pwrmgr/index.html): Public examples of the sequence of entering and exiting low-power states, recording wake-up causes, and coordinating with clock and reset management.
+- [Section 8 of the verification gap review](verification-gap-review.md#8-low-power-and-power-state-transitions) describes how these checks fit this repository's verification plan.
+- [Section 14.3 of the general verification procedure](spec-to-verification-method.md#143-low-power-design-and-power-integrity) connects this work with consumption and power-supply analysis and physical measurements.

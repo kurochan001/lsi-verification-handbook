@@ -1,69 +1,75 @@
-# コードカバレッジを計測し、未達を分析する
+# Measuring code coverage and investigating gaps
 
-コードカバレッジ（code coverage）は、RTLの実装にある処理・分岐・式・信号変化・状態遷移などを、試験でどこまで実行したかを計測します。[機能カバレッジ](functional-coverage.md)で選んだ要求の条件と照合し、機能モデルや刺激に含めていなかった実装経路を見つける材料にします。期待する値や動作は、スコアボード・アサーションで判定します。
+[日本語](code-coverage.ja.md)
 
-まず動かす場合は、[コードカバレッジの実行例](../../examples/local-code-coverage/README.md)を参照してください。Verilatorで計測し、未達のある基礎試験へ追加試験を加え、同じ構成のDBを統合して注釈付きソースを生成できます。[バスの既存例](../../examples/local-bus-validation/README.md)には、プロトコル・性能・X検査と行／toggle計測を併用する例もあります。
+Code coverage measures which RTL statements, branches, expressions, signal transitions, and state transitions tests exercised. Compare it with the requirement conditions selected for [Functional coverage](functional-coverage.md) to identify implementation paths absent from the functional model or stimulus. Use a scoreboard or assertions to judge expected values and behavior.
 
-## 1. 指標と計測対象を決める
+To try the workflow, start with the [Code coverage example](../../examples/local-code-coverage/README.md). Use Verilator to measure a baseline with coverage gaps, add tests, merge databases from the same configuration, and generate annotated source. The [Existing bus example](../../examples/local-bus-validation/README.md) also combines protocol, performance, and X checks with line and toggle measurements.
 
-| 指標 | 主に確認するもの | 計測結果を読む際の注意 |
+<a id="1-指標と計測対象を決める"></a>
+
+## 1. Select metrics and measurement scope
+
+| Metric | Main checks | Interpreting the measurement |
 | --- | --- | --- |
-| 行・基本ブロック | 文や連続した処理の実行 | 物理的なソース1行とカウンター1個が対応するとは限らない |
-| 分岐 | ifの真／偽、caseの選択など | 行を実行していても、分岐先が片方だけという場合がある |
-| 条件・式 | 論理条件の値や各項の寄与 | 真理値表、短絡評価、MC/DCとは定義が異なる。ツールの指標を確認する |
-| toggle | 信号ビットの0→1／1→0など | 初期化・リセットだけの変化、方向の区別、幅・対象外・クロックの扱いを確認する |
-| FSM状態 | 抽出した状態への到達 | ソースにある全FSMをツールが認識したとは限らない |
-| FSM遷移 | 抽出した状態間の遷移 | 条件付き遷移、自己遷移、リセット、合成されたdefault経路の扱いを確認する |
+| Lines and basic blocks | Execution of statements or consecutive operations | One physical source line can map to more or fewer than one counter |
+| Branches | True and false outcomes of an if, alternatives in a case, and similar choices | Executing the line can still leave one branch unvisited |
+| Conditions and expressions | Logical condition values and contributions of individual terms | Definitions differ from truth tables, short-circuit evaluation, and MC/DC. Check the tool's metric definition |
+| toggle | Signal bit transitions such as 0→1 and 1→0 | Check initialization-only or reset-only transitions, direction, widths, exclusions, and handling of clocks |
+| FSM states | Visits to extracted states | Tool extraction can miss FSMs present in the source |
+| FSM transitions | Transitions between extracted states | Check handling of conditional transitions, self-loops, reset, and synthesized default paths |
 
-各指標の定義は採用ツールと版に依存します。計画には、対象RTL・構成・階層、ソースとツールの版、ビルドオプション、計測期間、指標ごとの必須ポイント・必要ヒット数・除外根拠を記録します。計測されなかった項目と、計測されたが未到達の項目を区別します。
+Metric definitions depend on the selected tool and version. In the plan, record the RTL, configurations, hierarchy, source and tool revisions, build options, measurement interval, mandatory points, required hits per metric, and reasons for exclusions. Distinguish an item that was never instrumented from an instrumented item with no hits.
 
-例えばVerilator 5.052の本実行例では、`--coverage-line`で`line`と`branch`、`--coverage-toggle`で方向別のビット変化、`--coverage-expr`で論理式、`--coverage-fsm`で抽出可能なFSM項目を取得しています。生成されたDBの種類・個数・識別子も確認します。式カバレッジは各項の寄与を数える方式で、MC/DCを満たした証跡としては使いません。FSMの自動抽出も一部の記述形式に限られます。[公式の計測説明](https://verilator.org/guide/latest/simulating.html#coverage-analysis)、[オプション](https://verilator.org/guide/latest/exe_verilator.html#cmdoption-coverage-line)
+For example, this Verilator 5.052 run uses `--coverage-line` for `line` and `branch`, `--coverage-toggle` for bit transitions by direction, `--coverage-expr` for logic expressions, and `--coverage-fsm` for extractable FSM items. Also inspect the types, counts, and identifiers in the generated database. Expression coverage counts the contribution of individual terms. It does not establish MC/DC. Automatic FSM extraction also recognizes only certain coding patterns. [Official measurement documentation](https://verilator.org/guide/latest/simulating.html#coverage-analysis), [Options](https://verilator.org/guide/latest/exe_verilator.html#cmdoption-coverage-line)
 
-## 2. 基礎試験を計測して不足を確認する
+## 2. Measure baseline tests and identify gaps
 
 ```mermaid
 flowchart TD
-  accTitle: コードカバレッジの未達から追加検証へ
-  accDescr: 対象と指標を固定して機能比較とカバレッジを実行する。未達を分析して刺激やモデルを見直し、合格した同一構成のDBを統合して再判定する。
-  P["対象・指標・必須範囲を固定"] --> T["試験・期待値比較・計測"]
-  T --> C["指標別の達成・未達と計測欠落を確認"]
-  C --> A["刺激・要求・実装・対象外の根拠を調査"]
-  A --> N["必要な追加試験・修正を実行"]
-  N --> M["合格した同じ構成のDBを統合"]
-  M --> R["未達・除外前後の分母・比較結果を再判定"]
-  R -- "残件あり" --> A
+  accTitle: From code coverage gaps to additional verification
+  accDescr: Fix the scope and metrics, then run functional comparisons and collect coverage. Analyze gaps, adjust stimulus or models, and reassess after merging passing databases for the same configuration.
+  P["Fix scope, metrics, and mandatory targets"] --> T["Run tests, expected-value comparisons, and measurements"]
+  T --> C["Review hits, misses, and missing measurements by metric"]
+  C --> A["Investigate stimulus, requirements, implementation, and the basis for exclusions"]
+  A --> N["Run the necessary additional tests or fixes"]
+  N --> M["Merge passing databases from the same configuration"]
+  M --> R["Reassess gaps, denominators before and after exclusions, and comparison results"]
+  R -- "Open items remain" --> A
 ```
 
-基礎試験の結果が正しくても、別演算、エラー処理、応答待ち、リセットによる中断が未確認の場合があります。合計率だけを見ず、ソース位置・階層・条件・状態や信号ビットごとにゼロの項目を調べます。DBがない、必要な指標が生成されていない、ソースの版が異なる場合は計測不備として失敗させます。
+Correct baseline results can still leave alternative operations, error handling, response stalls, and reset interruptions unchecked. Inspect zero-count items by source location, hierarchy, condition, state, and signal bit along with the aggregate percentage. Treat a missing database, missing metric, or incompatible source revision as a measurement failure.
 
-初期化だけでカウンターが増える場合は、計測開始点を定めて初期値をクリアするなどの方法を選びます。除いた初期化・リセット期間に必要な検査は別途残します。本実行例は事前初期化の後にカウンターをクリアし、その後の入力列に含めたリセットは計測します。
+When initialization alone increments counters, define the measurement start and, for example, clear the counts at that point. Retain separate checks for any excluded initialization or reset interval. This example clears counters after preliminary initialization and then measures resets included in the subsequent input sequence.
 
-## 3. 未達を分析し、必要な試験へ戻す
+<a id="3-未達を分析し必要な試験へ戻す"></a>
 
-未達は次の観点で分類します。
+## 3. Analyze gaps and identify the tests needed
 
-1. 仕様上必要な機能が、要求・機能カバレッジ・試験から抜けている。
-2. 刺激・制約・順序・負荷・構成の不足で到達していない。
-3. 誤条件やデッドコードなど、実装を見直す必要がある。
-4. 対象構成では適用しない、または到達不能の根拠を示せる。
-5. 計測が無効、抽出対象外、最適化・ツール制約などで項目自体が生成されていない。
+Classify each gap by considering the following.
 
-必要な動作が抜けていれば要求・機能目標・チェッカーも追加します。率を増やすためだけに刺激を作り、結果を比較しない試験では要求の合格になりません。到達不能を判断するときは、仕様・構造・[フォーマルによる到達性確認](formal-verification.md#8-証明対象の漏れと不具合の検出力を確認する)などの根拠を残します。
+1. A specified feature is missing from requirements, functional coverage, or tests.
+2. Insufficient stimulus, constraints, ordering, load, or configurations prevented a hit.
+3. An incorrect condition, dead code, or another issue requires implementation review.
+4. The item is inapplicable to this configuration, or evidence establishes it is unreachable.
+5. Disabled measurement, lack of extraction, optimization, or a tool limitation prevented generation of the coverage point.
 
-除外には、対象箇所・版・指標・構成・理由・根拠・レビュー・失効条件を持たせます。通常入力では到達しなくても、故障注入で確認すべき保護経路があります。除外前の分母とゼロの原記録も保存します。本実行例では、全4符号を列挙した2ビット状態のdefaultに関する2項目を必須判定から分けますが、原本の未達から消していません。
+If required behavior is missing, add the corresponding requirements, functional targets, and checkers. Stimulus that raises the percentage without checking the result cannot establish a requirement pass. When classifying an item as unreachable, retain the specification, structural evidence, or [Checking reachability with formal verification](formal-verification.md#8-check-for-missing-proof-obligations-and-assess-defect-detection) that supports the decision.
 
-[未達カバレッジの到達不能証明](../../examples/local-coverage-unreachable/README.md)では、追加刺激で到達できる未達と、指定した仮定で到達不能と証明できる未達を分けます。除外を採用する前に、証明結果、仮定、ソースのハッシュ、ツールの版を照合します。
+For every exclusion, record location, revision, metric, configuration, reason, supporting evidence, review, and expiration conditions. Some protection paths unreachable with normal inputs still require fault injection. Retain the original denominator and records of zero counts before exclusions. The example treats two default-related points of a two-bit state with all four encodings enumerated separately from the mandatory verdict. Both remain visible in the raw uncovered list.
 
-## 4. 互換なDBだけを統合する
+The [Proving unreachability for coverage gaps](../../examples/local-coverage-unreachable/README.md) distinguishes gaps reached by additional stimulus from those proved unreachable under stated assumptions. Reconcile the proof result, assumptions, source hash, and tool version before accepting an exclusion.
 
-RTL・階層・パラメーター・計測設定・ツール・ポイント定義・除外規則が一致する、機能比較と完了検査に合格した通常試験のDBを統合します。構成別に判定し、失敗・未完了・診断・変異ケースを合格の分子へ加えません。元の実行IDとDBを保持し、統合後の各カウンターが入力の和と一致することも確認できます。
+## 4. Merge only compatible databases
 
-[実行例](../../examples/local-code-coverage/README.md)は、基礎試験と追加試験を統合した後にカバレッジを判定します。各通常実行で全binを要求する[機能カバレッジの教材](../../examples/local-functional-coverage/README.md)とは集計条件が異なります。集計単位と基準を実行前に決めます。
+Merge databases from normal tests that passed their functional and completion checks and share RTL, hierarchy, parameters, measurement settings, tool, point definitions, and exclusion rules. Evaluate each configuration separately and exclude failed, incomplete, diagnostic, and mutation runs from the passing numerator. Retain the original run IDs and databases so that every merged counter can be checked against the sum of its inputs.
 
-DBの確認とソースへの注釈は、[verilator_coverage](https://verilator.org/guide/latest/exe_verilator_coverage.html)等のツールで行えます。注釈の閾値とランナーの必要ヒット数をそろえ、色や総合率だけで判断せず、未達一覧を確認します。
+The [Runnable example](../../examples/local-code-coverage/README.md) evaluates coverage after merging the baseline and additional tests. The [Functional coverage exercise](../../examples/local-functional-coverage/README.md) uses different aggregation criteria and requires all bins in each normal run. Choose the aggregation unit and criteria before execution.
 
-## 5. 完了判断と残す証跡
+Tools such as [verilator_coverage](https://verilator.org/guide/latest/exe_verilator_coverage.html) can inspect the database and annotate source. Align annotation thresholds with the runner's required hit counts and inspect the uncovered list alongside colors and aggregate percentages.
 
-記録には、入力の版・ハッシュ、構成、オプション、指標別の分母・達成・未達、除外前後の値と根拠、統合元、DB原本と注釈付きソース、同じ実行の比較結果・未照合・完了件数を含めます。[検証計画](../templates/verification-scope.md)と[サインオフ記録](../templates/signoff-record.md)へ対応付けます。
+## 5. Closure and retained evidence
 
-コードカバレッジ100%は、計測した実装経路への到達を表します。仕様に必要な処理が実装自体から抜けている場合や、実行した計算の値が誤っている場合もあります。本実行例は、演算結果を壊した回路が必須カバレッジを満たしていても、期待値比較で失敗することを確認します。要求の合格証跡・機能カバレッジ・コードカバレッジを併せて検証完了を判断します。
+Record input versions and hashes, configurations, options, per-metric denominators, hits and gaps, values before and after exclusions with reasons, merge inputs, original databases and annotated source, and comparison results, unmatched items, and completions from the same run. Map the evidence to the [Verification plan](../templates/verification-scope.md) and [Sign-off record](../templates/signoff-record.md).
+
+100% code coverage establishes that the measured implementation paths were reached. Required behavior may still be missing from the implementation, or a calculation may produce an incorrect value despite executing. The example demonstrates that a circuit with a corrupted arithmetic result fails the expected-value comparison even when it meets mandatory code coverage. Assess verification closure using requirement-pass evidence, functional coverage, and code coverage together.

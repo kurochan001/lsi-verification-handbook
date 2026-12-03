@@ -1,215 +1,217 @@
-# 電源の立上りとパワーオンリセットを、SPICEとRTLをつないで確かめる
+# Co-simulating power-up and power-on reset with SPICE and RTL
 
-電源が立ち上がるとき、瞬間的に下がるとき、いったん切れて入り直すときに、リセットが正しく出て正しく外れるかを確かめる例です。電源と検出回路は[固定版のngspice](../../tools/ENVIRONMENT.md#ngspiceとspice協調例)で解き、検出回路の出力が変わる時刻をRTLのシミュレーションへ渡します。RTLは、リセットの同期器と、リセットが外れた後の初期化の順序を持つ小さな制御回路です。
+[日本語](README.ja.md)
 
-回路の素子の値、しきい値、時間は、この教材のために決めた架空の値です。検出回路は抵抗分割・RC・比較器を式で表した動作モデルで、実際のプロセスのトランジスタやPDKは使っていません。実際のリセットICや電源監視回路の特性を示すものではありません。
+Example to verify that reset is correctly asserted and deasserted when the power supply rises, dips momentarily, or is interrupted and restored. [Fixed-version ngspice](../../tools/ENVIRONMENT.md#ngspice-and-the-spice-co-simulation-example) simulates the power supply and detector. The RTL simulation takes the times at which the detector output changes. The RTL consists of a reset synchronizer and a small control circuit that manages the initialization sequence after reset deassertion.
 
-## 全体の流れ
+The circuit element values, thresholds, and timings are fictional values determined for this tutorial. The detection circuit is an operational model expressed by equations for a resistive divider, RC network, and comparator; it does not use actual process transistors or a PDK. This does not represent the characteristics of actual reset ICs or power-supply monitoring circuits.
+
+## Overall flow
 
 ```mermaid
 flowchart LR
-  P["電源の波形<br/>（区分線形＋リップル）"] --> S["ngspice<br/>抵抗分割・RC・比較器"]
-  S --> E["検出出力の変化時刻<br/>（イベント列）"]
-  E --> A["アナログの判定<br/>しきい値・遅延・瞬時低下"]
-  E --> M["Pythonの参照<br/>クロックごとの期待値"]
-  E --> R["RTLのシミュレーション<br/>同期器と初期化の制御"]
+  P["Power supply waveform <br/> (piecewise linear + ripple)"] --> S["ngspice <br/> resistive divider, RC, comparator"]
+  S --> E["Detector output transition times<br/>(event sequence)"]
+  E --> A["Analog checks<br/>Thresholds, delay, and voltage dips"]
+  E --> M["Python reference<br/>Expected values for each clock"]
+  E --> R["RTL simulation<br/>Synchronizer and initialization control"]
   M --> R
-  R --> D["毎クロックの比較と<br/>参照を使わない監視"]
+  R --> D["Per-clock comparison and<br/>monitoring independent of the reference"]
 ```
 
-SPICEを先に解いてから、その結果をRTLへ渡します。[RC電圧制御の例](../local-spice-cosim/README.md)のように両方を同じ時刻で進める方式にしなかったのは、この回路ではデジタル側からアナログ側へ戻る信号がないからです。検出出力は電源の波形だけで決まるので、先に解いても結果は同じで、RTL側はIcarusだけで動かせます。デジタル側が電源を制御する回路（電源スイッチの制御など）には、この方式は使えません。
+Solve SPICE first, then pass the results to RTL. Unlike [RC voltage control example](../local-spice-cosim/README.md), this circuit has no feedback signal from the digital side to the analog side, so the two simulations do not need to advance in lockstep. Since the detection output is determined solely by the power supply waveform, solving it first yields the same result, and the RTL side can run with Icarus alone. This method cannot be used for digital circuits that control power (such as power switch control).
 
-## アナログ側：電源と検出回路
+## Analog side: power supply and detection circuit
 
-[`por.cir.in`](por.cir.in)が回路の雛形です。
+[`por.cir.in`](por.cir.in) is the circuit template.
 
-- 電源`vdd`は区分線形の電圧源で、遅いランプの場面だけ、正弦波のリップル（振幅30 mV、20 kHz）を直列に足します。
-- 抵抗分割（`R1`・`R2`）が電源を半分にし、`C1`とのRCが分割点`vdiv`の変化を遅らせます。
-- 比較器は、利得2000（1/V）の滑らかな関数で、自分の出力`det`を入力へ戻してしきい値を動かします（ヒステリシス）。出力は1 kΩと1 nF（1 µs）のRCを通ります。比較器の基準電圧は、電源に依らず常に正しいと仮定しています。
-- `det`が0.5を横切る時刻を、検出出力`pwr_ok`の変化として取り出します。これは理想のバッファーで2値にする、という仮定です。
+- The power supply `vdd` is a piecewise-linear voltage source; only in the slow ramp scenario, a sinusoidal ripple (amplitude 30 mV, 20 kHz) is added in series.
+- The resistor divider (`R1`, `R2`) halves the power supply, and the RC with `C1` delays the change at the divider node `vdiv`.
+- The comparator is a smooth function with a gain of 2000 (1/V); it feeds its own output `det` back to the input to shift the threshold (hysteresis). The output passes through an RC of 1 kΩ and 1 nF (1 µs). It is assumed that the comparator's reference voltage is always correct, regardless of the power supply.
+- Extract the time at which `det` crosses 0.5 as a change in the detection output `pwr_ok`. This assumes that an ideal buffer converts the signal to one of two logic values.
 
-構成は2つで、アナログとデジタルの値を組にしています。
+There are two configurations, pairing analog and digital values.
 
-| 構成 | 分割点の時定数 | しきい値（`vdiv`、立上り／立下り） | 電源でのしきい値 | 同期器の段数 | 待ちクロック数 | キャリブレーションの時間切れ |
+| Configuration | Time constant of the breakpoint | Threshold (`vdiv`, rising/falling edge) | Threshold at the power supply | Number of synchronizer stages | Number of wait clocks | Calibration timeout |
 | --- | --- | --- | --- | --- | --- | --- |
-| `tau10-sync2` | 10 µs | 0.80／0.70 V | 1.60／1.40 V | 2 | 4 | 8クロック |
-| `tau20-sync3` | 20 µs | 0.83／0.67 V | 1.66／1.34 V | 3 | 2 | 5クロック |
+| `tau10-sync2` | 10 µs | 0.80 / 0.70 V | 1.60 / 1.40 V | 2 | 4 | 8 clock cycles |
+| `tau20-sync3` | 20 µs | 0.83 / 0.67 V | 1.66 / 1.34 V | 3 | 2 | 5 clock cycles |
 
-電源の公称値は1.8 V、クロックは250 kHz（周期4 µs）です。
+The nominal power supply voltage is 1.8 V, and the clock frequency is 250 kHz (period 4 µs).
 
-### 解析で分かる値
+### Values determined by the analysis
 
-[`model.py`](model.py)は、素子の値から次の量を式で求め、ngspiceの結果と比べます。分割比を`k`、分割点の時定数を`τ`、出力の時定数を`τo`、`vdiv`の立上り・立下りのしきい値を`Vr`・`Vf`、電源の公称値を`V`とします。
+[`model.py`](model.py) calculates the following quantities from the component values using equations and compares them with ngspice results. Let the division ratio be `k`, the time constant at the tap point be `τ`, the output time constant be `τo`, the rise/fall thresholds of `vdiv` be `Vr` and `Vf`, and the nominal power supply voltage be `V`.
 
-| 量 | 式 | `tau10-sync2` | `tau20-sync3` |
+| Quantity | Expression | `tau10-sync2` | `tau20-sync3` |
 | --- | --- | --- | --- |
-| 急な立上りから検出までの遅延 | `τ·ln(kV/(kV−Vr))`以上、それに`τo·ln2`を足した値以下 | 21.97〜22.67 µs | 51.08〜51.77 µs |
-| 深さ`Vd`の瞬時低下がリセットになる幅の境界 | `τ·ln((kV−kVd)/(Vf−kVd))`（`kVd`が`Vf`以上なら、どれだけ長くてもリセットにならない） | 1.0 Vで6.93 µs | 1.0 Vで17.11 µs |
-| リセットの最短の幅 | `τ·ln((kV−Vf)/(kV−Vr))` | 6.93 µs | 23.79 µs |
+| Delay from a sharp rise to detection | At least `τ·ln(kV/(kV−Vr))` and at most that value plus `τo·ln2` | 21.97〜22.67 µs | 51.08〜51.77 µs |
+| The boundary of the pulse width for a instantaneous drop of `Vd` to become a reset | `τ·ln((kV−kVd)/(Vf−kVd))` (if `kVd` is greater than or equal to `Vf`, it will not become a reset no matter how long) | 6.93 µs at 1.0 V | 17.11 µs at 1.0 V |
+| The shortest reset pulse width | `τ·ln((kV−Vf)/(kV−Vr))` | 6.93 µs | 23.79 µs |
 
-遅延の下限は、分割点が立上りのしきい値に届く時刻です。比較器の出力はそこから`τo`のRCを通りますが、出力が上がり始めるとヒステリシスがしきい値を下げるので、単純なRCの遅れ（`τo·ln2`）より早くなります。そこで、この2つの値のあいだにあることを判定にしています。
+The lower bound of the delay is the time at which the divider point reaches the rising threshold. The comparator output passes through `τo` of RC, but when the output starts to rise, hysteresis lowers the threshold, making it faster than the simple RC delay of `τo·ln2`. The check therefore requires the measured value to lie between these two values.
 
-リセットの最短の幅は、この回路の大事な性質です。いったん検出出力が下がると、分割点が立下りのしきい値から立上りのしきい値まで上り直すまで、出力は戻りません。そのため、瞬時低下がどれだけ境界ぎりぎりでも、リセットのパルスはこの幅より短くなりません。2構成とも1クロック（4 µs）より長いので、アナログ側が作るパルスは必ずクロックをまたぎます。ヒステリシスを0にすると、この保証はなくなります。
+The minimum reset pulse width is a critical property of this circuit. Once the detector output falls, it stays low until the voltage at the divider node rises from the falling threshold to the rising threshold. Therefore, even if the instantaneous drop is right at the boundary, the reset pulse will not become shorter than this width. Both configurations exceed one clock cycle (4 µs), so the pulse generated by the analog side always spans across a clock edge. Setting the hysteresis to zero removes this guarantee.
 
-### 判定と許容誤差
+### Judgment and tolerance
 
-| 判定 | ラベル | 許容の値と、その理由 |
+| Verdict | Label | Allowable values and their rationale |
 | --- | --- | --- |
-| 測定値がそろっていて有限、イベントが低から始まって交互 | `ANALOG_MEASURE` | 許容なし |
-| 遅いランプの上りと下りで、イベントがちょうど2個 | `ANALOG_CHATTER` | 許容なし。リップルで何度も切り替わらないこと |
-| 検出が「良」になる前に、電源が立上りのしきい値に届いている | `CROSS_EARLY` | 10 mV＋リップルの振幅。直前の`5τ`の区間の電源の最大値で見る |
-| イベントの時刻の`vdiv`と電源が、しきい値に合う | `ANALOG_THRESHOLD` | `vdiv`は5 mV（比較器の利得の逆数の2倍で1 mV、傾き×出力の遅れで最大1 mV、残りは余裕）。電源は10 mV＋リップルの振幅 |
-| ヒステリシスの幅（上りと下りの`vdiv`の差） | `ANALOG_HYSTERESIS` | 5 mV。2つのしきい値のずれは同じ向きに出るので、幅の誤差は個々より小さい |
-| 急な立上りからの遅延が、上の範囲に入る | `ANALOG_DELAY` | 範囲の両側に0.2 µs（ソルバーの刻みの2倍）と、電源の立上りの0.1 µs |
-| リセットのパルスが最短の幅以上 | `ANALOG_PULSE` | 0.2 µs |
-| 瞬時低下ごとの結果（リセットになる／ならない）が、解析の分類と合う | `ANALOG_BROWNOUT` | 境界から0.5 µs以内（リセット側は`τo·ln2`も足す）の幅は分類しない |
-| ソルバーの設定を変えても、イベントの時刻が動かない | `ANALOG_SETTINGS` | 0.2 µs（刻みの2倍） |
+| All required measurements are present and finite, and events start low and alternate. | `ANALOG_MEASURE` | No allowance |
+| With slow ramp-up and ramp-down, exactly two events occur. | `ANALOG_CHATTER` | No tolerance. Do not switch repeatedly due to ripple. |
+| The power supply must reach the rising threshold before the detection becomes "good". | `CROSS_EARLY` | 10 mV plus the ripple amplitude. Use the maximum supply voltage over the preceding `5τ` interval |
+| At each event time, `vdiv` and the supply voltage match the applicable thresholds | `ANALOG_THRESHOLD` | The tolerance for `vdiv` is 5 mV: 1 mV for twice the reciprocal of comparator gain, up to 1 mV for slope times output delay, and the rest as margin. The power supply is 10 mV plus the ripple amplitude. |
+| Hysteresis width (difference between rising and falling `vdiv`) | `ANALOG_HYSTERESIS` | 5 mV. The two threshold shifts occur in the same direction, so the width error is smaller than individual errors |
+| The delay from a sharp rising edge falls within the range given above. | `ANALOG_DELAY` | 0.2 µs (twice the solver step) on both sides of the range, and 0.1 µs for the power supply rise |
+| Reset pulse width is at least the minimum width | `ANALOG_PULSE` | 0.2 µs |
+| Results for each instantaneous drop (reset or no reset) match the analysis classification | `ANALOG_BROWNOUT` | Widths within 0.5 µs from the boundary (add `τo·ln2` for the reset side) are not classified |
+| Event times do not shift even when solver settings are changed | `ANALOG_SETTINGS` | 0.2 µs (twice the step size) |
 
-測った値は次のとおりです（手元のmacOSでの値。OSで最後の桁が違いうるので、判定にはこの値ではなく上の許容を使います）。
+The following measurements were taken locally on macOS. The last digit may vary by operating system. The verdict uses the tolerances given above.
 
-| 量 | `tau10-sync2` | `tau20-sync3` |
+| Quantity | `tau10-sync2` | `tau20-sync3` |
 | --- | --- | --- |
-| 急な立上りからの遅延 | 22.66 µs | 51.55 µs |
-| 遅いランプでの`vdiv`（上り／下り） | 0.7996／0.7003 V | 0.8293／0.6708 V |
-| そのときの電源（リップルを含む） | 1.619／1.379 V | 1.691／1.307 V |
-| 瞬時低下の場面でのリセットの幅 | 11.4、73.8、73.8 µs | 27.8、153.0、153.7 µs |
-| 設定を変えたときのイベントの時刻の動き（最大） | 7 ns | 65 ns |
+| Delay from a sharp rising edge | 22.66 µs | 51.55 µs |
+| `vdiv` (rising/falling) with a slow ramp | 0.7996 / 0.7003 V | 0.8293 / 0.6708 V |
+| The power supply at that time (including ripple) | 1.619 / 1.379 V | 1.691 / 1.307 V |
+| Reset pulse width during a transient sag event | 11.4, 73.8, 73.8 µs | 27.8, 153.0, 153.7 µs |
+| Event timestamp variation when settings are changed (maximum) | 7 ns | 65 ns |
 
-ソルバーの設定は、最大刻み0.1 µs、`reltol=1e-5`、Gear法（2次）に固定しています。設定の確認では、瞬時低下の場面を、刻みを半分にした設定と、台形法で`reltol=1e-6`にした設定で解き直します。
+Solver settings are fixed at a maximum step of 0.1 µs, `reltol=1e-5`, and the Gear method (second order). To verify the settings, the instantaneous drop scenario is re-solved with the step halved and `reltol=1e-6` set with the trapezoidal method.
 
-## デジタル側：同期器と初期化の制御
+## Digital side: Synchronizer and initialization control
 
-RTLは3つのモジュールです。
+The RTL consists of three modules.
 
-- [`por_reset_sync.sv`](rtl/por_reset_sync.sv)：`pwr_ok`が下がると、クロックを待たずにリセット`rst_n`を出します。`pwr_ok`が上がった後は、`STAGES`個のクロックを数えてから、クロックの立上りで`rst_n`を外します。
-- [`por_init_ctrl.sv`](rtl/por_init_ctrl.sv)：リセットが外れると、`WAIT`クロック待ち、ストラップ入力`strap`を1回だけ`cfg`へ取り込み（`cfg_load`）、キャリブレーションを要求します（`cal_start`）。`CAL_TIMEOUT`クロック以内に`cal_done`が来れば`ready`、来なければ`init_fail`になり、次のリセットまでそのままです。`por_flag`はリセットのたびに1になり、リセットが外れているあいだの`flag_clr`でだけ0になります。
-- [`por_sequence.sv`](rtl/por_sequence.sv)：上の2つをつなぎます。
+- [`por_reset_sync.sv`](rtl/por_reset_sync.sv): When `pwr_ok` goes low, it issues reset `rst_n` without waiting for the clock. After `pwr_ok` goes high, it counts `STAGES` clocks and then releases `rst_n` on the clock rising edge.
+- [`por_init_ctrl.sv`](rtl/por_init_ctrl.sv): When the reset is released, it waits for `WAIT` clocks, captures the strap input `strap` once into `cfg` (`cfg_load`), and requests calibration (`cal_start`). If `cal_done` arrives within `CAL_TIMEOUT` clocks, enter `ready`. Otherwise enter `init_fail`. The selected state persists until the next reset. `por_flag` becomes 1 on every reset and becomes 0 only in `flag_clr` while the reset is deasserted.
+- [`por_sequence.sv`](rtl/por_sequence.sv): Connect the above two.
 
-守ること（要求）は次の7つです。
+The seven requirements to comply with are as follows.
 
-| 要求 | 内容 |
+| Requirement | Description |
 | --- | --- |
-| `POR-DETECT` | 検出回路が、設計した電源の値・ヒステリシス・遅延で切り替わり、リップルのある遅いランプで何度も切り替わらない |
-| `POR-BROWNOUT` | 瞬時低下は、最短の幅以上のリセットを1回出すか、何も出さないかのどちらかで、その境界が分割点のRCで決まる |
-| `POR-RELEASE` | リセットは、電源が立上りのしきい値に届いた後に、クロックの立上りで、決めたクロック数の後に外れる |
-| `POR-REINIT` | 検出出力が下がれば、どの状態でも、どんな幅のパルスでも、すべてのレジスタがすぐにリセット値へ戻る |
-| `POR-SEQUENCE` | 待ち、ストラップの取り込み、時間切れつきのキャリブレーションの順に進み、その後でだけ`ready`になる |
-| `POR-FLAG` | `por_flag`は、リセットのたびに立ち、リセットが外れているあいだの消去の要求でだけ消える |
-| `POR-SOLVER` | 検出のイベントが、ソルバーの刻みや積分法に、刻み2つ分を超えて依存しない |
+| `POR-DETECT` | The detection circuit switches based on the designed power supply value, hysteresis, and delay, and does not switch repeatedly with a rippled slow ramp. |
+| `POR-BROWNOUT` | An instantaneous drop either issues one reset with a width of at least the minimum or issues none, with the boundary determined by the RC at the split point. |
+| `POR-RELEASE` | The reset is deasserted after the power supply reaches the rising threshold, at the clock rising edge, after a specified number of clocks. |
+| `POR-REINIT` | When the detection output goes low, regardless of the state or pulse width, all registers immediately return to their reset values. |
+| `POR-SEQUENCE` | It proceeds in the order of wait, strap capture, and timed calibration, and only then does `ready` become asserted. |
+| `POR-FLAG` | `por_flag` rises on each reset and clears only on an erase request while reset is deasserted. |
+| `POR-SOLVER` | The detection event must not depend on the solver's step size or integration method by more than two steps. |
 
-「瞬時低下で中途半端な状態にならない」ことは、2か所で確かめます。アナログ側では、パルスの最短の幅と、瞬時低下ごとの「リセットになる／ならない」の分類です。デジタル側では、検出出力が下がった1 ns後に、出力と内部のレジスタ（同期器の段、状態、カウンター）がすべてリセット値であることを、テストベンチが直接見ます。
+"Avoiding an incomplete state during a momentary drop" is verified in two places. On the analog side, these are the pulse's minimum width and the classification of "resetting or not resetting" for each momentary drop. On the digital side, the testbench directly observes that 1 ns after the detection output falls, the output and internal registers (synchronizer stages, state, and counter) are all at their reset values.
 
-### 期待値の作り方
+### How to derive expected results
 
-クロックごとの期待値は[`model.py`](model.py)の`expect`が作ります。回路のようなフリップフロップや状態遷移としては書かず、検出出力が上がるたびに、時刻の式で区間を決めます。
+The per-clock expected values are generated by [`model.py`](model.py)'s `expect`. Instead of writing it as a circuit-like flip-flop or state transition, determine the interval using a time expression each time the detection output rises.
 
-- `rst_n`が上がるクロックは、検出出力が上がった後の`STAGES`個目のクロックです。そのクロックまでに検出出力が下がっていれば、リセットは外れません。
-- 制御回路が動き始めるのは、その次のクロックからです。そこから`WAIT`個目のクロックの後に`cfg_load`が見え、次のクロックで`cfg`が決まり、その後の`CAL_TIMEOUT`クロックのうち最初に`cal_done`が1だったクロックで`ready`になります。
-- 検出出力が下がった時刻より後の比較点は、すべてリセット値です。
+- The clock on which `rst_n` rises is the `STAGES`-th clock after the detection output rises. If the detection output has gone low by that clock, the reset is not released.
+- The control circuit begins operating from the next clock. After `WAIT` clocks, `cfg_load` is visible, `cfg` is determined at the next clock, and `ready` becomes active at the first clock among the subsequent `CAL_TIMEOUT` clocks where `cal_done` was 1.
+- All comparison points after the time the detection output went low are reset values.
 
-セルフテストには、同じ動作をフリップフロップとして1クロックずつ進める3つ目の実装があり、手で書いたパルスの場面と、ランダムな60本のイベント列で、`expect`と全クロック一致することを確かめます。
+The self-test includes a third implementation that models the same behavior clock by clock using flip-flops. It checks agreement with `expect` on every clock for manually specified pulse scenarios and 60 random event sequences.
 
-### テストベンチ
+### Testbench
 
-[`por_tb.sv`](tb/por_tb.sv)は、検出出力のイベントをその時刻（ns単位）のまま入れ、デジタルの入力をクロックごとに与え、各クロックの立上りの1900 ns後に全出力を期待値と比べます。イベントは、クロックの立上りと比較点から50 ns以内には置きません（近いものは50 ns後ろへずらします）。同じ時刻のイベントの実行順に結果が依らないようにするためです。クロックの位相は場面ごとに変えます。
+[`por_tb.sv`](tb/por_tb.sv) inserts detection output events at their times (in ns), provides digital inputs clock by clock, and compares all outputs with the expected values 1900 ns after each clock rising edge. Events are not placed within 50 ns of a clock rising edge or a comparison point (closer ones are shifted 50 ns later). This is to ensure that the execution order of events at the same time does not affect the result. The clock phase varies by scenario.
 
-参照を使わない監視も入れています。
+It also includes monitoring without references.
 
-| ラベル | 検査 |
+| Label | Checks |
 | --- | --- |
-| `POR_STATE` | 全出力（`rst_n`、`cfg_load`、`cal_start`、`ready`、`init_fail`、`por_flag`、`cfg`）が、毎クロック、期待値と一致する |
-| `POR_UNKNOWN` | 比較点で、出力にXがない |
-| `POR_RELEASE` | `rst_n`が上がるのはクロックの立上りの時刻で、検出出力が上がってから`STAGES`個以上のクロックの後 |
-| `POR_PARTIAL` | 検出出力が下がった1 ns後に、出力と内部のレジスタがすべてリセット値 |
-| `POR_ORDER` | `cal_start`の前に`cfg_load`があり、`ready`の前に`cal_start`と`cal_done`が同じクロックで成立している |
+| `POR_STATE` | All outputs (`rst_n`, `cfg_load`, `cal_start`, `ready`, `init_fail`, `por_flag`, `cfg`) match the expected values every clock cycle. |
+| `POR_UNKNOWN` | No X values are present in the outputs at the comparison points. |
+| `POR_RELEASE` | `rst_n` rises at the clock rising edge, `STAGES` or more clocks after the detection output rises. |
+| `POR_PARTIAL` | One nanosecond after the detection output falls, all outputs and internal registers are in their reset values. |
+| `POR_ORDER` | `cfg_load` precedes `cal_start`, and `cal_start` and `cal_done` are established in the same clock cycle before `ready`. |
 
-テストベンチには待ち合わせの打切り（タイムアウト）はありません。入力の行をクロックごとに読むだけで、回路の応答を待つ箇所がないためです。
+The testbench has no wait timeouts. Because it only reads the input lines per clock cycle and does not wait for the circuit response.
 
-## 場面
+## Scenario
 
-| 場面 | 電源の波形 | 確かめること |
+| Scenario | Power supply waveform | What to check |
 | --- | --- | --- |
-| `powerup` | 0 Vから1.8 Vへ0.1 µsで立ち上げる | 遅延の範囲、最初の初期化、`por_flag`の消去 |
-| `slow-ramp` | 5 msで上げ、1 ms保ち、5 msで下げる。リップルつき | 上りと下りのしきい値、ヒステリシスの幅、イベントが2個だけであること |
-| `brownout` | 立ち上げた後に、5つの瞬時低下 | 下の表 |
-| `repower` | 50 µsで0 Vへ下げ、200 µs切り、50 µsで戻す、を3回 | 入り直しのたびの再初期化、時間切れ、`por_flag`の立ち直し |
-| `dipmap` | 深さ3通り（nightlyは5通り）の瞬時低下。立下りのしきい値に届く深さでは、境界の前後の幅4通り。合わせて9個（nightlyは17個）。SPICEだけ | 解析の分類と合うこと |
-| `random-<seed>` | 深さと幅をランダムに選んだ6つの瞬時低下、ランダムな位相と入力 | 上と同じ判定 |
-| `async-pulses` | SPICEを使わず、手で書いた検出出力 | アナログ側が作らない短いパルスを含む、下の表 |
+| `powerup` | Ramp up from 0 V to 1.8 V in 0.1 µs | Delay range, initial initialization, and clearing of `por_flag` |
+| `slow-ramp` | Ramp up in 5 ms, hold for 1 ms, and ramp down in 5 ms. With ripple | Rise and fall thresholds, hysteresis width, and only two events |
+| `brownout` | After ramping up, five instantaneous dips | The table below |
+| `repower` | Drop to 0 V in 50 µs, hold for 200 µs, return in 50 µs, 3 times | Re-initialization on each re-entry, timeout, and recovery of `por_flag` |
+| `dipmap` | Sag depths of 3 patterns (5 patterns for nightly) At sag depths reaching the falling threshold, 4 widths before and after the boundary 9 items in total (17 items for nightly) SPICE only | Consistent with analysis classification |
+| `random-<seed>` | 6 sags with randomly selected depth and width, and random phase and input | Same judgment as above |
+| `async-pulses` | Detection output written by hand without using SPICE | The table below, which includes short pulses not generated by the analog side |
 
-`brownout`の5つの瞬時低下は、次のとおりです（幅は`tau10-sync2`／`tau20-sync3`）。
+The five instantaneous drops of `brownout` are as follows (widths are `tau10-sync2`/`tau20-sync3`).
 
-| 瞬時低下 | 深さと幅 | 結果 |
+| Instantaneous drop | Depth and width | Result |
 | --- | --- | --- |
-| 浅い | 1.5 V、100 µs | 立下りのしきい値に届かず、何も起きない |
-| 短い | 1.0 V、境界より1.5 µs短い（5.43／15.61 µs） | 何も起きない |
-| 最短のリセット | 1.0 V、境界より2.5 µs長い（9.43／19.61 µs） | リセットが1回。幅は最短の幅以上 |
-| 長い | 0.6 V、`6τ` | リセットが1回 |
-| 初期化の途中 | 0.6 V、`6τ`。4つ目からの復帰でキャリブレーションを待っているあいだに落ちるよう、時刻を式で決める | キャリブレーション中のリセットと、最初からのやり直し |
+| Shallow | 1.5 V, 100 µs | Does not reach the falling-edge threshold, and nothing happens |
+| Short | 1.0 V, 1.5 µs shorter than the boundary (5.43/15.61 µs) | Nothing happens |
+| Shortest reset | 1.0 V, 2.5 µs longer than the boundary (9.43/19.61 µs) | One reset. Width is at least the minimum width |
+| Long | 0.6 V, `6τ` | Reset once |
+| During initialization | 0.6 V, `6τ`. Calculate the time so that the drop occurs during the calibration wait in recovery from the fourth event | Reset during calibration and restart from the beginning |
 
-5つ目の時刻が外れてキャリブレーション中に当たらなくなった場合は、合格にせず、場面が壊れたものとしてランナーがエラーにします。
+If the timing of the fifth event shifts outside calibration, the runner reports a broken scenario as an error rather than passing the case.
 
-リセットが外れるたびのデジタルの入力は、場面ごとの計画で決めます。`cal_done`を、最初のクロック、時間切れの最後のクロック（ちょうど）、その次のクロック（1つ超えて時間切れ）、待ちのあいだ（無視される）、時間切れの後（無視される）に置きます。ストラップは取り込みの後で変えます（`cfg`は変わらない）。`flag_clr`は、リセットが外れる1つ前のクロック（無視される）と、外れた最初のクロックに置きます。
+Digital inputs each time reset is deasserted are determined by the plan for each scenario Place `cal_done` at the first clock, the last clock of timeout (exactly), the next clock (timeout exceeded by one), during wait (ignored), and after timeout (ignored) Change the strap after capture (`cfg` does not change) `flag_clr` is placed on the clock cycle immediately before reset deassertion (ignored) and on the first clock cycle after deassertion.
 
-`async-pulses`は、検出出力を手で書いた場面です。アナログ側はヒステリシスのおかげで1クロックより短いパルスを作りませんが、同期器の要求は「どんな幅でも」なので、デジタル側だけで確かめます。2 nsのパルス、クロックをまたがないパルスとまたぐパルス、1周期のあいだの2つのパルス、待ち・取り込み・キャリブレーション・`ready`・`init_fail`の各状態でのパルス、リセットが外れる前にもう一度下がる場面を含みます。
+`async-pulses` is a manually written scenario for the detection output. The analog side does not generate pulses shorter than one clock cycle due to hysteresis, but since the synchronizer requirement is "any width," verification is performed solely on the digital side. It includes 2 ns pulses, pulses crossing clock boundaries and those not crossing, two pulses within one period, pulses in each state of wait, capture, calibration, `ready`, and `init_fail`, and scenarios where the signal goes low again before reset deassertion.
 
-### 目標
+### Goals
 
-目標は34個で、2構成とも、ランダムな場面なしで全部に届きます。デジタルの目標は、テストベンチが回路の出力から出します。アナログの目標は、判定に合格した場面にだけ付きます。
+The target is 34, and both configurations reach all of them without random scenarios. The digital target is generated by the testbench from the circuit output. The analog target is assigned only to scenarios that pass the judgment.
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| `POR-DETECT` | `analog/step-delay`、`analog/rise-threshold`、`analog/fall-threshold`、`analog/hysteresis-width`、`analog/no-chatter` |
-| `POR-BROWNOUT` | `brownout/ignored-shallow`、`brownout/ignored-short`、`brownout/reset-shortest`、`brownout/reset-long`、`brownout/reset-in-cal`、`analog/min-pulse`、`analog/boundary-map` |
-| `POR-RELEASE` | `cross/good-after-supply`、`release/synchronous`、`release/aborted` |
-| `POR-REINIT` | `reset/in-wait`、`reset/in-load`、`reset/in-cal`、`reset/in-ready`、`reset/in-fail`、`pulse/between-clocks`、`pulse/across-clock`、`repower/full-off` |
-| `POR-SEQUENCE` | `init/ready`、`init/timeout`、`init/done-first-clock`、`init/done-last-clock`、`init/late-done-ignored`、`init/early-done-ignored`、`cfg/held` |
-| `POR-FLAG` | `flag/cleared`、`flag/clear-in-reset-ignored`、`flag/set-again` |
+| `POR-DETECT` | `analog/step-delay`, `analog/rise-threshold`, `analog/fall-threshold`, `analog/hysteresis-width`, `analog/no-chatter` |
+| `POR-BROWNOUT` | `brownout/ignored-shallow`, `brownout/ignored-short`, `brownout/reset-shortest`, `brownout/reset-long`, `brownout/reset-in-cal`, `analog/min-pulse`, `analog/boundary-map` |
+| `POR-RELEASE` | `cross/good-after-supply`, `release/synchronous`, `release/aborted` |
+| `POR-REINIT` | `reset/in-wait`, `reset/in-load`, `reset/in-cal`, `reset/in-ready`, `reset/in-fail`, `pulse/between-clocks`, `pulse/across-clock`, `repower/full-off` |
+| `POR-SEQUENCE` | `init/ready`, `init/timeout`, `init/done-first-clock`, `init/done-last-clock`, `init/late-done-ignored`, `init/early-done-ignored`, `cfg/held` |
+| `POR-FLAG` | `flag/cleared`, `flag/clear-in-reset-ignored`, `flag/set-again` |
 | `POR-SOLVER` | `analog/solver-settings` |
 
-## 誤りと、見つける検査
+## Errors and the checks that find them
 
-### RTLの変異（9種類）
+### RTL mutations (9 types)
 
-| 番号 | 誤り | 場面 | ラベル |
+| ID | Fault | Scenario | Label |
 | --- | --- | --- | --- |
-| 1 | 同期器が1段早くリセットを外す | `powerup` | `POR_RELEASE` |
-| 2 | `rst_n`が検出出力をそのまま通す（クロックに同期しない） | `powerup` | `POR_RELEASE` |
-| 3 | 同期器の段を、クロックの立上りでだけ消す（非同期に消さない） | `brownout` | `POR_PARTIAL` |
-| 4 | リセットで`por_flag`が0になる | `powerup` | `POR_STATE` |
-| 5 | 待ちが1クロック短い | `powerup` | `POR_STATE` |
-| 6 | 待ちのあいだに来た`cal_done`を覚えていて、キャリブレーションを飛ばす | `brownout` | `POR_ORDER` |
-| 7 | 時間切れが1クロック長い | `repower` | `POR_STATE` |
-| 8 | キャリブレーションのあいだもストラップを取り込み続ける | `brownout` | `POR_STATE` |
-| 9 | `cfg`にリセットがない | `powerup` | `POR_UNKNOWN` |
+| 1 | The synchronizer releases reset one cycle early | `powerup` | `POR_RELEASE` |
+| 2 | `rst_n` passes the detection output directly (not synchronized to the clock) | `powerup` | `POR_RELEASE` |
+| 3 | Clear the synchronizer stage only on a rising clock edge, preventing asynchronous reset | `brownout` | `POR_PARTIAL` |
+| 4 | `por_flag` becomes 0 upon reset | `powerup` | `POR_STATE` |
+| 5 | The wait is one cycle shorter | `powerup` | `POR_STATE` |
+| 6 | Remember `cal_done` that arrives during the wait and skip calibration | `brownout` | `POR_ORDER` |
+| 7 | The timeout is one cycle longer | `repower` | `POR_STATE` |
+| 8 | Continue capturing straps during calibration | `brownout` | `POR_STATE` |
+| 9 | No reset in `cfg` | `powerup` | `POR_UNKNOWN` |
 
-変異3は、アナログ側のパルスが必ず1クロックより長いので、クロックの立上りでは必ずリセットがかかります。それでも、検出出力が下がった直後にはリセットが出ていないので、1 ns後の検査が見つけます。毎クロックの比較だけでは、比較点の位置によっては見えません。
+For mutant 3, the analog pulse is always longer than a clock period. A rising clock edge therefore always samples the reset as asserted. Nevertheless, since no reset is asserted immediately after the detection output goes low, the check at 1 ns finds it. Per-clock comparison alone may not reveal issues depending on the comparison point location.
 
-### アナログ側の負例（4種類）
+### Negative cases on the analog side (4 types)
 
-素子の値を変えたネットリストを解き、判定が予定のラベルで不合格にすることを確かめます。
+Simulate the netlist with changed component values and check that the run fails with the expected label.
 
-| 負例 | 変える値 | 場面 | ラベル |
+| Negative case | Values to modify | Scenario | Label |
 | --- | --- | --- | --- |
-| `no-hysteresis` | ヒステリシスを0にする | `slow-ramp` | `ANALOG_CHATTER`（イベントが8個／6個） |
-| `divider-early` | `R2`を1.2倍にする（低い電源で「良」になる） | `slow-ramp` | `CROSS_EARLY` |
-| `divider-late` | `R2`を0.9倍にする | `slow-ramp` | `ANALOG_THRESHOLD` |
-| `slow-rc` | `C1`を2倍にする | `powerup` | `ANALOG_DELAY` |
+| `no-hysteresis` | Set hysteresis to 0 | `slow-ramp` | `ANALOG_CHATTER` (8 events / 6 events) |
+| `divider-early` | Multiply `R2` by 1.2 (becomes "good" at low supply voltage) | `slow-ramp` | `CROSS_EARLY` |
+| `divider-late` | Multiply `R2` by 0.9 | `slow-ramp` | `ANALOG_THRESHOLD` |
+| `slow-rc` | Multiply `C1` by 2 | `powerup` | `ANALOG_DELAY` |
 
-### 解けなかったときの扱い
+### Handling when it fails to resolve
 
-ngspiceは場面ごとに別のプロセスで動かします（[`solve.py`](solve.py)）。次のどれでも、その検査は不合格です。負例の「検出」にも数えません。
+Run ngspice in a separate process for each scenario ([`solve.py`](solve.py)). If any of the following applies, the check fails. This outcome does not count as detecting a negative case either.
 
-- 回路を読み込めない、解析が最後の時刻まで進まない、解がない、行列が特異。
-- 必要なノード（`vdd`・`vdiv`・`det`）の波形がない、長さが合わない、値がNaNや無限大、時刻が増えていない。
-- 測定の窓の中にソルバーの点がない。
-- 時間上限（`--timeout`）を超えた。
+- Cannot load the circuit, analysis does not proceed to the final time, no solution, or the matrix is singular.
+- Waveforms for required nodes (`vdd`, `vdiv`, `det`) are missing, lengths do not match, values are NaN or infinity, or time does not increase.
+- No solver sample falls inside the measurement window.
+- The time limit (`--timeout`) was exceeded.
 
-セルフテストが、解のない回路（出力が自分の否定を要求する式）、2つの電圧源を並列につないだ回路、検出のノードのない回路、構文の誤った回路、点のない窓、刻み0、時間上限0.01秒で、それぞれエラーになり測定結果のファイルが残らないことを確かめます。
+It verifies that self-tests produce errors and leave no measurement result files for circuits with no solution (expressions requiring the output to be the negation of itself), circuits with two voltage sources connected in parallel, circuits with no detection nodes, circuits with syntax errors, windows with no points, zero step size, and a time limit of 0.01 seconds.
 
-## 実行
+## Run the example
 
-[固定版のngspiceの共有ライブラリー](../../tools/ENVIRONMENT.md#ngspiceとspice協調例)とIcarus Verilogを使います。Verilatorは使いません。
+[Shared library of the fixed ngspice version](../../tools/ENVIRONMENT.md#ngspice-and-the-spice-co-simulation-example) and Icarus Verilog are used. Verilator is not used.
 
 ```sh
 python3 examples/local-por-sequence/run.py \
@@ -221,33 +223,33 @@ python3 examples/local-por-sequence/run.py --profile nightly \
 python3 -m unittest discover -s examples/local-por-sequence/tests
 ```
 
-`lsi-ngspice-config`にPATHが通っていれば、`--ngspice-config`は省けます。セルフテストは、PATHにこのコマンドとIcarusがなければ失敗します（skipはしません）。
+If `lsi-ngspice-config` is in the PATH, `--ngspice-config` can be omitted. Self-tests fail if this command and Icarus are not in the PATH (they are not skipped).
 
-JUnitはsmokeが57件、nightlyが65件です。構成ごとの内訳は、SPICEの場面6（nightlyは8）、RTLの場面6（8）、ソルバーの設定1、アナログの負例4、RTLの変異9、目標の判定1で、ほかにツールの確認2と入力の変更の確認1があります。nightlyは、ランダムな場面を3 seedに増やし、`dipmap`の深さを5通りにします。
+JUnit reports 57 smoke cases and 65 nightly cases. The breakdown per configuration is: 6 SPICE scenarios (8 nightly), 6 RTL scenarios (8), 1 solver setting, 4 analog negative cases, 9 RTL mutations, 1 target judgment, plus 2 tool verifications and 1 input change verification. For nightly, increase random scenarios to 3 seeds and set `dipmap` depth to 5 variations.
 
-### 証跡
+### Evidence
 
-- `<構成>/spice-<場面>/`：解いたネットリスト（`detector.cir`）、測定の指定（`request.json`）、測定結果（`measured.json`：イベントの時刻と、その時刻の電源・分割点の電圧）、間引いた波形（`waveform.csv`）。
-- `<構成>/rtl-<場面>/`：入力と期待値（`vectors.txt`）、検出出力のイベント（`events.txt`、ns単位）、ログ、波形（`wave.vcd`）。
-- `coverage.json`、`summary.json`、`junit.xml`、`manifest.json`（入力のハッシュ）、`ngspice-source.json`（使ったライブラリーの記録）。
+- `<configuration>/spice-<scenario>/`: solved netlist (`detector.cir`), measurement specification (`request.json`), measurement results (`measured.json`: event timestamps and power supply/divider node voltages at those timestamps), thinned waveforms (`waveform.csv`).
+- `<configuration>/rtl-<scenario>/`: inputs and expected values (`vectors.txt`), detection output events (`events.txt`, in ns), logs, waveforms (`wave.vcd`).
+- `coverage.json`, `summary.json`, `junit.xml`, `manifest.json` (input hash), `ngspice-source.json` (record of libraries used).
 
-## 確認範囲
+## Verification scope
 
-- 検出回路は式で書いた動作モデルです。比較器の基準電圧が電源の立上りの途中でも正しい、という仮定を置いています。実際の回路で難しいのは、電源が低いあいだの基準と比較器そのものの動作で、この例では扱っていません。温度、素子のばらつき、電源の出力抵抗、負荷電流も扱いません。
-- `det`を0.5で2値にするのは理想化です。入力バッファーのしきい値の幅や、ゆっくり変わる入力での貫通電流は扱いません。
-- RTLのシミュレーションでは、フリップフロップの最小パルス幅、リセットの解除とクロックの時間関係（recovery／removal）、メタスタビリティは現れません。`async-pulses`の2 nsのパルスで全レジスタが消えるのは、RTLの動作としての確認です。実際のセルで短いパルスが一部のレジスタだけを消す問題は、アナログ側でパルスの最短の幅を保証し、タイミング解析で確かめる範囲です。
-- デジタル側からアナログ側へ戻る経路はありません。
-- イベントをクロックの立上りと比較点から50 ns離す処理は、シミュレーターの実行順に結果が依らないようにするためのもので、その50 nsの中で起きることは確かめていません。
-- 瞬時低下は、0.1 µsで下がって0.1 µsで戻る台形だけです。境界から0.5 µs以内の幅は分類していません。
-- 解析の式は、この教材で導いたものです。文献や規格とは照合していません。
-- 検出と見逃しの結果は、この例の場面についてのものです。
+- The detector is a behavioral model defined by equations. It assumes that the comparator reference voltage remains correct even during the power supply rise. Real circuits must keep both the voltage reference and the comparator operating at low supply voltage. This example does not model that behavior. Temperature, device variations, power supply output resistance, and load current are also not handled.
+- Converting `det` to a two-state value at a threshold of 0.5 is an idealization. The width of the input buffer threshold and the shoot-through current in slowly changing inputs are not handled.
+- In RTL simulation, the minimum pulse width of flip-flops, reset deassertion and clock timing relationships (recovery/removal), and metastability do not appear. The clearing of all registers by a 2 ns pulse of `async-pulses` is a verification of RTL behavior. The issue in actual cells where short pulses clear only some registers is within the scope of guaranteeing the minimum pulse width on the analog side and verifying it through timing analysis.
+- There is no path from the digital side back to the analog side.
+- The processing that separates events from the clock rising edge comparison point by 50 ns is to ensure that results do not depend on the simulator's execution order, and it does not verify what occurs within that 50 ns.
+- The instantaneous drop is only a trapezoid that drops in 0.1 µs and returns in 0.1 µs. Widths within 0.5 µs from the boundary are not classified.
+- The analysis formula is the one derived in this textbook. It has not been cross-checked with literature or the standard.
+- The detection and miss results are for the scenes in this example.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13、Icarus Verilog 14.0開発版、固定版のngspice 47（共有ライブラリー）で確かめました。Linuxとkirimasimでは実行していません。
+On 2026-11-21, it was verified on macOS arm64 with Python 3.13, Icarus Verilog 14.0 development version, and the fixed version of ngspice 47 (shared library). This example has not been run on Linux or with kirimasim.
 
-- smoke（seed 17・3・99）とnightly（`--timeout 60`、seed 17）が合格しました。JUnitは57件と65件です。実行時間は、smokeが約7秒、nightlyが約8秒です。
-- セルフテスト26件が合格しました（約14秒。smokeの実行1回を含みます）。
-- RTLの3モジュールは、2構成と変異0〜9について、Verilator 5.052の`--lint-only --Wall`で警告0件です。`tools/check_tb_races.py`の候補は0件です。
-- 既存の変異とは別に、作業用の写しのRTLへ小さな誤りを14個入れてsmokeにかけました。12個は、2構成とも固定の場面が不合格になりました（同期器の3個は`POR_RELEASE`、制御回路の9個は`POR_STATE`か`POR_ORDER`）。合格のまま残った2個は、状態を移るときにカウンターを0へ戻す処理を片方だけ外したもので、もう片方の遷移でも0へ戻しているので動作に差が出ません。
-- ネットリストの値にも誤りを7個入れました（しきい値を30 mV上げる、`R1`を10%増やす、比較器の利得を1/40にする、出力のRCを20倍にする、ヒステリシスを半分にする、ヒステリシスの符号を逆にする、`C1`を10%減らす）。7個とも、2構成で、少なくとも1つの場面の判定が不合格にしました。`C1`を10%減らす誤りは、`tau10-sync2`では`powerup`の遅延の判定だけが見つけます。
+- smoke (seeds 17, 3, 99) and nightly (`--timeout 60`, seed 17) passed. JUnit has 57 and 65 tests. Execution time is approximately 7 seconds for smoke and approximately 8 seconds for nightly.
+- All 26 self-tests passed in about 14 seconds. including one smoke execution).
+- The 3 RTL modules produced 0 warnings with Verilator 5.052 `--lint-only --Wall` for 2 configurations and mutations 0 through 9. There are zero candidates for `tools/check_tb_races.py`.
+- Separately from existing mutations, 14 small errors were introduced into a working copy of the RTL and subjected to smoke. The directed scenarios caught 12 faults in both configurations. The three synchronizer faults failed at `POR_RELEASE`, and the nine control-logic faults failed at `POR_STATE` or `POR_ORDER`. The 2 that remained passing had only one of the two counter-reset-to-zero operations removed when transitioning states, so no behavioral difference occurred because the other transition also resets the counter to zero.
+- I introduced seven errors into the netlist values (increasing the threshold by 30 mV, increasing `R1` by 10%, setting the comparator gain to 1/40, multiplying the output RC by 20, halving the hysteresis, inverting the hysteresis sign, and decreasing `C1` by 10%). For each of the seven faults, at least one scenario failed in both configurations. In `tau10-sync2`, only the `powerup` delay check detects the fault that reduces `C1` by 10%.

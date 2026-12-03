@@ -1,26 +1,28 @@
-# AIへ検証案の作成を依頼する記録
+# Requesting a verification proposal from an AI
 
-以下を埋めて依頼し、提案原文と採否を保存します。利用可能な情報と、AIが推測してよい範囲を明確にします。
+[日本語](ai-verification-request.ja.md)
 
-| 項目 | 記入欄 |
+Complete the fields before sending the request. Retain the original proposal and record the decision on each item. Specify the information available to the AI and the assumptions it may make.
+
+| Field | Entry |
 | --- | --- |
-| 目的と対象IP・機能 |  |
-| 仕様の版・出典・要求ID |  |
-| 対象トップ・構成・クロック・リセット |  |
-| 対象外・未確定・仕様課題 |  |
-| 利用可能なツール・版・時間制限 |  |
-| 共有してよい情報の範囲 |  |
-| 既存テスト・checker・カバレッジの場所 |  |
-| 求める成果物と保存先 |  |
-| 使用モデル・利用日・入力と提案の識別子 |  |
-| 作成担当・レビュー担当・レビュー方法 |  |
+| Objective, target IP and feature |  |
+| Specification revision, source and requirement IDs |  |
+| Target top module, configuration, clocks and resets |  |
+| Exclusions, open decisions and specification issues |  |
+| Available tools, versions and time limits |  |
+| Information that may be shared |  |
+| Locations of existing tests, checkers and coverage |  |
+| Requested deliverables and where to save them |  |
+| Model, date of use and identifiers for the input and proposal |  |
+| Author, reviewer and review method |  |
 
-依頼文の例：
+Example request
 
-> 上記仕様の各要求について、条件・期待結果・観測点・受理／判定時点を示し、境界・同時動作・途中リセットを含む検証項目を提案してください。各項目へ仕様の出典、刺激、独立した期待値、checker、cover、対象構成を対応付けてください。RTLの実装を期待値へ写さず、曖昧な点は仕様課題として残してください。正常RTL、意図的な誤実装、検査や計測の無効化で、何が通り何が失敗するべきかを示してください。未実行の案を実行済みと書かないでください。
+> For each requirement in the specification above, identify the conditions, expected result, observation point, and when to accept the input and evaluate the result. Propose tests for boundaries, simultaneous operations and reset during an operation. For each test, give the specification source, stimulus, an independently derived expected value, checker, cover and applicable configuration. Derive expectations from the specification and flag ambiguity as a specification issue. State what should pass and fail with the correct RTL, with a deliberately faulty implementation, and with checking or measurement disabled. Identify any proposal that has yet to be run.
 
-| 提案ID | 採用・修正・却下 | 根拠となる仕様 | レビュー結果 | 正常／負例の実行ID | 未確認・残リスク |
+| Proposal ID | Accept, revise or reject | Supporting specification | Review outcome | Run IDs for correct and negative cases | Open items and residual risk |
 | --- | --- | --- | --- | --- | --- |
 |  |  |  |  |  |  |
 
-機械的な整合検査、AIによるレビュー、人の承認は区別して記録します。[レビュー手順](../method/ai-verification-review.md)と[保存済み提案の演習](../../examples/local-ai-review/README.md)を参照してください。
+Record automated consistency checks, AI review and human approval separately. See the [review procedure](../method/ai-verification-review.md) and the [exercise using a saved proposal](../../examples/local-ai-review/README.md).

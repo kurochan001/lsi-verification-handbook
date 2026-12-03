@@ -1,95 +1,97 @@
-# アドレスデコード・別名・バイトストローブ・IRQ集約を検証する
+# Address decoding, aliases, byte strobes, and IRQ aggregation
 
-RAM、タイマー、GPIOを持つ小さなバスで、アドレスデコード、未割当アクセス、別名アドレスの扱い、バイトストローブ、割り込みの集約とW1Cを確認する教材です。バスがエラーを返したときに副作用が残らないこと、IRQのビット対応が入れ替わらないことを分けて判定します。
+[日本語](README.ja.md)
 
-## アドレスマップ
+A small bus with RAM, timer, and GPIO; a teaching material for confirming address decoding, handling of unassigned accesses, alias addresses, byte strobes, interrupt aggregation, and W1C. It separately determines that side effects are not left when the bus returns an error and that IRQ bit mappings do not swap.
+
+## Address map
 
 ```mermaid
 flowchart LR
-  accTitle: アドレスマップとIRQ集約
-  accDescr: 12ビットアドレスをRAM・タイマー・GPIOへデコードし、2本のIRQを集約する。
-  B["psel・pwrite<br/>paddr・pwdata・pstrb"] --> D["デコード"]
+  accTitle: Address map and IRQ aggregation
+  accDescr: Decodes 12-bit addresses to RAM, timer, and GPIO, and aggregates two IRQs.
+  B["psel and pwrite<br/>paddr, pwdata, and pstrb"] --> D["Decoding"]
   D --> R["RAM<br/>0x000-0x0FF"]
-  D --> T["タイマー<br/>0x100-0x10F"]
+  D --> T["Timer<br/>0x100-0x10F"]
   D --> G["GPIO<br/>0x200-0x20F"]
-  D --> A["別名RAM<br/>0x400-0x4FF"]
-  D --> E["未割当<br/>pslverr"]
+  D --> A["RAM alias<br/>0x400-0x4FF"]
+  D --> E["Unassigned <br/>pslverr"]
   T --> I["IRQ[0]"]
   G --> I2["IRQ[1]"]
   I --> O["irq"]
   I2 --> O
 ```
 
-図は教材のデコード範囲です。実SoCのバス幅・待ち・アドレス変換を再現したものではありません。
+The figure shows the decoding range for the textbook. It does not reproduce the bus width, wait states, or address translation of a real SoC.
 
-## 仕様
+## Specification
 
-| 範囲 | 内容 | 主なレジスタ |
+| Scope | Description | Main registers |
 | --- | --- | --- |
-| 0x000–0x0FF | RAM 64ワード | バイトストローブ対応 |
-| 0x100–0x10F | タイマー | CTRL(0x100)、COUNT(0x104)、MATCH(0x108)、IRQ(0x10C) |
-| 0x200–0x20F | GPIO | OUT(0x200)、IN(0x204)、EDGE(0x208)、IRQ(0x20C) |
-| 0x400–0x4FF | RAMの別名（構成による） | `ALIAS=1`でRAM、`ALIAS=0`でエラー |
-| その他 | 未割当 | `pslverr=1`、副作用なし |
+| 0x000–0x0FF | RAM: 64 words | Byte strobe support |
+| 0x100–0x10F | Timer | CTRL(0x100), COUNT(0x104), MATCH(0x108), IRQ(0x10C) |
+| 0x200–0x20F | GPIO | OUT(0x200), IN(0x204), EDGE(0x208), IRQ(0x20C) |
+| 0x400–0x4FF | Alias for RAM (depending on configuration) | RAM with `ALIAS=1`, errors with `ALIAS=0` |
+| Others | Unassigned | `pslverr=1`, no side effects |
 
-- `pready`は常に1です。この教材は待ち状態を持ちません。
-- 未整列アクセス、未割当アドレス、制御レジスタへの部分ストローブ、読出し専用レジスタへの書込みはエラーです。
-- RAMは`pstrb`の各ビットに対応するバイトレーンだけを更新します。
-- タイマーは`CTRL[0]`でカウントし、`COUNT`が`MATCH`と一致し`CTRL[1]=1`ならIRQ[0]を立てます。IRQ[0]はW1Cです。
-- GPIOは`EDGE`で許可したビットの立上りでIRQ[1]を立てます。IRQ[1]はW1Cです。
-- 同じサイクルに新しいイベントとW1Cが起きた場合、W1Cで消した後にイベントを立てるため、新しいイベントは失われません。
-- `irq`は`{gpio_irq, timer_irq}`の2ビットです。
+- `pready` is always 1. This tutorial has no wait states.
+- Unaligned accesses, unmapped addresses, partial strobes to control registers, and writes to read-only registers are errors.
+- The RAM updates only the byte lanes whose corresponding bits in `pstrb` are set.
+- The timer counts with `CTRL[0]`, and when `COUNT` matches `MATCH` and `CTRL[1]=1`, it asserts IRQ[0]. IRQ[0] is W1C.
+- GPIO asserts IRQ[1] on a rising edge of any bit enabled in `EDGE`. IRQ[1] is W1C.
+- If a new event and W1C occur in the same cycle, the logic clears the pending bit and then sets it for the new event, preserving the event.
+- `irq` is a 2-bit field of `{gpio_irq, timer_irq}`.
 
-## 書込みの副作用とIRQの競合
+## Conflict between write side effects and IRQs
 
-エラー応答はバス書込みを止めます。一方、タイマーの加算やGPIO立上りの検出は継続するため、エラー中に自律動作でIRQが変わる場合はあります。
+An error response stops bus writes. However, timer increments and GPIO rising-edge detection continue, so IRQs may change autonomously during an error.
 
 ```mermaid
 flowchart TD
-  accTitle: バス書込みと自律イベントの二つの更新経路
-  accDescr: 不正なバス書込みを止めても、タイマーとGPIOは動作を続ける。新しいイベントはW1Cより優先する。
-  B["バス書込み"] --> V{"番地・整列・ストローブは有効？"}
-  V -->|はい| W["対象レジスタ・RAMを更新<br/>IRQならW1C"]
-  V -->|いいえ| E["pslverr=1<br/>バス書込みなし"]
-  T["タイマー一致・GPIO立上り"] --> I["対応するIRQをセット"]
-  W --> P["イベントと競合なら<br/>セット優先"]
+  accTitle: Two update paths: bus write and autonomous event
+  accDescr: Even if an invalid bus write is blocked, the timer and GPIO continue to operate. New events take priority over W1C.
+  B["Bus write"] --> V{"Are address, alignment, and strobe valid?"}
+  V -->|Yes| W["Update the addressed register or RAM<br/>Use W1C for an IRQ"]
+  V -->|No| E["pslverr=1<br/>No bus write"]
+  T["Timer match, GPIO rising edge"] --> I["Set the corresponding IRQ"]
+  W --> P["If there is a conflict with the event, <br/> set takes priority"]
   I --> P
 ```
 
-| 対象IRQビットの更新前の値 | 有効なW1C | 新しいイベント | 更新後の値 |
+| Value of the target IRQ bit before update | Valid W1C | New event | Value after update |
 | --- | --- | --- | --- |
-| 1 | なし | なし | 1を維持 |
-| 1 | あり | なし | 0へクリア |
-| 0 | なし | あり | 1へセット |
-| 1 | あり | あり | 1を維持し、新イベントを残す |
+| 1 | None | None | Maintain 1 |
+| 1 | Present | None | Clear to 0 |
+| 0 | None | Present | Set to 1 |
+| 1 | Present | Present | Maintain 1 and leave the new event |
 
-RAMの例では、`0x11223344`へ`0x55667788`をWSTRB相当の`pstrb=0101`で書くと`0x11663388`になります。ゼロストローブはRAMを変更しません。別名有効時は0x000と0x400、0x0FCと0x4FCがそれぞれ同じワードです。
+In the RAM example, writing `0x55667788` to `0x11223344` with `pstrb=0101` equivalent to WSTRB results in `0x11663388`. Zero strobe does not modify the RAM. When aliases are enabled, 0x000 and 0x400, and 0x0FC and 0x4FC are the same word respectively.
 
-タイマーのCOUNTは16ビットで折り返し、MATCHは保存した32ビットの下位16ビットで比較します。GPIOのOUT・IN・EDGE検出は下位4ビットです。エラー後もRAM全64ワードを最後に読み戻し、最終書込みの検査漏れを防ぎます。
+The timer COUNT wraps around at 16 bits, and MATCH compares using the lower 16 bits of the stored 32-bit value. GPIO OUT, IN, and EDGE detection use the lower 4 bits. After an error, all 64 words of RAM are read back at the end to prevent missing checks of the final write.
 
-## 独立した期待値と構成
+## Independent expected results and testbench structure
 
-PythonはRAM、タイマー、GPIO、IRQの状態を保持し、デコード結果と各サイクルの読出し値をRTLと別に求めます。固定シナリオはRAMのバイト書込み、別名アクセス、タイマー満了、GPIO立上り、2本同時のIRQ、W1C、IRQレジスタへ0を書いても要因が変わらないこと（立っている状態と消えた状態の両方）、部分ストローブ拒否、未割当書込みの無副作用、タイマー・GPIO領域内の未定義オフセット（0x110・0x210）と上位番地（0x900・0xA00）のエラー、リセット復帰を含みます。ランダム操作の番地にも、0x1FC・0x2FC・0x500・0x800・0xFFCなどの未割当番地を加えます。
+Python maintains the states of RAM, timers, GPIOs, and IRQs, and computes decode results and per-cycle read values separately from the RTL. Fixed scenarios include byte writes to RAM, alias accesses, timer expiry, GPIO rising edges, two simultaneous IRQs, W1C, and zero writes to the IRQ register with causes both set and clear. They also check rejection of partial strobes, absence of side effects on unmapped writes, errors at undefined timer/GPIO offsets (0x110 and 0x210) and high addresses (0x900 and 0xA00), and reset recovery. Unassigned addresses such as 0x1FC, 0x2FC, 0x500, 0x800, and 0xFFC are also added to the random operation addresses.
 
-| 構成 | 0x400–0x4FFの扱い |
+| Configuration | Handling of 0x400–0x4FF |
 | --- | --- |
-| `alias` | RAMの別名として読書き |
-| `strict` | 未割当としてエラー |
+| `alias` | Read/write as RAM aliases |
+| `strict` | Error as unassigned |
 
-[要求カタログ](requirements.json)は4要求・14目標です。GPIO出力は後続のレジスタ読出しだけに頼らず、毎サイクルにピン値も比較します。
+[Requirements catalog](requirements.json) has four requirements and 14 goals. GPIO outputs are compared with pin values every cycle, not relying solely on subsequent register reads.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | 未割当アクセスのエラーを返さない | MAP_DECODE |
-| 2 | RAM書込みでバイトストローブを無視する | MAP_DATA |
-| 3 | IRQの2ビットを入れ替える | MAP_IRQ |
-| 4 | エラーになった未割当書込みがRAMを変更する | MAP_DATA |
+| 1 | Does not return an error for unassigned accesses | MAP_DECODE |
+| 2 | Ignore byte strobes during RAM writes | MAP_DATA |
+| 3 | Swap the two bits of the IRQ | MAP_IRQ |
+| 4 | An unassigned write that results in an error modifies the RAM | MAP_DATA |
 
-変異2と4は後続のRAM読出しで検出します。ネガティブテストの観測は通常の14目標へ加算しません。
+Mutations 2 and 4 are detected by subsequent RAM reads Negative test observations do not add to the 14 normal targets
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-address-map/run.py --out artifacts/address-map
@@ -97,14 +99,14 @@ python3 examples/local-address-map/run.py --profile nightly --out artifacts/addr
 python3 -m unittest discover -s examples/local-address-map/tests -v
 ```
 
-smokeは200操作×1 seed、nightlyは1000操作×3 seedを固定シナリオへ加えます。各構成7／9件、全体14／18件のJUnitで、セルフテストは8件です。
+In addition to directed scenarios, smoke runs 200 operations with one seed and nightly runs 1,000 operations for each of three seeds. With 7/9 cases per configuration and 14/18 cases overall in JUnit, the self-test consists of 8 cases
 
-## 確認範囲
+## Verification scope
 
-2026-10-28にPython 3.14.7、Icarus Verilog 14.0開発版で両構成のsmoke／nightly、13目標、4種類の変異、確認6件が成功しました。
+On 2026-10-28, with Python 3.14.7 and Icarus Verilog 14.0 development version, smoke/nightly for both configurations, 13 targets, 4 types of mutations, and 6 confirmed cases succeeded
 
-2026-10-29のレビュー修正後も両構成のsmoke／nightlyが成功し、セルフテストは8件です。再発防止ケースと図表を追加し、実行したソースハッシュを現行ファイルと照合しています。
+After review fixes on 2026-10-29, smoke/nightly for both configurations succeeded, and the self-test consists of 8 cases Added recurrence-prevention cases and figures, and cross-checked the executed source hash against the current file.
 
-2026-11-21のリポジトリ全体のレビューで見つかった試験の抜けを補いました。IRQレジスタへ0を書く手順が固定シナリオになく、「0を書くと要因が反転する」誤りがsmokeを通っていました。要因が立っている状態と消えた状態の両方で0を書いて読み戻す手順と、目標`irq/zero-write-hold`を足し、14目標にしています。写しのRTLにこの誤りを入れると、両構成の固定シナリオが`MAP_DATA`で不合格になります。JUnitとセルフテストの件数は変わりません。
+Gaps in tests identified during a review of the entire repository on 2026-11-21 were filled. The directed scenarios did not write zero to the IRQ register, so a fault that toggled interrupt sources on a zero write passed smoke. Added the procedure of writing 0 and reading back in both the asserted and deasserted cause states, and added the target `irq/zero-write-hold`, bringing the total to 14 targets. Injecting this error into the copy of the RTL causes both configuration fixed scenarios to fail at `MAP_DATA`. The number of JUnit and self-test cases remains unchanged.
 
-この教材はAPBに似た単純なゼロ待ちバスで、実APBの待ち・エラー応答・プロテクション、AHB/AXI、MMU、アドレス変換、実タイマー精度、GPIOの電気特性、割り込みコントローラの優先順位は対象外です。別名は教材の構成差を作るためのもので、製品で許可すべきアドレスという意味ではありません。
+This material uses a simple zero-wait bus similar to APB; it does not cover wait/error responses and protection of actual APB, AHB/AXI, MMU, address translation, actual timer accuracy, GPIO electrical characteristics, or interrupt controller priority. Aliases are used to create configuration differences in the material and do not mean that the addresses should be permitted in a product.

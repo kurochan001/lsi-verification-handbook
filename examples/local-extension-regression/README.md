@@ -1,71 +1,73 @@
-# RAL接続・順序制御・DMA・CRC・カウンター・MBISTの7例
+# Seven RAL, ordering, DMA, CRC, counter, and MBIST examples
 
-既存例で未対応だった部分を広げるローカル教材をまとめて実行します。
+[日本語](README.ja.md)
 
-1. [生成RTL＋UVM RAL frontdoor](../local-generated-ral/README.md)
-2. [AXI4の応答順序入れ替え](../local-axi-reorder/README.md)
-3. [DMAリングの所有権](../local-dma-ownership/README.md)
-4. [メモリ⇄Stream DMA](../local-stream-dma/README.md)
-5. [パケットCRC](../local-packet-crc/README.md)
-6. [64ビットカウンターのスナップショット](../local-counter-snapshot/README.md)
-7. [MBIST・March C−](../local-mbist/README.md)
+Run locally developed materials that extend the parts not covered by existing examples.
 
-## 実行範囲と件数
+1. [Generated RTL and UVM RAL frontdoor](../local-generated-ral/README.md)
+2. [AXI4 response reordering](../local-axi-reorder/README.md)
+3. [DMA ring ownership](../local-dma-ownership/README.md)
+4. [Memory-to-stream and stream-to-memory DMA](../local-stream-dma/README.md)
+5. [Packet CRC](../local-packet-crc/README.md)
+6. [Snapshot of a 64-bit counter](../local-counter-snapshot/README.md)
+7. [MBIST and March C−](../local-mbist/README.md)
+
+## Execution scope and count
 
 ```mermaid
 flowchart TD
-  accTitle: 7例の実行と集約
-  accDescr: 共通シミュレーション6例と生成RALのUVM参照実装例を別の環境で動かし、各子の完了を確認する。
-  P["local-extension-regression"] --> C["core：6例・12構成"]
-  P --> U["tools：生成RALのフロントドアアクセス"]
-  C --> I["Icarus・独立モデル・変異検出"]
-  U --> V["SystemRDL・Verilator・UVM参照実装"]
-  I --> E["子の詳細JUnitと証跡"]
+  accTitle: Execution and aggregation of the 7 examples
+  accDescr: Run the 6 common simulations and the UVM reference implementation example for the generated RAL in a separate environment, and verify the completion of each sub-task.
+  P["local-extension-regression"] --> C["core: 6 examples, 12 configurations"]
+  P --> U["tools: Frontdoor access for the generated RAL"]
+  C --> I["Icarus, independent model, mutation detection"]
+  U --> V["SystemRDL, Verilator, UVM reference implementation"]
+  I --> E["Child detailed JUnit and evidence"]
   V --> E
-  E --> G["親7件の合否判定で成功・完了を確認"]
+  E --> G["Confirm success and completion with pass/fail judgments for 7 parent items"]
 ```
 
-| 区分 | smoke JUnit | nightly JUnit |
+| Category | smoke JUnit | nightly JUnit |
 | --- | --- | --- |
-| 共通シミュレーション6例 | 84 | 108 |
-| 生成RALとRTLのバス接続 | 15 | 19 |
-| 直下の子の合計 | 99 | 127 |
-| 集約ランナーの合否判定 | 7 | 7 |
+| 6 common simulation examples | 84 | 108 |
+| Generated RAL and RTL bus connection | 15 | 19 |
+| Total of direct children | 99 | 127 |
+| Pass/fail judgment of the aggregate runner | 7 | 7 |
 
-親と子を重複加算しません。通常実行のカバレッジは正常終了し、予定した比較・件数を満たした通常ケースだけを使います。各例4種類のネガティブテストを持ちますが、生成RALの1件はモデル側の診断で、全件をRTL変異検出率へまとめません。
+Do not double-count parents and children. Count coverage only from normal cases that completed successfully and satisfied all required comparisons and counts. Each example has four types of negative tests, but one of the generated RAL items is a diagnosis on the model side, and all items are not aggregated into the RTL mutation detection rate.
 
-## 子の成功を親で確認する手順
+## Procedure for verifying child success in the parent
 
-集約ランナーでは、1項目につき個別リグレッションの完了と成功を確認します。子の個別テストケースを親の件数へ取り込み直す方式ではありません。
+For each item, the aggregate runner checks that the individual regression completed and passed. This is not a method of re-incorporating individual child test cases into the parent's count.
 
 ```mermaid
 flowchart TD
-  accTitle: 子リグレッションの完了と結果を照合する集約判定
-  accDescr: 実行結果・集計記録・件数と形式の条件をすべて満たした子だけを合格にする。
-  S["子のリグレッションを実行"] --> X["実行結果を確認<br/>タイムアウトなし<br/>終了コード0"]
-  X --> J["summary.jsonを確認<br/>successとcompleteがtrue"]
-  J --> N["予定数と結果を照合<br/>件数・合否・ID"]
-  N --> C{"すべての条件を満たす？"}
-  C -->|はい| P["個別リグレッションを合格と判定"]
-  C -->|いいえ| F["個別リグレッションを不合格と判定"]
+  accTitle: Aggregate judgment that cross-checks the completion and results of child regressions
+  accDescr: Only children that satisfy all conditions for execution results, aggregation records, counts, and formats are passed.
+  S["Run child regression testing"] --> X["Check the run result<br/>No timeout<br/>Exit code 0"]
+  X --> J["Check summary.json<br/>success and complete must both be true"]
+  J --> N["Compare expected and actual results<br/>Counts, verdicts, and IDs"]
+  N --> C{"Do all conditions pass?"}
+  C -->|Yes| P["Pass the individual regression"]
+  C -->|No| F["Fail the individual regression"]
 ```
 
-`planned`は正の整数を要求します。`results`が整数なら予定数との一致、一覧なら件数の一致・全件pass・空でない一意のIDを要求し、その他の形式や読めないJSONは失敗にします。
+`planned` requires a positive integer. If `results` is an integer, require a match with the expected count; if it is a list, require a match in the number of items, all items passing, and non-empty unique IDs; fail for other formats or unreadable JSON.
 
-| 調べたいこと | 主に確認する保存物 | 見る内容 |
+| What to investigate | Artifacts to primarily verify | Content to examine |
 | --- | --- | --- |
-| どの子が失敗したか | 親の`summary.json`・`junit.xml` | 選択した子ごとの合否と予定数 |
-| 子の起動・タイムアウト | 親の子名付きログ・`子名-execution.json` | コマンド・終了コード・実行エラー |
-| どの検査が失敗したか | 子の`junit.xml`とケースごとのログ | 正常・変異・診断・カバレッジの判定 |
-| 何を実行したか | 子の`manifest.json`とツール版の記録 | seed・構成・ソースハッシュ・使用環境 |
-| 通常実行のカバレッジ目標が未達か | coreの`coverage.json`、生成RALの通常ログとカバレッジの合否判定 | 正常実行からの到達と不足 |
-| 信号の時間関係 | 子のシミュレーションケースのVCD | ハンドシェイク・保持・リセット前後 |
+| Which child failed | Parent `summary.json` and `junit.xml` | Pass/fail status and expected count for each selected child |
+| Child startup and timeout | Parent's child-named log `child-name-execution.json` | Command, exit code, execution error |
+| Which checks failed | Child's `junit.xml` and per-case logs | Normal, mutation, diagnostic, and coverage judgments |
+| What was executed | Child's `manifest.json` and tool-generated records | Seed, configuration, source hash, and environment |
+| Are any normal-run coverage targets still unhit? | The core’s `coverage.json`, the generated RAL’s normal run log, and its coverage verdict | Reachability and gaps from the normal run |
+| Signal timing relationships | VCDs of the child simulation cases | Handshake, hold, and before/after reset |
 
-`--stage core`では6子、`tools`では1子、`all`では7子だけを親の予定に入れます。未選択の子を検査済みと扱わず、別stageの結果も同じ出力先へ混ぜません。
+In `--stage core`, include only 6 children; in `tools`, include only 1 child; in `all`, include only 7 children in the parent's plan. Unselected children are not treated as inspected, and results from other stages are not mixed into the same output destination.
 
-## 準備と実行
+## Setup and execution
 
-coreはPython 3.10以上・Icarusを使います。toolsにはVerilator 5.052・C++20、[外部UVMライブラリ](../local-uvm/README.md)と[SystemRDL用Python](../local-register-spec/README.md)を準備します。
+The core uses Python 3.10 or later and Icarus. Prepare Verilator 5.052, C++20, [External UVM library](../local-uvm/README.md), and [Python for SystemRDL](../local-register-spec/README.md) in tools.
 
 ```sh
 python3 examples/local-extension-regression/run.py --stage core --out artifacts/extension-core
@@ -74,23 +76,23 @@ python3 examples/local-extension-regression/run.py \
   --rdl-python /tmp/lsi-rdl-venv/bin/python --out artifacts/extension-all
 ```
 
-同じ引数へ`--profile nightly`と新しい`--out`を指定するとnightlyです。`--stage tools`は生成RALだけです。`--child-timeout`は子1リグレッションの上限で、既定1800秒です。選択しなかった例は合格にしません。ツールの自動インストールは行わず、既存出力先は上書きしません。
+Specifying `--profile nightly` and a new `--out` to the same arguments makes it nightly. `--stage tools` runs only the generated RAL example. `--child-timeout` is the timeout for each child regression. Its default is 1800 seconds. Examples not selected are not considered passed. Do not perform automatic tool installation, and do not overwrite existing output destinations.
 
-`--simulation-timeout 60`を指定すると、coreの6例へコマンドごとの上限を60秒として渡します。未指定なら各子の既定値を保ち、生成RALのネイティブビルド等の時間上限は変更しません。CPU負荷で既定上限に達した場合も、最初の失敗を残し、新しい出力先へ同じ構成・試験回数・seedで再実行します。
+Specifying `--simulation-timeout 60` passes a per-command limit of 60 seconds to the six core examples. If unspecified, each child retains its default values, and time limits for native builds of generated RAL, etc., are not changed. Even if the default limit is reached due to CPU load, the first failure is retained, and the same configuration, number of tests, and seed are used to re-run in a new output destination.
 
-各子の入力・ソースハッシュ・ツール版、通常実行とネガティブテストの結果、ログ、VCDを保存します。親では予定数・完了・成功と、一意で空でない結果IDを照合します。
+For each child, save the inputs, source hashes, tool versions, results of normal runs and negative tests, logs, and VCDs. In the parent, cross-check the scheduled count, completion, success, and unique non-empty result IDs.
 
-セルフテストは6回路計35件（AXI応答順序6・DMA所有権6・Stream DMA7・CRC5・カウンター6・MBIST5）・生成RAL判定2件・親6件の計43件です。親では時間上限の転送・未指定時の既定値保持・不正値の起動前拒否も確認します。
+The self-tests total 43 cases: 35 cases across six circuits (AXI response order 6, DMA ownership 6, Stream DMA 7, CRC 5, counter 6, MBIST 5), 2 cases for generated RAL judgment, and 6 cases for the parent. In the parent, also verify the time limit forwarding, retention of default values when unspecified, and rejection of invalid values before startup.
 
 ```sh
 python3 -m unittest discover -s examples/local-extension-regression/tests -v
 python3 -m unittest discover -s examples/local-generated-ral/tests -v
 ```
 
-回路ごとの確認コマンドと、教材で採用した仕様・対象外は各READMEを参照してください。任意のAXI実装・CPU・実メモリ・製品の正しさを一括で保証する計画ではありません。
+Each circuit’s README gives the verification command, the specification used in the exercise, and what the exercise excludes. This is not a plan to uniformly guarantee the correctness of any AXI implementation, CPU, physical memory, or product.
 
-## 実行確認
+## Run results
 
-2026-10-27に全7例のsmoke／nightlyが成功しました。親JUnitは各7件、子は99／127件です。追加時の36件とレビュー追加5件の計41件もすべて成功し、各マニフェストのソースハッシュと使用UVMライブラリsrcのハッシュを現行ファイルと照合しました。レビューでは既存の確認も含む全448件（ローカル316＋初期の11例132）が成功しました。
+On 2026-10-27, smoke and nightly runs for all 7 examples succeeded. The parent JUnit has 7 items each, and the children have 99 and 127 items, respectively. All 41 checks passed, comprising the original 36 and five added during review. We compared the source hashes from each manifest and the hash of the UVM library src tree against the current files. All 448 checks passed in the review, including the existing checks (316 local checks plus 132 across the initial 11 examples).
 
-2026-11-01の全体再実行では、DMA所有権の4ケースが既定10秒で時間切れになりました。`--simulation-timeout`を追加し、60秒上限で全7例のnightlyを再実行して、親7件・子127件が成功しました。coreの全ケース・構成・保存入力は初回と一致しています。初回の失敗と再実行の採用範囲は[レビュー記録](../../PROVENANCE.md#regression-integrity-review-20261101)を参照してください。
+In the overall re-execution on 2026-11-01, 4 DMA ownership cases timed out at the default 10 seconds. Added `--simulation-timeout` and re-executed all 7 nightly examples with a 60-second limit; 7 parent and 127 child cases succeeded. All core cases, configurations, and saved inputs match the initial run. Refer to [Review records](../../PROVENANCE.md#regression-integrity-review-20261101) for the scope of adoption for initial failures and re-executions.

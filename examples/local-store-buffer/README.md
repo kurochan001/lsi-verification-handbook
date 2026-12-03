@@ -1,49 +1,51 @@
-# ストアバッファの可視性とFENCEを、リトマス試験で検証する
+# Verifying store-buffer visibility and FENCE with a litmus test
 
-[同一領域のアクセス競合](../local-memory-order/README.md)はバス上の反映時刻、[キャッシュコヒーレンシ](../local-cache-coherence/README.md)はコピーの整合を扱います。この例では、ストアを受理した時刻と、他のhartから見える時刻の違いを扱います。リトマス試験の考え方は、[RISC-VのRVWMO解説](https://docs.riscv.org/reference/isa/v20260120/unpriv/mm-eplan.html)を参照しています。
+[日本語](README.ja.md)
 
-## ストアを受け付けても、すぐ全体へは見えない
+[Conflicting accesses to the same region](../local-memory-order/README.md) handles bus reflection timing, [Cache coherence](../local-cache-coherence/README.md) handles copy consistency. This example addresses the difference between the time a store is accepted and the time it becomes visible to other harts. The litmus test concept refers to [RISC-V RVWMO explanation](https://docs.riscv.org/reference/isa/v20260120/unpriv/mm-eplan.html).
+
+## Even if a store is accepted, it is not immediately visible to all.
 
 ```mermaid
 flowchart LR
-  accTitle: 各hartのストアバッファと共有メモリ
-  accDescr: ストアはhartごとのFIFOへ入り、明示的な排出操作で共有メモリへ反映される。ロードは自分のバッファに同じアドレスへの書込みがあれば最も新しい値を使い、それ以外は共有メモリから読む。FENCEは自分のバッファが空になるまで完了しない。
-  H0["Hart 0の操作"] --> B0["ストアFIFO 0"] -->|排出| M["共有メモリ"]
-  H1["Hart 1の操作"] --> B1["ストアFIFO 1"] -->|排出| M
-  B0 -->|自分の最新ストアを転送| L0["Hart 0のロード"]
-  B1 -->|自分の最新ストアを転送| L1["Hart 1のロード"]
+  accTitle: Store buffers and shared memory for each hart
+  accDescr: Stores enter per-hart FIFOs and are reflected into shared memory via explicit drain operations. If a load finds a write to the same address in its own buffer, it uses the most recent value, otherwise, it reads from shared memory. FENCE completes only after the issuing hart's store buffer is empty.
+  H0["Hart 0 operations"] --> B0["Store FIFO 0"] -->|Drain| M["Shared memory"]
+  H1["Hart 1 operations"] --> B1["Store FIFO 1"] -->|Drain| M
+  B0 -->|Forward its latest store| L0["Load from Hart 0"]
+  B1 -->|Forward its latest store| L1["Load from Hart 1"]
   M --> L0
   M --> L1
 ```
 
-2つのhartがそれぞれ深さ2／3のストアFIFOを持ち、4ワード×32ビットの共有メモリへアクセスします。入力はhart番号を持つ1ポートで、ロード・ストア・FENCEを1操作ずつ受理します。CPUの命令を実行するものではありません。
+Two harts each have a store FIFO of depth 2 or 3, and access a shared memory of 4 words × 32 bits. The input is a 1-port with a hart number, and accepts one load, one store, and one FENCE operation each. It does not execute CPU instructions.
 
-- ストアは自分のFIFOへ格納したら応答します。FIFOが満杯なら待ち、同サイクルに1件を排出できる場合は、空いた場所へ格納できます。
-- ロードは自分のFIFO内の同じアドレスへの最新のストアを使います。ほかのhartのバッファは見えません。それ以外は共有メモリを読みます。
-- 排出は古いストアから順に行います。同じサイクルに排出とロードを行う場合は、排出してからロードする順序を、このインターフェースの仕様として固定します。
-- FENCEは自分のFIFOが空になるまで受理しません。先行するロードは既に応答しているため、`FENCE RW,RW`相当の完了条件を小さな回路で表します。
-- 応答は受け取られるまで保持します。その間もストアの排出は続けられます。リセットはFIFO・保留応答を取り消し、共有メモリを0にします。
+- A store responds after storing into its own FIFO. If the FIFO is full, it waits; if it can drain one entry in the same cycle, it can store into the freed location.
+- A load uses the latest store to the same address within its own FIFO. Buffers of other harts are not visible. Otherwise, it reads from the shared memory.
+- Drain operations proceed in order from the oldest store. When draining and loading occur in the same cycle, the interface specification fixes the order to drain before loading.
+- A hart accepts FENCE only when its own FIFO is empty. Since preceding loads have already responded, the completion condition equivalent to `FENCE RW,RW` is represented by a small circuit.
+- Responses are held until they are received. Store draining continues during this period. Reset discards the FIFO contents and any pending response and clears shared memory to zero.
 
-Pythonの期待値は、hartごとの書込み列と共有メモリを持ち、各サイクルの可視性を「排出→新しい操作」の順で更新します。応答だけでなく、共有メモリ全体とFIFO占有数も照合するため、受理したストアが消える誤りを見逃しません。
+The Python model maintains a write sequence for each hart and the shared memory. On every cycle it first drains buffered writes, then applies new operations to determine visibility. To avoid missing errors where accepted stores disappear, cross-check not only the responses but also the entire shared memory and the FIFO occupancy.
 
-## Store Bufferingのリトマス試験
+## Store Buffering (SB) litmus test
 
-初期値をx=y=0とし、各hartで次の順に操作します。
+Set the initial values to x=y=0, and each hart performs the following operations in order.
 
 | Hart 0 | Hart 1 |
 | --- | --- |
-| xへ1をストア | yへ1をストア |
-| yをr0へロード | xをr1へロード |
+| Store 1 to x | Store 1 to y |
+| Load y into r0 | Load x into r1 |
 
-両方のストアがバッファに残れば、`(r0,r1)=(0,0)`が起きます。ストアとロードの間に両hartともFENCEを入れると、この結果は禁止されます。
+If both stores remain in the buffer, `(r0,r1)=(0,0)` occurs. If both harts insert a FENCE between the store and the load, this result is prohibited.
 
-[`litmus.py`](litmus.py)は、この小さなプログラムについて、各hartの次の操作とストア排出を選び、到達可能な抽象状態をすべて探索します。フェンスなしでは34状態・4結果`00/01/10/11`、フェンスありでは31状態・3結果`01/10/11`になります。各結果の代表実行列を生成してRTLへ与え、実際のロード応答から同じ結果を観測します。フェンスありの実行列では、ストアを排出する前にFENCEを提示し、受理されないことも確かめます。RTLの全実行列を探索したという意味ではありません。
+[`litmus.py`](litmus.py) selects the next operation and store eviction for each hart for this small program, and explores all reachable abstract states. Without fences, there are 34 states and 4 results `00/01/10/11`; with fences, there are 31 states and 3 results `01/10/11`. Generate a representative execution trace for each result, provide it to the RTL, and observe the same result from the actual load response. In the sequence with a fence, present FENCE before draining the pending store and check that the fence is not yet accepted. This does not mean that all execution traces of the RTL have been explored.
 
-テストベンチの`ORDER_FENCE`は、フェンスありの実行で`(0,0)`を観測すると失敗する検査です。RTLの誤りでは、受理や応答の照合（`ORDER_FLOW`・`ORDER_DATA`）が先に失敗するので発火しません。Pythonの探索や期待値の誤りを止めるための検査です。
+The testbench `ORDER_FENCE` is a check that fails when `(0,0)` is observed in the execution with fences. In RTL errors, the matching of acceptance and response (`ORDER_FLOW`, `ORDER_DATA`) fails first, so it does not trigger. Checks to prevent errors in Python searches and expected values.
 
-## 実行と誤実装の検出
+## Running the example and detecting implementation faults
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Run the commands from the repository root with Python 3.10 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-store-buffer/litmus.py
@@ -52,14 +54,14 @@ python3 examples/local-store-buffer/run.py --profile nightly
 python3 -m unittest discover -s examples/local-store-buffer/tests -v
 ```
 
-構成は`depth2`・`depth3`です。固定シナリオだけで18目標に到達し、JUnitはsmoke 14件／nightly 18件です。[共通手順](../local-common/README.md)により、ストア受理・排出・ロード・FENCEの実測件数も照合します。
+The configurations are `depth2` and `depth3`. Reaches 18 targets with fixed scenarios alone; JUnit has 14 smoke tests and 18 nightly tests. [Shared procedure](../local-common/README.md) also cross-checks the actual counts of store acceptance, eviction, load, and FENCE.
 
-4変異は、自分のバッファからの転送漏れ、ストアが残っているのにFENCEを完了する誤り、排出データを先頭ではなく末尾から取る誤り、同サイクルの排出をロードへ反映しない誤りです。順に`ORDER_DATA`・`ORDER_FLOW`・`ORDER_MEMORY`・`ORDER_DATA`で検出します。`--demo-bug 1..4`では通常ケースも失敗します。
+The four mutations omit forwarding from the issuing hart's buffer, complete FENCE while stores remain, drain data from the tail instead of the head, or hide a same-cycle drain from a load. Detected in order by `ORDER_DATA`, `ORDER_FLOW`, `ORDER_MEMORY`, and `ORDER_DATA`. `--demo-bug 1..4` also fails in the normal case.
 
-セルフテスト7件には、逐次一貫性での6インターリーブとの結果集合の比較、同一アドレスの最新ストアからの転送、最後のストア排出とFENCE受理の同時発生、受理済みストアを黙って捨てる誤りの拒否を含みます。
+The seven self-tests compare outcome sets against the six sequentially consistent interleavings, check forwarding from the newest store to the same address, exercise draining the last store as FENCE is accepted, and reject silent loss of an accepted store.
 
-2026-11-07に、Python 3.14.7・Icarus Verilog 14.0開発版で両構成のsmoke／nightlyと7セルフテストが成功しました。Verilator 5.052で両構成・変異0〜4をlintしています。
+On 2026-11-07, smoke/nightly tests for both configurations and the seven self-tests passed with Python 3.14.7 and the Icarus Verilog 14.0 development version. Linted both configurations and mutations 0–4 with Verilator 5.052.
 
-## 確認範囲
+## Verification scope
 
-ストア→ロードの順序緩和を示す、単一クロックの教材です。ロードの投機・取消し、複数の未完了応答、AMO／LR-SC、I/O・混在サイズ・依存関係、キャッシュ階層、RVWMO／RVTSO全体の準拠性や公理モデルとの照合は含みません。AMO／LR-SCは[LR／SCとAMOの例](../local-riscv-atomic/README.md)で扱います。FENCEの完了にはバッファの排出が必要であり、排出が永久に止まる環境での進行は保証しません。アドレス変換を無効化する[SFENCE.VMA](../local-tlb/README.md)とは別の操作です。
+A single-clock tutorial demonstrating store-to-load order relaxation. Does not include load speculation and cancellation, multiple incomplete responses, AMO/LR-SC, I/O, mixed sizes and dependencies, cache hierarchy, or conformance with the overall RVWMO/RVTSO standard and cross-checking with the axiom model. [LR/SC and AMO example](../local-riscv-atomic/README.md) covers AMO and LR/SC. FENCE completion requires buffer drain, and progress is not guaranteed in environments where drain halts permanently. This is a different operation from disabling address translation in [SFENCE.VMA](../local-tlb/README.md).

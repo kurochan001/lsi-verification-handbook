@@ -1,34 +1,36 @@
-# 非整列アクセスの分割とエンディアン変換
+# Splitting unaligned accesses and converting endianness
 
-[RAMポート比較](../local-ram-ports/README.md)では拒否する、ワード境界に揃わないアクセスを扱います。バイトアドレスの要求を32／64bitの同期RAMへの最大2アクセスへ変換し、データ・Byte enable・エンディアン・途中エラー・リセットを検証します。[4教材の入口](../local-memory-common/README.md)にもまとめています。
+[日本語](README.ja.md)
 
-## アドレスとデータの例
+[RAM port comparison](../local-ram-ports/README.md) handles accesses that are not aligned to word boundaries and are rejected. Convert byte address requests to a maximum of two accesses to a 32/64-bit synchronous RAM, and verify data, byte enables, endianness, mid-operation errors, and resets. It is also included in [Entry point for the four lessons](../local-memory-common/README.md).
 
-32bit RAMへアドレス`0x03`から4バイトの値`0x11223344`を書きます。little endianなら、Byteアドレス`0x03～0x06`へ順に`44 33 22 11`を書きます。RAMのWord 0のByte enableは`1000`、Word 1は`0111`です。他のバイトを保持します。
+## Address and data examples
 
-big endianなら同じByteアドレスへ`11 22 33 44`を書きます。本例のbig endian設定は要求値と連続バイト列の対応を変えるもので、RAM内部の物理的なレーン番号は変えません。RAMのレーン0は常にワードデータの`[7:0]`です。要求データの下位`8*req_size`bitが値を表し、それより上は使いません。
+Write a 4-byte value `0x11223344` to address `0x03` in a 32-bit RAM. For little endian, write `44 33 22 11` sequentially to byte addresses `0x03～0x06`. The byte enable for RAM Word 0 is `1000`, and for Word 1 is `0111`. Retain other bytes.
 
-Pythonの期待値は、アドレスをワードへ切り詰める処理を持たない独立したバイト配列です。書いたサイズでの読戻しに加え、全ワードを読み直します。書込みと読出しの両方で同じレーンを取り違え、単純な自己読戻しだけでは隠れる誤りも検出します。
+For big endian, write `11 22 33 44` to the same byte address. The big endian setting in this example changes the mapping between the request value and the contiguous byte sequence, without changing the physical lane numbers inside the RAM. Lane 0 of the RAM always holds `[7:0]` of the word data. The lower `8*req_size` bits of the request data represent the value; bits above that are unused.
 
-## 要求・応答・エラーの契約
+The Python reference uses a separate byte-addressed array. It does not truncate addresses to word boundaries. In addition to reading back the written size, all words are read again. The checks also detect a lane mix-up shared by the write and read paths, which a simple write-then-read-back test can miss.
 
-- `DATA_W`は32／64、既定32、深さは16ワードです。上位のアドレスは16bitのByteアドレス、RAM側はワード番号です。ベースは0です。
-- `req_size`は1～ワード内バイト数です。1・2・4・8だけに限定せず、3や7バイトも扱います。0、ワード幅を超えるサイズ、全転送がRAM内へ収まらない要求を、RAMへ出す前にエラーにします。
-- `req_valid && req_ready`の立上りで要求を保持します。応答は`rsp_valid && rsp_ready`で受理します。応答停止中はデータとエラーを保持し、次の要求を待たせます。
-- RAMは単一ポート・同期読出しです。`ISSUE`で1ワード分のアクセスを発行し、`WAIT_DATA`で読出し値を集め、必要なら次のワードを処理します。書込みはByte enableで非選択バイトを保持します。
-- `fault_second`は検証専用フックで、受理時に保持します。有効なら境界をまたぐ要求の2ワード目をRAMへ出さず、エラーにします。1ワードで完了する要求には影響しません。
-- 2ワードの書き込みは**原子的ではありません**。後半が失敗しても前半の成功分は残り、ロールバックしません。読出しエラーは応答データ全体を0にします。
-- 同期・アクティブLowリセットは保留処理と応答を破棄します。RAMは保持します。1ワード目の書込み後にリセットすると、その分だけが残ります。リセット中はネイティブRAMアクセスを発行しません。
+## Contracts for requests, responses, and errors
 
-これは教材独自のByteアクセスインターフェースです。AXIやAHBの非整列アクセス全体への適合性を主張する例ではありません。分割転送とエラーの契約を独立して学べる構成です。
+- `DATA_W` is 32/64, default 32, depth is 16 words. The upstream interface uses a 16-bit byte address. The RAM interface uses a word index. The base is 0.
+- `req_size` is 1 to the number of bytes in a word. It handles not only 1, 2, 4, and 8 bytes, but also 3 and 7 bytes. It errors out requests for size 0, sizes exceeding the word width, or transfers that do not fit entirely within the RAM before issuing them to the RAM.
+- Latch the request on the rising edge of `req_valid && req_ready`. It accepts the response on `rsp_valid && rsp_ready`. Hold data and errors during response pause, and wait for the next request.
+- The RAM is single-port with synchronous read. Issue a one-word access at `ISSUE`, collect the read value at `WAIT_DATA`, and process the next word if necessary. Write operations retain unselected bytes via byte enable.
+- `fault_second` is a verification-only hook that holds upon acceptance. If enabled, do not issue the second word of a crossing-boundary request to the RAM; instead, return an error. It does not affect requests that complete in one word.
+- The two-word write is **It is not atomic**. Even if the second half fails, the successful portion of the first half remains; no rollback occurs. A read error sets the entire response data to 0.
+- Synchronous active-low reset discards pending operations and responses. The RAM retains its contents. Resetting after a 1-word write leaves that portion written. No native RAM accesses are issued during reset.
 
-## 検証項目
+This is a textbook-specific byte-access interface. This is not an example claiming compliance with all unaligned accesses of AXI or AHB. This configuration allows learning transfer splitting and error contracts independently.
 
-全開始オフセット×全有効サイズ、境界に収まる／またぐ転送、両エンディアン、32／64bit、下限・上限・範囲外・不正サイズ、後半エラー、前半完了後のリセット、応答停止、ランダムアクセスを実行します。上位の要求を受理した後は入力値を変え、保持した値を使うことも確認します。
+## Verification items
 
-データだけでなく、実際のネイティブRAMアクセス数も照合します。不正要求は0回、通常の分割は2回、後半をエラーにした要求は1回です。意図した後半エラーは`EXPECTED_LIMITATION`として表示し、その後にRAM全体を読み直して残存範囲を判定します。
+Exercise every starting offset and valid size, transfers that stay within or cross a word boundary, both byte orders, 32- and 64-bit words, both address limits, out-of-range and invalid-size requests, an error on the second access, reset after the first access completes, stalled responses, and random accesses. After the upstream request is accepted, change the input values and check that the circuit uses the values it captured at acceptance.
 
-4種類の誤実装は、バイトオフセットの無視、big endianの無視、Byte enableの無視、後半アクセスの欠落です。[要求と目標](requirements.json)の通常到達と、変異の検出は別に数えます。
+It cross-checks not only data but also the actual number of native RAM accesses. Invalid requests occur 0 times, normal splits occur 2 times, and requests with half errors occur 1 time. The intentional error in the second half is reported as `EXPECTED_LIMITATION`. The test then reads back all RAM to determine which data was retained.
+
+The four mutations ignore the byte offset, ignore big-endian mode, ignore byte enables, or omit the second access of a split transfer. Normal reachability of [Requirements and goals](requirements.json) and mutation detection are counted separately.
 
 ```sh
 python3 examples/local-unaligned-memory/run.py --out artifacts/unaligned-smoke
@@ -37,10 +39,10 @@ python3 examples/local-unaligned-memory/run.py --waves --out artifacts/unaligned
 python3 -m unittest discover -s examples/local-unaligned-memory/tests -v
 ```
 
-smokeは4構成×1 seed、nightlyは4構成×3 seedです。固定試験に加えるランダム操作は各seed 24／96組で、各書き込み後に対象と全ワードを照合します。JUnitは14／22件、セルフテストは4件です。波形は`w32-little/seed17/trace.vcd`などで、`base`、`progressed`、`native_address`、`native_strb`、応答を追います。
+smoke uses 4 configurations × 1 seed; nightly uses 4 configurations × 3 seeds. Random operations added to fixed tests use 24/96 pairs per seed, and after each write, the target and all words are cross-checked. JUnit reports 14/22 cases. There are 4 self-tests. Waveforms are traced using `w32-little/seed17/trace.vcd`, `base`, `progressed`, `native_address`, `native_strb`, and responses.
 
-## ファイルと確認範囲
+## Files and verification scope
 
-[unaligned_memory.sv](rtl/unaligned_memory.sv)が分割器、[byte_word_ram.sv](rtl/byte_word_ram.sv)がByte enable付き同期RAM、[model.py](model.py)が独立した参照モデル、[unaligned_memory_tb.sv](tb/unaligned_memory_tb.sv)が自己判定TB、[run.py](run.py)が回帰です。
+[unaligned_memory.sv](rtl/unaligned_memory.sv) splits unaligned accesses, [byte_word_ram.sv](rtl/byte_word_ram.sv) implements synchronous RAM with byte enables, [model.py](model.py) is the independent reference model, [unaligned_memory_tb.sv](tb/unaligned_memory_tb.sv) is the self-checking testbench, and [run.py](run.py) runs the regression.
 
-2026-11-20にIcarus Verilog 14.0開発版でsmoke／nightlyを実行しています。正確な版・証跡は[実行記録](../../PROVENANCE.md#memory-integration-four)を参照してください。特定RAMマクロ、AXIバースト、キャッシュ整合性、複数未完了要求、分割書込みの原子性は対象外です。他シミュレータでの実行や実装後タイミングは未確認です。
+Smoke and nightly were executed on 2026-11-20 with the Icarus Verilog 14.0 development version. For the exact version and evidence, refer to [Run record](../../PROVENANCE.md#memory-integration-four). Specific RAM macros, AXI bursts, cache coherency, multiple in-flight requests, and atomicity of split writes are out of scope. Execution on other simulators and post-implementation timing are unverified.

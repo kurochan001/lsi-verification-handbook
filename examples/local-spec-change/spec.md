@@ -1,10 +1,12 @@
-# APB＋割り込み：仕様変更の演習用仕様
+# APB interrupt controller specification change exercise
 
-対象は既存のAPBレジスタと4要因の割り込み回路です。CONFIG下位4ビットでIRQを許可し、PENDINGは許可と独立にイベントを保持します。PENDINGはオフセット8のW1Cです。同期リセット、正常／エラー応答、待ち、読出しの時点は元のAPB例に従います。
+[日本語](spec.ja.md)
 
-- **S-R1**：r1は、正常完了したW1Cとイベントが同じエッジで重なったビットを1にする。セット優先。
-- **S-R2**：r2は、そのエッジの対象W1Cビットを0にする。クリア優先。イベントだけなら1、クリアだけなら0、どちらもなければ保持する。
+The example uses the existing APB registers and four interrupt sources. The low four bits of CONFIG enable IRQ delivery. PENDING captures events independently of those enables and is write-one-to-clear (W1C) at offset 8. The synchronous reset, normal and error responses, wait states and read timing follow the original APB example.
 
-変更するのは、この競合時の優先順位です。r2を製品一般のW1C仕様とする意図はありません。両版で同じ待ち構成・seed・入力列を使い、期待値を仕様に合わせて変更します。r1の成功をr2へ移すことも、r1チェッカーの失敗をr2の回路不具合と即断することもしません。
+- **S-R1** In r1, if a successfully completed W1C and an event address the same bit on the same edge, that bit is set to 1. The event takes priority.
+- **S-R2** In r2, a W1C on that edge clears the affected bit to 0. The clear takes priority. An event alone sets the bit, a clear alone clears it, and the bit retains its value when neither occurs.
 
-機械照合の対象は各版の変更要求1件です。4要因×マスク0／1の8つの競合条件を、wait=0／1／3で独立に要求します。他の動作は既存テストベンチの全サイクル比較を保持しますが、元の全要求カタログ・クロスモデルをr2で再承認した結果ではありません。
+Only the priority of simultaneous operations changes. This exercise defines r2 for this controller. Other products can specify a different W1C priority. Use the same wait-state configurations, seeds and input sequences for both revisions, and derive each revision's expected results from its specification. Verify r2 independently. A failure reported by the r1 checker against r2 calls for analysis against the new specification.
+
+The automated check covers the single changed requirement in each revision. It requires the eight collision conditions (four sources, each with mask 0 and mask 1) independently at wait settings 0, 1 and 3. The existing testbench continues to compare other behavior on every cycle. Approval of the original requirements catalog and cross-coverage model applies to the original revision.

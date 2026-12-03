@@ -1,35 +1,37 @@
-# CV32系とCORE-V-VERIFの参照例
+# CV32 cores and the CORE-V-VERIF environment
 
-CV32は単一のCPU名ではなく、CV32E40P・CV32E40X・CV32E40Sなどを含む系列です。ここではCV32E40PのCORE-V-VERIFを入口に、コア別の計画・環境・参照モデル・実行条件を読む例を収録します。[外部DV環境の比較](../../docs/method/open-source-dv-environments.md)も参照してください。
+[日本語](README.ja.md)
 
-## 参照する版と対象
+CV32 is not a single CPU name but a series that includes CV32E40P, CV32E40X, CV32E40S, and others. This section includes examples of reading the plan, environment, reference model, and execution conditions for each core, using the CV32E40P CORE-V-VERIF as the entry point. See also [Comparison of external DV environments](../../docs/method/open-source-dv-environments.md).
 
-| 対象 | DVリポジトリと固定コミット | 読む入口 |
+## Referenced version and target
+
+| Target | DV repository and pinned commit | Entry point for reading |
 | --- | --- | --- |
-| CV32E40P | [core-v-verif / `33917ee5db9ede3779cc658a5004d672320f164c`](https://github.com/openhwfoundation/core-v-verif/tree/33917ee5db9ede3779cc658a5004d672320f164c) | `cv32e40p_v1.8.3`タグ。`cv32e40p/`と共通`mk/` |
-| CV32E40X | [cv32e40x-dv / `93ce70f1ae2ab2e66716e0c5648d27e67e161c2f`](https://github.com/openhwfoundation/cv32e40x-dv/tree/93ce70f1ae2ab2e66716e0c5648d27e67e161c2f) | コア専用の`env/`・`sim/`・`mk/` |
-| CV32E40S | [cv32e40s-dv / `8b27b963ef08badfa350b4207a45e2c2cadb3001`](https://github.com/openhwfoundation/cv32e40s-dv/tree/8b27b963ef08badfa350b4207a45e2c2cadb3001) | コア専用の`env/`・`sim/` |
+| CV32E40P | [core-v-verif / `33917ee5db9ede3779cc658a5004d672320f164c`](https://github.com/openhwfoundation/core-v-verif/tree/33917ee5db9ede3779cc658a5004d672320f164c) | `cv32e40p_v1.8.3` tag `cv32e40p/` and common `mk/` |
+| CV32E40X | [cv32e40x-dv / `93ce70f1ae2ab2e66716e0c5648d27e67e161c2f`](https://github.com/openhwfoundation/cv32e40x-dv/tree/93ce70f1ae2ab2e66716e0c5648d27e67e161c2f) | `env/`, `sim/`, `mk/` specific to the core |
+| CV32E40S | [cv32e40s-dv / `8b27b963ef08badfa350b4207a45e2c2cadb3001`](https://github.com/openhwfoundation/cv32e40s-dv/tree/8b27b963ef08badfa350b4207a45e2c2cadb3001) | `env/`, `sim/` specific to the core |
 
-CORE-V-VERIFのデフォルトブランチだけで全コアの現在の配置を推測せず、対象コアとDV側の版を対で選びます。ここで取得したのはDV側の固定版で、各CPUのRTL・ISS・全外部依存を導入した結果ではありません。
+Do not infer the current placement of all cores solely from the default branch of CORE-V-VERIF; select the target core and the DV-side version as a pair. Only the pinned DV sources were fetched. We did not install each CPU’s RTL, ISS, or full set of external dependencies.
 
-## CV32E40Pで1件から追う
+## Start from one case in CV32E40P
 
-| 読む順序 | 固定版のファイル | 確認すること |
+| Suggested reading order | Fixed version files | What it checks |
 | --- | --- | --- |
-| テストとソフトウェア | [hello-world/test.yaml](https://github.com/openhwfoundation/core-v-verif/blob/33917ee5db9ede3779cc658a5004d672320f164c/cv32e40p/tests/programs/custom/hello-world/test.yaml) | 選ぶプログラム、構成、起動条件。表示だけで比較・終了が成立したと判断しない |
-| RTL等の版 | [ExternalRepos.mk](https://github.com/openhwfoundation/core-v-verif/blob/33917ee5db9ede3779cc658a5004d672320f164c/cv32e40p/sim/ExternalRepos.mk) | `CV_CORE_TAG`等と、生成器・ツール側の依存を区別する |
-| 環境の責務 | [uvme_cv32e40p_env.sv](https://github.com/openhwfoundation/core-v-verif/blob/33917ee5db9ede3779cc658a5004d672320f164c/cv32e40p/env/uvme/uvme_cv32e40p_env.sv) | clock/reset、OBIメモリー応答、IRQ、debug、設定に応じた接続 |
-| 命令・状態の比較 | [uvmt_cv32e40p_tb.sv](https://github.com/openhwfoundation/core-v-verif/blob/33917ee5db9ede3779cc658a5004d672320f164c/cv32e40p/tb/uvmt/uvmt_cv32e40p_tb.sv) | `USE_ISS`、RVFIからRVVIへの接続、比較に渡すCSR・例外等 |
-| シミュレーターとISS | [vsim.mk](https://github.com/openhwfoundation/core-v-verif/blob/33917ee5db9ede3779cc658a5004d672320f164c/mk/uvmt/vsim.mk) | `USE_ISS`時の`USE_IMPERASDV`、ライブラリー、コンパイル時と実行時の指定 |
+| Tests and software | [hello-world/test.yaml](https://github.com/openhwfoundation/core-v-verif/blob/33917ee5db9ede3779cc658a5004d672320f164c/cv32e40p/tests/programs/custom/hello-world/test.yaml) | Selected programs, configurations, and boot conditions. Do not judge that comparison and termination are established based solely on display |
+| Revisions of the RTL and related components | [ExternalRepos.mk](https://github.com/openhwfoundation/core-v-verif/blob/33917ee5db9ede3779cc658a5004d672320f164c/cv32e40p/sim/ExternalRepos.mk) | Distinguish between `CV_CORE_TAG` and dependencies on the generator and tool side |
+| Environment responsibilities | [uvme_cv32e40p_env.sv](https://github.com/openhwfoundation/core-v-verif/blob/33917ee5db9ede3779cc658a5004d672320f164c/cv32e40p/env/uvme/uvme_cv32e40p_env.sv) | Connections according to clock/reset, OBI memory response, IRQ, debug, and settings |
+| Comparison of instructions and states | [uvmt_cv32e40p_tb.sv](https://github.com/openhwfoundation/core-v-verif/blob/33917ee5db9ede3779cc658a5004d672320f164c/cv32e40p/tb/uvmt/uvmt_cv32e40p_tb.sv) | Connections from `USE_ISS` and RVFI to RVVI, and passing CSRs and exceptions to comparison |
+| Simulator and ISS | [vsim.mk](https://github.com/openhwfoundation/core-v-verif/blob/33917ee5db9ede3779cc658a5004d672320f164c/mk/uvmt/vsim.mk) | `USE_ISS` and `USE_IMPERASDV`, libraries, and compile-time and runtime specifications |
 
-UVM環境のscoreboarding設定だけで、命令比較全体が有効だと判断しません。TBトップ・参照モデル・Makefileまで追います。ISSを外してプログラムが完走しても、ISSとの比較を確認した実行とは分けます。
+Do not judge that the entire instruction comparison is enabled based solely on the UVM environment's scoreboard settings. Trace from the TB top, reference model, to the Makefile. Even if the program completes with the ISS removed, distinguish it from execution where comparison with the ISS was confirmed.
 
-CV32E40Xは[uvme_cv32e40x_env.sv](https://github.com/openhwfoundation/cv32e40x-dv/blob/93ce70f1ae2ab2e66716e0c5648d27e67e161c2f/env/uvme/uvme_cv32e40x_env.sv)、CV32E40Sは[uvme_cv32e40s_env.sv](https://github.com/openhwfoundation/cv32e40s-dv/blob/8b27b963ef08badfa350b4207a45e2c2cadb3001/env/uvme/uvme_cv32e40s_env.sv)を入口に、コア固有の要求・拡張・セキュリティ機構・割り込み・デバッグの条件を確認します。Pの合格をXやSへ一般化しません。
+Using [uvme_cv32e40x_env.sv](https://github.com/openhwfoundation/cv32e40x-dv/blob/93ce70f1ae2ab2e66716e0c5648d27e67e161c2f/env/uvme/uvme_cv32e40x_env.sv) for CV32E40X and [uvme_cv32e40s_env.sv](https://github.com/openhwfoundation/cv32e40s-dv/blob/8b27b963ef08badfa350b4207a45e2c2cadb3001/env/uvme/uvme_cv32e40s_env.sv) for CV32E40S as entry points, verify core-specific requirements, extensions, security mechanisms, interrupts, and debug conditions. Do not generalize P pass to X or S.
 
-## 実行条件と確認範囲
+## Execution requirements and scope checked
 
-UVM対応シミュレーター、対象コアのRISC-Vツールチェーン、生成器、選んだISS等が必要です。固定版には商用シミュレーターやImperasDVへ接続する経路があり、公開コードだけから実行時の全依存が無償・オープンソースとは判断できません。[PicoRV32の小演習](../reference-picorv32/README.md)とは実行条件が異なります。
+A UVM-compatible simulator, the target core's RISC-V toolchain, generator, selected ISS, etc., are required. The fixed version has paths to connect to commercial simulators and ImperasDV, so it cannot be assumed that all runtime dependencies are free and open source solely from the public code. [PicoRV32 small exercise](../reference-picorv32/README.md) is different from execution conditions.
 
-この参照例では固定版の取得、上記の設定・ソース・接続を確認しました。フルUVM、CPUのRTL／ISS実行、フォーマル再証明、カバレッジ収束は未実行です。統合nightlyの登録数へ加算しません。
+In this reference example, we verified acquisition of the fixed version, the above settings, source, and connections. Full UVM, CPU RTL/ISS execution, formal re-verification, and coverage closure are not executed. This example is excluded from the count of registered nightly jobs.
 
-取得したLICENSE・ファイルごとのSPDX・外部依存の表示を保持してください。[Ibex DV](../reference-ibex-dv/README.md)と比較する際も、同じRISC-Vという理由でISSや設定を交換せず、ISA・CSR・IRQ・debugと比較粒度を対応付けます。
+Retain the acquired LICENSE, per-file SPDX, and external dependency displays. When comparing with [Ibex DV](../reference-ibex-dv/README.md), do not exchange the ISS or settings merely because they share the same RISC-V; map the comparison granularity to ISA, CSR, IRQ, and debug.

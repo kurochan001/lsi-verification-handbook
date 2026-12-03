@@ -1,30 +1,32 @@
-# APB＋割り込み：サインオフ記入例
+# APB interrupt controller sign-off example
 
-これは[汎用の雛形](../templates/signoff-record.md)を教材へ適用した記入例です。実際の実行記録は[追加時の確認](../../PROVENANCE.md#workflow-capstone-and-composition-20261101)を参照してください。人が承認した製品サインオフではありません。
+[日本語](signoff-example.ja.md)
 
-## 対象と採用する証跡
+This worked example applies the [General sign-off template](../templates/signoff-record.md) to the teaching design. See [Verification when the example was added](../../PROVENANCE.md#workflow-capstone-and-composition-20261101) for the actual run records. Human approval for product sign-off is outside this example.
 
-- 対象：教材APB＋割り込み、4要因、単一クロック・同期リセット、wait=0／1／3。
-- 仕様：r1セット優先。変更演習のr2はクリア優先。出典は実行例のREADME・`spec.md`、要求と構成は[検証計画](verification-plan.md)。
-- ソースの版：各`manifest.json`のSHA-256。実際の入力・比較・ログ・波形・DBも保持する。
-- 実行ID：個別例と統合実行の出力先。採用先と全試行は`regression_report.py`のJSON・HTMLから照合する。
-- 判定方法：ランナー・独立モデル・SVA・カバレッジ・診断の自動確認と、AIによるレビュー。人の承認欄は未承認。
+## Scope and accepted evidence
 
-| 確認項目 | r1での記入 | r2での記入 |
+- The teaching design integrates APB and interrupts with four event sources, one clock, synchronous reset, and 0, 1, or 3 wait states.
+- Revision r1 gives set priority. Revision r2 in the change exercise gives clear priority. The example README and `spec.md` give the specification sources. [Verification plan](verification-plan.md) lists requirements and configurations.
+- Each `manifest.json` records SHA-256 hashes identifying the sources. Retain the actual inputs, comparisons, logs, waveforms, and coverage databases as well.
+- Use the individual and integrated run output directories as run IDs. Use the JSON and HTML from `regression_report.py` to match the accepted result to its attempt and account for every attempt.
+- Evaluation combines automated runner checks, an independent model, SVA, coverage, diagnostics, and AI-assisted review. Human approval is pending.
+
+| Check | Revision r1 | Revision r2 |
 | --- | --- | --- |
-| 受理・応答・状態・IRQ | 成功。元の全構成・境界・ランダム・変異を確認済み。 | 成功。同じ保存入力で更新した期待値と全3waitを比較済み。 |
-| 機能クロス | 成功。元の必須目標と実観測による追加選択を確認済み。 | 保留。全カタログ・クロスモデルの改訂判断が残る。 |
-| 変更要求 | 成功。8競合目標×全3waitを機械照合済み。 | 成功。別IDで同じ目標と、古い期待値の検出を確認済み。 |
-| SVA | 成功。wait=1、次状態・IRQと7 coverを確認済み。 | 成功。改訂した真理値表と7 coverを確認済み。 |
-| 行カバレッジ | wait=1のレジスタRTLは7／7カウンター到達、未達0。 | 別ビルド・別DBで7／7カウンター到達、未達0。 |
-| 初回失敗・再実行 | 採用結果と入力SHA-256を照合済み。元の失敗も保持。 | 同じ方針。r1の成功をr2へ流用していない。 |
-| 自動確認後の判断 | 計画した教材の限定範囲は確認済み。人の承認は未承認。 | 変更要求は確認済み。全体サインオフは保留。 |
-| 人の承認 | 承認者・承認日：未承認 | 承認者・承認日：未承認 |
+| Acceptance, response, state, and IRQ | Passed. Checked all original configurations, boundaries, randomized tests, and mutants.  | Passed. Compared updated expectations with the same saved inputs at all three wait settings.  |
+| Functional crosses | Passed. Verified the original mandatory goals and the selection of additional cases based on observed results.  | On hold. The full catalog and cross model still need revision review.  |
+| Changed requirements | Passed. Automatically checked eight conflict goals at each of the three wait settings.  | Passed. Checked the same goals under separate IDs and verified detection of stale expectations.  |
+| SVA | Passed. Checked next state, IRQ, and seven cover properties at wait=1.  | Passed. Checked the revised truth table and seven cover properties.  |
+| Line coverage | At wait=1, the register RTL hit all 7/7 counters with zero misses.  | A separate build and database also recorded 7/7 counters hit with zero misses.  |
+| Initial failures and reruns | Matched accepted results to their input SHA-256 hashes. The original failures were retained.  | Used the same policy. The r2 result uses evidence from its own runs. No r1 pass was carried forward.  |
+| Decision after automated verification | The defined scope of the teaching plan has been checked. Human approval is pending.  | The changed requirements have been verified. Overall sign-off is on hold.  |
+| Human approval | Approver and approval date pending | Approver and approval date pending |
 
-## 残る確認と判断
+## Outstanding checks and decisions
 
-行カバレッジはレジスタRTLのwait=1だけです。IRQラッパー全体、全waitのコード網羅、4値のX伝搬、CDC/RDC、電源、物理タイミング、製品の権限・安全要件は、この演習の完了範囲へ含めません。製品に適用するときは[適用範囲](../templates/verification-scope.md)で必要性を判断して追加します。
+Line coverage covers only the register RTL at wait=1. The exercise leaves full IRQ wrapper coverage, code coverage at every wait setting, four-state X propagation, CDC/RDC, power, physical timing, and product privilege and safety requirements outside its sign-off scope. For a product, use [Scope](../templates/verification-scope.md) to decide which additional checks are required.
 
-**r2の全体サインオフは保留**とします。変更要求2項目の機械照合が成功しても、元の全カタログ・クロスモデルの改訂、期待結果・変異の再評価、人の承認が残っているためです。残課題を適用外へ移して完了率を上げません。
+The decision is **Overall r2 sign-off is on hold**. The two changed requirements passed the automated checks. Revision of the complete original catalog and cross model, reassessment of expected results and mutants, and human approval remain open. Keep open items visible in completion reporting until they are resolved.
 
-演習では、残課題の担当者・期限・再実行する項目を記入し、証跡がそろった後に判断を更新してください。
+For this exercise, enter an owner, deadline, and required reruns for each open item. Update the decision when the evidence is available.

@@ -1,38 +1,42 @@
-# 公平性を前提とした、期限のない最終完了の証明
+# Proving eventual completion under fairness assumptions
 
-2要求者のラウンドロビン仲裁回路で、「受理した要求1は、いつか完了する」を確認します。環境の`enable`には任意の長さの停止を許し、**無限実行中に無限回enableになる**ことだけを前提にします。何サイクル以内という期限は置きません。
+[日本語](README.ja.md)
 
-[期限付き進行の例](../local-progress/README.md)と対にして読む教材です。期限付き進行は有限の期限違反を調べます。本例は、無限に完了しない経路を有限状態機械の閉路へ変換して検査します。
+Verifies that "accepted request 1 will eventually complete" in a round-robin arbiter with two requesters. The environment may hold `enable` inactive for arbitrarily long intervals. The only assumption is that **Enables infinitely during infinite execution**. Does not impose a deadline in terms of cycles.
 
-## 回路と環境の契約
+Read this example alongside [Example of deadline-bound progress](../local-progress/README.md). Deadline-bound progress checks for finite deadline violations. This example converts paths that never complete into cycles of a finite-state machine for checking.
 
-各要求者は最大1件を保留します。`ready`時だけ要求を発行し、完了と同じサイクルの再発行も許します。`enable`時に保留要求を仲裁し、両者が保留中ならラウンドロビンで選びます。初回の1サイクルだけresetを仮定し、以降のresetは許しません。途中resetで取り消せる契約の証明ではありません。
+## Contract between circuit and environment
 
-要求1の債務を表す独立した`owed`を持ち、RTLが要求を失っても債務を消しません。証明対象の有限状態は`turn`・`pending[1:0]`・`owed`の計4ビットです。要求0にも対称な契約がありますが、この証明の対象は要求1です。
+Each requester holds at most one pending request. Issue a request only when `ready`, and allow reissuing in the same cycle as completion. Arbitrate pending requests when `enable`; if both are pending, select by round-robin. Assume reset only for the first cycle; do not allow reset thereafter. This proof excludes contracts that allow reset to cancel an outstanding request.
 
-## 証明方式
+An independent `owed` flag tracks the outstanding obligation for request 1. It remains set even if the RTL drops the request. The finite state space to be proved consists of `turn`, `pending[1:0]`, and `owed`, totaling 4 bits. Request 0 has a symmetric contract. This proof covers request 1.
 
-macOS arm64用の固定版OSS CAD SuiteにはSBYの`live`用`suprove`がありません。そこで、有限状態機械についての正確なliveness-to-safety変換を記述し、通常のSBY `prove`＋ABC PDRで非有界に証明します。`live`モードを実行したという報告にはしません。
+<a id="証明方式"></a>
+
+## Proof method
+
+The pinned macOS arm64 OSS CAD Suite does not include `suprove`, which SBY uses for `live`. For this finite-state machine, the example implements an exact liveness-to-safety conversion and proves the property without a depth bound using SBY `prove` and ABC PDR. Do not report that `live` mode was executed.
 
 ```mermaid
 flowchart LR
-  accTitle: 無限の未完了を有限の閉路として調べる
-  accDescr: resetから到達する未完了状態を任意に保存し、完了しないまま同じ状態へ戻る非空の閉路を探す。閉路にenableがあれば、その閉路の反復は公平な無限未完了経路になる。
-  R["resetから到達"] --> S["未完了状態を保存"]
-  S --> W["完了せず遷移<br/>enableの出現を記録"]
-  W --> C["保存した全状態と一致"]
-  C -->|"非空の閉路・enableあり"| B["公平な無限未完了経路"]
+  accTitle: Investigate infinite incompleteness as a finite cycle
+  accDescr: Arbitrarily save incomplete states reachable from reset, and search for a non-empty cycle that returns to the same state without completion. If the cycle includes an enable, repeating it gives a fair infinite path on which the request never completes.
+  R["Reachable from reset"] --> S["Preserve incomplete state"]
+  S --> W["Transition without completion<br/>Record whether enable occurs"]
+  W --> C["Matches all saved states"]
+  C -->|&quot,Non-empty cycle with enable&quot,| B["Fair infinite incomplete path"]
 ```
 
-任意に選んだ未完了状態を保存し、要求1が完了しないまま同じ全状態へ戻る閉路を探します。閉路内にenableがあれば、それを反復して公平性を満たす無限の未完了実行になります。有限グラフに公平な無限の未完了経路があれば、この条件を満たして同じ状態へ戻る非空の遷移列が得られます。このため、同じ検査で無期限の最終完了を扱えます。snapshotや履歴の補助ビットを除き、遷移に影響する状態を省略してはいけません。
+Save an arbitrarily chosen state in which the request is outstanding, then look for a loop that returns to exactly the same values of all state variables without ever completing request 1. If enable is present in the cycle, iterating it yields an infinite incomplete execution that satisfies fairness. If a finite graph has a fair infinite unfinished path, a non-empty transition sequence that returns to the same state is obtained, satisfying this condition. The same check can therefore establish eventual completion without a fixed time limit. Except for auxiliary bits for snapshots and history, do not omit states that affect transitions.
 
-証明器とは別のPythonモデルでも、resetからの到達グラフを全列挙し、未完了の強連結成分に公平な閉路があるか確認します。正常回路は8状態、要求消失の誤実装は12状態です。反例はVCDの入力から全状態・出力・snapshotを再計算し、到達可能な接頭部と実際に反復できる閉路を確認します。
+Even with a Python model separate from the prover, the reachability graph from reset is enumerated in full, and it is checked whether there is a fair cycle in the unfinished strongly connected components. The correct circuit has 8 states. The faulty implementation that loses requests has 12. Replay recomputes every state, output, and snapshot from the inputs in the counterexample VCD. It verifies that the prefix is reachable and that the loop can actually repeat.
 
-方式の根拠は[Schuppan・Biereによる有限状態モデルのliveness-to-safety変換](https://fmv.jku.at/papers/SchuppanBiere-STTT-5-2-3-2004.pdf)を参照してください。本例はこの単純な仲裁契約専用で、一般のLTL式を変換するツールではありません。
+Refer to [Liveness-to-safety transformation for finite-state models by Schuppan and Biere](https://fmv.jku.at/papers/SchuppanBiere-STTT-5-2-3-2004.pdf) for the basis of the method. This example is specific to this simple arbitration contract and is not a tool that converts general LTL formulas.
 
-## 実行と5タスク
+## Execution and 5 tasks
 
-[full環境と固定版OSS CAD Suite](../../tools/ENVIRONMENT.md)を準備します。
+Prepare [Full environment and fixed OSS CAD Suite](../../tools/ENVIRONMENT.md).
 
 ```sh
 artifacts/toolchains/full/python/bin/python examples/local-liveness/run.py \
@@ -40,18 +44,18 @@ artifacts/toolchains/full/python/bin/python examples/local-liveness/run.py \
   --timeout 1800 --out artifacts/liveness
 ```
 
-| タスク | 条件 | 必須結果 |
+| Task | Condition | Required results |
 | --- | --- | --- |
-| `fair-proof` | 正常回路・公平性あり | PDRで非有界証明、Pythonグラフも閉路なし |
-| `no-fairness` | 正常回路・公平性なし | enableが止まる無限待機の反例を再生 |
-| `starvation` | 要求0を固定優先・公平性あり | enableが繰り返し来ても要求1が飢餓となる反例を再生 |
-| `lost-request` | enable停止時に要求1を消失・公平性あり | 債務が残ったまま完了しない反例を再生 |
-| `reachable-long-wait` | 正常回路 | 受理・完了・16サイクル停止の3 coverへ到達 |
+| `fair-proof` | Normal circuit with fairness | Unbounded proof with PDR; no cycles in the Python graph either |
+| `no-fairness` | Normal circuit without fairness | Reproduce a counterexample where enable stalls indefinitely |
+| `starvation` | Fixed priority for requester 0, with fairness checking enabled | Reproduce a counterexample where request 1 starves even when enable arrives repeatedly |
+| `lost-request` | Request 1 is lost when enable stops; fairness is maintained | Reproduce a counterexample where completion does not occur while debt remains |
+| `reachable-long-wait` | Normal circuit | Reach the three covers: acceptance, completion, and 16-cycle stall |
 
-coverだけは深さ32の有限探索です。16サイクル停止の到達確認は期限を追加する仮定ではありません。3つの反例タスクでは、予定assert・終了コード・反例波形・witness・独立再生がそろって初めて検出成功です。timeout・UNKNOWN・ERRORを無限待機の検出と扱いません。
+Only the cover uses a bounded-depth search of 32. Checking that a 16-cycle stall is reachable does not impose a deadline on the design. For the three counterexample tasks, detection succeeds only when the planned assert, exit code, counterexample waveform, witness, and independent replay are all present. Timeout, UNKNOWN, and ERROR are not treated as detection of infinite waiting.
 
-`--out`に固定計画、コンパイル済みプロパティと仮定、SBYログ、VCD・witness、`state-graph.json`、接頭部と閉路の長さを持つ`lasso.json`を保存します。実行前後でソースと外部ツールの内容も照合します。
+`--out` stores the fixed plan, compiled properties and assumptions, SBY logs, VCDs and witnesses, `state-graph.json`, and `lasso.json` with the lengths of the prefix and the cycle. Cross-check the source and external tool contents before and after execution.
 
-## 適用範囲
+## Scope
 
-単一クロック・2値・初期reset・2要求者・固定構成です。公平性は外部のenableだけに課し、仲裁の公平性や最終完了そのものを仮定していません。公平性を満たせない環境では結論を使えません。CDC、途中reset、任意の要求者数、製品のスケジューラ全体は別のモデル・証明が必要です。
+It is single-clock, two-valued, with initial reset, two requesters, and a fixed configuration. Fairness is imposed only on the external enable; it does not assume arbitration fairness or eventual completion. The conclusion cannot be used in environments that cannot satisfy fairness. CDC, intermediate reset, and any number of requesters require a separate model and proof. The entire product scheduler also requires a separate model and proof.

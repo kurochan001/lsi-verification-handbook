@@ -1,92 +1,94 @@
-# セキュリティ・ライフサイクルとデバッグ認証を検証する
+# Verifying security lifecycle transitions and debug authentication
 
-セキュア／非セキュアのアクセス属性、ライフサイクル、ロック、デバッグ鍵の試行制限、タンパー時の鍵消去を、小さなレジスタ回路で確認する教材です。権限拒否が副作用を残さないこと、状態が読み出せること、イベント後の割り込みをW1Cで消せることを分けて判定します。
+[日本語](README.ja.md)
 
-## アクセス判定と状態
+This is a learning material that verifies secure/non-secure access attributes, lifecycle, lock, debug key attempt limits, and key erasure upon tampering using a small register circuit. It separately determines that permission denial leaves no side effects, that the state is readable, and that interrupts after an event can be cleared via W1C.
+
+## Access determination and state
 
 ```mermaid
 flowchart LR
-  accTitle: セキュリティ・ライフサイクルの判定
-  accDescr: バス属性とライフサイクルで読み書きを許可し、失敗試行とタンパーで状態を更新する。
-  B["バス：addr・we・re・secure"] --> P["デコードと権限判定"]
-  L["ライフサイクル<br/>TEST=0／その他=1〜3"] --> P
-  P --> R["KEY・CFG・STATUS<br/>SCRATCH・IRQ・LOCK・DEBUG"]
-  D["デバッグ鍵"] --> A["試行回数・ロックアウト"]
-  T["tamper"] --> Z["鍵を消去・状態を記録"]
-  A --> I["IRQ（W1C）"]
+  accTitle: Security lifecycle determination
+  accDescr: Allow read/write based on bus attributes and lifecycle, and update state on failed attempts and tampering.
+  B["Bus: addr, we, re, secure"] --> P["Decoding and permission determination"]
+  L["Lifecycle <br/>TEST=0 / other=1–3"] --> P
+  P --> R["KEY, CFG, and STATUS<br/>SCRATCH, IRQ, LOCK, and DEBUG"]
+  D["Debug key"] --> A["Attempt count, lockout"]
+  T["tamper"] --> Z["Erase key, record state"]
+  A --> I["IRQ(W1C)"]
   Z --> I
 ```
 
-図は判定の関係です。鍵は教材の確認用にセキュア読出しを許しています。実製品の鍵管理を再現したものではありません。
+The figure shows the relationship of determinations. The key allows secure readout for educational verification. It does not reproduce the key management of actual products.
 
-## 仕様
+## Specification
 
-| アドレス | レジスタ | セキュア読出し | 書込み条件 |
+| Address | Register | Secure readout | Write conditions |
 | --- | --- | --- | --- |
-| 0x00 / 0x04 | KEY0 / KEY1 | 可 | `secure`、TEST、未ロック、非タンパー |
-| 0x08 | CFG | 可 | 同上 |
-| 0x0C | STATUS | 可 | 書込みはエラー |
-| 0x10 | SCRATCH | 可（非セキュアも可） | タンパー入力が0なら可 |
-| 0x14 | IRQ | 可 | `secure`、ビットごとのW1C |
-| 0x18 | LOCK | 0を返す | `secure`、TEST、未ロック、`wdata[0]=1`でロックを設定 |
-| 0x1C | DEBUG | 0を返す | `secure`、TEST、未ロック、非タンパー、試行制限内、認証未成立 |
+| 0x00 / 0x04 | KEY0 / KEY1 | Allowed | `secure`, TEST, unlocked, non-tampered |
+| 0x08 | CFG | Allowed | As above |
+| 0x0C | STATUS | Allowed | Writes are errors. |
+| 0x10 | SCRATCH | Allowed (non-secure also allowed) | Allowed if tamper input is 0 |
+| 0x14 | IRQ | Allowed | `secure`, bit-wise W1C |
+| 0x18 | LOCK | Returns 0 | `secure`, TEST, unlocked, lock set with `wdata[0]=1` |
+| 0x1C | DEBUG | Returns 0 | `secure`, TEST, unlocked, non-tampered, within attempt limit, authentication not established |
 
-- `secure=0`でセキュアレジスタを読書きするとエラーになり、値は変わりません。
-- `LOCK`の書込みは一度だけ有効で、以後のKEY・CFG・LOCK・DEBUG書込みは拒否されます。
-- `DEBUG`アクセス時の専用入力`debug_key`へ正しい鍵を提示すると`debug_unlocked=1`になります。誤りは試行回数を増やし、上限で`debug_lockout=1`とIRQ[1]を立てます。
-- `tamper=1`のクロック立上りでKEY0/KEY1を0にし、`tamper_latched=1`とIRQ[0]を立てます。タンパー中の書込みは拒否します。
-- STATUSは`[0]=locked`、`[1]=unlocked`、`[2]=tamper`、`[3]=lockout`、`[7:4]=attempts`です。
-- 未定義アドレス、未整列アクセス、読出し専用レジスタへの書込みはエラーです。
+- Reading and writing secure registers with `secure=0` results in an error, and the values do not change.
+- Writing to `LOCK` is valid only once; subsequent writes to KEY, CFG, LOCK, and DEBUG are rejected.
+- Presenting the correct key to the dedicated input `debug_key` during `DEBUG` access sets `debug_unlocked=1`. Errors increment the attempt count, and at the limit, `debug_lockout=1` and IRQ[1] are asserted.
+- On a rising clock edge with `tamper=1`, clear KEY0 and KEY1 to zero and assert `tamper_latched=1` and IRQ[0]. Writes during tamper events are rejected.
+- STATUS consists of `[0]=locked`, `[1]=unlocked`, `[2]=tamper`, `[3]=lockout`, and `[7:4]=attempts`.
+- Undefined addresses, unaligned accesses, and writes to read-only registers are errors.
 
-## タンパー・ロック・認証履歴を分ける
+## Separate tamper, lock, and authentication history
 
-図はリセット解除中の優先関係です。`lifecycle`は外部から与える2ビットの入力で、0だけをTESTとして扱います。1〜3の区別や不可逆なライフサイクル遷移は実装していません。`debug_unlocked`はSTATUSで読む認証成功履歴です。実デバッグポートの認可出力ではなく、LOCKやタンパー後も履歴は残ります。
+The figure shows the priority rules while reset is inactive. `lifecycle` is a 2-bit input provided externally, treating only 0 as TEST. The implementation treats values 1 through 3 alike and does not model irreversible lifecycle transitions. `debug_unlocked` is the authentication success history read from STATUS. The bit records the authentication history, which persists after LOCK or tamper. It does not authorize access to a physical debug port.
 
 ```mermaid
 flowchart TD
-  accTitle: タンパーとバス書込みの優先関係
-  accDescr: タンパー入力があれば鍵消去を優先する。それ以外の書込みはレジスタごとの権限と状態で判定する。
-  E["クロック立上り"] --> T{"tamper=1？"}
-  T -->|はい| Z["KEY0・KEY1を消去<br/>tamper履歴をセット<br/>IRQ0をセット"]
-  T -->|いいえ| W{"バス書込みあり？"}
-  W -->|なし| H["状態を保持"]
-  W -->|あり| P{"番地・属性・状態の条件を満たす？"}
-  P -->|いいえ| R["エラー応答・書込みなし"]
-  P -->|はい| C["対象レジスタを更新"]
+  accTitle: Priority relationship between tamper and bus write
+  accDescr: Prioritize key erasure when there is a tamper input. Other writes are determined by per-register authority and state.
+  E["Clock rising edge"] --> T{"tamper=1？"}
+  T -->|Yes| Z["Erase KEY0 and KEY1<br/>Set tamper history<br/>Set IRQ0"]
+  T -->|No| W{"Bus write present?"}
+  W -->|None| H["Maintain state"]
+  W -->|Present| P{"Do the address, attributes, and state conditions hold?"}
+  P -->|No| R["Error response, no write"]
+  P -->|Yes| C["Update the target register"]
 ```
 
-| 状態・入力 | KEY・CFG・LOCK・DEBUGの書込み | SCRATCHの書込み | IRQのW1C |
+| State and inputs | Write access to KEY, CFG, LOCK, and DEBUG | Write access to SCRATCH | W1C for IRQ |
 | --- | --- | --- | --- |
-| TEST・未ロック・タンパー履歴なし | セキュア属性など各レジスタの条件で許可 | 非セキュアも許可 | セキュアなら許可 |
-| LOCK設定後、または非TEST | 拒否 | 許可 | セキュアなら許可 |
-| タンパー履歴あり・現在の入力は0 | 拒否 | 許可 | セキュアなら許可 |
-| 現在のtamper=1 | 拒否し、鍵消去を優先 | 拒否 | 拒否し、IRQ0をセット |
+| TEST, unlocked, no tamper history | Allowed based on conditions for each register such as secure attributes | Non-secure is also allowed | Allowed if secure |
+| After LOCK is set, or non-TEST | Deny | Allow | Allowed if secure |
+| Tamper history present, current input is 0 | Deny | Allow | Allowed if secure |
+| Current tamper=1 | Deny, prioritizing key erasure | Deny | Deny, setting IRQ0 |
 
-DEBUGは認証成立後またはロックアウト後も拒否します。LOCKへ0を書いた場合は、許可条件内なら受理しますがロックを解除しません。IRQ ACKは履歴やロックアウトを消さず、リセットがこれらを初期化します。
+DEBUG is denied after authentication succeeds or after lockout. The device accepts a write of 0 to LOCK when the write is permitted. The lock stays set. IRQ ACK does not clear history or lockout; reset initializes them.
 
-## 独立した期待値と構成
+## Independent expected results and testbench structure
 
-PythonはRTLのビット割当を写さず、レジスタ値・試行回数・許可条件を別に保持します。各サイクルの`rdata`・`error`・`irq`を比較し、拒否後の値を次の読出しで確認します。
+Python does not mirror RTL bit assignments; it keeps register values, attempt counts, and permission conditions separately. Compare `rdata`, `error`, and `irq` each cycle, and verify the values after rejection on the next read.
 
-| 構成 | 試行上限 | 正しいデバッグ鍵 |
+| Configuration | Maximum attempt count | Correct debug key |
 | --- | --- | --- |
 | `limit3` | 3 | 0xA55A |
 | `limit2` | 2 | 0x5AA5 |
 
-[要求カタログ](requirements.json)は4要求・16目標です。固定シナリオは、セキュア／非セキュアの読書き、ロックの固定、デバッグ成功・失敗・ロックアウト、タンパー消去、タンパー中の書込みの拒否、IRQのW1C、リセットによる鍵スロットの消去、リセット復帰を含みます。
+[Requirements catalog](requirements.json) lists 4 requirements and 16 targets. The fixed scenario includes secure/insecure reads and writes, lock fixation, debug success/failure/lockout, tamper erase, rejection of writes during tamper, IRQ W1C, key slot erasure by reset, and reset recovery.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | 非セキュア書込みでセキュア属性を無視 | SECURE_ACCESS |
-| 2 | デバッグ失敗回数を増やさない | SECURE_DATA |
-| 3 | タンパーで鍵を消去しない | SECURE_DATA |
-| 4 | 未定義アドレスへの書込みがSCRATCHを変更 | SECURE_DATA |
+| 1 | Ignore secure attributes on insecure writes | SECURE_ACCESS |
+| 2 | Do not increase the number of debug failures | SECURE_DATA |
+| 3 | Do not erase keys with tamper | SECURE_DATA |
+| 4 | Writes to undefined addresses modify SCRATCH | SECURE_DATA |
 
-変異2はSTATUSの試行回数、変異3は鍵読出し、変異4は後続のSCRATCH読出しで検出します。ネガティブテストの観測は通常の16目標へ加算しません。
+Mutation 2 is detected by STATUS attempt count, mutation 3 by key read, and mutation 4 by subsequent SCRATCH read. Negative-test observations do not count toward the 16 normal targets.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-secure-lifecycle/run.py --out artifacts/secure-lifecycle
@@ -94,14 +96,14 @@ python3 examples/local-secure-lifecycle/run.py --profile nightly --out artifacts
 python3 -m unittest discover -s examples/local-secure-lifecycle/tests -v
 ```
 
-smokeは120操作×1 seed、nightlyは600操作×3 seedを固定シナリオへ加えます。各構成7／9件、全体14／18件のJUnitで、セルフテストは6件です。
+Smoke adds 120 operations × 1 seed, and nightly adds 600 operations × 3 seed to the fixed scenario. With 7/9 cases per configuration and 14/18 cases overall in JUnit, there are 6 self-tests.
 
-## 確認範囲
+## Verification scope
 
-2026-10-28にPython 3.14.7、Icarus Verilog 14.0開発版で両構成のsmoke／nightly、15目標、4種類の変異、確認5件が成功しました。
+On 2026-10-28, with Python 3.14.7 and Icarus Verilog 14.0 development version, smoke/nightly for both configurations, 15 targets, 4 types of mutations, and 5 confirmed cases succeeded.
 
-2026-10-29のレビュー修正後も両構成のsmoke／nightlyが成功し、セルフテストは6件です。再発防止ケースと図表を追加し、実行したソースハッシュを現行ファイルと照合しています。
+After review fixes on 2026-10-29, smoke/nightly for both configurations succeeded, and there are 6 self-tests. Added recurrence-prevention cases and figures, and cross-checked the executed source hash against the current file.
 
-2026-11-21に、レビューで見つかった試験の抜けを補いました。「タンパー中の書込みは拒否」を固定シナリオが通っていなかったので、ほかの規則では受理されるSCRATCHへの書込みをタンパー中に行い、エラー応答と、値が変わらないことを確かめる手順を足しました。目標`tamper/write-rejected`を加え、15目標から16目標になっています。タンパー中の書込みをエラーにしない誤りは、以前はsmokeを通りましたが、`SECURE_ACCESS`で不合格になります。JUnitの件数は変わりません。
+On 2026-11-21, it filled in test gaps found during review. The fixed scenarios had never exercised a write during tamper. We added a write to SCRATCH, which the other rules would permit, and checked that the device returns an error and leaves the value unchanged. Target `tamper/write-rejected` was added, increasing the target count from 15 to 16. The error of not treating writes during tampering as an error previously passed smoke but will fail in `SECURE_ACCESS`. The number of JUnit cases remains unchanged.
 
-この教材はデジタルな権限判定と状態遷移の確認です。鍵の真正性、暗号処理、サイドチャネル、物理的なタンパー検出、セキュアブート、実OTP、ライフサイクル制御の量産手順、UPFによる電源・リセット分離は対象外です。STATUSと鍵スロットの読出しは試験用の可視化で、製品の秘密情報保護を表しません。
+This material confirms digital permission evaluation and state transitions. The scope excludes key authenticity, cryptographic processing, side channels, physical tamper detection, Secure boot, actual OTP, mass-production procedures for lifecycle control, and power/reset isolation via UPF. Reading STATUS and key slots is for test visualization and does not represent protection of product secret information.

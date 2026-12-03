@@ -1,86 +1,88 @@
-# APB＋タイマー＋ウォッチドッグの結合検証
+# APB, timer, and watchdog integration
 
-APB経由でタイマーとウォッチドッグを設定し、カウント、割り込み、リセット要求まで照合するローカル教材です。[既存タイマー・ウォッチドッグ](../local-timer-watchdog/README.md)のRTLをそのまま使い、APBレジスタとIRQマスクを追加します。幅4／8×待ち状態0／2の4構成で検証します。
+[日本語](README.ja.md)
 
-## レジスタ操作から満了・通知へ
+This local tutorial configures the timer and watchdog via APB and cross-checks counting, interrupts, and reset requests. Uses the [Existing timer and watchdog](../local-timer-watchdog/README.md) RTL as-is and adds APB registers and IRQ masks. Verifies four configurations: width 4 or 8, and wait states 0 or 2.
 
-APB設定とコアの満了を同じ時刻で扱い、レジスタ読出し・IRQ・リセット要求を独立モデルと比較します。
+## From register operations to expiration and notification
+
+Treats APB configuration and core expiration at the same time, and compares register reads, IRQs, and reset requests against an independent model.
 
 ```mermaid
 flowchart TD
-  accTitle: レジスタ操作から満了・通知へ
-  accDescr: APB設定とコアの満了を同じ時刻で扱い、レジスタ読出し・IRQ・リセット要求を独立モデルと比較します。
-  P["APB BFM"] --> R["レジスタ・コマンド"] --> T["タイマー・ウォッチドッグ"]
-  T --> I["IRQ保持・マスク"]
-  T --> Z["リセット要求を観測"]
-  T --> S["status・count読出し"]
-  M["仮想時刻の期待値モデル"] --> C["APB応答・状態・通知を比較"]
+  accTitle: From register operations to expiration and notification
+  accDescr: Treats APB configuration and core expiration at the same time, and compares register reads, IRQs, and reset requests against an independent model.
+  P["APB BFM"] --> R["Registers and commands"] --> T["Timer and watchdog"]
+  T --> I["IRQ pending and masking"]
+  T --> Z["Observe reset request"]
+  T --> S["Read status and count"]
+  M["Expected value model for virtual time"] --> C["Compare APB response, state, and notification"]
   I --> C
   S --> C
   Z --> C
 ```
 
-リセット要求は検査対象の出力です。外部システム全体を実際にリセットする配線を示したものではありません。
+The reset request is an output of the design under test. This does not show wiring that actually resets the entire external system.
 
-## 1. レジスタと受付仕様
+## 1. Register and acceptance specification
 
-32ビットデータ、8ビットのバイトアドレスを持つAPB3の信号サブセットです。`PSEL`、`PENABLE`、`PREADY`がすべて1の立上りで完了し、正常な書込みだけを反映します。SETUPは1クロック、ACCESSで0／2クロック待たせます。連続転送でも毎回SETUPを設けます。アドレス・制御・書込みデータは待ち中も保持します。
+A subset of APB3 signals with 32-bit data and an 8-bit byte address. Completes on the rising edge when `PSEL`, `PENABLE`, and `PREADY` are all 1, reflecting only valid writes. SETUP lasts one clock cycle. ACCESS inserts zero or two wait cycles. SETUP is provided for each transfer even in continuous transfers. Address, control, and write data are held during wait states.
 
-| アドレス | 名前 | 属性 | 内容 |
+| Address | Name | Attributes | Description |
 | --- | --- | --- | --- |
-| 0x00 | CONTROL | R/W | bit0 タイマーenable、bit1 periodic、bit2 ウォッチドッグenable、bit3 IRQ出力enable |
-| 0x04 | TIMER_RELOAD | R/W | 幅4／8の下位ビットだけ保持、上位は0として読む |
-| 0x08 | WATCHDOG_RELOAD | R/W | 同上 |
-| 0x0C | COMMAND | R/W | 書込み1で単発操作：bit0 タイマーload、bit1 ウォッチドッグload、bit2 kick、bit3 IRQ clear。読出しは0 |
-| 0x10 | STATUS | R/O | bit0 内部IRQ保持、bit1 timer_expired、bit2 watchdog_reset_request |
-| 0x14 | TIMER_COUNT | R/O | タイマー残数 |
-| 0x18 | WATCHDOG_COUNT | R/O | ウォッチドッグ残数 |
+| 0x00 | CONTROL | R/W | bit0: Timer enable, bit1: Periodic, bit2: Watchdog enable, bit3: IRQ output enable |
+| 0x04 | TIMER_RELOAD | R/W | Only the lower bits of width 4 or 8 are held; upper bits are read as 0. |
+| 0x08 | WATCHDOG_RELOAD | R/W | As above |
+| 0x0C | COMMAND | R/W | Writing 1 to a command bit triggers a one-shot operation: bit 0 loads the timer, bit 1 loads the watchdog, bit 2 kicks the watchdog, and bit 3 clears the IRQ. Reads return 0. |
+| 0x10 | STATUS | R/O | bit0: internal IRQ hold, bit1: timer_expired, bit2: watchdog_reset_request |
+| 0x14 | TIMER_COUNT | R/O | Timer remaining count |
+| 0x18 | WATCHDOG_COUNT | R/O | Watchdog remaining count |
 | 0x1C | ID | R/O | 0x54494D52 |
 
-未定義・非整列アドレスとR/Oへの書込みは、完了時に`PSLVERR=1`を返します。未定義アドレスの読出し値は0です。エラーや完了前の要求はレジスタとCOMMANDに反映しません。ただし、既に有効なカウンタはバス待ち中も通常どおり進みます。
+Accesses to undefined or misaligned addresses and writes to read-only registers return `PSLVERR=1` on the completion edge. Reads from undefined addresses return 0. Requests in error or before completion are not reflected in the register or COMMAND. However, already enabled counters continue to advance normally even while waiting on the bus.
 
-CONTROLの上位28ビットとCOMMANDの上位28ビットは無視します。CONTROL更新は完了エッジ後に保持され、コアはそのエッジでは更新前のenable／periodicを参照します。RELOADの書込みだけではカウントをロードしません。COMMANDのload時にコアの保持reload値も更新します。
+The upper 28 bits of CONTROL and the upper 28 bits of COMMAND are ignored. CONTROL updates are held after the completion edge, and the core refers to enable/periodic before the update at that edge. A write to RELOAD alone does not load the counter. Loading COMMAND also updates the reload value held by the core.
 
-同期アクティブLowリセットで、レジスタとコアを0へ戻します。リセット中はPREADY=0とし、ACCESS中の未完了要求も破棄します。再開時はレジスタを設定し直します。APBの基本的な転送手順は[ArmのAPB仕様](https://developer.arm.com/documentation/ihi0024/latest)を参照し、上記レジスタとエラー方針は教材独自の仕様です。
+Synchronous active-low reset returns registers and the core to 0. During reset, PREADY=0 and any incomplete ACCESS request is discarded. Upon resumption, registers are reconfigured. Refer to [Arm APB specification](https://developer.arm.com/documentation/ihi0024/latest) for the basic APB transfer procedure; the above register and error policies are specifications unique to this course material.
 
-## 2. タイマー・ウォッチドッグと競合の仕様
+## 2. Timer and watchdog behavior and rules for simultaneous events
 
-単体例の優先順位を引き継ぎます。
+Inherits the priority of the unit example.
 
-- reload=0は停止、enable=0はカウント保持。loadはenableに関係なく有効です。
-- タイマーは残数1からの減算で満了します。periodicならload時に保持した値へ戻り、単発なら0で停止します。周期1では満了通知が連続して1になり得ます。
-- 満了とIRQ clearが同時なら、満了によるセットが優先します。外部IRQをマスクしても内部IRQは保持し、STATUSから読めます。解除すれば保持中のIRQが出力へ伝わります。
-- ウォッチドッグはloadがkickより優先し、有効なkickは同時のタイムアウトより優先します。kickはenable=0なら無視します。
-- ウォッチドッグは満了時に1クロックのリセット要求を出して停止し、**この教材内で回路を自動リセットする接続はありません。**
+- reload=0 stops the timer, enable=0 holds the count. load is valid regardless of enable.
+- The timer expires by decrementing from a remaining count of 1. In periodic mode, expiration reloads the value captured at load time. In one-shot mode, the counter stops at zero. With a period of 1, expiration notifications can remain continuously asserted.
+- If expiration and IRQ clear occur simultaneously, the set caused by expiration takes priority. Even if the external IRQ is masked, the internal IRQ is retained and can be read from STATUS. When unmasked, the retained IRQ is propagated to the output.
+- For the watchdog, load takes priority over kick, and a valid kick takes priority over a simultaneous timeout. If enable=0, kick is ignored.
+- The watchdog issues a one-clock reset request upon expiration and stops, **There is no connection in this material that automatically resets the circuit.**
 
-## 3. 独立した期待値と固定シナリオ
+## 3. Independent expected values and fixed scenarios
 
-Pythonは、レジスタの受付規則と、enable時だけ進む仮想時刻・満了予定時刻を組み合わせて期待値を生成します。RTLのダウンカウンタや内部イベントを期待値に使いません。APBのready・error・完了時read値をエッジ前に比較し、カウンタ、満了、内部IRQ・外部IRQ、レジスタ保持値をエッジ後に比較します。
+Python combines the register acceptance rules with a virtual clock that advances only when enable is asserted and the scheduled expiry times. Do not use the RTL down-counter or internal events as expected values. Compare APB ready, error, and read values at completion before the edge; compare counter, timeout, internal IRQ, external IRQ, and register hold values after the edge.
 
-固定シナリオは、全レジスタの読戻し、上位ビットの切捨て、停止中load、最大値からの満了、周期1、IRQマスクと解除・クリア、未定義アドレス、R/O書込み、ACCESS中リセットと再設定を含みます。競合は次のように明示的に整列します。
+The fixed scenario includes reading back all registers, truncating upper bits, load during stop, timeout from the maximum value, period 1, IRQ mask and unmask/clear, undefined address, R/O write, and reset and reconfiguration during ACCESS. Conflicts are explicitly aligned as follows.
 
-- タイマーreload=1の周期動作中にCOMMANDのclearを完了し、新規満了と同時にする。
-- 同じ周期動作中のloadで、そのクロックの満了を抑止する。
-- ウォッチドッグreloadを「待ち数＋2」として停止中load後にenableし、次のkickコマンドの**完了直前の残数を1**にする。
-- ウォッチドッグload＋kickを同時に指定し、loadを優先する。
-- 同じ値を両カウンタへloadし、同時満了させる。
+- Complete the COMMAND clear during the periodic operation with timer reload=1, simultaneously with the new timeout.
+- During the same periodic operation, use load to suppress the timeout of that clock.
+- Set the watchdog reload to the wait count plus 2, load it while stopped, then enable it so that the next kick command has **Set the remaining count just before completion to 1**.
+- Specify watchdog load and kick simultaneously, with load taking priority.
+- Load the same value into both counters to trigger simultaneous expiration.
 
-[要求カタログ](requirements.json)は5要求・24目標です。各幅・待ち状態で独立に達成し、APB完了・エラー・待ちサイクル、タイマー満了、ウォッチドッグ要求の件数も照合します。追加ランダム検証は、読書き、設定値、コマンド、アイドル間隔、エラーアドレス、リセット中断を変更します。
+[Requirements catalog](requirements.json) lists 5 requirements and 24 targets. Achieve independently for each width and wait state, and cross-check APB completion/error/wait cycles, timer expiration, and watchdog request counts. Additional randomized tests vary reads and writes, configuration values, commands, idle intervals, error addresses and reset interruptions.
 
-## 4. 意図的な誤実装
+## 4. Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | CONTROLをSETUPで更新 | APB_TIMER_STATE |
-| 2 | 満了よりIRQ clearを優先 | APB_TIMER_IRQ |
-| 3 | COMMANDをSETUP・待ち中にも実行 | APB_TIMER_STATE |
-| 4 | IRQ出力マスクを無視 | APB_TIMER_IRQ |
+| 1 | Update CONTROL in SETUP. | APB_TIMER_STATE |
+| 2 | Prioritize IRQ clear over expiration. | APB_TIMER_IRQ |
+| 3 | Execute COMMAND during SETUP and wait states. | APB_TIMER_STATE |
+| 4 | Ignore IRQ output mask | APB_TIMER_IRQ |
 
-正常な単体コアでも結合時の受付や配線を誤ることがあるため、バス応答と内部動作を併せて照合します。変異2だけは既存コアの教材用変異を有効にし、それ以外はAPBラッパーの変異です。各ケースは予定したラベルと非ゼロ終了まで確認します。
+Because even a normal standalone core can make mistakes in acceptance and wiring during integration, we cross-check bus responses and internal operations together. Only mutation 2 enables the existing core's instructional mutation; the others are mutations of the APB wrapper. Each case must report the expected label and exit with a nonzero status.
 
-## 5. 実行
+## 5. Run the example
 
-[共通の準備・証跡](../local-common/README.md)に従い、リポジトリのルートから実行します。
+Follow [Shared preparation and evidence](../local-common/README.md) and run the commands from the repository root.
 
 ```sh
 python3 examples/local-apb-timer/run.py --out artifacts/apb-timer-smoke
@@ -89,18 +91,18 @@ python3 examples/local-apb-timer/run.py --profile nightly --out artifacts/apb-ti
 python3 -m unittest discover -s examples/local-apb-timer/tests -v
 ```
 
-構成名は`width4-wait0`、`width4-wait2`、`width8-wait0`、`width8-wait2`です。smokeは各40ランダム操作×1 seed、nightlyは300×3 seedを実行します。1操作はAPB転送またはリセット中断に後続の待機0〜4クロックを加えたもので、`checks`は入力ベクトルのサイクル数です。
+The configuration names are `width4-wait0`, `width4-wait2`, `width8-wait0`, and `width8-wait2`. smoke executes 40 random operations × 1 seed; nightly executes 300 × 3 seeds. One operation consists of an APB transfer or a reset interruption followed by 0 to 4 wait clocks; `checks` is the number of cycles of the input vector.
 
-構成当たりのJUnitはsmoke **7件**、nightly **9件**（固定1＋ランダム1／3＋変異4＋合否判定1）。4構成の合計は**28／36件**です。
+JUnit per configuration: smoke **7 items**, nightly **9 items** (fixed 1 + random 1/3 + mutation 4 + pass/fail 1). Across the four configurations, the total is **28/36 items**.
 
 ```sh
 python3 examples/local-apb-timer/run.py --configuration width4-wait2 --demo-bug 3 --out artifacts/apb-timer-intentional-failure
 ```
 
-このコマンドは通常回路側にも早すぎるコマンド実行を入れるため、終了コード1と`APB_TIMER_STATE`による失敗が期待結果です。
+This command also makes the unmodified circuit execute a command too early. The expected result is a failure with exit code 1 and `APB_TIMER_STATE`.
 
-## 6. 確認範囲
+## 6. Verification scope
 
-2026-10-27にPython 3.14.7、Icarus Verilog 14.0開発版で全4構成のsmoke／nightly、各24目標・4種類の変異、セルフテスト7件が成功しました。
+On 2026-10-27, smoke and nightly passed for all 4 configurations with Python 3.14.7 and the Icarus Verilog 14.0 development build. Each configuration met 24 goals and detected 4 types of mutation. All 7 self-tests passed.
 
-単一クロックのAPB3信号サブセットであり、CPU・実ドライバー、割り込みコントローラー、システムのリセット配線、CDC、APB4/5の追加信号や製品の安全性は対象外です。バスとコアが正常でも、ソフトウェアの設定手順やシステム全体の要求は別途検証します。
+It is a single-clock APB3 signal subset; CPU and real drivers, interrupt controllers, system reset wiring, CDC, additional signals for APB4/5, and product safety are out of scope. Even if the bus and core are normal, software configuration procedures and system-level requirements are verified separately.

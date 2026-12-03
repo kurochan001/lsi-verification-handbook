@@ -1,71 +1,73 @@
-# UVMで応答側（responder）のagentを作る
+# Building a UVM responder agent
 
-要求を出す側（マスター）の小さな回路を、応答を返す側のUVM agentで検証します。公式Accellera UVM 2020.3.2とVerilator 5.052で動かします。monitorが観測した要求にsequenceが応答を返す方式、メモリモデル、`uvm_callback`による遅延・エラー応答・プロトコル違反の注入、factoryによるエラー版itemへの差替えを扱います。
+[日本語](README.ja.md)
 
-これまでのUVMの例（[UVMとRAL](../local-uvm/README.md)、[未完了要求と順不同応答](../local-uvm-outstanding/README.md)、[複数agentの協調](../local-uvm-coordination/README.md)）は、テストベンチが要求を出し、DUTが応答する向きでした。この例は向きが逆です。応答側のテストベンチは、いつ要求が来るかを自分では決められません。[UVMの実践的な設計](../../docs/method/uvm-practical-design.md)の次に試せる例です。
+A small circuit that issues requests is verified using a UVM agent on the response-returning side. It runs with the official Accellera UVM 2020.3.2 and Verilator 5.052. It handles a method where a sequence returns a response to a request observed by the monitor, a memory model, injection of delays, error responses, and protocol violations via `uvm_callback`, and replacement with error versions of items via factory.
 
-## 回路と契約
+Previous UVM examples ([UVM and RAL](../local-uvm/README.md), [Outstanding requests and out-of-order responses](../local-uvm-outstanding/README.md), [Coordination among multiple agents](../local-uvm-coordination/README.md)) had the testbench issuing requests and the DUT returning responses. This example has the opposite direction. The response-side testbench cannot decide when requests will arrive. Try this example after [Practical UVM design](../../docs/method/uvm-practical-design.md).
 
-[`req_master.sv`](rtl/req_master.sv)は、コマンドを1件ずつ受け取り、バスへ要求を出して結果を返します。特定のバス規格の実装ではありません。
+## Circuit and Contract
 
-| 項目 | この例の仕様 |
+[`req_master.sv`](rtl/req_master.sv) receives commands one by one, issues bus requests, and returns results. It is not an implementation of a specific bus standard.
+
+| Item | a requirement specific to this example |
 | --- | --- |
-| コマンド | `cmd_valid && cmd_ready`で受理。読み書きの別、8ビットの番地、8ビットの書込みデータ。処理中は`cmd_ready`が0 |
-| 要求 | `req_valid`と番地・データを、`req_ready`で受理されるまで変えずに保持する |
-| 応答 | 受理の後、`rsp_valid`の1クロックで受け取る。`rsp_err`と読出しデータを伴う |
-| 再試行 | エラー応答なら同じ要求を出し直す。出し直しは`RETRIES`回（この例は2回）まで。使い切ったらエラーで完了する |
-| 時間切れ | 受理から`TIMEOUT`エッジ（この例は8）以内に応答がなければ、時間切れで完了する。再試行はしない |
-| 余分な応答 | 要求が受理される前の応答と、応答待ちでないときの応答は無視する |
-| 完了 | `done_valid`の1クロックで、エラー・時間切れ・読出しデータ・試行回数を返す |
-| リセット | 同期リセット。処理中のコマンドを取り消し、完了は返さない |
+| Command | Accepted in `cmd_valid && cmd_ready`. Distinction between read and write, 8-bit address, and 8-bit write data. `cmd_ready` is 0 during processing. |
+| Requirement | Keep `req_valid` and the address and data unchanged until accepted by `req_ready`. |
+| Response | After acceptance, receive in one clock cycle of `rsp_valid`. `rsp_err` with read data |
+| Retry | If an error response, reissue the same request. Reissue up to `RETRIES` times (2 times in this example). If exhausted, complete with an error. |
+| Timeout | If no response within `TIMEOUT` edges (8 in this example) from acceptance, complete with a timeout. Do not retry. |
+| Extra response | Ignore responses before the request is accepted and responses when not waiting for a response. |
+| Complete | Return error, timeout, read data, and attempt count in one clock cycle of `done_valid`. |
+| Reset | Synchronous reset. Cancel the command in progress and do not return completion. |
 
-応答側（テストベンチ）の契約は次のとおりです。
+The response side (testbench) contract is as follows:
 
-- 読出しには、メモリモデルの値を返します。書いたことのない番地は、番地のビット反転を返します。
-- 書込みは、OKの応答を実際に送り終えたときだけメモリモデルへ反映します。エラー応答、応答なし、リセットによる中断では反映しません。
+- For reads, return the memory model value. For addresses never written, return the bitwise inversion of the address.
+- Writebacks to the memory model occur only after the OK response has been fully sent. Do not commit the update on an error response, when no response arrives, or when reset aborts the operation.
 
-## 検証環境の構成
+## Verification Environment Configuration
 
 ```mermaid
 flowchart LR
-  accTitle: 応答側agentの構成
-  accDescr: 要求のmonitorが観測した要求をsequencerのFIFOへ送り、応答のsequenceがメモリモデルから応答itemを作る。driverはコールバックで応答を加工してから駆動する。全チャネルを見るmonitorがscoreboardとPythonの独立台帳へ観測を送る。
-  C["command agent<br/>コマンドとリセット"] --> D["DUT<br/>req_master"]
-  D -->|要求| RM["request monitor"]
-  RM -->|analysis FIFO| SQ["sequencer<br/>メモリモデル"]
+  accTitle: Response Agent Configuration
+  accDescr: The request monitor sends observed requests to the sequencer's FIFO, and the response sequence creates response items from the memory model. The driver processes responses via callbacks before driving them. The monitor observing all channels sends observations to the scoreboard and an independent Python ledger.
+  C["Command agent<br/>Command and reset"] --> D["DUT<br/>req_master"]
+  D -->|Requirement| RM["request monitor"]
+  RM -->|analysis FIFO| SQ["Sequencer<br/>Memory model"]
   SQ --> RS["responder sequence"]
-  RS -->|応答item| DR["driver<br/>コールバック4種"]
-  DR -->|受理・応答| D
-  D --> SM["system monitor<br/>全チャネル"]
+  RS -->|Response item| DR["driver<br/>Four kinds of callbacks"]
+  DR -->|Acceptance and response| D
+  D --> SM["system monitor<br/>All channels"]
   SM --> SB["UVM scoreboard"]
-  SM --> P["Pythonの独立台帳"]
+  SM --> P["Independent Python ledger"]
 ```
 
-| 部品 | 役割 |
+| Component | Role |
 | --- | --- |
-| `rx_request_monitor` | 要求が最初に提示されたエッジで1回だけ観測を送る。リセットの回数（世代）も数える |
-| `rx_rsp_sequencer` | 観測した要求を受ける`uvm_tlm_analysis_fifo`と、メモリモデルを持つ |
-| `rx_responder_seq` | FIFOから要求を取り出し、応答itemを作る。`finish_item`から戻った後、driverが書いた結果を見て書込みを反映する |
-| `rx_rsp_driver` | コールバックでitemを加工し、受理の待ち・応答の遅れ・エラー・応答なし・余分な応答を駆動する。世代が変わったitemは途中でやめる |
-| `rx_driver_cb`と4つの派生 | 遅延、エラー、応答なし、プロトコル違反。次のN件だけに効かせる指定と、seedから決める乱数の指定を持つ |
-| `rx_err_item` | `rx_rsp_item`の派生。番地の上位2ビットが11の領域を常にエラーにする |
-| `rx_system_monitor` | コマンド・要求の受理・応答・完了・リセットを、1つのプロセスで決まった順に観測する |
-| `rx_scoreboard` | バスの観測だけからマスターを検査する。応答側が何を注入したかは知らない |
+| `rx_request_monitor` | Send an observation only once at the edge where the request is first presented. Also count the number of resets (generations) |
+| `rx_rsp_sequencer` | Contains a `uvm_tlm_analysis_fifo` that receives observed requests, and a memory model |
+| `rx_responder_seq` | Populate the FIFO and create a response item. After returning from `finish_item`, the driver checks the written result and reflects the write. |
+| `rx_rsp_driver` | Use callbacks to drive item modifications, acceptance waits, response delays, errors, missing responses, and extra responses. Stop items that have changed generations midway. |
+| `rx_driver_cb` and four derived types | Delay, error, missing response, and protocol violation. The settings can apply a behavior only to the next N items or select it randomly from a seed. |
+| `rx_err_item` | A class derived from `rx_rsp_item`. Always generate an error for the region where the upper 2 bits of the address are 11. |
+| `rx_system_monitor` | Observe command acceptance, request acceptance, response, completion, and reset in a fixed order within a single process. |
+| `rx_scoreboard` | Inspect the master solely from bus observations. It is unknown what the response side injected. |
 
-応答のsequenceは、要求が来るまでFIFOで待ち続ける`forever`のループです。テストの本体とは別に`fork`で起動し、テストが終わるときに一緒に終わります。
+The response sequence uses a `forever` loop and waits on the FIFO until a request arrives. It is launched in a separate `fork` from the main test body and ends together when the test finishes.
 
-書込みをメモリモデルへ反映する時点には注意が要ります。エラーにするかどうかはdriverのコールバックが決めるので、sequenceがitemを作った時点ではまだ分かりません。この例では、driverが結果（`sent_ok`）をitemへ書き戻し、sequenceが`finish_item`の後でそれを見ます。
+Care is required regarding the timing of reflecting writes to the memory model. Whether to treat it as an error is determined by the driver's callback, so it is not yet known at the point the sequence creates an item. In this example, the driver writes back the result (`sent_ok`) to the item, and the sequence sees it after `finish_item`.
 
-2つのテストは、同じ環境を使います。違いはfactoryの設定だけです。
+The two tests use the same environment. The only difference is the factory configuration.
 
-| テスト | 内容 |
+| Test | Description |
 | --- | --- |
-| `rx_base_test` | コールバックなしの応答、コールバックごとの固定シナリオ、ランダム、`callback_mode(0)`による無効化、`delete`による取外し |
-| `rx_error_test` | `set_type_override_by_type`で応答itemを`rx_err_item`に差し替える。エラーのコールバックは使わず、itemがエラーを決める |
+| `rx_base_test` | Response without callbacks, fixed scenarios per callback, random, invalidation by `callback_mode(0)`, removal by `delete` |
+| `rx_error_test` | Replace the response item with `rx_err_item` using `set_type_override_by_type`. Do not use error callbacks; the item determines the error. |
 
-## 実行
+## Run the example
 
-[full環境](../../tools/ENVIRONMENT.md)を準備し、リポジトリのルートで実行します。
+Prepare [Full environment](../../tools/ENVIRONMENT.md) and run at the repository root.
 
 ```sh
 artifacts/toolchains/full/python/bin/python examples/local-uvm-reactive/run.py \
@@ -73,99 +75,99 @@ artifacts/toolchains/full/python/bin/python examples/local-uvm-reactive/run.py \
   --profile nightly --seed 17 --out artifacts/uvm-reactive
 ```
 
-| プロファイル | 通常実行 | 1本あたりのコマンド数（基本／エラー版） | JUnit |
+| Profile | Normal run | Commands per run (baseline/error variant) | JUnit |
 | --- | --- | --- | --- |
-| smoke | 2テスト、1 seed | 66／44 | 20件 |
-| nightly | 2テスト、連続する3 seed | 426／404 | 24件 |
+| smoke | 2 tests, 1 seed | 66 / 44 | 20 items |
+| nightly | 2 tests, 3 consecutive seeds | 426 / 404 | 24 tests |
 
-基本のテストは、固定の20コマンドとランダムのコマンド（smokeは40、nightlyは400）、無効化と取外しの確認の6コマンドを出します。ランダムの番地は16種類に絞り、読み書きが同じ番地で重なるようにしています。`--demo-bug 1..9`は通常実行に変異を入れ、不合格になることを確かめる引数です。`--sva-off`はSVAを無効にします。
+The base test issues 20 directed commands, 40 random commands for smoke or 400 for nightly, and six additional commands to check callback disabling and removal. The random generator uses only 16 distinct addresses so reads and writes revisit the same locations. `--demo-bug 1..9` introduces mutations into the normal run to verify that it fails. `--sva-off` disables SVA.
 
-## 要求と目標
+## Requirements and goals
 
-[`requirements.json`](requirements.json)は7要求・22目標です。目標は、Pythonの独立台帳が観測ログから判定します。通常実行の全体で22目標がそろわなければ不合格です。
+[`requirements.json`](requirements.json) lists 7 requirements and 22 targets. The objectives are determined by the Python independent ledger from the observation log. The normal run fails if all 22 objectives are not met.
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| `RX-RESPOND` | 要求1件に応答item 1件、未書込みの番地の読出し、書込み後の読出し |
-| `RX-CALLBACK` | 受理の待ち、時間切れ直前の応答、エラー、応答なし、無効化、取外し |
-| `RX-VIOLATION` | 受理前の応答、応答直後の2回目の応答 |
-| `RX-RETRY` | 1回の再試行で成功、2回の再試行で成功、使い切ってエラー、失敗した書込みが反映されていないこと |
-| `RX-TIMEOUT` | 時間切れ、その次のコマンドの成功 |
-| `RX-RESET` | 応答待ち中のリセットによる取消し、その次のコマンドの成功 |
-| `RX-FACTORY` | 基本のテストのitemの型、エラー版のitemの型、エラー領域とそれ以外の応答 |
+| `RX-RESPOND` | One response item per request, reads from unwritten addresses, and reads after writes |
+| `RX-CALLBACK` | Waiting for acceptance, response just before timeout, error, no response, invalidation, removal |
+| `RX-VIOLATION` | Response before acceptance, second response immediately after response |
+| `RX-RETRY` | Success with one retry, success with two retries, error after exhausting retries, failed write not reflected |
+| `RX-TIMEOUT` | Timeout, success of the next command |
+| `RX-RESET` | Cancellation due to reset during response wait, success of the next command |
+| `RX-FACTORY` | Type of basic test item, type of error test item, error region and other responses |
 
-これとは別に、SVAのcover 10個（受理の待ち、成功、エラー応答、再試行後の成功、使い切り、時間切れ、時間切れ直前の応答、受理前の応答、待っていないときの応答、応答待ち中のリセット）を、VerilatorのカバレッジDBとアクションの回数で照合します。基本のテストは10個すべて、エラー版のテストは成功・エラー応答・使い切りの3個が必要です。
+Separately, cross-check 10 SVA cover items (waiting for acceptance, success, error response, success after retry, exhaustion, timeout, response just before timeout, response before acceptance, response when not waiting, reset during response wait) against the Verilator coverage database and action counts. All 10 basic tests are required; 3 error tests (success, error response, exhaustion) are required.
 
-## 独立した期待値
+## Independent expected results
 
-Pythonの台帳（[`run.py`](run.py)の`ledger`）は、UVMのscoreboardとは別に書いた期待値です。入力は、発行したコマンドの記録と、driverが応答itemごとに記録した注入の内容です。そこから、観測されるはずの出来事を順番に予測し、実際の観測ログと1件ずつ照合します。
+The Python ledger ([`run.py`](run.py)'s `ledger`) is an expected value written separately from the UVM scoreboard. The input consists of the issued command records and the injection contents recorded by the driver for each response item. From that, predict the events that should be observed in order, and cross-check them one by one against the actual observation log.
 
-- コマンドの列は、固定の表とseedから再計算したものに一致すること。
-- 固定シナリオの応答21件の注入内容が、Python側の表に一致すること。コールバックを付けていない区間と取り外した後の区間は加工なし、無効化した区間はエラー・応答なし・余分な応答なしであること。
-- 読出しデータが、Python側のメモリモデルに一致すること。
-- 受理は待ちの長さどおりのエッジ、応答は遅れどおりのエッジ、完了は応答の次のエッジ、時間切れの完了は受理から`TIMEOUT + 1`エッジ後であること。
-- 最後の集計（コマンド、完了、取消し、試行、エラー応答、時間切れ、余分な応答、使い切り、再試行後の成功）が、UVMのscoreboardの値に一致すること。
+- The command sequence must match the fixed table and the value recalculated from the seed.
+- The injection contents for the 21 response items of the fixed scenario must match the table on the Python side. With no callback installed, and again after removing it, responses must be unmodified. With the callback disabled there must be no error responses, missing responses, or extra responses.
+- The read data must match the Python-side memory model.
+- Acceptance is an edge corresponding to the wait length, response is an edge corresponding to the delay, completion is the edge following the response, and timeout completion is `TIMEOUT + 1` edges after acceptance.
+- The final counts (commands, completions, cancellations, attempts, error responses, timeouts, extra responses, exhaustion, and successes after retries) must match the UVM scoreboard values.
 
-注入の内容そのものは、テストベンチの記録を信用しています。乱数のコールバックがseedどおりに引いたかは、Python側では再計算していません。確かめているのは、記録された注入に対して回路と応答側が正しく動いたかです。
+The injected content itself is trusted based on the testbench records. Python does not replay the random callback to check its draws against the seed. What is being verified is whether the circuit and response side operated correctly for the recorded injections.
 
-## 変異と対照ケース
+## Mutations and control cases
 
-| 意図した異常 | 必須の検出ラベル |
+| Intended anomalies | Required detection label |
 | --- | --- |
-| 1：受理を待つ間に番地が変わる | `RX_HOLD`（SVA） |
-| 2：エラー応答でも再試行しない | `RX_RETRY` |
-| 3：再試行が1回多い | `RX_RETRY` |
-| 4：時間切れが1エッジ早い | `RX_TIMEOUT` |
-| 5：受理前の応答を受け取ってしまう | `RX_SPURIOUS` |
-| 6：完了の読出しデータが応答のものでない | `RX_DATA` |
-| 7：再試行で書込みデータが変わる | `RX_REQUEST` |
-| 8：待っていないときの応答で完了を出す | `RX_SPURIOUS` |
-| 9：時間切れにならない | `RX_DRAIN` |
-| scoreboardへの観測をすべて外す | `RX_DRAIN` |
-| 完了の観測だけを外す | `RX_ORDER` |
-| メモリモデルが誤った値を返す | `RX_MEMORY` |
-| コールバックを登録しない | `RX_GOALS` |
-| factoryの差替えをしない | `RX_FACTORY` |
+| 1: Address changes while waiting for acceptance | `RX_HOLD` (SVA) |
+| 2: No retry even on error response | `RX_RETRY` |
+| 3: One extra retry | `RX_RETRY` |
+| 4: Timeout occurs one edge early | `RX_TIMEOUT` |
+| 5: Receives a response before acceptance | `RX_SPURIOUS` |
+| 6: Completion read data is not the response data | `RX_DATA` |
+| 7: Write data changes on retry | `RX_REQUEST` |
+| 8: Issues completion with a response when not waiting | `RX_SPURIOUS` |
+| 9: Does not time out | `RX_DRAIN` |
+| Remove all observations to the scoreboard | `RX_DRAIN` |
+| Removes only the observation of completion | `RX_ORDER` |
+| Memory model returns an incorrect value | `RX_MEMORY` |
+| Do not register callbacks | `RX_GOALS` |
+| Do not substitute the factory | `RX_FACTORY` |
 
-変異4・5・8は、注入がなければ見つかりません。時間切れ直前の応答、受理前の応答、応答直後の2回目の応答を、コールバックで作って初めて検出できます。下の5行は検証環境の側の対照ケースで、チェッカーやコールバックが外れたら通常実行が合格のままにならないことを確かめます。
+Mutations 4, 5, and 8 cannot be found without injection. Responses immediately before timeout, responses before acceptance, and the second response immediately after a response can be detected only by creating them in a callback. The following five lines are control cases on the verification environment side; they verify that normal run does not remain passing if the checker or callback is removed.
 
-意図したラベルと非0終了がそろったときだけ、検出に成功したと判定します。ビルド失敗や時間切れは成功になりません。
+Detection is judged successful only when the intended label and non-zero exit status coincide. Build failures and timeouts are not considered success
 
-`--out`には、固定計画・入力ハッシュ・JUnit・通常／異常ケースのログ・VCD・`coverage.dat`・台帳の結果を保存します。外部UVMのソースハッシュも保存し、全体ランナーが固定版と照合します。
+`--out` saves the fixed plan, input hash, JUnit, normal/error case logs, VCD, `coverage.dat`, and ledger results. The external UVM source Hash is also saved, and the overall runner cross-checks it against the fixed version.
 
-## 固定版で先に試したこと
+## What was tried first with the fixed version
 
-実装の前に、Verilator 5.052とUVM 2020.3.2（`UVM_NO_DPI`）で、使う機能を小さな試験で確かめました。
+Before implementation, I verified the features to be used with small tests using Verilator 5.052 and UVM 2020.3.2 (`UVM_NO_DPI`).
 
-| 機能 | 結果 |
+| Function | Result |
 | --- | --- |
-| `uvm_register_cb`、`uvm_do_callbacks`（関数とタスクの両方）、`uvm_callbacks::add`・`delete`、`callback_mode` | 動く |
-| `uvm_tlm_analysis_fifo`をsequencerに持たせ、`uvm_declare_p_sequencer`でsequenceから読む | 動く |
-| `set_type_override_by_type`（テストの`build_phase`） | 動く |
-| 実行の途中で差替えを元の型へ戻す（`set_type_override`を同じ型で上書き） | 動くが、`TYPDUP`の警告が出る |
-| `+UVM_TESTNAME`によるテストの選択 | `UVM_NO_DPI`では使っていない。トップが`+TEST=`を読んで`run_test`へ渡す |
+| `uvm_register_cb`, `uvm_do_callbacks` (both functions and tasks), `uvm_callbacks::add`, `delete`, `callback_mode` | Works |
+| Give `uvm_tlm_analysis_fifo` to the sequencer and read from the sequence using `uvm_declare_p_sequencer` | Works |
+| `set_type_override_by_type` (in the test's `build_phase`) | Works |
+| Revert the replacement to the original type during execution (overwrite `set_type_override` with the same type) | Works, but `TYPDUP` warnings are issued |
+| Test selection by `+UVM_TESTNAME` | Not used in `UVM_NO_DPI`. The top module reads `+TEST=` and passes it to `run_test`. |
 
-差替えを途中で戻す方法は警告が出るので使わず、テストを2つに分けました。動かなかった機能はありません。
+Reverting the substitution midway generates a warning, so we did not use it and split the test into two. There were no functions that did not work.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 2値・単一クロックの教材です。未完了の要求は常に1件で、複数の未完了要求への応答や順不同の応答は扱いません（[未完了要求と順不同応答の例](../local-uvm-outstanding/README.md)が要求側から扱います）。
-- 時間切れの後に遅れて届く応答は、次の要求が受理される前に届くものだけを無視できます。次の要求の受理後に届く古い応答は、タグがないので区別できません。この例の応答側は、遅れを時間切れの手前までに制限し、応答なしと組み合わせて時間切れを作ります。
-- リセットによる取消しは、応答待ち中の1か所だけです。要求の受理を待つ間やランダム区間でのリセットは試していません。
-- 乱数のコールバックの引き方は、Python側で再計算していません。
-- scoreboardとPythonの台帳は別に書いていますが、どちらも同じ人が同じ仕様から書いたものです。
-- 注入は応答側の動作に限ります。`req_ready`を要求なしで上げる、応答のデータを途中で変える、などの違反は作っていません。
-- 手順の説明はIEEE 1800.2-2020のクラスライブラリの用語に沿っていますが、規格の節番号とは照合していません（未照合）。
+- This is a textbook example for two-state, single-clock designs. The interface supports one outstanding request at a time. [Example of outstanding requests and out-of-order responses](../local-uvm-outstanding/README.md) covers multiple outstanding requests and out-of-order responses from the requester’s perspective.
+- Responses arriving late after a timeout can be ignored only if they arrive before the next request is accepted. Stale responses arriving after the next request is accepted cannot be distinguished because they lack a tag. The response side of this example limits delays to before the timeout threshold and combines them with no-response cases to create timeouts.
+- Reset cancellation is limited to one location while awaiting a response. Resets during the wait for request acceptance or within random intervals have not been tested.
+- Python does not independently recompute the random draws made by the callback.
+- The scoreboard and Python ledger are written separately, but both were written by the same person from the same specification.
+- Injection is limited to response-side behavior. Violations such as raising `req_ready` without a request or altering response data mid-stream have not been created.
+- The procedure description follows the terminology of the IEEE 1800.2-2020 class library, but has not been cross-checked against the standard's clause numbers (unmatched).
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13.15、Verilator 5.052、Accellera UVM 2020.3.2（`UVM_NO_DPI`）で実行しました。
+Executed on 2026-11-21 with macOS arm64, Python 3.13.15, Verilator 5.052, and Accellera UVM 2020.3.2 (`UVM_NO_DPI`).
 
-- smoke（seed 17）：20件が合格。基本のテストは66コマンド・応答item 83件（エラー応答20、時間切れ7、余分な応答16、取消し1）、エラー版は44コマンド・72件（エラー応答42、使い切り14）。
-- nightly（seed 17〜19）：24件が合格。
-- seed 0・1・2・1000・2147483644のsmokeも合格。
-- 変異9種類と対照ケース5種類は、すべて予定のラベルで検出。`--demo-bug 6`と`--sva-off`では不合格になることも確かめました。
-- セルフテスト14件が合格。シミュレーターは使わず、合成した観測ログで台帳の受入れと拒否を確かめます。
-- RTLは`verilator --lint-only -Wall`で警告なし（既定の構成、`RETRIES=1`・`TIMEOUT=4`、変異1・5・9）。
+- smoke (seed 17): 20 tests passed. The basic test issued 66 commands and produced 83 response items (20 error responses, seven timeouts, 16 extra responses, and one cancellation). The error variant issued 44 commands and produced 72 response items (42 error responses and 14 cases that exhausted their retries).
+- nightly (seeds 17–19): 24 tests passed.
+- Smoke tests with seeds 0, 1, 2, 1000, and 2147483644 also passed.
+- All 9 mutation types and 5 control cases were detected with the expected labels. We confirmed that `--demo-bug 6` and `--sva-off` can also fail.
+- 14 self-tests passed. The checks use synthetic observation logs to test the ledger's acceptance and rejection rules without running a simulator.
+- RTL has no warnings with `verilator --lint-only -Wall` (default configuration, `RETRIES=1`, `TIMEOUT=4`, mutations 1, 5, 9).
 
-ビルドは初回で約30秒、実行は1本あたり1秒未満です。Linuxでは実行していません。
+Build takes about 30 seconds on the first run, and execution takes less than 1 second per test. This example has not been run on Linux.

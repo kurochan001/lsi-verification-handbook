@@ -1,57 +1,59 @@
-# リグレッションの削減を比較する
+# Comparing regression reduction strategies
 
-全件リグレッション、目標だけで選ぶリグレッション、重要なストレス試験を残すリグレッションを、実際のRTLシミュレーションで比較する例です。実行量を減らした結果と、目標を満たしても不具合を見逃す場合を分けて示します。PythonとIcarus Verilogを使い、商用ライセンスは不要です。
+[日本語](README.ja.md)
 
-## 1. 比較する対象
+This example compares full regression, regression selected only by targets, and regression retaining important stress tests using actual RTL simulation. It separately shows results with reduced execution volume and cases where bugs are missed despite meeting targets. Uses Python and Icarus Verilog; no commercial license is required.
 
-既存の[IRQ回路](../local-irq-cdc/rtl/irq_pending.sv)を対象に、PENDの初期状態2通り×IRQ許可2通り×イベント／クリア操作4通りの16目標と、リセットの3目標を定義します。要求は2件、必須目標は計19件です。
+## 1. Subjects for comparison
 
-smokeの候補は、個別操作16ケース、操作をまとめた4ケース、リセット・復帰1ケース、長い連続イベント1ケース、短いランダム列2ケースの**24ケース**です。nightlyでは短いランダム列を4 seedへ増やし、各列を32から128サイクルに延ばすため、候補は26ケースになります。ここでの「全件」はこの候補集合全体であり、全入力・全履歴を列挙する意味ではありません。
+For the existing [IRQ circuit](../local-irq-cdc/rtl/irq_pending.sv), define 16 targets consisting of 2 initial states of PEND × 2 IRQ enable states × 4 event/clear operations, plus 3 reset targets. There are 2 requests and a total of 19 mandatory targets.
 
-| 方式 | 選び方 |
+The smoke candidate pool contains **24 cases**: 16 individual-operation cases, four grouped-operation cases, one reset and recovery case, one long sequence of consecutive events, and two short random sequences. In nightly, the number of short random sequences is increased to 4 seeds, and each sequence is extended from 32 to 128 cycles, making the candidates 26 cases. "All cases" here refers to the entire candidate set, not enumerating all inputs or all histories.
+
+| Method | Selection method |
 | --- | --- |
-| `full` | 候補をすべて実行 |
-| `coverage_only` | 未達の必須目標数／検査サイクル数が大きいケースから貪欲に選択 |
-| `guarded` | 事前指定した長い連続イベントの試験を残し、残りを同じ方法で選択 |
+| `full` | Execute all candidates |
+| `coverage_only` | Greedily select the case with the highest ratio of still-uncovered mandatory targets to checked cycles. |
+| `guarded` | Retain the pre-specified long continuous event test, and select the rest using the same method |
 
-同点時の規則も固定し、壁時計時間の揺らぎを選択へ持ち込みません。貪欲法による選択であり、ケース数やコストの最小解を証明するものではありません。
+Tie-breaking rules are fixed, preventing wall-clock time fluctuations from influencing selection This is a greedy selection method and does not prove a minimum solution for the number of cases or cost
 
-## 2. 学習と再検証を分ける
+## 2. Separate Learning and Re-verification
 
-まず全候補の正常回路を実行し、比較に合格した後の観測と検査サイクル数を記録します。学習で失敗・未完了・未達があれば、失敗したケースを外して選択することはせず、リグレッションを失敗させます。
+First, execute the normal circuits for all candidates, and record the observations and check cycles after passing the comparison. If there are failures, incompletions, or unmet conditions during learning, do not exclude the failed cases from selection; instead, cause the regression to fail.
 
-選択した集合は`selection.json`へ保存してから、3方式をそれぞれ**新しく実行**します。学習結果を検証結果として流用しません。各方式の正常動作と19目標を照合し、不具合を入れた回路でも全選択ケースを実行します。
+Save the selected set to `selection.json`, then **Newly executed** each of the three methods. Do not reuse learning results as verification results. Cross-check the normal operation of each method against the 19 targets, and execute all selected cases even for circuits with injected defects.
 
 ```mermaid
 flowchart TD
-  L["全候補の正常実行：観測とコストを記録"] --> G["全ケース合格・必須19目標を確認"]
-  G --> S["全件／目標だけ／ストレス保持の集合を確定"]
-  S --> N["3方式を正常回路で再実行"]
-  S --> M["3方式で4種類の変異を評価"]
-  N --> C["実行量・目標・検出力を比較"]
+  L["Normal execution of all candidates: Record observations and costs"] --> G["Confirm that all cases pass and the 19 mandatory targets are met"]
+  G --> S["Determine the sets for all items, targets only, and stress retention"]
+  S --> N["Re-run the three methods on the normal circuit"]
+  S --> M["Evaluate four types of mutations using the three methods"]
+  N --> C["Compare execution volume, targets, and detection capability"]
   M --> C
 ```
 
-通常実行のカバレッジ目標は、初期状態・許可・操作を分類する手続き的な観測です。SVAやcovergroup DBの値ではありません。長い連続イベントへの到達も別に記録しますが、基本の19目標へは混ぜません。`guarded`が残すケースは`requirements.json`の`guard_cases`で明示します。
+The coverage target for the normal run is a procedural observation that classifies initial states, permissions, and operations. It is not the value of an SVA or covergroup DB. Reaching long continuous events is also recorded separately, but is not mixed into the basic 19 targets. Cases retained by `guarded` are explicitly specified in `requirements.json`'s `guard_cases`.
 
-## 3. 検出力が変わる例
+## 3. Example where detection output changes
 
-| 変異 | 不具合 | 比較で確認すること |
+| Mutation | Defects | Items to verify by comparison |
 | --- | --- | --- |
-| M1 | イベントとクリアの競合でクリアを優先 | 全方式で検出 |
-| M2 | マスク中にイベントを保持しない | 全方式で検出 |
-| M3 | 保持状態があるとリセットしない | 全方式で検出 |
-| M4 | 連続イベントが8サイクルを超えるとイベント保持を抑止 | 全件とストレス保持では検出し、目標だけの方式は見逃す |
+| M1 | Prioritize clear over event in clear/event conflict | Detection in all methods |
+| M2 | Do not hold events during masking | Detection in all methods |
+| M3 | Fails to reset when a value is being held | Detection in all methods |
+| M4 | Suppress event holding when consecutive events exceed 8 cycles | Detected with all cases and stress retention; missed by the target-only approach |
 
-M1〜M3は既存RTLの変異を使います。M4は評価用ラッパーへ追加した履歴依存の変異で、長い連続の後にクリアとイベントが重なると誤動作します。M2はイベントのみなら`IRQ_SET_ONLY`、クリアとの競合なら`IRQ_SET_WINS`でも検出できます。それ以外の無関係な失敗やタイムアウトを検出成功にはしません。
+M1 through M3 use mutations from existing RTL. M4 is a history-dependent mutation added to the evaluation wrapper; it malfunctions when a clear and an event overlap after a long sequence. M2 can be detected with `IRQ_SET_ONLY` if only an event occurs, or with `IRQ_SET_WINS` if it conflicts with a clear. Other unrelated failures or timeouts are not counted as detection success.
 
-選択スコアに変異の検出結果は使いません。M4と短いランダム列は、目標の分類だけでは長い履歴を保護できないことを示すために設計した比較条件です。短いランダム列の連続イベントは最大4サイクルに制約しています。未知の不具合に対する検出率を統計的に推定する実験ではありません。
+Mutation detection results are not used in the selection score. M4 and the short random sequence demonstrate that meeting the coverage categories alone can miss a defect that depends on a long history. Continuous events in short random sequences are constrained to a maximum of 4 cycles. This is not an experiment to statistically estimate the detection rate for unknown defects.
 
-**比較教材のCIが成功するのは、この見逃しも含めて期待した差を再現できた場合です。** `coverage_only`を製品リグレッションとして承認する意味ではありません。基本の19目標を満たすことと、すべての履歴・不具合を検査することは別です。
+**The comparison material's CI succeeds when it reproduces the expected difference, including this oversight.** This does not qualify `coverage_only` for use as a product regression. Satisfying the 19 basic targets is separate from inspecting all history and defects.
 
-## 4. ローカルで実行する
+## 4. Run locally
 
-Python 3.10以上とIcarus Verilogの`iverilog`・`vvp`を用意し、リポジトリのルートから実行します。
+Prepare Python 3.10 or later and Icarus Verilog's `iverilog` and `vvp`, and execute from the repository root.
 
 ```sh
 python3 examples/local-reduction/run.py
@@ -59,49 +61,49 @@ python3 -m unittest discover -s examples/local-reduction/tests -v
 python3 examples/local-reduction/run.py --profile nightly --seed 73
 ```
 
-既存IRQ RTLとプロセス実行処理を使うため、`examples`一式を保持してください。`--seed`で短いランダム列を選びます。全入力、版、学習結果、選択理由を保存し、既存の`--out`は上書きしません。
+Since existing IRQ RTL and process execution processing are used, keep the `examples` set intact. Select a short random sequence in `--seed`. Save all inputs, versions, learning results, and selection reasons, and do not overwrite existing `--out`.
 
-保護対象を外すデモと、学習時の正常モデルへ不具合を入れるデモは次です。どちらも終了コード1が期待値です。
+The demo for removing the protection target and the demo for introducing defects into the normal model during learning are as follows. Both are expected to exit with code 1.
 
 ```sh
 python3 examples/local-reduction/run.py --omit-guard
 python3 examples/local-reduction/run.py --demo-bug 1
 ```
 
-`--omit-guard`では、19目標を満たしていても保護対象の欠落とM4の見逃しにより失敗します。`--demo-bug`は1〜4を選べ、学習で不具合を検出した場合は選択へ進みません。
+With `--omit-guard`, it fails due to a missing protected target and an M4 miss despite meeting the 19 targets. `--demo-bug` allows selection of 1–4, and if a defect is detected during learning, it does not proceed to selection.
 
-## 5. 実行量と時間の読み方
+## 5. How to read execution volume and time
 
-2026-10-26のローカル実行（smoke、seed 17）では次の結果でした。
+The local run on 2026-10-26 (smoke, seed 17) yielded the following results.
 
-| 方式 | 正常ケース数 | 検査サイクル数 | 必須目標 | M1〜M3 | M4 |
+| Method | Number of normal cases | Number of check cycles | Mandatory objective | M1〜M3 | M4 |
 | --- | --- | --- | --- | --- | --- |
-| 全件 | 24 | 233 | 19/19 | 全検出 | 検出 |
-| 目標だけ | 9 | 42 | 19/19 | 全検出 | 未検出 |
-| ストレス保持 | 8 | 47 | 19/19 | 全検出 | 検出 |
+| All items | 24 | 233 | 19/19 | Full detection | Detected |
+| Target only | 9 | 42 | 19/19 | Full detection | Undetected |
+| Stress retention | 8 | 47 | 19/19 | Full detection | Detected |
 
-検査サイクル数は、入力列の各行を比較したチェック数の合計です。正常実行が完了してから集計します。42サイクルは全件比約82.0%、47サイクルは約79.8%の削減ですが、シミュレータの初期化・起動・ビルドを含む時間削減率ではありません。ストレス保持はケース数が少なくても、目標だけの方式より検査サイクル数が多くなっています。
+The number of check cycles is the total number of checks obtained by comparing each row of the input sequence. Aggregate after normal execution completes. 42 cycles represent a reduction of approximately 82.0% relative to the full count, and 47 cycles represent a reduction of approximately 79.8%, but these are not the time reduction rates including simulator initialization, startup, and build. Stress retention has a higher number of check cycles than the target-only method, even with fewer cases.
 
-`summary.json`には正常リグレッションのシミュレーション秒数、変異評価のサイクル数・秒数、学習とビルドの時間も分けて保存します。小さい回路の単発測定なので、壁時計時間から一般的な高速化率は主張しません。
+`summary.json` separately saves the simulation seconds for normal regression, the cycle count and seconds for mutation evaluation, and the time for learning and build. Since this is a one-off measurement of a small circuit, no general speedup rate is claimed from wall-clock time.
 
-この比較自体は学習と全方式の再実行を行うため、単一の全件リグレッションより実行量が増えます。選択集合を今後の変更時リグレッションへ使う効果を評価する教材です。実際の運用では、依存関係や検証条件が変わったら学習・選択を更新し、定期的な広いリグレッションも残してください。
+This comparison itself increases execution volume because it performs learning and re-execution of all methods, compared to a single full regression. This example evaluates how well the selected tests work as a regression suite for future changes. In actual operation, update learning and selection when dependencies or verification conditions change, and retain periodic broad regressions.
 
-選択されなかったケースや、学習時にPASSしたケースを、恒久的に削除するための教材ではありません。元の全候補と入力・検査を保持し、実行頻度を下げても定期計画と実績を追跡します。[過去のPASSとテスト保持の考え方](../../docs/method/random-search-management.md#過去のpassを恒久除外の理由にしない)も参照してください。
+The example does not justify permanently removing unselected cases or cases that passed during training. Retain the original full candidate set and inputs/checks, and track periodic plans and results even if execution frequency is reduced. See also [Past PASS and test retention concepts](../../docs/method/random-search-management.md#do-not-use-past-pass-results-as-a-reason-for-permanent-exclusion).
 
-## 6. 件数と保存する証跡
+## 6. Counts and evidence to retain
 
-seedは`--seed`、学習時の不具合デモは`--demo-bug 1/2/3/4`で選べます。ランナーのセルフテストは11件です。
+Seeds can be selected with `--seed`, and learning-time bug demos with `--demo-bug 1/2/3/4`. The runner's self-test consists of 11 tests.
 
-JUnitは**18件の集約判定**です。学習1件、選択1件、正常リグレッション3件、変異評価12件、実行量比較1件で、個々のシミュレーション件数とは異なります。たとえばsmoke・seed 17では、学習24件と3方式×正常／4種類の変異の計229回を実行します。nightlyでも集約判定は18件ですが、候補と実行量は増えます。
+JUnit is **18 aggregation determinations**. It differs from the number of individual simulations: 1 learning test, 1 selection test, 3 normal regression tests, 12 mutation evaluation tests, and 1 execution volume comparison test. For example, smoke with seed 17 makes 229 runs in total, including 24 training runs and evaluations of three selection strategies on the correct RTL and four mutations. Nightly also has 18 aggregation determinations, but the number of candidates and executions increases.
 
-出力先（既定は`artifacts/reduction-local-日時/`）へ、全候補と入力・ソースハッシュ、ツール版、ビルド結果、学習時と再実行時のケース別入力・ログ・結果、選択理由、全実行一覧、比較結果、JUnitを保存します。選択集合は`selection.json`、全実行は`runs.json`、集約は`summary.json`で追跡できます。波形は出力せず、入力と失敗サイクルを記録します。
+Save all candidates, input and source hashes, tool version, build results, per-case inputs/logs/results for learning and re-execution, selection reasons, full execution list, comparison results, and JUnit to the output destination (default is `artifacts/reduction-local-timestamp/`). The selected set can be tracked in `selection.json`, all executions in `runs.json`, and aggregation in `summary.json`. Do not output waveforms; record inputs and failure cycles.
 
-学習が失敗した場合は選択・比較を未実行として記録し、未実行を合格へ移しません。
+If learning fails, record selection and comparison as unexecuted, and do not move unexecuted to passed.
 
-## 7. 実行確認
+## 7. Run results
 
-2026-10-26にPython 3.14.7・Icarus Verilog 14.0開発版で11テスト、smokeとnightly、保護対象を外すデモ、不具合デモを確認しました。nightly・seed 17の全件は26ケース・685検査サイクルで、選択後は42／47サイクル、3方式とも19目標を達成しました。
+On 2026-10-26, the checks covered 11 tests, smoke and nightly runs, a demo that removes a protected target, and a bug demo, using Python 3.14.7 and the Icarus Verilog 14.0 development build. All cases for nightly, seed 17 consist of 26 cases and 685 check cycles; after selection, they are 42/47 cycles, and all three methods achieved 19 targets.
 
-2026-10-26には、Icarus Verilog 11.0の環境でもsmokeが成功しました。保存した`summary.json`・`manifest.json`・`selection.json`で、seed 17、候補24ケース、229回のシミュレーション、233／42／47検査サイクル、各方式19目標、M1〜M3の維持とM4の検出差を確認しました。
+On 2026-10-26, smoke also succeeded in the Icarus Verilog 11.0 environment. With the saved `summary.json`, `manifest.json`, and `selection.json`, for seed 17, 24 candidate cases, 229 simulations, 233/42/47 check cycles, 19 targets per method, and maintenance of M1 through M3 and detection differences of M4 were confirmed.
 
-製品への適用では、ここで省略した時間関係・長時間負荷・構成・独立した検査方式も評価してください。[検証の削減の手順](../../docs/method/verification-reduction.md)と[継続リグレッション](../../docs/method/continuous-regression.md)が参照先です。
+When applying to products, please also evaluate the time-related aspects, long-duration loads, configurations, and independent check methods omitted here. [Verification reduction procedure](../../docs/method/verification-reduction.md) and [Continuous regression](../../docs/method/continuous-regression.md) are the references.

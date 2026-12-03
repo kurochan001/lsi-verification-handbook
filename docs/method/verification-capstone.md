@@ -1,15 +1,17 @@
-# 仕様から検証完了の判断までを通して学ぶ
+# From specification to the verification closure decision
 
-[APB＋割り込みの総合演習](../capstone-apb-irq/README.md)で、個別の手法を一つの開発の流れへつなぎます。仕様の曖昧さを解消し、検証項目と合格条件を定め、失敗・未達を見直し、仕様変更後にどこまで再検証するかを判断します。
+[日本語](verification-capstone.ja.md)
 
-| 段階 | 作るもの・確認すること | 演習の資料 |
+[APB and interrupt capstone](../capstone-apb-irq/README.md) brings the individual methods together in one development exercise. Resolve ambiguities in the specification, define verification items and acceptance criteria, review failures and unmet targets, and decide what to reverify after a specification change.
+
+| Stage | Tasks and checks | Exercise material |
 | --- | --- | --- |
-| 仕様を読む | 受理時点、優先順位、リセット、エラー時の副作用を確定する | [対象と仕様課題](../capstone-apb-irq/README.md#1-対象と仕様課題) |
-| 計画を作る | 要求、刺激、期待値、観測、構成、完了条件を対応付ける | [記入済み検証計画](../capstone-apb-irq/verification-plan.md) |
-| 実行する | 正常比較、クロス、変異検出、SVA、行カバレッジを読む | [実行する手順](../capstone-apb-irq/README.md#2-固定計画で実行する) |
-| 変更に追従する | 同じ入力でr1／r2を比較し、古い期待値・SVA・証跡を検出する | [仕様変更の実行例](../../examples/local-spec-change/README.md) |
-| 完了を判断する | 採用する結果、未確認、残リスク、人の承認を記入する | [サインオフ記入例](../capstone-apb-irq/signoff-example.md) |
+| Read the specification | Establish acceptance timing, priority, reset behavior, and side effects on errors | [Design and open specification questions](../capstone-apb-irq/README.md#1-design-under-test-and-specification-questions) |
+| Create the plan | Connect requirements with stimulus, expected results, observations, configurations, and completion criteria | [Completed verification plan](../capstone-apb-irq/verification-plan.md) |
+| Run the tests | Read functional comparisons, crosses, mutant detections, SVA results, and line coverage | [Run procedure](../capstone-apb-irq/README.md#2-run-a-fixed-verification-plan) |
+| Respond to a change | Compare r1 and r2 on identical inputs and detect stale expected results, SVA, and evidence | [Specification change example](../../examples/local-spec-change/README.md) |
+| Decide whether verification is complete | Record accepted results, outstanding checks, residual risks, and human approval | [Completed sign-off record](../capstone-apb-irq/signoff-example.md) |
 
-要求表が埋まったこと、試験が正常終了したこと、カバレッジの率が高いことは、それぞれ別の情報です。対応する判定と版をそろえ、計画した適用範囲が満たされたかを判断します。仕様変更で必要な再検証が残った場合の保留判断も演習へ含めています。
+A completed requirements table, normally terminated tests, and a high coverage percentage each provide different information. Check the corresponding verdicts and revisions together to determine whether verification covers the planned scope. The exercise also includes a decision to defer sign-off when a specification change still requires reverification.
 
-初めて項目表を作る場合は[短い仕様からの展開](spec-to-test-items-walkthrough.md)、条件が多い場合は[クロス条件の選定](cross-test-selection-walkthrough.md)を先に参照できます。
+If this is your first verification plan, start with [Deriving test items from a short specification](spec-to-test-items-walkthrough.md). If you have many conditions to combine, see [Selecting cross conditions](cross-test-selection-walkthrough.md).

@@ -1,81 +1,83 @@
-# ready/valid通信をランダム検証する
+# Randomized verification of ready/valid transfers
 
-送信側と受信側の間に置くバッファを、待ち状態（バックプレッシャー）付きで検証する例です。待ち中のvalid・データ保持、同時送受信、欠落・重複・順序違い、リセット時の破棄と復帰を確認します。PythonとIcarus Verilogで動作します。
+[日本語](README.ja.md)
 
-## 1. 通信と回路の仕様
+An example of verifying a buffer placed between the transmitter and receiver with wait states (backpressure). Verify valid and data hold during wait, simultaneous transmission and reception, loss, duplication, out-of-order delivery, and discard and recovery during reset. It operates with Python and Icarus Verilog.
 
-| 信号 | 方向 | 意味 |
+## 1. Communication and circuit specifications
+
+| Signal | Direction | Meaning |
 | --- | --- | --- |
-| `s_valid`, `s_data` | 送信側→バッファ | 送信するデータと有効表示 |
-| `s_ready` | バッファ→送信側 | 入力を受理できる状態 |
-| `m_valid`, `m_data` | バッファ→受信側 | 受信側へ提示するデータと有効表示 |
-| `m_ready` | 受信側→バッファ | 出力を受信できる状態 |
+| `s_valid`, `s_data` | Transmitter to buffer | Data to transmit and valid indication |
+| `s_ready` | Buffer to transmitter | State in which input can be accepted |
+| `m_valid`, `m_data` | Buffer to receiver | Data and valid signal presented to the receiver |
+| `m_ready` | Receiver to buffer | State in which output can be accepted |
 
-同一クロックの立上りで、入力は`s_valid && s_ready`、出力は`m_valid && m_ready`が成立したときだけ転送します。送信側は、一度validを立てたら受理されるまでvalidとデータを保持します。受信側はreadyを自由に変えられます。データを受理した順序で、一度ずつ出力します。
+At each rising edge of the common clock, the input transfers only if `s_valid && s_ready` holds, and the output transfers only if `m_valid && m_ready` holds. Once the transmitter asserts valid, it holds valid and data until accepted. The receiver may change ready freely. Outputs once each in the order in which data is accepted.
 
-![ready/validの出力波形例。E2とE3はAを保持し、E4でA、E5でBを受理する](../../docs/figures/ready-valid-hold.svg)
+![Example output waveform for ready/valid. E2 and E3 hold A, and E4 accepts A and E5 accepts B](../../docs/figures/ready-valid-hold.svg)
 
-リセット解除中の出力側の説明例です。立上りの本数と転送数を分け、待ち中も同じAを提示し続けることを読み取ります。保存したVCDの描画ではなく、無効期間のデータ値も規定していません。
+This example shows output-side behavior while reset is inactive. Distinguish the number of rising edges from the number of transfers, and read that the same A is continuously presented while waiting. The diagram is illustrative. It does not plot the saved VCD or specify data values during invalid cycles.
 
-説明用回路では、次の動作を定めます。
+The explanatory circuit defines the following operations.
 
-- バッファは深さ1／3、データ幅8／16の4構成です。空状態からの入力を同じエッジで受信側へ通すバイパスはありません。
-- 空きがあれば入力を受理できます。満杯でも同じエッジで出力を受信する場合は、入力を受理して入れ替えます。
-- 出力が有効で受信側が待っている間は、m_validとm_dataを保持します。無効期間のm_dataの値は規定しません。
-- 同期リセットは、立上りでバッファ内のデータを破棄します。そのエッジの入力・出力は転送として数えません。送信側の未受理の提示もリセットで取り消せます。
-- `s_ready`には`m_ready`からの組合せ経路があります。前後の回路を接続する際は、この依存関係を含めてタイミングとループの有無を確認します。
+- The buffer has four configurations: depth 1 or 3, and data width 8 or 16. There is no bypass that passes input from an empty state to the receiver on the same edge.
+- Input can be accepted if there is space. Even when full, if output is received on the same edge, input is accepted and swapped.
+- While output is valid and the receiver is waiting, m_valid and m_data are held. The value of m_data during invalid periods is unspecified.
+- Synchronous reset discards data in the buffer on the rising edge. Input and output on that edge are not counted as transfers. Unaccepted offers from the transmitter can also be canceled by reset.
+- `s_ready` has a combinational path from `m_ready`. When connecting upstream and downstream circuits, include this dependency and check for timing and loop presence.
 
-ready/validの説明は[Charles Eric LaForestの設計資料](https://fpgacpu.ca/fpga/handshake.html)を参照しました。上記のデータ保持、容量、満杯時の入替え、リセットは、この回路で検証する仕様です。AXI／AXI4-Stream全体の適合性検証ではなく、パケット境界やIDなどの付加情報は扱いません。
+The ready/valid explanation referenced [Charles Eric LaForest's design documentation](https://fpgacpu.ca/fpga/handshake.html). The above specifications—data retention, capacity, replacement when full, and reset—are to be verified in this circuit. This does not cover conformance verification of the entire AXI/AXI4-Stream, nor does it handle additional information such as packet boundaries or IDs.
 
 ```mermaid
 flowchart LR
-  S["送信側：受理までvalid・dataを保持"] -- "s_valid / s_data" --> B["ready/validバッファ"]
+  S["Transmitter: Hold valid and data until acceptance"] -- "s_valid / s_data" --> B["ready/valid buffer"]
   B -- "s_ready" --> S
-  B -- "m_valid / m_data" --> D["受信側：readyをランダムに変更"]
+  B -- "m_valid / m_data" --> D["Receiver: Randomize ready"]
   D -- "m_ready" --> B
-  I["入力で受理したデータ"] --> Q["独立した参照キュー"]
-  Q --> C["順序・値・転送数を比較"]
-  O["出力で受信したデータ"] --> C
+  I["Data accepted at the input"] --> Q["Independent reference queue"]
+  Q --> C["Compare order, values, and transfer counts"]
+  O["Data received at the output"] --> C
 ```
 
-## 2. 刺激とチェッカー
+## 2. Stimulus and checker
 
-固定テストで境界と必須目標を確保し、seed付きランダム列で送信の間隔、受信待ち、データ、リセットの履歴を変えます。入力生成器は仕様上の占有数から、送信側が待たされた場合のvalid・データ保持を計算します。DUTの内部信号や実行結果を使わないため、全クロックの入力を実行前に保存できます。
+Ensure boundaries and mandatory goals with fixed tests, and vary transmission intervals, receive waits, data, and reset history with seeded random sequences. The input generator calculates valid and data hold times when the transmitter is stalled, based on the specification's occupancy. Since DUT internal signals and execution results are not used, all clock inputs can be saved before execution.
 
-SystemVerilogのチェッカーは、独立した線形キューで受理データを保持します。DUTのポインタ・メモリ・占有数を参照しません。立上り前にready、valid、提示データ、送信側の保持を比較し、NBA更新後にも出力状態と待ち中の保持を比較します。DUTのreadyが仕様と違う場合も、その時点で失敗させます。
+The SystemVerilog checker holds accepted data in an independent linear queue. It does not reference the DUT's pointer, memory, or occupancy count. It compares ready, valid, presented data, and the transmitter's held data before the rising edge, and compares the output state and held data after NBA updates. It fails immediately if the DUT's ready differs from the specification.
 
-| 検査 | 合格条件 |
+| Checks | Pass criteria |
 | --- | --- |
-| 欠落・重複・順序 | 出力で受信するデータが参照キューの先頭と一致し、出力の有無も期待する状態と一致 |
-| 待ち中の保持 | 出力のvalid・dataを保持。送信側も未受理データを保持 |
-| 同時送受信 | 満杯からの入替えを含め、先に受信するデータと新規入力を区別 |
-| 連続転送 | 連続するクロックで受信し、ポインタが周回しても順序を保持 |
-| リセット | バッファ内のデータを破棄数へ計上し、解除後の新しいデータを正しく受信 |
-| 完了 | 最後に受信側をreadyにし、未受理の提示も含めて排出。残データ・待ち中の提示がない |
+| Missing, duplicate, and ordering | The data received at the output matches the head of the reference queue, and the presence or absence of output matches the expected state. |
+| Holding while waiting. | Holds the output valid and data. The transmitter also holds unaccepted data. |
+| Simultaneous transmission and reception | Distinguish between data received first and new input, including replacement from a full buffer |
+| Continuous transfer | Receive over consecutive clocks and maintain order even when the pointer wraps around |
+| Reset | Count discarded data in the buffer toward the discard count and correctly receive new data after release |
+| Complete | Make the receiver ready at the end and drain, including unaccepted pending data No remaining data or pending presentations |
 
-各クロックで、**受理数＝受信数＋リセット破棄数＋残データ数**を照合します。終了時は残データ0を要求し、ログの`ACCOUNTING`もPythonが入力列から算出した予定値と照合します。リセット前に受理して破棄したデータと、まだ受理していない送信側の提示は区別します。
+At each clock, cross-check **Accepted count equals received count plus reset discard count plus remaining data count**. At termination, request zero remaining data, and cross-check the log's `ACCOUNTING` with the planned value calculated by Python from the input sequence. Distinguish between data accepted before reset and then discarded, and data that the sender presented but the receiver had not yet accepted.
 
-## 3. 必須目標と構成ごとの判定
+## 3. Mandatory objectives and judgment per configuration
 
-`requirements.json`で次の目標を定義します。
+Define the following objectives in `requirements.json`.
 
-| 分類 | 目標数 |
+| Category | Number of objectives |
 | --- | --- |
-| 占有状態×s_valid×m_ready | 空・満杯・中間の各4目標。深さ1は中間4目標を除外 |
-| 受信した代表データ | 0、全1、交互パターンの3目標 |
-| 待ちと再開 | 入力待ち、出力待ち、受信再開の3目標 |
-| 転送 | 同時送受信、満杯時の入替え、連続受信、排出の4目標 |
-| リセット | 空、データあり、出力待ち中、復帰の4目標 |
-| 周回 | 深さの2倍以上の受理・受信の2目標 |
-| 完了 | 全データ排出の1目標 |
+| Occupied state × s_valid × m_ready | Four objectives each for empty, full, and intermediate states. Depth 1 excludes the four intermediate targets |
+| Received representative data | Three targets: zero, all ones, and an alternating pattern |
+| Wait and resume | Three targets: input wait, output wait, and reception resume |
+| Transfer | Four targets: simultaneous send/receive, replacement when full, continuous reception, and drain |
+| Reset | Four targets: empty, data present, output wait, and recovery |
+| Loop | Two targets: acceptance and reception at depths of at least twice the depth |
+| Complete | One target: drain all data |
 
-深さ1は**要求8件・25目標**、深さ3は**要求9件・29目標**です。深さ1の中間占有状態は理由を記録して除外します。幅を含めた4構成を独立に判定し、他構成の観測で補いません。
+Depth 1 is **8 requests, 25 targets**, depth 3 is **9 requests, 29 targets**. Exclude intermediate occupied states at depth 1 by recording reasons. Independently evaluate the four configurations including width; do not supplement with observations from other configurations.
 
-観測はそのサイクルの比較に合格してから出力し、正常ケース全体が完了した場合だけ集計します。変異ケースの観測は通常機能の達成には数えません。必須目標の未達はリグレッションを失敗させます。これは選定した機能目標であり、SVAやcovergroup DBの計測値ではありません。
+Emit an observation only after the comparison for that cycle passes. Count it only if the entire positive case completes. Observations from mutation cases do not count toward achieving normal functionality. Unmet mandatory objectives cause regression testing to fail. These are selected functional objectives, not measurements from SVA or covergroup databases.
 
-## 4. ローカルで実行する
+## 4. Run locally
 
-Python 3.10以上とIcarus Verilogの`iverilog`・`vvp`を用意し、リポジトリのルートから実行します。
+Prepare Python 3.10 or later and Icarus Verilog's `iverilog` and `vvp`, and execute from the repository root.
 
 ```sh
 python3 examples/local-stream/run.py --depth 3 --width 8
@@ -83,42 +85,42 @@ python3 -m unittest discover -s examples/local-stream/tests -v
 python3 examples/local-stream/run.py --depth 1 --width 16 --profile nightly --seed 73
 ```
 
-smokeは境界1ケース＋ランダム1 seed×200サイクル＋変異3ケース＋必須目標判定で**JUnit 6件／構成**、nightlyはランダムを3 seed×2,000サイクルへ拡張して**JUnit 8件／構成**です。初期リセットと最後の排出はランダムサイクル数に含めません。
+Smoke runs one boundary case, one random seed with 200 cycles, three mutation cases, and a mandatory-target check, giving **6 JUnit tests per configuration**. Nightly expands random testing to three seeds with 2,000 cycles each, giving **8 JUnit tests per configuration**. Initial reset and final drain are not included in the random cycle count.
 
-`--cycles`で1 seedのランダムサイクル数、`--seed`で開始seedを指定できます。入力保持と受信待ちがあるため、サイクル数と転送数は一致しません。厳密な再現には保存した全入力、ソースハッシュ、ツール版も照合します。`--out`は既存ディレクトリを上書きしません。
+`--cycles` specifies the random cycle count for 1 seed, and `--seed` specifies the starting seed. Due to input hold and receive wait states, the cycle count and transfer count do not match. For exact reproducibility, cross-check all saved inputs, source hashes, and tool versions. `--out` does not overwrite existing directories.
 
-ランナーはFIFO例を基に拡張し、IRQ例のプロセス実行・終了判定処理を利用しています。`local-stream`だけでなく`examples`一式を保持してください。
+The runner extends the FIFO example and uses the process execution and termination judgment processing of the IRQ example. Keep not only `local-stream` but also the entire `examples` set.
 
-## 5. 意図的な不具合で検出力を確認する
+## 5. Verify detection capability with intentional defects
 
-| `--demo-bug` | 不具合 | 予定する検出ラベル |
+| `--demo-bug` | Defects | Expected detection label |
 | --- | --- | --- |
-| 1 | 受信待ち中の先頭データを上書き | `STREAM_STABILITY` |
-| 2 | 満杯時の同時送受信で入力データを格納しない | `STREAM_DATA` |
-| 3 | 受信済みデータを解放せず再提示 | `STREAM_VALID` |
+| 1 | Overwrite the leading data while waiting for reception | `STREAM_STABILITY` |
+| 2 | Do not store input data during simultaneous transmission and reception when full | `STREAM_DATA` |
+| 3 | Re-present received data without releasing it | `STREAM_VALID` |
 
-通常リグレッションでも3種類の変異を別々に実行し、所定の比較で検出する必要があります。正常ケースにも不具合を入れてCIを失敗させるデモは次です。
+Even in normal regression testing, three types of mutations must be executed separately and detected by the specified comparison. The following is a demo that introduces defects into normal cases to cause CI failure.
 
 ```sh
 python3 examples/local-stream/run.py --demo-bug 2
 ```
 
-このデモは終了コード1になり、正常ケースの失敗をJUnitへ反映します。変異が生き残れば失敗、ビルド失敗・タイムアウト・無関係な異常・完了記録のない終了は判定エラーです。転送数の照合記録が欠けた正常ケースもエラーにします。
+This demo exits with code 1 and reflects normal-case failures to JUnit. Surviving mutations cause failure; build failure, timeout, unrelated anomalies, and exits without completion records are judgment errors. Normal cases missing transfer-count matching records are also treated as errors.
 
-ランナーの13テストで4構成、変異、入力の再現、欠落目標、カバレッジ混入防止、転送数記録の欠落、不正な送信側の保持、未知のvalid・壊したデータの検出、証跡の上書き防止などを確認します。
+The runner's 13 tests cover four configurations, mutations, reproducible inputs, missed goals, exclusion of mutation runs from coverage, missing transfer counts, sender stability violations, unknown valid and corrupted data, and protection against overwriting evidence.
 
-## 6. 構成ごとの実行と証跡
+## 6. Execution and evidence per configuration
 
-深さ1／3×幅8／16の4構成を、`--depth`と`--width`で1構成ずつ実行します。失敗デモは`--demo-bug 1/2/3`、seedは`--seed`で選べます。ランナーは失敗を非0の終了コードで返し、JUnitは結果表示に使います。
+Execute 4 configurations of depth 1/3 × width 8/16, one configuration each with `--depth` and `--width`. Failures can be selected with `--demo-bug 1/2/3`, and seeds with `--seed`. The runner returns a non-zero exit code for failures, and JUnit is used for result display.
 
-出力先（既定は`artifacts/stream-local-日時/`）へマニフェスト、全入力と予定転送数、ソースハッシュ、ツール版、ビルド結果、ケース別入力・ログ・VCD波形、目標・未達・除外、集計・JUnitを保存します。
+Save manifests, all inputs and planned transfer counts, source hashes, tool versions, build results, per-case inputs/logs/VCD waveforms, targets/unmet/exclusions, and aggregates/JUnit to the output destination (default `artifacts/stream-local-timestamp/`).
 
-## 7. 実行確認
+## 7. Run results
 
-2026-10-26にPython 3.14.7・Icarus Verilog 14.0開発版で13テストとnightly全4構成を確認しました。各構成で25/25または29/29目標を達成し、3種類の変異を検出しました。nightlyはseed 17〜19を各2,000サイクル実行しています。
+On 2026-10-26, we verified 13 tests and all four nightly configurations with Python 3.14.7 and an Icarus Verilog 14.0 development build. Each configuration achieved 25/25 or 29/29 targets, and detected 3 types of mutations. Nightly runs seeds 17 through 19, each for 2,000 cycles.
 
-2026-10-26には、Icarus Verilog 11.0の環境でも4構成のsmokeが成功し、保存した`summary.json`と`manifest.json`で、25/25または29/29目標、3種類の変異の検出、予定5ケースの完了を確認しました。
+On 2026-10-26, smoke tests for 4 configurations succeeded in the Icarus Verilog 11.0 environment. Using the saved `summary.json` and `manifest.json`, coverage targets of 25/25 or 29/29 were met, 3 types of mutations were detected, and completion of the planned 5 cases was confirmed.
 
-境界ケースの転送数は深さ1で受理23・受信22・リセット破棄1、深さ3で受理51・受信48・リセット破棄3でした。幅8／16とも予定値とログが一致しました。
+The number of transferred boundary cases was: depth 1: 23 accepted, 22 received, 1 reset-dropped; depth 3: 51 accepted, 48 received, 3 reset-dropped. For both widths 8 and 16, the planned values matched the logs.
 
-有限のシミュレーションで確認した範囲です。任意の無限の待ちを含む活性証明や、非同期クロック間の転送を確認した結果ではありません。製品への展開では、データ幅・深さ、付加情報、リセットによる破棄の扱い、タイミングと帯域の仕様を照合してください。[ランダム検証](../../docs/method/constrained-random-verification.md)と[継続リグレッション](../../docs/method/continuous-regression.md)も参照してください。
+This covers the scope confirmed by finite simulation. This does not include results from liveness proofs involving arbitrary infinite waits or transfers across asynchronous clock domains. When deploying to products, cross-check the data width, depth, additional information, handling of reset-dropped data, and timing and bandwidth specifications. Also refer to [Randomized verification](../../docs/method/constrained-random-verification.md) and [Continuous regression](../../docs/method/continuous-regression.md).

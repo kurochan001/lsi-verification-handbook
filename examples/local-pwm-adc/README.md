@@ -1,37 +1,39 @@
-# 中央揃えPWMから指定位置でADCを起動する
+# Triggering an ADC at a specified point in center-aligned PWM
 
-中央揃えPWMのカウント位置から、ADCの変換開始イベントを作る教材です。[相補PWMとデッドタイムの例](../local-motion-io/README.md)に続いて、PWMによるサンプリング時刻の指定を学べます。ADCは[単体教材](../local-adc-conversion/README.md)のRTLと独立モデルを再利用します。実機でのPWMトリガーの設定例も参照できます。 [TIのePWMによるADC起動](https://software-dl.ti.com/C2000/docs/C2000_driverlib_api_guide/f2838x/build/html/modules/epwm.html)
+[日本語](README.ja.md)
 
-取り込み時刻によってADCコードがどう変わるかは、[PWMをRCに通すSPICE実習](../local-pwm-spice/README.md)で確認できます。
+This tutorial creates an ADC conversion start event from the count position of center-aligned PWM. Following [Complementary PWM and dead time example](../local-motion-io/README.md), you can learn how to specify the sampling time using PWM. The ADC reuses the RTL and independent model from [Standalone tutorial](../local-adc-conversion/README.md). You can also refer to examples of PWM trigger settings on actual hardware.  [ADC trigger using TI ePWM](https://software-dl.ti.com/C2000/docs/C2000_driverlib_api_guide/f2838x/build/html/modules/epwm.html)
 
-## 1周期の規則
+How the ADC code changes depending on the capture time can be confirmed in [SPICE exercise of passing PWM through an RC circuit](../local-pwm-spice/README.md).
 
-`HALF_PERIOD=5` なら、カウント値は `0, 1, 2, 3, 4, 5, 4, 3, 2, 1` です。周期は10クロックで、0と5はそれぞれ1回だけ通ります。比較値を2に設定すると、上りの2でだけ `adc_start` が成立します。下りの2では起動しません。ADCが電圧を取り込むのは、その開始イベントを受理してから `ACQUIRE` サイクル後です。
+## One-period rule
 
-- `cfg_duty` は0〜`HALF_PERIOD` です。0は常にLow、最大値は常にHighです。中間値dはカウント値がd未満のときHighなので、1周期のHighは `2*d-1` クロックです。
-- `cfg_sample` は1〜`HALF_PERIOD-1` です。設定はまずshadowに保存し、2値を周期先頭のエッジで一緒に反映します。周期先頭と同じエッジの有効な設定は、その周期から使います。不正値は拒否して `cfg_error` を出します。
-- `enable=0` で次のADC起動を抑止し、PWMを次のクロックエッジでLowにします。周期のカウントを初期位置へ戻し、設定は保持します。開始済みのADC変換は継続し、同期リセットで取り消せます。
-- ADCが前の変換や結果を処理中でも、PWMの周期は進みます。そのまま到来した次の起動イベントはADC側で拒否し、`overrun` を報告します。0%や100%でも、有効なら設定した位置の起動イベントは出ます。
+If `HALF_PERIOD=5`, the count values are `0, 1, 2, 3, 4, 5, 4, 3, 2, 1`. The period is 10 clocks, and the counter visits each endpoint, 0 and 5, exactly once per period. With the compare value set to 2, `adc_start` asserts only when the ascending count reaches 2. The ADC does not start when the descending count reaches 2. The ADC captures the voltage `ACQUIRE` cycles after accepting the start event.
 
-## 試験
+- `cfg_duty` is 0 to `HALF_PERIOD`. 0 is always Low, and the maximum value is always High. For an intermediate duty setting d, the output is high while the counter is less than d. The high phase therefore lasts `2*d-1` clock cycles per period.
+- `cfg_sample` ranges from 1 to `HALF_PERIOD-1`. Store the settings in shadow registers first, then apply both values together on the edge that starts the period. Valid settings at the same edge as the start of the period take effect from that period. Invalid values are rejected and `cfg_error` is output.
+- `enable=0` suppresses the next ADC start, and the PWM goes Low at the next clock edge. The period count is reset to the initial position, and settings are retained. An ongoing ADC conversion continues and can be canceled by synchronous reset.
+- The PWM period advances even while the ADC is processing the previous conversion or result. If the next trigger arrives while the ADC is still busy, the ADC rejects it and reports `overrun`. Even at 0% or 100%, if enabled, a trigger event is issued at the set position.
 
-Pythonは経過時間の剰余から周期内の位置と上下方向を求め、各エッジのPWM出力・有効設定・ADC起動・変換結果を予測します。TBはADCが見た起動イベントをエッジ直前に、PWMとADCの登録出力をNBA更新後に比較します。
+## Tests
 
-上り条件、下りの抑止、比較値と同時の無効化、0%／100%、同時・周期途中・不正な設定、ADC結果待ちでのoverrun、変換中の協調リセット、seed付きの設定変更を確認します。変異は、上下の両方で起動、周期途中の設定反映、起動の1カウントずれ、周期境界の新しい設定の取りこぼし、無効化中の起動です。
+Python determines the position within the period and the direction from the elapsed time remainder, and predicts the PWM output, enable setting, ADC trigger, and conversion result for each edge. The testbench checks the trigger event as seen by the ADC just before the edge. It checks the registered PWM and ADC outputs after the nonblocking assignments settle.
 
-## 実行と波形
+Verify the rising condition, falling suppression, simultaneous disable with the compare value, 0%/100%, simultaneous/mid-period/invalid settings, overrun while waiting for ADC results, cooperative reset during conversion, and setting changes with a seed. The mutants trigger on both the ascending and descending counts, apply a setting midperiod, trigger one count off, miss a new setting at a period boundary, or trigger while disabled.
+
+## Running the example and reading waveforms
 
 ```sh
 python3 examples/local-pwm-adc/run.py --out artifacts/pwm-adc-smoke
 python3 examples/local-pwm-adc/run.py --profile nightly --seed 42 --out artifacts/pwm-adc-nightly
 ```
 
-[pwm_adc_trigger.sv](rtl/pwm_adc_trigger.sv)がPWMと起動信号のRTL、[pwm_adc_tb.sv](tb/pwm_adc_tb.sv)がADCとの接続・自己判定、[model.py](model.py)が期待値、[requirements.json](requirements.json)が4要求・12目標です。周期16／10の2構成で実行し、smoke／nightlyのJUnitは16／20件です。`period16-boundaries/wave.vcd` の `level` と `up`、`active_sample`、`adc_start`、`busy`、`result_valid` を並べると、上下のどちらで起動したかと値が出るまでの遅延を追えます。
+[pwm_adc_trigger.sv](rtl/pwm_adc_trigger.sv) implements PWM and trigger RTL, [pwm_adc_tb.sv](tb/pwm_adc_tb.sv) connects the ADC and checks its behavior, [model.py](model.py) supplies expected results, and [requirements.json](requirements.json) lists the four requirements and twelve coverage targets. The two configurations use periods of 16 and 10 clocks. JUnit reports 16 smoke tests and 20 nightly tests. Aligning `period16-boundaries/wave.vcd` with `level` and `up`, `active_sample`, `adc_start`, `busy`, and `result_valid` allows tracking the delay from which side the trigger occurred to when the value appears.
 
-ランナーとモデルのセルフテストは9件です。起動が搬送波の1周期に1回であること、デューティ0%と100%、不正な設定の拒否、ADC側の列がADCのモデルの再実行と一致すること、計画の名前とラベル、seedの再現、全構成の実行と証跡、`--demo-bug`の終了コード、期待値を書き換えたときにテストベンチが不合格にすることを確かめます。2026-11-21のレビューで、この例にセルフテストがないことが分かり、追加しました。
+The runner and model self-tests are 9 items. Verifies that the trigger occurs once per carrier wave period, duty cycles of 0% and 100%, rejection of invalid settings, the ADC-side column matches the re-execution of the ADC model, plan names and labels, seed reproducibility, execution and evidence for all configurations, the exit code of `--demo-bug`, and that the testbench fails when the expected value is rewritten. The review on 2026-11-21 revealed that this example lacked self-tests, so they were added.
 
 ```sh
 python3 -m unittest discover -s examples/local-pwm-adc/tests
 ```
 
-PWMとADCは同一クロックで接続しています。PWMの電力段、ゲートドライバ、アナログの電流波形、最適なサンプリング位置の評価は別の確認です。使用したシミュレータと検証結果は[実行記録](../../PROVENANCE.md#pll-adc-pwm)を参照してください。
+PWM and ADC are connected with the same clock. Evaluation of the PWM power stage, gate driver, analog current waveform, and optimal sampling position is a separate check. Refer to [Run record](../../PROVENANCE.md#pll-adc-pwm) for the simulator used and the verification results.

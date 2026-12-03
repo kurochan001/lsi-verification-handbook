@@ -1,31 +1,33 @@
-# パケット単位の仲裁と経路保持を検証する
+# Packet-level arbitration and route retention
 
-2入力・2出力のパケットスイッチです。既存の[アービタ](../local-arbiter/README.md)と[クレジット通信](../local-credit-link/README.md)に加え、ヘッダーで選んだ経路、パケットの途中で入力が途切れた場合の出力占有、末尾が受理された後の仲裁を確認します。[gem5 Garnetの経路選択・スイッチ仲裁の説明](https://www.gem5.org/documentation/general_docs/ruby/garnet-2/)を分野の参照先としていますが、Garnetの構成・プロトコル・ソースを取り込んだものではありません。
+[日本語](README.ja.md)
 
-## 経路と占有の規則
+A packet switch with 2 inputs and 2 outputs. In addition to existing [Arbiter](../local-arbiter/README.md) and [Credit-based communication](../local-credit-link/README.md), verify the path selected by the header, output occupation when an input is interrupted mid-packet, and arbitration after the tail is accepted. [gem5 Garnet routing selection and switch arbitration description](https://www.gem5.org/documentation/general_docs/ruby/garnet-2/) is used as a reference in the field, but does not incorporate Garnet's configuration, protocol, or source.
+
+## Rules for routing and occupation
 
 ```mermaid
 flowchart TD
-  accTitle: パケットの先頭から末尾までの出力占有
-  accDescr: 先頭で出力と入力所有者を選び、入力の空白や出力の待ちでも占有する。末尾の受理後に解放してラウンドロビンの優先先を更新する。
-  H["ヘッダーの宛先で出力を選ぶ"] --> A["入力所有者を選ぶ"]
-  A --> L["提示した時点から出力を占有"]
-  L -- "出力待ち・入力の空白・本体フリット" --> L
-  L -- "末尾を受理" --> R["解放し、次の優先先を更新"]
+  accTitle: Output occupation from the packet head to the tail
+  accDescr: At the start of a frame, choose the output and its input owner. Retain that assignment across gaps in the input and stalls at the output. Release after the tail is accepted and update the round-robin priority target.
+  H["Select the output based on the header destination"] --> A["Select the input owner"]
+  A --> L["Occupy the output from the time of presentation"]
+  L -- "Wait for output, input blank, body flit" --> L
+  L -- "Accept the end" --> R["Release and update the next priority destination"]
   R --> H
 ```
 
-各入力は`valid/ready`、`data`、`dest`、`last`を持ちます。最初のフリットの`dest`が出力0／1を選びます。先頭が受理された後は経路を保持し、本体・末尾の`dest`は無視します。1フリットのパケットは先頭と末尾を兼ねます。
+Each input has `valid/ready`, `data`, `dest`, and `last`. The first flit's `dest` selects output 0 or 1. Once the head flit is accepted, hold the route and ignore `dest` in the body and tail flits. A one-flit packet serves as both the header and the tail.
 
-同じ出力への要求はパケット単位のラウンドロビンで仲裁します。リセット直後は入力0を優先し、末尾の受理時にもう一方を次の優先先にします。フリットごとに優先先を変えません。別の出力への転送は同時に進められます。
+Requests to the same output are arbitrated using per-packet round-robin. Immediately after reset, input 0 is prioritized, and upon acceptance of the tail, the other input becomes the next priority target. The priority target is not changed per flit. Transfers to different outputs can proceed simultaneously.
 
-ヘッダーは、出力へ**提示した時点**で占有します。まだ受理されていなくても、後から到着した競合入力へ切り替えません。占有中は、入力が途切れても他のパケットを割り込ませません。末尾が`valid && ready`で受理されるまで占有を保ちます。
+The header reserves the output **At the time of presentation**. Do not switch to a later-arriving competing input even if it has not yet been accepted. Once an output is reserved, no other packet may interleave with the current packet, even if its input pauses. Maintain occupation until the end is accepted by `valid && ready`.
 
-送信元は、提示したフリットが受理されるまで`valid`と全ペイロードを保持します。単一クロック、バッファなしの組合せ転送で、出力の`ready`が入力へ伝わります。リセットは同期・Low有効で、占有・経路と途中パケットを取り消し、送信元も次のヘッダーから再開します。
+The source retains `valid` and all payload until the presented flit is accepted. In a single-clock, bufferless combinational transfer, the output's `ready` propagates to the input. Reset is synchronous and active-low; it cancels occupation, routing, and in-flight packets, and the source resumes from the next header.
 
-## 実行と判定
+## Running the example and interpreting results
 
-Python 3.10以上とIcarus Verilogを用い、リポジトリのルートで実行します。
+Use Python 3.10 or later and Icarus Verilog, and run from the repository root.
 
 ```sh
 python3 examples/local-packet-switch/run.py
@@ -33,28 +35,28 @@ python3 examples/local-packet-switch/run.py --profile nightly
 python3 -m unittest discover -s examples/local-packet-switch/tests -v
 ```
 
-`width8`と`width16`はフリットのデータ幅が8／16ビットです。ソフトウェアの占有・仲裁モデルで受理先と転送順を決め、RTLの全有効出力を照合します。テストベンチにも、受理した入力をヘッダーの宛先別に記録し、出力のデータと末尾を比較するスコアボードを置きます。期待データをDUTの内部経路から作りません。
+`width8` and `width16` have flit data widths of 8 and 16 bits, respectively. Determine the acceptance destination and transfer order using the software's occupation and arbitration model, and cross-check all valid outputs in the RTL. The testbench also includes a scoreboard that records accepted inputs by header destination and compares the output data and tail. Expected data is not generated from the DUT's internal paths.
 
-固定シナリオだけで、両出力の同時転送、同一出力の競合、先頭・末尾の待ち、遅れて来る競合入力、パケット内の入力の空白、本体の宛先変更、途中リセットを含む14目標に到達します。ランダムケースでは両入力の宛先・長さ・データ・間隔と出力の待ちを変えます。終了時の未完了・未照合も検査します。
+Using only fixed scenarios, it reaches 14 targets including simultaneous transfer of both outputs, contention on the same output, waiting at the head and tail, late-arriving contention inputs, blank inputs within a packet, destination change in the body, and mid-stream reset. In random cases, the destination, length, data, and interval of both inputs and the output waiting are varied. Incomplete and unmatched items at the end are also checked.
 
-| 変異 | 誤り | 検出ラベル |
+| Mutation | Fault | Detection label |
 | --- | --- | --- |
-| 1 | パケットによる出力の占有を無視する | `PACKET_FLOW` |
-| 2 | 同時競合で入力0を常に優先する | `PACKET_FLOW` |
-| 3 | 本体の宛先で経路を変える | `PACKET_FLOW` |
-| 4 | 全フリットを末尾として出力する | `PACKET_DATA` |
+| 1 | Ignore output occupation by packets | `PACKET_FLOW` |
+| 2 | Always prioritize input 0 in simultaneous contention | `PACKET_FLOW` |
+| 3 | Change the path based on the body destination | `PACKET_FLOW` |
+| 4 | Output all flits as a tail | `PACKET_DATA` |
 
-セルフテスト7件には、パケット単位の受理順、ヘッダー提示後の競合、本体の経路保持、途中リセットを含みます。通常ケースへの`--demo-bug 1..4`も失敗します。JUnitはsmoke 14件／nightly 18件で、証跡の形式は[共通手順](../local-common/README.md)に従います。
+The seven self-tests include packet-ordered acceptance, contention after header presentation, payload path retention, and mid-packet reset. `--demo-bug 1..4` also fails for the normal case. JUnit has 14 smoke and 18 nightly tests; the evidence format follows [Shared procedure](../local-common/README.md).
 
-2026-10-31に両構成のsmoke／nightly、7セルフテスト、全構成・変異0〜4のVerilator lint、両構成のYosysによる読込み・`proc; opt; check -assert`を確認しました。
+On 2026-10-31, smoke/nightly for both configurations, 7 self-tests, Verilator lint for all configurations and mutations 0–4, and read and `proc; opt; check -assert` for both configurations were confirmed.
 
-## 確認範囲
+## Verification scope
 
-2×2スイッチ単体で、仮想チャネル、入力FIFO、クレジット、メッシュ接続、マルチキャスト、CRC、再送はありません。有限長パケットが末尾まで供給され、受信側が転送を再開する条件で次の仲裁へ進みます。入力の無期限停止に耐える公平性や、ネットワーク全体のデッドロック回避を証明した例ではありません。再送は[別のリンク例](../local-retry-link/README.md)を参照してください。
+The 2×2 switch alone lacks virtual channels, input FIFOs, credits, mesh connections, multicast, CRC, and retransmission. Arbitration advances to the next packet provided that the entire finite packet is supplied and the receiver resumes accepting transfers. This is not an example that proves fairness tolerant of indefinite input stalls or deadlock avoidance across the entire network. For retransmission, refer to [Another link example](../local-retry-link/README.md).
 
-## ネイティブ機能カバレッジ
+## Native functional coverage
 
-[Verilatorによる計測例](../local-functional-coverage/README.md)で、実際のcoverpoint・crossとDBを確認できます。各構成14 binの全ヒットと、独立したイベント集計との件数一致を要求します。既存の`COVER`目標とは別の計測計画です。
+In [Measurement examples using Verilator](../local-functional-coverage/README.md), actual coverpoints, crosses, and the DB can be confirmed. Every configuration must hit all 14 bins, and the hit counts must match an independent count of events. This is a measurement plan separate from the existing `COVER` targets.
 
 ```sh
 python3 examples/local-functional-coverage/run.py --example packet-switch

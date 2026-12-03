@@ -1,31 +1,33 @@
-# AHB-Lite／AXI4-Liteをローカルでフォーマル検証する
+# Running formal verification for AHB-Lite and AXI4-Lite locally
 
-[AHB-Lite](../local-ahb/README.md)と[AXI4-Lite](../local-axi/README.md)の実行例に対し、安全性の証明、データの有界検査、到達性、変異検出を追加する教材です。商用EDAライセンスを使わず、Yosys・SymbiYosys（SBY）・Z3で実行します。ランダムシミュレーションとは別の検証計画・証跡として扱います。
+[日本語](README.ja.md)
 
-## 同じ構成へ異なる問いを立てる
+A tutorial that adds safety proofs, bounded data checks, reachability, and mutation detection to the execution examples of [AHB-Lite](../local-ahb/README.md) and [AXI4-Lite](../local-axi/README.md). Executed using Yosys, SymbiYosys (SBY), and Z3 without commercial EDA licenses. Treated as a separate verification plan and evidence from random simulation.
 
-安全性証明・データBMC・到達性を別タスクにし、変異と過剰な仮定で検査側の感度も確認します。
+## Pose different questions for the same configuration.
+
+Separate safety proofs, data BMC, and reachability into distinct tasks, and verify the checker's sensitivity to mutations and overconstraints.
 
 ```mermaid
 flowchart TD
-  accTitle: 同じ構成へ異なる問いを立てる
-  accDescr: 安全性証明・データBMC・到達性を別タスクにし、変異と過剰な仮定で検査側の感度も確認します。
-  R["AHB 3構成・AXI-Lite 2構成"] --> H["RTL・ハーネス・仮定を固定"]
-  H --> P["安全性：prove"]
-  H --> B["データ：深さ12のBMC"]
-  H --> C["正常目標：cover"]
-  H --> N["変異・常時リセットの診断"]
-  P --> E["構成・タスク別の判定と証跡"]
+  accTitle: Pose different questions for the same configuration.
+  accDescr: Separate safety proofs, data BMC, and reachability into distinct tasks, and verify the checker's sensitivity to mutations and overconstraints.
+  R["Three AHB configurations and two AXI-Lite configurations"] --> H["Fix the RTL, harness, and assumptions."]
+  H --> P["Safety: prove"]
+  H --> B["Data: BMC with depth 12"]
+  H --> C["Normal goal: cover"]
+  H --> N["Mutation and permanent reset diagnosis"]
+  P --> E["Judgment and evidence per configuration and task"]
   B --> E
   C --> E
   N --> E
 ```
 
-proveの完了と、有限深さまでのデータ比較を区別します。常時リセットのproveがPASSしても、正常動作を確認した結果にはしません。
+Distinguish between completion of prove and data comparison up to finite depth. Even if prove for permanent reset passes, it is not treated as a result confirming normal operation.
 
-## 1. 準備と実行
+## 1. Setup and execution
 
-POSIX環境とPython 3.10以上を使います。確認済みパッケージを[requirements](tools-requirements.txt)から一時仮想環境へ導入します。既存FIFO例と同じ固定版のYoWASP・Z3を利用し、システム全体へインストールしません。
+Use a POSIX environment and Python 3.10 or later. Install the verified package from [requirements](tools-requirements.txt) into a temporary virtual environment. Use the fixed versions of YoWASP and Z3 from the existing FIFO example; do not install them system-wide.
 
 ```sh
 python3 -m venv /tmp/lsi-bus-formal-venv
@@ -34,7 +36,7 @@ python3 -m pip install -r examples/local-bus-formal/tools-requirements.txt
 python3 examples/local-bus-formal/run.py --out artifacts/bus-formal-all
 ```
 
-リポジトリのルートから実行してください。既存の仮想環境を再利用する場合は、上書きせず、その環境をactivateしてパッケージ版を確認します。[YoWASP](https://yowasp.org/)はWebAssembly版の非公式配布です。パッケージ・ツール・Pythonの実際の版を保存します。
+Run from the repository root. If reusing an existing virtual environment, do not overwrite it; activate that environment and verify the package version. [YoWASP](https://yowasp.org/) is an unofficial distribution of the WebAssembly version. Save the actual versions of the package, tools, and Python.
 
 ```sh
 python3 examples/local-bus-formal/run.py --bus ahb --configuration ahb-wait3 --out artifacts/formal-ahb-wait3
@@ -42,92 +44,92 @@ python3 examples/local-bus-formal/run.py --bus axi --configuration axi-delay2 --
 python3 -m unittest discover -s examples/local-bus-formal/tests -v
 ```
 
-既定は全5構成です。AHBは`ahb-wait0`／`ahb-wait1`／`ahb-wait3`、AXIは`axi-delay0`／`axi-delay2`を選べます。セルフテスト12件はフォーマルツールなしでも実行でき、実際の証明を実行するコマンドとは別です。
+The default is all 5 configurations. For AHB, you can select `ahb-wait0`, `ahb-wait1`, or `ahb-wait3`; for AXI, you can select `axi-delay0` or `axi-delay2`. The 12 self-tests can be run without a formal tool and are separate from the commands that execute actual proofs.
 
-## 2. タスクと保証範囲
+## 2. Tasks and scope of guarantees
 
-各構成で次の9タスクを実行し、全5構成でJUnit **45件**を出力します。
+Execute the following 9 tasks in each configuration and output JUnit **45 tests** for all 5 configurations.
 
-| タスク | 必要な結果 | 結果の意味 |
+| Task | Required outcome | Meaning of results |
 | --- | --- | --- |
-| safety-proof | proveのPASSと帰納法完了 | 下記の安全性プロパティを仮定の下で非有界に証明 |
-| data-bmc | bmcのPASS、既定深さ12 | データ・応答比較を含む対象プロパティに、その深さまで反例なし |
-| scenario-cover | 全目標の到達とwitness | AHB 8／AXI 12目標へ至る経路を取得 |
-| detect-mutation1〜4 | 予定したassertのFAILと反例 | 既存4種類の変異を検出する検証環境の感度確認 |
-| overconstrained-proof | proveのPASS | 診断として常時リセットを仮定した場合の結果 |
-| detect-overconstraint | 全正常目標が深さ12で未到達 | 上記の過剰な仮定で正常動作を確認できないことを検出 |
+| safety-proof | prove PASS and induction completion | Prove the following safety properties unboundedly under assumptions |
+| data-bmc | bmc PASS, default depth 12 | No counterexamples up to that depth for target properties including data and response comparisons |
+| scenario-cover | Achievement of all goals and witness | Obtain paths to AHB 8/AXI 12 goals |
+| detect-mutation1〜4 | Expected assert FAIL and counterexample | Sensitivity check of the verification environment to detect the four existing mutation types |
+| overconstrained-proof | prove PASS | Result when always assuming reset as a diagnosis |
+| detect-overconstraint | No normal target reached through depth 12 | Detection that normal operation cannot be confirmed with the above overconstraint |
 
-`--bound 12`がBMCとcoverの既定です。12〜100の範囲で変更できます。深くするほど実行時間・メモリが増えます。proveの12は帰納法の探索上限であり、PASSと帰納法完了が得られれば、保証を12サイクルだけに限定する値ではありません。
+`--bound 12` is the default for BMC and cover. Can be changed in the range of 12 to 100. The deeper the setting, the more execution time and memory are consumed. In prove mode, 12 limits the induction search. A PASS with completed induction proves the property beyond 12 cycles.
 
-data-bmcと変異のBMCでは、深さが届く範囲に注意してください。待ちの長い`ahb-wait3`と`axi-delay2`では、深さ12で届くのは書込み1回とその読出しまでです。2回以上の書込みに依存するデータ不具合は、待ちの短い構成か、`--bound 20`以上で確認します。
+For data-bmc and the mutation BMC runs, interpret the results within the configured search depth. With the long waits in `ahb-wait3` and `axi-delay2`, depth 12 permits only one write and the subsequent readback. Data defects depending on two or more writes are confirmed with a configuration having short waits or at `--bound 20` or higher.
 
-`--timeout`は各ツール取得・各SBYタスクに対する秒数で、既定120秒です。内部のSBY制限を少し短くし、外側でもプロセスグループを停止します。TIMEOUTやUNKNOWNは成功へ変換しません。既存の`--out`は上書きしません。
+`--timeout` sets a separate timeout for each tool fetch and each SBY task. The default is 120 seconds. Shorten the internal SBY limit slightly, and also stop the process group on the outside. TIMEOUT and UNKNOWN are not converted to success. An existing directory specified by `--out` will not be overwritten.
 
-## 3. 何を証明・比較するか
+## 3. What to Prove and Compare
 
 ### AHB-Lite
 
-通常のproveでは、応答タイミング、リセット時応答、ERRORの前半から後半への遷移の**3プロパティ**を証明します。BMCではデータ比較`ap_data`を加え、計4プロパティを検査します。
+In normal prove, the **3 Properties** of response timing, reset response, and transition from the first half to the second half of ERROR are proven. In BMC, data comparison `ap_data` is added, and a total of 4 properties are checked.
 
-ハーネスは、受付済みのアドレス・サイズ・方向と経過時間を記録し、予定のready・ERROR応答を比較します。データフェーズでは現在のHADDRへ追従せず、受付済みの要求とHWDATAを対応付けます。
+The harness records the accepted address, size, direction, and elapsed time, and compares the expected ready and ERROR responses. In the data phase, it does not follow the current HADDR, but maps the accepted request to HWDATA.
 
-8つのcoverは、正常書込み、正常読出し、パイプライン、ERROR前半、ERROR完了、狭いサイズの書込み、転送中リセット、その後の読出し復帰です。HTRANSやHBURSTの全バースト規則を証明するハーネスではなく、既存回路の受付・応答の契約を検査します。不正アドレスや過大HSIZEも禁止せず、教材のエラー方針を確認します。
+The 8 covers are: normal write, normal read, pipeline, ERROR first half, ERROR completion, narrow-size write, reset during transfer, and subsequent read recovery. Instead of a harness that proves all burst rules of HTRANS and HBURST, it checks the acceptance and response contracts of the existing circuit. Allow invalid addresses and oversized HSIZE values in the stimulus so that the example’s specified error behavior is checked.
 
 ### AXI4-Lite
 
-通常のproveでは、READY、VALID生成時期、B／R応答の保持、応答と先行要求の因果関係、リセットの6プロパティに、帰納法の補助不変条件5個を加えた**11プロパティ**を証明します。BMCではデータ・応答内容の比較`ap_payload`を加え、計12プロパティを検査します。
+In normal prove, prove **11 properties**, which adds five inductive auxiliary invariants to the six properties of READY and VALID generation timing, B/R response holding, causal relationship between responses and preceding requests, and reset. In BMC, add comparison of data/response content `ap_payload` and inspect a total of 12 properties.
 
-補助条件は、DUTの読出し処理とRVALIDの排他、待ちカウンタの範囲、書込み処理・BVALID・受付スロットの整合、参照モデルの経過時間の範囲と待機状態の整合です。DUT側の4条件は、RTLの`FORMAL`定義時だけ有効なassertとして追加しています。**assumeで成立させる条件ではなく、これらも証明対象**です。通常シミュレーション時の回路動作は変えません。
+The auxiliary conditions are: mutual exclusion between DUT read processing and RVALID, range of the wait counter, consistency of write processing, BVALID, and accepted slots, and consistency between the range of elapsed time in the reference model and the wait state. The four conditions on the DUT side are added as asserts that are valid only at the time of RTL `FORMAL` definition. **These conditions must be proved as well. Do not introduce them as assumptions**. The circuit operation during normal simulation is not changed.
 
-12のcoverは、AW先行、W先行、同時、B待ち、R待ち、WSTRB=0、読書きの並行、エラー応答、片側要求でのリセット、応答保留中のリセット、復帰、Rを待たせた同一アドレスへの書込みです。
+The 12 covers are: AW-first, W-first, simultaneous, B-wait, R-wait, WSTRB=0, concurrent read/write, error response, reset with one-sided request, reset during response pending, recovery, and write to the same address while waiting for R.
 
-AXI4-Liteには複数未完了転送を扱える実装もありますが、この回路は各方向1件へ受付を制限します。AXI4の複数ビート、IDやアウトオブオーダーの検証例ではありません。
+Although some AXI4-Lite implementations can handle multiple in-flight transfers, this circuit limits acceptance to one per direction. This is not a verification example for AXI4 multiple beats, IDs, or out-of-order.
 
-### データを追跡する方法
+### Method for tracking data
 
-任意の定数`watched_index`で4個のレジスタのうち1ワードを選び、参照値を保持します。選択したワードへの書込みだけを仕様のレーンで反映し、そのワードの読出しと比較します。IDとエラー応答も比較します。
+Select one word out of four registers with an arbitrary constant `watched_index` and hold the reference value. Reflect writes to the selected word only in the specification lanes and compare reads of that word. Also compare IDs and error responses.
 
-選択値を特定の番号へ制約していないため、ソルバーは誤りのある任意のワードを選んで反例を探せます。特定の1番地だけを確認した結果ではありません。データ値の比較はBMCに限り、非有界のデータ整合性証明と混同しません。AXIの読出し値はAR受理時に保存し、同じエッジの書込みより前の値とします。この優先順位は教材独自のレジスタ仕様です。
+Because the selection value is not constrained to a specific number, the solver can choose any erroneous word to search for a counterexample. This is not the result of checking only a specific single address. Data-value comparison is bounded model checking (BMC). The result establishes data integrity only through the checked depth. AXI read values are saved upon AR acceptance and are treated as values prior to the write on the same edge. This priority is a register specification unique to this educational material.
 
-## 4. 入力の仮定とモデルの限界
+## 4. Input assumptions and model limitations
 
-正常タスクの入力仮定は次のものだけです。コンパイル後にも固定した名前・件数と照合します。
+The input assumptions for normal tasks are only the following. After compilation, it is cross-checked against fixed names and counts.
 
-- 共通：最初のサンプリングエッジではリセット。
-- AHB：通常の待ち中に提示した有効な次アドレス・制御を保持。書込みデータも待ち中は保持。ERROR後の次要求取消しは禁止しない。
-- AXI：AW／W／ARのVALIDを上げてREADYを待つ間、VALIDと内容を保持。
+- Common: Reset on the first sampling edge.
+- AHB: Hold valid next address and control presented during normal wait states. Write data is also held during wait states. The next request may be canceled after ERROR.
+- AXI: Hold VALID and content while raising VALID and waiting for READY for AW/W/AR.
 
-初回以降のリセット、AW／Wの到着順、アドレス、データ、WSTRB、BREADY／RREADYは任意です。受信側のREADYがいつか上がるという公平性の仮定は置きません。そのため、応答保持の安全性を確認できても、無期限にREADY=0の相手との最終的な転送完了を保証するものではありません。
+Reset after the first instance, arrival order of AW/W, address, data, WSTRB, and BREADY/RREADY are arbitrary. The proof makes no fairness assumption that the receiver eventually asserts READY. A proof that the response remains stable establishes no eventual transfer if the other endpoint holds READY=0 indefinitely.
 
-単一クロック・2値モデルで、`async2sync`により非同期リセットをサンプリングエッジで観測するモデルへ変換します。エッジ間のリセットパルス、recovery／removal、X/Z、CDC、実装後タイミングは対象外です。即時のassert／assume／coverを使い、SVA全構文のサポートを示す例ではありません。[SBYのVerilog拡張](https://yosyshq.readthedocs.io/projects/sby/en/stable/verilog.html)
+Converts the model to observe asynchronous resets at sampling edges using `async2sync` in a single-clock, two-valued model. Reset pulses between edges, recovery/removal, X/Z, CDC, and post-implementation timing are excluded. This example uses immediate assert, assume, and cover statements. It does not demonstrate support for all SVA syntax. [SBY's Verilog extension](https://yosyshq.readthedocs.io/projects/sby/en/stable/verilog.html)
 
-## 5. 変異と過剰な仮定の診断
+## 5. Mutation and overconstraint diagnosis
 
-| 変異 | AHBで必要な反例 | AXIで必要な反例 |
+| Mutation | Counterexamples required for AHB | Counterexamples required for AXI |
 | --- | --- | --- |
-| 1 | ap_data：アドレスとデータの誤対応 | ap_payload：受理後のWDATAへ依存 |
-| 2 | ap_data：レーン無視 | ap_payload：WSTRB無視 |
-| 3 | ap_response：1サイクルERROR | ap_valid：待ち中のBVALID消失 |
-| 4 | ap_data：読出しLSB反転 | ap_payload：保留RDATAの変化 |
+| 1 | ap_data: Address and data mismatch | ap_payload: dependency on WDATA after acceptance |
+| 2 | ap_data: lane ignored | ap_payload: WSTRB ignored |
+| 3 | ap_response: 1-cycle ERROR | ap_valid: BVALID disappearance during wait |
+| 4 | ap_data: read LSB inversion | ap_payload: pending RDATA change |
 
-常時リセットという追加のassumeは、診断2タスクだけに入れます。証明がPASSしても、通常の全到達目標は未達になります。この未達は有限深さの結果で、任意の未到達に対して一般的な到達不能を証明したとは報告しません。ここでは実際の仮定も確認して原因を特定します。
+The additional assume of constant reset is included only in the two diagnosis tasks. The proof passes even though none of the normal-operation cover targets is reached. This miss is a finite-depth result. It cannot establish that an arbitrary unreached target is unreachable. Here, actual assumptions are also verified to identify the cause.
 
 ```sh
 python3 examples/local-bus-formal/run.py --bus ahb --configuration ahb-wait0 --demo-bug 1 --out artifacts/formal-intentional-failure
 ```
 
-これは通常モデル側にも変異1を入れ、リグレッションの終了コード1を期待するデモです。AHBでは安全性証明がPASSしてもデータBMCがFAILすることを確認できます。通常のcoverと変異検出ケースは、それぞれ元回路・専用変異のまま実行します。
+This demo injects mutation 1 into the normal model as well and expects the regression to return exit code 1. In AHB, it can be confirmed that the data BMC fails even if the safety proof passes. Normal cover and mutation detection cases are executed with the original circuit and dedicated mutations, respectively.
 
-## 6. 判定と証跡
+## 6. Judgment and Evidence
 
-出力先に、全タスク・仮定名・プロパティ名・構成・探索深さ・パッケージ版・入力ハッシュの`manifest.json`、版取得の`tools.json`とログ、構成別`coverage.json`、結果の`summary.json`、`junit.xml`を保存します。タスク別には、RTL・ハーネスの写し、生成SBY設定、コンパイル済みモデル、全ログ、status、反例／到達のVCDとwitness、個別`result.json`を残します。
+The output directory contains `manifest.json` with all tasks, assumption and property names, configurations, search depths, package versions, and input hashes. It also stores `tools.json` and its log for the version query, `coverage.json` for each configuration, the results in `summary.json`, and `junit.xml`. For each task, retain the RTL and harness copies, generated SBY configuration, compiled model, all logs, status, VCD and witness for counterexamples/reachability, and individual `result.json`.
 
-`inventory.json`から、実際に構成されたパラメーター、assert／assume／coverを固定計画と照合し、欠落・追加・同名重複を拒否します。proveは帰納法完了、BMCはエンジン完了、coverは全目標とトレース、変異は予定assertの違反とVCD・witnessを要求します。無関係なクラッシュ、別のassertだけの違反、証跡の欠落を検出成功にはしません。
+From `inventory.json`, cross-check the actually configured parameters, assert/assume/cover against the fixed plan, and reject missing, added, or duplicate-named entries. For prove, require completion of induction. For BMC, require the engine to finish. For cover, require a trace for every goal. For each mutation, require the expected assertion to fail and save both its VCD and its witness. Do not count detection of unrelated crashes, violations of only other asserts, or missing evidence as success.
 
-通常モデルのcoverだけを構成別に集計し、診断や変異の観測は加算しません。フォーマルのAHB 8／AXI 12目標と、シミュレーションのAHB 21／AXI 39目標は別計画です。フォーマルの到達でシミュレーション側の未達を埋めません。[SBYの設定資料](https://yosyshq.readthedocs.io/projects/sby/en/stable/reference.html)
+Aggregate cover for the normal model only by configuration; do not add observations from diagnostics or mutations. The formal AHB 8/AXI 12 goals and the simulation AHB 21/AXI 39 goals are separate plans. Formal reachability does not fill in simulation-side unmet goals. [SBY configuration documentation](https://yosyshq.readthedocs.io/projects/sby/en/stable/reference.html)
 
-## 7. 実行確認
+## 7. Run results
 
-2026-10-27に、固定版のYoWASP・Z3とPython 3.14.7を使い、AHB 3構成27タスクとAXI 2構成18タスク、計45タスクが予定どおりの結果になりました。正常の48到達目標、20種類の変異の反例、5構成の過剰な仮定の診断を確認しました。AHBのdemo-bug 1では、安全性証明がPASS、データBMCがFAILとなり、リグレッションが終了コード1になりました。判定・証跡のセルフテスト12件も成功しました。
+On 2026-10-27, using the fixed versions of YoWASP, Z3, and Python 3.14.7, 27 AHB 3 configuration tasks and 18 AXI 2 configuration tasks, totaling 45 tasks, produced the expected results. Confirmed 48 normal reachability goals, 20 mutation counterexamples, and diagnostics for 5 configurations of overconstraints. In the AHB demo-bug 1, safety proofs passed, data BMC failed, and the regression ended with exit code 1. The 12 self-tests for judgment and evidence also succeeded.
 
-ランダム検証も拡張し、AHBのバースト・BUSY・動作中リセット、AXIの長い応答待ちとAWのみ／Wのみ／B保留／R保留でのリセットを追加しました。全5構成のsmoke／nightlyが成功しています。
+Extended random verification to include AHB burst, BUSY, and reset during operation, and AXI long response wait, and reset with AW only, W only, B pending, and R pending. Smoke and nightly runs for all 5 configurations have succeeded.

@@ -1,51 +1,53 @@
-# 失敗を再現し、原因を切り分ける
+# Reproducing a failure and isolating its cause
 
-失敗したら、最初に入力・対象版・構成・実行コマンド・最初のエラーを保存します。修正を先に入れると、元の失敗を再現できなくなることがあります。[実習](../../examples/local-failure-triage/README.md)では、割り込み回路を使って6種類の問題を発生させ、同じ入力で修正後の動作まで確認します。[不具合票の雛形](../templates/verification-issue.md)も利用できます。
+[日本語](failure-analysis.ja.md)
 
-## 1. 実行基盤と回路の失敗を分ける
+When a run fails, first preserve the inputs, target revision, configuration, command, and first error. Applying a fix first can make the original failure impossible to reproduce. [Hands-on exercise](../../examples/local-failure-triage/README.md) introduces six problems in an interrupt circuit and reruns the same inputs to check the fixes. See also [Bug report template](../templates/verification-issue.md).
 
-| 現象 | 最初に確認する証跡 | 次の作業 |
+## 1. Distinguish infrastructure failures from design failures
+
+| Symptom | Evidence to inspect first | Next step |
 | --- | --- | --- |
-| ツールを起動できない | コマンド、実行ファイル、PATH、依存パッケージ、起動エラー | 環境を直して再実行。回路の合否は未確認 |
-| 制限時間内に終わらない | 壁時計時間、実行上限、最後のログ、シミュレーション時刻 | ビルド遅延・ハング・待ち続け・進行性違反を切り分ける |
-| 比較エラー | 受理時の入力、期待値の根拠、実測値、最初の相違 | RTLと参照モデルを仕様へ別々に照合する |
-| アサーション違反 | 前件、起動時刻、判定時刻、reset・disable、履歴の有効性 | 回路の違反か、プロパティやサンプリングの誤りかを調べる |
-| 終了コード0だが観測不足 | 完了マーカー、ネイティブ計測DB、検査の実効設定 | 必須条件・checker・計測器が動いたかを確認する |
+| Tool cannot start | Command, executable, PATH, dependency packages, and launch error | Repair the environment and rerun. The design verdict remains unknown |
+| Execution exceeds its time limit | Elapsed wall-clock time, timeout, last log message, and simulation time | Distinguish a slow build, process hang, indefinite stall, and violation of a progress requirement |
+| Comparison failure | Inputs at acceptance, basis of the expected result, observed value, and first mismatch | Compare the RTL and the reference model separately with the specification |
+| Assertion violation | Antecedent, launch and check times, reset and disable conditions, and history validity | Determine whether the design violated the specification or the property or sampling rule is wrong |
+| Exit code zero with insufficient observation | Completion marker, native measurement database, and effective checker settings | Check whether mandatory conditions occurred and the checker and measurement instrument actually ran |
 
-時間切れやクラッシュは、期待したチェッカーが不具合を検出した証拠にはしません。アサーションが無効、前件が一度も成立しない、テストが途中で終わる、といった場合は、違反0件でも合格にできません。
+A timeout or crash does not establish that the intended checker detected the defect. Zero violations cannot establish a pass if an assertion was disabled, its antecedent never held, or the test ended early.
 
-## 2. 最初の相違から調べる
+## 2. Investigate the first mismatch
 
 ```mermaid
 flowchart TD
-  accTitle: 失敗解析と回帰試験
-  accDescr: 元の証跡を保存して再現し、仕様と実測を照合して原因を切り分け、修正後に同一入力と関連試験を実行する。
-  S["元の入力・版・ログ・波形を保存"] --> R["同じコマンドで再現"]
-  R --> D["最初の相違を仕様と照合"]
-  D --> C["RTL・期待値・検査設定<br/>実行環境を切り分け"]
-  C --> F["原因と修正を記録"]
-  F --> T["同一入力で再検証<br/>関連する回帰試験"]
+  accTitle: Failure analysis and regression testing
+  accDescr: Save the original evidence and reproduce the failure, compare the observed values with the specification to isolate the cause, then run identical inputs and related tests after the fix.
+  S["Save the original inputs, revision, log, and waveform"] --> R["Reproduce with the same command"]
+  R --> D["Compare the first mismatch with the specification"]
+  D --> C["Distinguish RTL, expected values, checker settings,<br/>and execution environment"]
+  C --> F["Record the cause and fix"]
+  F --> T["Reverify with identical inputs<br/>and run related regressions"]
 ```
 
-例えば「イベントとW1Cクリアが同時ならイベント優先」という仕様で、`pending`の比較が不一致になったとします。同じ比較エラーでも、次の二つは別の問題です。
+Suppose the specification says an event takes priority over a simultaneous W1C clear, and the comparison of `pending` fails. The same comparison failure can reflect either of the following problems.
 
-- 実測0・期待値1：DUTとは別に仕様から求めた値も1なら、RTL側の誤りを疑う。
-- 実測1・期待値0：仕様値が1なら、参照モデルや比較側の誤りを疑う。
+- Observed 0, expected 1. If an independent calculation from the specification also gives 1, investigate the RTL.
+- Observed 1, expected 0. If the specification gives 1, investigate the reference model or comparator.
 
-DUTと参照モデルの両方をクリア優先にすると比較は通ってしまいます。[AI提案のレビュー演習](ai-verification-review.md)では、この相関した誤りも扱います。複雑な仕様では、波形の一箇所だけから原因を確定せず、仕様課題や追加観測が必要な状態も記録します。
+A comparison can pass if the DUT and reference model both incorrectly give clear priority. [AI proposal review exercise](ai-verification-review.md) also examines this shared defect. For a complex specification, a single point on a waveform may be insufficient to establish the cause. Record any specification question or need for additional observation.
 
-## 3. 再現条件を縮める
+## 3. Minimize the reproducing case
 
-まず、同じseed・構成・入力列で再現することを確かめます。再現しない場合は、未保存の設定、未初期化、競合、ツール版、並列実行の影響を調べます。入力列を短くする場合は、同じ失敗ラベル・同じ因果関係を維持していることを確認します。[操作列の自動縮小例](../../examples/local-failure-reduction/README.md)も参照できます。
+First reproduce the failure with the same seed, configuration, and input sequence. If it does not reproduce, check for unrecorded settings, uninitialized state, races, tool versions, and effects of parallel execution. When shortening the input sequence, check that the same failure label and causal chain remain. See also [Automatic sequence minimization example](../../examples/local-failure-reduction/README.md).
 
-再現用コマンドは、波形や入力の実際の保存先まで含めます。絶対パスを含むコマンドを別環境で使う場合は、入力ファイルとツールの場所を置き換え、元のハッシュと一致するかを再確認します。
+Include the actual waveform and input paths in the reproduction command. When using a command with absolute paths in another environment, update the input and tool locations and recheck the original hashes.
 
-seedによる再生成、保存入力の再生、縮小ケースの再生を分ける方法は、[探索管理](random-search-management.md#4-再現性を3段階で確認する)へまとめています。[演習](random-search-management-walkthrough.md#2-axi4-streamの失敗を保存し固定入力として再生する)では、縮小結果をケース集へ保存し、正常RTLと既知の変異を新しいビルドで確認します。
+[Random search management](random-search-management.md#4-verify-reproducibility-in-three-stages) distinguishes regeneration from a seed, replay of saved inputs, and replay of a minimized case. [Exercise](random-search-management-walkthrough.md#2-save-the-axi4-stream-failure-and-replay-it-as-a-fixed-input) saves the minimized result in a case collection, then tests the correct RTL and a known mutant in a new build.
 
-## 4. 修正を閉じる条件
+## 4. Define when a fix is complete
 
-修正前に失敗し、修正後に同じ入力で通ることを確認します。期待値を実測値に合わせただけにならないよう、修正の根拠を仕様の出典へ結び付けます。周辺の競合条件、リセット復帰、構成違いへの回帰試験も選びます。
+Check that the same input fails before the fix and passes afterward. Tie the fix rationale to the specification source so the expected result cannot be changed simply to match what the design produced. Select related regressions for nearby conflict conditions, reset recovery, and other configurations.
 
-不具合票には、原因の確定度、影響範囲、修正差分、再発防止テスト、未確認条件を残します。再実行で上書きせず、元の失敗と修正後の結果を別に保存します。複数の実行から採用結果をまとめる場合は[履歴レポート](../../tools/REPORTING.md)を使い、最初の失敗も追跡できるようにします。
+In the defect report, record confidence in the cause, scope of impact, fix diff, regression tests, and conditions still unverified. Save the original failure and post-fix results separately. When consolidating accepted results from multiple runs, use [Run history report](../../tools/REPORTING.md) to preserve traceability to the initial failure.
 
-最初の相違・原因候補・再現ケース等の意味は[用語集](../glossary.md#13-失敗解析)、比較エラー・時間切れ・不安定な試験の疑問は[FAQ](../faq.md#14-失敗解析と再現)を参照してください。
+See [Glossary](../glossary.md#13-failure-analysis) for terms such as first mismatch, candidate cause, and reproducing case, and [FAQ](../faq.md#14-failure-analysis-and-reproduction) for questions about comparison failures, timeouts, and flaky tests.

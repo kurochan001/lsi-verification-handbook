@@ -1,174 +1,176 @@
-# UVMの組込みレジスタシーケンスと、それが見逃す不具合を確かめる
+# Checking built-in UVM register sequences and the faults they miss
 
-UVMのレジスタモデル（RAL）には、モデルを書くだけで使える組込みのシーケンスがあります。リセット値の確認、ビットごとの書込みと読出し、表と裏の2経路の照合、メモリのウォークです。この例は、小さなレジスタバンクでそれらを実際に動かし、次の3点を確かめます。
+[日本語](README.ja.md)
 
-- 組込みシーケンスが見つける不具合と、見つけない不具合。
-- レジスタを対象から外す指定（除外）が要る場合と、その根拠。外しすぎると何が起きるか。
-- DPIを使わない構成（`UVM_NO_DPI`）で動かない機能と、その代わり。
+The UVM register abstraction layer (RAL) includes built-in sequences that are ready to use simply by writing the model. These include reset value checks, bit-by-bit write and read, cross-checking of two paths (front and back), and memory walks. This example actually runs them on a small register bank to verify the following three points.
 
-公式Accellera UVM 2020.3.2とVerilator 5.052で動かします。[UVMとRALの例](../local-uvm/README.md)の次に試せる例です。RALを仕様から生成する方法は[生成したRALの例](../local-generated-ral/README.md)、レジスタ仕様の書き方は[レジスタ仕様の例](../local-register-spec/README.md)にあります。位置付けは[UVMによる検証](../../docs/method/uvm-verification.md)を参照してください。
+- Bugs that built-in sequences find and bugs they do not find.
+- Cases where a specification to exclude registers from the target (exclusion) is required, and the rationale for it. What happens when too many are excluded.
+- Functions that do not work in a configuration that does not use DPI (`UVM_NO_DPI`), and their alternatives.
 
-## 回路と仕様
+It runs with the official Accellera UVM 2020.3.2 and Verilator 5.052. Try this example after [UVM and RAL examples](../local-uvm/README.md). How to generate RAL from specifications is in [Example of generated RAL](../local-generated-ral/README.md), and how to write register specifications is in [Example of register specification](../local-register-spec/README.md). For positioning, refer to [Verification with UVM](../../docs/method/uvm-verification.md).
 
-[`reg_bank.sv`](rtl/reg_bank.sv)は、APBの信号の一部を使う、待ちなしのレジスタバンクです。アドレスはバイト単位で、1語は32ビットです。
+## Circuit and specifications
 
-| アドレス | 名前 | アクセス | 幅 | リセット値 | 動作 |
+[`reg_bank.sv`](rtl/reg_bank.sv) is a wait-free register bank that uses a subset of APB signals. Addresses are in bytes, and one word is 32 bits.
+
+| Address | Name | Access | Width | Reset values | Behavior |
 | --- | --- | --- | --- | --- | --- |
-| 0x00 | CTRL | 読み書き | 8 | 0xA5 | 上位24ビットは0を返す |
-| 0x04 | ID | 読出しのみ | 32 | 0x52475351 | 書込みは受け付けて無視する |
-| 0x08 | STATUS | 読出しのみ | 8 | 0 | リセット解除からのサイクル数。読むたびに値が変わる |
-| 0x0C | IRQ | 1を書くとクリア（W1C） | 4 | 0 | 入力`events`でセットされる。同じサイクルのクリアとセットは、セットが勝つ |
-| 0x10 | SCRATCH | 読み書き | 32 | 0 | |
-| 0x14 | CMD | 書込みのみ | 1 | 0 | 1を書くと、CTRL・IRQ・SCRATCHをリセット値へ戻す。読むと0 |
-| 0x40〜0x7C | メモリ | 読み書き | 32×16語 | なし | リセットしない |
+| 0x00 | CTRL | Read and write | 8 | 0xA5 | The upper 24 bits return 0. |
+| 0x04 | ID | Read-only | 32 | 0x52475351 | Write is accepted but ignored |
+| 0x08 | STATUS | Read-only | 8 | 0 | Number of cycles from reset deassertion Value changes on each read |
+| 0x0C | IRQ | Write 1 to clear (W1C) | 4 | 0 | Set by input `events` In the same cycle, set wins over clear |
+| 0x10 | SCRATCH | Read and write | 32 | 0 | |
+| 0x14 | CMD | Write-only | 1 | 0 | Writing 1 resets CTRL, IRQ, and SCRATCH to their reset values. Reading returns 0. |
+| 0x40〜0x7C | Memory | Read and write | 32 × 16 words. | None | Does not reset. |
 
-これ以外のアドレスは、エラー応答（`pslverr`）を返し、何も変えません。
+Any other address returns an error response (`pslverr`) and makes no changes.
 
 ```mermaid
 flowchart LR
-  accTitle: 組込みシーケンスと専用試験の二段構え
-  accDescr: レジスタモデルの組込みシーケンスと専用試験がバスを駆動し、monitorが全アクセスを記録する。Pythonの参照モデルが、記録を仕様の表と期待件数に照合する。
-  T["レジスタモデル<br/>組込みシーケンス＋専用試験"] --> A["agent"] --> D["レジスタバンク"]
-  D --> M["monitor<br/>全アクセスを記録"]
-  M --> P["Pythonの参照モデル<br/>値・エラー応答・件数"]
-  T -. "自作のバックドア" .-> D
+  accTitle: A two-tier approach using built-in sequences and dedicated tests.
+  accDescr: Built-in sequences and dedicated tests of the register model drive the bus, and the monitor records all accesses. The Python reference model cross-checks the recorded accesses against the specification table and expected counts.
+  T["Register model<br/>Built-in sequences and dedicated tests"] --> A["agent"] --> D["Register bank"]
+  D --> M["monitor<br/>Records every access"]
+  M --> P["Python reference model<br/>Values, error responses, and counts"]
+  T -. "Custom backdoor" .-> D
 ```
 
-## 実行する段階
+## Execution stages
 
-1回のシミュレーションで、次の順に実行します。前半が組込みシーケンス、後半が専用試験です。
+In a single simulation, execute in the following order. The first half is the embedded sequence, and the second half is the dedicated test.
 
-| 段階 | 内容 | ライブラリが報告したときのラベル |
+| Stage | Description | Label reported by the library |
 | --- | --- | --- |
-| `hw_reset` | `uvm_reg_hw_reset_seq`。リセット直後の値をモデルのリセット値と比べる | `REG_RESET` |
-| `access` | `uvm_reg_access_seq`。表から書いて裏から読み、裏から書いて表から読む | `REG_ACCESS` |
-| `preload` | CTRLとSCRATCHへ、リセット値と違う値を書く（準備） | `REG_SETUP` |
-| `bit_bash` | `uvm_reg_bit_bash_seq`。1ビットずつ反転して書き、読んで比べる | `REG_BITBASH` |
-| `mem_walk` | `uvm_mem_walk_seq`。メモリの各語へ、番地の反転と番地を順に書いて読む | `MEM_WALK` |
-| `mirror_after_builtin` | STATUS以外の全レジスタを読み、モデルの値（ミラー）と比べる | `REG_MIRROR` |
-| `cross_register` | CTRLとSCRATCHへ全0・全1・seedから作った値を書き、そのたびに全レジスタを比べる | `REG_MIRROR` |
-| `unmapped` | 割り当てのない42個のアドレスすべてへ書込みと読出しを行い、エラー応答と、レジスタが変わらないことを確かめる | `REG_ALIAS` |
-| `w1c` | `events`で4ビットをセットし、1ビットずつクリアする。クリアと同じサイクルにセットを重ねる | `REG_W1C` |
-| `soft_reset` | CMDへ0と1を書き、1のときだけ3つのレジスタがリセット値へ戻ることを確かめる | `REG_CMD` |
-| `mem_unique` | メモリの全語へ別々の値を書いてから、全語を読む | `MEM_ALIAS` |
+| `hw_reset` | `uvm_reg_hw_reset_seq`. Compare the value immediately after reset with the model's reset value | `REG_RESET` |
+| `access` | `uvm_reg_access_seq`. Write from the table and read from the back, write from the back and read from the table | `REG_ACCESS` |
+| `preload` | Write values different from the reset value to CTRL and SCRATCH (preparation) | `REG_SETUP` |
+| `bit_bash` | `uvm_reg_bit_bash_seq`. Write by inverting one bit at a time, and read and compare | `REG_BITBASH` |
+| `mem_walk` | `uvm_mem_walk_seq`. For every memory word, write and read back the complement of its address, then write and read back the address itself. | `MEM_WALK` |
+| `mirror_after_builtin` | Read all registers other than STATUS, and compare with the model's values (mirror) | `REG_MIRROR` |
+| `cross_register` | Write all 0s, all 1s, and values generated from the seed to CTRL and SCRATCH, and compare all registers each time | `REG_MIRROR` |
+| `unmapped` | Write to and read from all 42 addresses without assignments, and verify error responses and that registers do not change. | `REG_ALIAS` |
+| `w1c` | Set 4 bits in `events`, then clear them one bit at a time. Overwrite the set operation in the same cycle as the clear. | `REG_W1C` |
+| `soft_reset` | Write 0 and 1 to CMD, and verify that only when 1 is written, the three registers return to their reset values. | `REG_CMD` |
+| `mem_unique` | Write different values to all memory words, then read all words. | `MEM_ALIAS` |
 
-`preload`を`bit_bash`の前に置くのは、ビットバッシュが各ビットを2回反転して、レジスタを始めの値へ戻すからです。リセット値のままで始めると、ほかのレジスタをリセット値へ戻してしまう副作用は、後からミラーと比べても見えません。
+Place `preload` before `bit_bash` because bit bash inverts each bit twice, returning the registers to their initial values. Starting with reset values means that the side effect of resetting other registers to their reset values is not visible even when compared with the mirror later.
 
-UVMライブラリが出した`UVM_ERROR`と`UVM_FATAL`は、[`reg_seq_pkg.sv`](tb/reg_seq_pkg.sv)の`stage_catcher`が受け取り、その段階のラベルを付けた`CHECK_FAIL`と非ゼロの終了コードへ変えます。
+`UVM_ERROR` and `UVM_FATAL` issued by the UVM library are received by [`reg_seq_pkg.sv`](tb/reg_seq_pkg.sv)'s `stage_catcher`, which converts them to `CHECK_FAIL` with a stage label and a non-zero exit code.
 
-## 独立した期待値
+## Independent expected results
 
-合否は、テストベンチの中の比較だけでは決めません。monitorは比較をせず、完了した全アクセスを`REGLOG`の行として記録します。[`model.py`](model.py)が、その記録を次の2つに照合します。
+Pass/fail is not determined solely by comparisons within the testbench. The monitor does not perform comparisons; it records all completed accesses as `REGLOG` entries. [`model.py`](model.py) checks the resulting trace in two ways.
 
-- **値とエラー応答**：上の表をPythonで書き直した参照モデルで、読出しの値とエラー応答を1件ずつ確かめます。W1Cとイベントの優先、CMDによるリセット、メモリ、自作バックドアによる書込みも追います。
-- **段階ごとのアクセス数**：組込みシーケンスが「本当に対象のレジスタへアクセスしたか」を、表から計算した件数と比べます。たとえばビットバッシュは、対象の1ビットにつき書込み2回・読出し2回です。除外したレジスタや、シーケンスが自分で飛ばしたビットは、件数に表れます。
+- **Values and error responses**: A Python reference model implements the table above and checks each read value and error response. It also tracks W1C and event priority, CMD-based resets, memory, and writes via custom backdoors.
+- **Access counts per stage**: Check whether the built-in sequences actually accessed their target registers by comparing the observed counts with those derived from the table. For example, bit bash performs two writes and two reads for each target bit. Excluded registers and bits skipped by the sequence appear in the count.
 
-参照モデルは、UVMのレジスタモデルもRTLも読みません。STATUSの期待値には、monitorが記録したサイクル番号を使います。番号が単調に増えることは確かめますが、番号そのものはmonitorの値です。
+The reference model does not read the UVM register model or the RTL. The expected value for STATUS uses the cycle numbers recorded by the monitor. It verifies that the numbers increase monotonically, but the numbers themselves are the monitor's values.
 
-既定の構成（`--profile smoke`）の1回の実行は、986アクセスです。内訳は、`hw_reset` 5、`access` 4、`preload` 2、`bit_bash` 732、`mem_walk` 47、専用試験196です。
+One execution of the default configuration (`--profile smoke`) involves 986 accesses. The breakdown is: `hw_reset` 5, `access` 4, `preload` 2, `bit_bash` 732, `mem_walk` 47, and dedicated tests 196.
 
-## 組込みシーケンスが見つけるもの・見つけないもの
+## What built-in sequences find and do not find
 
-RTLの`MUTATION`パラメーターで、9種類の誤りを入れます。
+In the RTL `MUTATION` parameter, inject 9 types of errors.
 
-| 変異 | 誤り | 全段階での検出 | 組込みシーケンスだけ |
+| Mutation | Fault | Detection at all stages | Built-in sequences only |
 | --- | --- | --- | --- |
-| 1 | CTRLのリセット値が0xA4 | `REG_RESET`（リセット値の確認） | 検出 |
-| 2 | SCRATCHのビット7に、書いた語のビット6が入る | `REG_BITBASH`（ビットバッシュ） | 検出 |
-| 3 | 読出しのみのIDのビット0に書ける | `REG_BITBASH`（ビットバッシュ） | 検出 |
-| 4 | メモリの書込みだけ、アドレスの1ビットを無視する | `MEM_WALK`（メモリのウォーク） | 検出 |
-| 8 | メモリの語3のビット31に書けない | `MEM_WALK`（メモリのウォーク） | 検出 |
-| 5 | SCRATCHへの書込みが、CTRLのビット0もクリアする | `REG_MIRROR`（終了後の全レジスタの照合） | **見逃す** |
-| 6 | 割り当てのない0x90が、SCRATCHの別名になっている | `REG_ALIAS`（未割当アドレスの試験） | **見逃す** |
-| 7 | IRQのビット2がクリアされない | `REG_W1C`（イベントを使う試験） | **見逃す** |
-| 9 | メモリの読み書きの両方が、アドレスの1ビットを無視する | `MEM_ALIAS`（全語へ別々の値） | **見逃す** |
+| 1 | CTRL reset value is 0xA4 | `REG_RESET` (reset value check) | Detected |
+| 2 | Bit 6 of the written word is written to bit 7 of SCRATCH | `REG_BITBASH` (Bit bash) | Detected |
+| 3 | Bit 0 of the read-only ID register incorrectly accepts writes | `REG_BITBASH` (Bit bash) | Detected |
+| 4 | Only writes to memory, ignoring one bit of the address | `MEM_WALK` (memory walk) | Detected |
+| 8 | Cannot write to bit 31 of memory word 3 | `MEM_WALK` (memory walk) | Detected |
+| 5 | Writes to SCRATCH also clear bit 0 of CTRL | `REG_MIRROR` (cross-checking all registers after completion) | **Missed** |
+| 6 | Unassigned 0x90 is an alias of SCRATCH | `REG_ALIAS` (testing unassigned addresses) | **Missed** |
+| 7 | Bit 2 of IRQ is not cleared | `REG_W1C` (tests using events) | **Missed** |
+| 9 | Both memory reads and writes ignore one address bit | `MEM_ALIAS` (different values to all words) | **Missed** |
 
-「見逃す」の4種類は、組込みシーケンスだけの実行（`builtin-only-mutation5`など）が合格で終わることを、ランナーが毎回確かめます。この実行では参照モデルの照合も合格します。モデルが弱いのではなく、誤りが表に出るアクセスが1回も行われないからです。理由は次のとおりです。
+The runner verifies each time that the four "missed" cases end with a pass for the built-in sequence execution alone (e.g., `builtin-only-mutation5`). Matching with the reference model also passes in this execution. This is not because the model is weak, but because no access that would reveal the error is performed even once. The reason is as follows.
 
-- **変異5（副作用）**：ビットバッシュとアクセスの確認は、書いたレジスタだけを読みます。ほかのレジスタが変わっても読みません。
-- **変異6（別名）**：組込みシーケンスは、モデルに登録したアドレスにしかアクセスしません。
-- **変異7（W1C）**：ハードウェアがセットするビットは、バスからは1にできません。イベントがなければ値は0のままで、ビットバッシュは0が0のままであることしか見ません。
-- **変異9（メモリの別名）**：ウォークは、語kへ書いた直後に語k−1を読みます。2つの語が1つの記憶を共有していても、読む時点では期待どおりの値が入っています。書込みだけがずれる変異4は、読んだ語が空なので見つかります。
+- **Mutation 5 (side effects)**: Bit bash and access checks read only the registers that were written. Neither test reads the other registers, even if their contents have changed.
+- **Mutation 6 (alias)**: Built-in sequences access only the addresses registered in the model.
+- **Mutation 7 (W1C)**: Bits set by hardware cannot be set to 1 via the bus. In the absence of events, the value remains 0, and bit bash only observes that 0 remains 0.
+- **Mutation 9 (memory alias)**: The walk reads word k−1 immediately after writing word k. Even if two words share one memory, the expected value is present at the time of reading. Mutation 4, which causes only writes to shift, is detected because the read word is empty.
 
-## 除外の指定と根拠
+## Exclusion specifications and rationale
 
-組込みシーケンスは、`uvm_resource_db`に置いた名前（`NO_REG_TESTS`、`NO_REG_BIT_BASH_TEST`など）でレジスタを対象から外せます。この例の既定の構成で外しているものと、外していないものは次のとおりです。
+The built-in sequence can exclude registers from the target by names placed in `uvm_resource_db` (such as `NO_REG_TESTS` and `NO_REG_BIT_BASH_TEST`). The following lists what is excluded and what is not excluded under the default configuration of this example.
 
-| レジスタ | 指定 | 根拠 |
+| Register | Option | Evidence |
 | --- | --- | --- |
-| STATUS | フィールドを揮発（volatile）として宣言。除外の名前は置かない | 読むたびに値が変わる。揮発と宣言すると、リセット値の確認はこのレジスタを読まず、ビットバッシュはこの8ビットを飛ばす |
-| ID（読出しのみ） | 外さない | 書いても変わらないことを、ビットバッシュが確かめる（変異3を検出する） |
-| IRQ（W1C） | 外さない | 組込みシーケンスの間、イベントを入れない。ただし確認の中身は「0が0のまま」だけなので、専用試験が必要 |
-| CMD（書込みのみ） | ビットバッシュからは外さない | 書込みのみのフィールドは、ビットバッシュが自分で飛ばす。実測では、空いている31ビットだけを試し、ビット0へ1を書くことはなかった |
-| ID・STATUS・IRQ・CMD | `NO_REG_ACCESS_TEST` | バックドアを用意していない。外さなくても警告を出して飛ばすだけだが、意図して対象外にしたことを残す |
+| STATUS | Declare fields as volatile. Do not place exclusion names. | The value changes each time it is read. If declared volatile, the reset value check does not read this register, and the Bit bash skips these 8 bits. |
+| ID (read-only) | Do not exclude. | The bit-bash sequence checks that writing leaves the value unchanged and detects mutation 3. |
+| IRQ (W1C) | Do not exclude. | Suppress event injection during the built-in sequence. However, since the content of the check is only that '0 remains 0', a dedicated test is required. |
+| CMD (write-only) | Do not exclude from Bit bash | Bit bash skips write-only fields on its own. In actual measurement, only the 31 unused bits were tested, and a 1 was never written to bit 0. |
+| ID, STATUS, IRQ, CMD | `NO_REG_ACCESS_TEST` | No backdoor is provided. Even if not excluded, a warning is issued and it is skipped, but this leaves a record that it was intentionally excluded. |
 
-除外が要る場合と、外しすぎた場合を、対照の実行で確かめます。
+Verify cases requiring exclusion and cases of over-exclusion through contrasting executions.
 
-| 実行 | 設定 | 結果 |
+| Run the example | Settings | Result |
 | --- | --- | --- |
-| `status-nonvolatile` | STATUSを揮発でないと宣言する | 正しい回路なのに`REG_RESET`で失敗する（偽の失敗） |
-| `status-nonvolatile-excluded` | そのうえで`NO_REG_TESTS`を置く | 合格。揮発の宣言と除外の名前の、どちらでも避けられる |
-| `events-during-bash` | ビットバッシュの間に`events`を入れる | 正しい回路なのに`REG_BITBASH`で失敗する |
-| `events-during-bash-excluded` | そのうえでIRQに`NO_REG_BIT_BASH_TEST`を置く | 合格。ハードウェアがいつでもセットできるレジスタは、外す根拠がある |
-| `over-exclusion-mutation2` | 外す必要のないSCRATCHに`NO_REG_TESTS`を置き、変異2を入れる | 組込みシーケンスだけの実行が合格する。外したレジスタの不具合は見つからない |
+| `status-nonvolatile` | Declare STATUS as non-volatile | Fails with `REG_RESET` even though the circuit is correct (false failure) |
+| `status-nonvolatile-excluded` | Place `NO_REG_TESTS` on top of that | Pass. Either declaring the register volatile or naming it in the exclusion list prevents this false failure. |
+| `events-during-bash` | Insert `events` during bit bash | Fails with `REG_BITBASH` even though the circuit is correct |
+| `events-during-bash-excluded` | Place `NO_REG_BIT_BASH_TEST` on IRQ on top of that | Pass. Registers that the hardware can set at any time have a reason to be excluded |
+| `over-exclusion-mutation2` | Place `NO_REG_TESTS` on SCRATCH, which does not need to be excluded, and inject 2 mutations | Only execution of built-in sequences passes. Defects in excluded registers are not found. |
 
-除外は、理由と一緒に台帳として残し、外したレジスタを確かめる別の試験を対応付けます。ランナーは、除外したレジスタへのアクセスが実際に0件であることを、件数の照合で確かめます。
+Retain exclusions as a ledger with reasons, and map separate tests to verify the excluded registers. The runner verifies that accesses to excluded registers are actually zero via count cross-checking.
 
-## DPIなしで動かないものと、その代わり
+## Items that do not run without DPI, and their alternatives.
 
-このリポジトリのUVMの例は、VerilatorとUVMを`+define+UVM_NO_DPI`で組み合わせています。このとき、UVMがHDLの階層名でレジスタを直接読み書きする経路（`uvm_hdl_read`など）は使えません。
+The UVM examples in this repository combine Verilator and UVM with `+define+UVM_NO_DPI`. At this time, paths through which UVM directly reads and writes registers by HDL hierarchy names (such as `uvm_hdl_read`) cannot be used.
 
-| 実行 | 設定 | 結果 |
+| Run the example | Settings | Result |
 | --- | --- | --- |
-| `backdoor-hdl-path` | レジスタにHDLパスだけを設定する | `uvm_hdl_read`が`UVM_FATAL`（`UVM_HDL_READ`）を出して止まる。`REG_ACCESS`として記録 |
-| `backdoor-none` | バックドアを何も設定しない | `uvm_reg_access_seq`は、レジスタごとに警告を1件出して飛ばす。段階は「成功」で終わるが、アクセスは0件 |
-| 既定 | `uvm_reg_backdoor`を継承した自作のバックドアを設定する | CTRLとSCRATCHで、2経路の照合が動く |
-| `backdoor-crossed` | 自作のバックドアの観測点を、わざと入れ替える | `REG_ACCESS`で失敗する。バックドア側の比較が実際に効いていることの確認 |
+| `backdoor-hdl-path` | Set only the HDL path for the register. | `uvm_hdl_read` outputs `UVM_FATAL` (`UVM_HDL_READ`) and stops. Recorded as `REG_ACCESS` |
+| `backdoor-none` | Do not set any backdoor | `uvm_reg_access_seq` issues one warning per register and skips. The stage ends with "success", but there are 0 accesses |
+| Default | Set a custom backdoor that inherits from `uvm_reg_backdoor` | Cross-checking of two paths works for CTRL and SCRATCH |
+| `backdoor-crossed` | Deliberately swap the observation points of the custom backdoor | Fails with `REG_ACCESS`. Verification that backdoor-side comparisons are actually effective |
 
-自作のバックドア（`probe_backdoor`）は、インターフェース経由でレジスタの値を観測し、書込みはテストベンチの`force`と`release`で値を置きます。DPIは使いません。その代わり、観測と書込みの配線をレジスタごとに手で書く必要があり、レジスタが多い設計には向きません。この例で用意したのは2レジスタだけです。
+The custom backdoor (`probe_backdoor`) observes register values via the interface, and writes values using the testbench's `force` and `release`. DPI is not used. Instead, wiring for observation and writing must be written by hand for each register, making it unsuitable for designs with many registers. This example provides only two registers.
 
-`backdoor-none`が示すとおり、バックドアがないと、アクセスの確認は警告だけで何もせずに終わります。警告の件数とアクセスの件数を見ないと、確認したつもりになります。
+As indicated by `backdoor-none`, without a backdoor, access verification ends with only a warning and no action. Without checking the number of warnings and the number of accesses, one may falsely believe verification was performed.
 
-次のシーケンスは実行していません。
+The following sequences are not executed.
 
-- `uvm_mem_access_seq`：メモリのバックドアを用意していません。
-- `uvm_reg_mem_hdl_paths_seq`：HDLパスの確認で、DPIが必要です。
-- `uvm_reg_mem_shared_access_seq`：複数のアドレスマップを持つモデルが対象で、この例のマップは1つです。
-- `uvm_reg_mem_built_in_seq`：上のシーケンスをまとめて呼ぶものです。個別に呼んでいます。
+- `uvm_mem_access_seq`: No memory backdoor is provided.
+- `uvm_reg_mem_hdl_paths_seq`: DPI is required to verify HDL paths.
+- `uvm_reg_mem_shared_access_seq`: Targets models with multiple address maps, but this example has only one map.
+- `uvm_reg_mem_built_in_seq`: Invokes the above sequences collectively. Invoked individually.
 
-## RALのカバレッジ
+## RAL coverage
 
-レジスタモデルには、アクセスのたびに呼ばれるフックがあります。この例は、そのフックで2種類を集計します。
+The register model has hooks called on every access. This example aggregates two types with that hook.
 
-- **アドレスマップ**（`UVM_CVR_ADDR_MAP`）：ブロックの`sample`で、レジスタ6本とメモリについて、読出しと書込みがそれぞれあったかを記録します（14目標）。
-- **フィールドの値**（`UVM_CVR_FIELD_VALS`）：レジスタの`sample`で、CTRL・SCRATCH・IRQの値が、全0・全1・それ以外の3分類に入ったかを記録します（9目標）。
+- **Address map** (`UVM_CVR_ADDR_MAP`): Records whether reads and writes occurred for six registers and memory in the `sample` of the block (14 targets).
+- **Field values** (`UVM_CVR_FIELD_VALS`): The register’s `sample` records whether CTRL, SCRATCH, and IRQ have each taken values in all three categories: all zeros, all ones, and other (nine targets).
 
-カバレッジは、モデルを作る前に`uvm_reg::include_coverage`で有効にし、作った後に`set_coverage`で集計を始めます。どちらかを忘れると、フックは呼ばれても何も記録しません。`coverage-off`の実行で、有効にしなければ23目標が1つも記録されないことを確かめます。
+Enable coverage with `uvm_reg::include_coverage` before building the model, and start aggregating with `set_coverage` after building it. If either is forgotten, the hook is called but records nothing. Run `coverage-off` to check that none of the 23 targets is recorded when coverage is disabled.
 
-値の分類は、レジスタのクラスに書いたcovergroupでも集計し、Verilatorのカバレッジデータベース（`coverage.dat`）の3つのbinがすべてヒットしていることを確かめます。このcovergroupはクラス単位で、どのレジスタの値かは区別しません。レジスタごとの目標は、ログの`COVER`行で判定します。
+Aggregate the value classification with the covergroup written in the register class, and verify that all three bins in the Verilator coverage database (`coverage.dat`) are hit. This class-level covergroup does not distinguish which register supplied a sampled value. The per-register target is determined by the `COVER` line in the log.
 
-実行して分かった点が1つあります。UVM 2020.3.2の`uvm_mem`は、1語のアクセスにつき、その語と次の語の2つのアドレスでブロックの`sample`を呼びます。メモリの最後の語にアクセスすると、メモリの範囲の外（0x80）が1回記録されます。この例では、範囲外の記録を`RAL_SAMPLE_OUTSIDE`として分けて残し、カバレッジには数えません。メモリのアドレスのカバレッジを語の単位で読むときは、この重なりに注意が必要です。
+One point learned from execution is as follows. For each one-word access, `uvm_mem` in UVM 2020.3.2 calls the block’s `sample` at two addresses: the accessed word and its successor. Accessing the last word of memory records an out-of-range address (0x80) once. In this example, out-of-range records are kept separately as `RAL_SAMPLE_OUTSIDE` and are not counted in coverage. When reading memory address coverage in word units, care must be taken regarding this overlap.
 
-## 要求と目標
+## Requirements and goals
 
-[`requirements.json`](requirements.json)は、8要求・34目標です。
+[`requirements.json`](requirements.json) has 8 requirements and 34 targets.
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| `REGSEQ-RESET` | リセット値の確認の完了 |
-| `REGSEQ-BITS` | ビットバッシュの完了 |
-| `REGSEQ-ACCESS` | 2経路の照合の完了 |
-| `REGSEQ-MEMORY` | メモリのウォーク、全語へ別々の値 |
-| `REGSEQ-CROSS` | 終了後の全レジスタの照合、レジスタ間の干渉、未割当アドレス |
-| `REGSEQ-W1C` | 1ビットずつのクリア、クリアとセットの同時 |
-| `REGSEQ-COMMAND` | CMDによるリセット |
-| `REGSEQ-COVERAGE` | アドレスマップ14目標、フィールドの値9目標 |
+| `REGSEQ-RESET` | Completion of reset value verification |
+| `REGSEQ-BITS` | Completion of bit bash |
+| `REGSEQ-ACCESS` | Completion of cross-checking of two paths |
+| `REGSEQ-MEMORY` | Memory walk, distinct values for all words |
+| `REGSEQ-CROSS` | Cross-checking of all registers after completion, interference between registers, unassigned addresses |
+| `REGSEQ-W1C` | Clearing one bit at a time, simultaneous clear and set |
+| `REGSEQ-COMMAND` | Reset by CMD |
+| `REGSEQ-COVERAGE` | Address map 14 targets, field values 9 targets |
 
-目標は、変異も対照の設定も入れていない実行（`seed*`）だけで数えます。
+Count coverage goals only in `seed*` runs, which have neither a mutation nor a diagnostic control configuration.
 
-## 実行
+## Run the example
 
-UVMライブラリの準備は、[UVMとRALの例](../local-uvm/README.md#ライブラリの準備)と同じです。
+Prepare the UVM library as described in [UVM and RAL examples](../local-uvm/README.md#library-preparation).
 
 ```sh
 python3 examples/local-uvm-reg-sequences/run.py \
@@ -178,34 +180,34 @@ python3 examples/local-uvm-reg-sequences/run.py \
 python3 -m unittest discover -s examples/local-uvm-reg-sequences/tests
 ```
 
-`--profile nightly`は、seedを3個に増やし、`cross_register`の乱数の回数を4回から16回にします。`--verilator`、`--jobs`（既定4）、`--build-timeout`（既定600秒）、`--timeout`（1回のシミュレーションの上限、既定30秒）を指定できます。ビルドは1回で、変異10通りの回路を1つの実行ファイルに入れ、実行時の`+MUTATION`で選びます。
+`--profile nightly` increases the seed count to three and the number of random iterations in `cross_register` from four to 16. The available options include `--verilator`, `--jobs` (default 4), `--build-timeout` (default 600 seconds), and `--timeout` (limit per simulation, default 30 seconds). Build once, embed ten mutation variants into a single executable, and select at runtime via `+MUTATION`.
 
-JUnitはsmokeが26件、nightlyが28件です。内訳は、ビルド1、通常の実行1（nightlyは3）、変異9、組込みシーケンスだけの実行4、除外の対照5、バックドアの対照3、カバレッジ無効1、目標の判定1、ソースの鮮度1です。
+JUnit reports 26 smoke cases and 28 nightly cases. Breakdown: 1 build, 1 normal execution (3 for nightly), 9 mutations, 4 executions with only built-in sequences, 5 exclusion controls, 3 backdoor controls, 1 with coverage disabled, 1 goal evaluation, 1 source freshness check.
 
-出力先には、`manifest.json`、`summary.json`、`junit.xml`、ビルドのログ、UVMライブラリのハッシュ、実行ごとのログ・波形・`coverage.dat`・`result.json`を保存します。`result.json`には、段階ごとのアクセス数、covergroupのヒット数、ライブラリが報告したエラーのIDが入ります。
+The output directory saves `manifest.json`, `summary.json`, `junit.xml`, build logs, UVM library hash, per-execution logs, waveforms, `coverage.dat`, and `result.json`. `result.json` contains the number of accesses per stage, the hit count of the covergroup, and the IDs of errors reported by the library.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 小さな教材用の回路で、アドレスマップは1つ、レジスタの幅は32ビットに固定、バスの待ちはありません。
-- 組込みシーケンスの動作は、UVM 2020.3.2のソースを読み、実行して確かめたものです。IEEE 1800.2-2020の本文の節番号とは照合していません（未照合）。ほかの版のUVMでは、飛ばす条件や警告が違う可能性があります。
-- フィールドは1レジスタに1つだけです。複数フィールドの組合せ、フィールド単位のアクセス、バイトイネーブル、読むとクリアされるフィールド（RC）は扱いません。
-- バックドアは、DPIを使う本来の経路（HDLパス）を実行していません。自作のバックドアは2レジスタだけで、メモリにはありません。
-- 「見逃す」の4種類は、この回路とこの順序での結果です。たとえば変異5は、ビットバッシュの後にCTRLを読む段階があれば見つかります。どの誤りを見逃すかは、レジスタの並びと値にも依存します。
-- 参照モデルのSTATUSの期待値は、monitorが記録したサイクル番号に依存します。
-- kirimasimとIcarus Verilogでは実行していません。UVMのクラスライブラリが必要で、この例はVerilator専用です。
+- The example has one address map, a fixed 32-bit register width, and zero bus wait states.
+- The behavior of the built-in sequence was verified by reading and executing the UVM 2020.3.2 source code. Not cross-checked against the clause numbers in the body of IEEE 1800.2-2020 (unmatched). With other versions of UVM, the skip conditions and warnings may differ.
+- There is only one field per register. It does not handle combinations of multiple fields, field-level accesses, byte enables, or read-clear (RC) fields.
+- The backdoor test does not exercise DPI access through the HDL path. The custom backdoor covers two registers. It provides no memory access.
+- The four types of 'misses' are the results of this circuit and this sequence. For example, mutation 5 would be found if there were a step to read CTRL after bit-bashing. Which errors are missed depends on the register order and values.
+- The expected value of the reference model's STATUS depends on the cycle number recorded by the monitor.
+- This example has not been run with either kirimasim or Icarus Verilog. Requires the UVM class library; this example is Verilator-only.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13、Verilator 5.052、Accellera UVM 2020.3.2で確認しました。
+Confirmed on 2026-11-21 with macOS arm64, Python 3.13, Verilator 5.052, and Accellera UVM 2020.3.2.
 
-- smoke（seed 17と5）とnightlyが合格し、JUnitは26件と28件でした。
-- 変異9種類はすべて予定のラベルで検出し、うち4種類は組込みシーケンスだけの実行で見逃すことを確かめました。
-- セルフテストは15件が成功しました。期待件数の表、参照モデルの再計算、合否の判定、カバレッジデータベースの読取り、コマンドラインの誤りを確かめます。UVMのビルドは行いません。
-- RTLは、変異0〜9のすべてで`verilator --lint-only -Wall`の警告がありません。
-- 事前の小さな試行で、クラスの中のcovergroupと、インターフェース経由の`force`・`release`が、固定版のVerilatorで動くことを確かめました。
-- Linuxでは実行していません。
+- smoke (seeds 17 and 5) and nightly passed, and JUnit had 26 and 28 items.
+- All nine mutations were detected with the expected labels, and it was confirmed that four of them are missed when running only the built-in sequences.
+- Fifteen self-tests passed. Verifies the table of expected counts, recalculates the reference model, determines pass/fail, reads the coverage database, and checks for command-line errors. UVM build is not performed.
+- The RTL has no warnings from `verilator --lint-only -Wall` for all mutations 0 through 9.
+- In preliminary small trials, it was confirmed that the covergroup within the class and `force` and `release` via the interface work with the fixed version of Verilator.
+- This example has not been run on Linux.
 
-## 参考にした資料
+## Reference materials
 
-- Accellera UVM 2020.3.2の`src/reg/sequences/`（各シーケンスの対象と除外の名前）、`src/reg/uvm_mem.svh`（カバレッジのフックの呼出し）、`src/dpi/uvm_hdl.svh`（DPIなしの場合の動作）。ソースは転載していません。
-- IEEE 1800.2-2020（レジスタ層）。節番号は未照合です。
+- Accellera UVM 2020.3.2: `src/reg/sequences/` (names of targets and exclusions for each sequence), `src/reg/uvm_mem.svh` (calls to coverage hooks), `src/dpi/uvm_hdl.svh` (behavior when DPI is absent). The source is not reproduced.
+- IEEE 1800.2-2020 (Register Abstraction Layer). The clause number is unmatched.

@@ -1,147 +1,155 @@
-# 非同期検証：CDC・RDC・リコンバージェンス・非同期FIFO
+# Asynchronous verification: CDC, RDC, reconvergence and asynchronous FIFOs
 
-非同期検証では、クロックやリセットの境界を越える信号が、受信側でいつ・どの組合せで見えるかを確認します。同期器の有無に加え、イベントの欠落・重複、データの整合性、リコンバージェンス（再収束）、非同期FIFO、リセットと復帰を独立した検証項目にします。
+[日本語](asynchronous-verification.ja.md)
 
-本資料は、クロックを持つ領域間の非同期境界を対象にした検証計画の手順です。クロックを使わない非同期回路全般の検証や、製品のCDC/RDCサインオフを実施した記録ではありません。[適用範囲の記録](../templates/verification-scope.md)の`SCOPE-CDC-RDC`から、以下の項目を対象IP・SoCへ展開します。
+Asynchronous verification checks when signals crossing clock or reset domain boundaries become visible to the receiver and which combinations it can observe. Plan separate checks for synchronizer structure, lost and duplicated events, data integrity, reconvergence, asynchronous FIFOs, reset, and recovery.
 
-## 1. ドメインと交差を棚卸しする
+This guide describes how to plan verification of asynchronous boundaries between clocked domains. Verification of clockless circuits in general and product CDC/RDC sign-off are outside this guide's scope. Starting with `SCOPE-CDC-RDC` in the [Scope record](../templates/verification-scope.md), apply the following items to the target IP or SoC.
 
-RTLのクロック名だけで分類せず、生成元・位相関係・モードごとの切替を確認します。同じ周波数でも位相関係が保証されなければ非同期として扱い、生成クロックに同期関係がある場合は、その根拠とタイミング制約を残します。同じクロックで動く回路にも、リセット条件が異なるRDCがあります。
+<a id="1-ドメインと交差を棚卸しする"></a>
 
-交差ごとに、次を記録します。
+## 1. Inventory domains and crossings
 
-- 交差ID、送信元・受信先のレジスタまたは端子、クロックとリセット、電源領域、必須モード。
-- 転送の意味：状態レベル、イベント、データ、ポインター、リセット、起動許可など。
-- 転送方式、同期器の段数・共有範囲、データ保持期間、最短イベント間隔、許す欠落・合流の有無。
-- 再収束する相手の交差IDと下流の観測点、組合せが使われる条件。
-- 片側リセット・クロック停止時の保持・排出・取消、復帰条件、要求・解析・試験・証跡の対応。
+Identify clocks by their source, phase relationship, and mode-dependent switching as well as their RTL names. Treat same-frequency clocks as asynchronous if the phase relationship is unspecified. Document the basis and timing constraints for any synchronous relationship between generated clocks. Registers sharing a clock can still form an RDC if they have different reset conditions.
 
-IPの解析結果をSoCへ持ち上げるときは、実際の結線・クロック・リセット・モードと仮定を再照合します。[AccelleraのCDC/RDC情報交換標準](https://accellera.org/downloads/standards/clock-domain-crossing)は、その意図や解析情報を引き継ぐための参照先です。IP単体の合格を、接続後の交差や新たな再収束の合格として流用しません。
+For each crossing, record the following.
 
-## 2. 検証分野として持つ項目
+- Crossing ID, source and destination registers or ports, clocks and resets, power domains, and required modes.
+- Meaning of the transfer, such as a state level, event, data, pointer, reset, or startup enable.
+- Transfer scheme, synchronizer depth and sharing, data hold interval, minimum event spacing, and whether loss or coalescing is permitted.
+- IDs of other crossings with which this path reconverges, downstream observation points, and conditions under which their combined values are used.
+- Retention, draining, and cancellation on unilateral reset or clock stop, recovery conditions, and links between requirements, analysis, tests, and evidence.
 
-以下のIDは、本資料で検証項目へ展開するための分類です。実行ランナーへ登録済みの要求IDや、自動判定済みの項目を表すものではありません。
+When carrying IP analysis into an SoC, recheck its assumptions against the actual connections, clocks, resets, and modes. The [Accellera CDC/RDC information exchange standard](https://accellera.org/downloads/standards/clock-domain-crossing) provides a reference for exchanging design intent and analysis information. At integration, review connected crossings and newly introduced reconvergence even if the IP passed in isolation.
 
-| 項目ID | 分野・対象 | 主に確認すること |
+## 2. Verification topics
+
+The IDs below classify review topics for developing verification items in this guide. They do not identify requirements already registered with the runner or checks that have passed automatically.
+
+| Item ID | Discipline and scope | Principal checks |
 | --- | --- | --- |
-| ASYNC-DOMAIN | ドメイン・制約・解析範囲 | 未定義のクロック・リセット、生成クロック、動作／試験モード、未分類の交差、IP境界の仮定 |
-| ASYNC-SYNC | 単一ビットの同期構造 | 未同期・同期段の途中からの分岐、同期前の組合せ論理、同期器の複製、セル・属性・段数 |
-| ASYNC-EVENT | パルス・toggle転送 | 短パルスの取りこぼし、最短間隔、連続イベント、toggleの二重反転、欠落・重複 |
-| ASYNC-DATA | 複数ビット・req/ack | ワードの混在、データ保持、要求とackの往復、受信待ち、次の転送を許す条件 |
-| ASYNC-RECONV | リコンバージェンス | 同一信号の多重同期、関連する制御・データの再結合、到着順序の変化と早期受理 |
-| ASYNC-FIFO | 非同期FIFO | Grayポインター、full／empty、データ順序、空・満杯・周回、同期遅延、破棄・復帰 |
-| ASYNC-RDC | リセットドメイン交差 | 非同期アサート・同期デアサート、同一クロック内の異なるリセット、解除の再収束、片側リセット |
-| ASYNC-CLOCK | クロック・電源制御との結合 | 周波数・位相、停止・再開、切替、隔離・保持・復帰、停止中に入る要求とリセット |
-| ASYNC-DYNAMIC | 同期化遅延の不確定さ | 固定遅延差と遷移ごとの注入、許す相関・到着順、実際に観測した遅延と下流への影響 |
-| ASYNC-PHYSICAL | 実装・信頼性 | 同期器の配置と収束時間、Grayバス等の遅延・スキュー、recovery／removal、対象条件に基づくMTBF |
+| ASYNC-DOMAIN | Domains, constraints, and analysis scope | Undefined clocks or resets, generated clocks, functional and test modes, unclassified crossings, and IP boundary assumptions |
+| ASYNC-SYNC | Single-bit synchronization structures | Unsynchronized signals, branches from intermediate synchronizer stages, combinational logic before synchronization, duplicated synchronizers, cells, attributes, and depth |
+| ASYNC-EVENT | Pulse and toggle transfers | Missed short pulses, minimum spacing, consecutive events, two toggle transitions between captures, loss, and duplication |
+| ASYNC-DATA | Multibit transfers and req/ack | Mixed words, data hold, request/acknowledgment round trips, receiver stalls, and conditions for the next transfer |
+| ASYNC-RECONV | Reconvergence | Separate synchronization of one signal, recombination of related control or data, changes in arrival order, and early acceptance |
+| ASYNC-FIFO | Asynchronous FIFO | Gray pointers, full and empty flags, data ordering, empty/full boundaries, wraparound, synchronization delays, discarding data, and recovery |
+| ASYNC-RDC | Reset domain crossings | Asynchronous assertion and synchronous deassertion, different resets within a clock domain, reconvergence on release, and unilateral reset |
+| ASYNC-CLOCK | Interaction with clock and power control | Frequency, phase, stopping and restarting, switching, isolation, retention, restoration, and requests or resets arriving while a clock is stopped |
+| ASYNC-DYNAMIC | Uncertainty in synchronization latency | Fixed delay differences and per-transition injection, permitted correlation and arrival orders, actual observed latency, and downstream effects |
+| ASYNC-PHYSICAL | Implementation and reliability | Synchronizer placement and resolution time, delay and skew on paths such as Gray buses, recovery/removal, and MTBF under the specified conditions |
 
-複数の項目が同じ交差へ適用されます。例えば、FIFOのポインター同期には`ASYNC-SYNC`・`ASYNC-FIFO`・`ASYNC-PHYSICAL`が、片側リセットにも対応するなら`ASYNC-RDC`も必要です。
+Several items can apply to the same crossing. For example, FIFO pointer synchronization needs `ASYNC-SYNC`, `ASYNC-FIFO`, and `ASYNC-PHYSICAL`. If unilateral reset is supported, it also needs `ASYNC-RDC`.
 
 <a id="reconvergence"></a>
 
-## 3. リコンバージェンスを独立して検証する
+## 3. Verify reconvergence independently
 
-リコンバージェンスは、分かれた経路が後段で再び組み合わされることです。各経路が同期器を通っていても、同じ受信サイクルで新しい値になるとは限りません。構造解析で候補を探し、相対遅延が変わったときに、その値の組を下流がどう使うかを確認します。
+Reconvergence occurs when separate paths subsequently combine. Even if each path passes through a synchronizer, its new value may appear in a different destination clock cycle. Identify candidates by structural analysis, vary their relative latency, and check how downstream logic consumes the resulting combinations.
 
-| 再収束の種類 | 作る条件 | 判定すること |
+| Type of reconvergence | Conditions to exercise | What to check |
 | --- | --- | --- |
-| 同一信号を同じ受信ドメインで別々に同期 | A先着・同時・B先着、両極性、複数回の転送 | 一時的な不一致を誤ったイベント・許可・状態遷移に使わない |
-| 関連する複数の制御を別々に同期 | enable／mode、valid／選択、one-hot等の相対到着を変える | 仕様が許さない制御の組を有効として消費しない |
-| 制御と複数ビットデータの再結合 | 制御が最も早く見え、データ到着が最も遅い条件、受信待ち | 完全な同一転送のデータだけを受理し、保持期間を守る |
-| リセット解除の再収束 | 独立した解除同期器の前後関係、片側が停止している条件 | 活動中の状態とリセット状態の混在で、誤要求・古い応答を作らない |
+| One signal synchronized separately in the same receiving domain | A first, simultaneous arrival, B first, both edge polarities, and repeated transfers | A transient mismatch must not produce an incorrect event, permission, or state transition |
+| Related control signals synchronized separately | Vary the relative arrival of enable and mode, valid and select, or one-hot controls | Prohibited control combinations must never be consumed as valid |
+| Recombination of control and multibit data | Earliest possible control arrival combined with latest data arrival, and receiver stalls | Accept a complete word from a single transfer and meet its hold interval |
+| Reconvergence of reset release | Relative release order of independent reset synchronizers and cases with one clock stopped | A mix of active and reset states must not produce a spurious request or stale response |
 
-例えば、同じ制御信号を2か所で同期し、両方を使って判断する構造では、次の相対差が問題になります。
+When two synchronizers sample the same control signal and their outputs feed a common decision, the following differences in relative timing matter.
 
 ```mermaid
 flowchart LR
-  accTitle: 同一信号を別々に同期した後のリコンバージェンス
-  accDescr: 送信信号を受信ドメインの二つの同期器へ分け、下流で再結合する。各同期器の到着がずれる期間に、誤った判断をしないかを確認するための構造例。
-  S["送信ドメインの制御信号"] --> A["受信ドメインの同期器A"]
-  S --> B["受信ドメインの同期器B"]
-  A --> J["下流の比較・選択・状態遷移"]
+  accTitle: Reconvergence after separate synchronization of the same signal
+  accDescr: Split the source signal between two synchronizers in the receiving domain and recombine the outputs downstream. This structure illustrates how to check for incorrect decisions in the interval between the two arrivals.
+  S["Control signal in source domain"] --> A["Synchronizer A in receiving domain"]
+  S --> B["Synchronizer B in receiving domain"]
+  A --> J["Downstream comparison, selection, and state transition"]
   B --> J
 ```
 
-送信信号を0から1へ変えて保持しても、受信側には`(A,B)=(0,0) → (1,0) → (1,1)`と見える場合があります。この間のXORをイベントとして数える回路なら、一時的な不一致を誤ったイベントとして扱います。逆の先着順と1から0への変化も試します。正常なRTLシミュレーションで両経路が常に同時更新されるだけでは、この差を試したことになりません。
+Even when the source changes from 0 to 1 and holds, the receiver can observe `(A,B)=(0,0) → (1,0) → (1,1)`. A circuit counting the XOR of the two signals as an event would consume the transient mismatch as a false event. Also test the opposite arrival order and the transition from 1 to 0. Ordinary RTL simulation leaves this case untested if both paths always update together.
 
-設計を見直す場合は、同じ受信ドメインで一度同期した信号を共有できるか、関連する情報を一つのハンドシェイクやFIFOで渡せるかを検討します。再収束が機能上許される構造では、マスク・安定待ち・プロトコルが成立する条件を示します。[AMD UG906のCDC規則](https://docs.amd.com/r/2022.2-English/ug906-vivado-design-analysis/Understanding-the-Clock-Domain-Crossings-Report-Rules)も、同期前のfanoutや複数ビット転送を別の指摘として扱っています。指摘の除外には、その回路で安全に使える根拠を残します。
+When reviewing a design, consider sharing a signal synchronized once in the receiving domain or transferring related information through a single handshake or FIFO. If the function permits reconvergence, identify the conditions that make masking, waiting for stability, or the protocol sufficient. The [AMD UG906 CDC rules](https://docs.amd.com/r/2022.2-English/ug906-vivado-design-analysis/Understanding-the-Clock-Domain-Crossings-Report-Rules) also distinguish fanout before synchronization from multibit transfer findings. Document why the particular circuit is safe before waiving a finding.
 
-**同じ同期器の出力を分岐しただけの経路へ、別々の同期化乱数を与えない**ようにします。独立した同期器か、共有した同期結果かを構造と照合します。また、内部の一時的な不一致をすべて不合格にするのではなく、許された期間・マスクと、実際の受理・出力・状態更新を判定します。
+**Use the same synchronization choice on fanout branches that share a synchronizer output**. Check the structure to determine which paths use independent synchronizers and which share one synchronized result. Assess the permitted interval and masks together with actual acceptance, outputs, and state updates. A temporary internal mismatch can be legal.
 
-既存の[IRQ・CDC例](../../examples/local-irq-cdc/README.md)では、2経路の遅延9組と両極性の18目標を観測し、早期受理・欠落・重複を検査します。[受信サイクルごとの記入例](verification-gap-review.md#44-観測目標と完了判定)も参照してください。これは送信値を保持する限定したデジタルモデルであり、任意の再収束を「両経路の一致待ち」で解決できるという設計指針ではありません。
+The existing [IRQ and CDC example](../../examples/local-irq-cdc/README.md) observes nine pairs of path delays in both polarities for 18 targets and checks early acceptance, loss, and duplication. See also [Worked example by receiving clock cycle](verification-gap-review.md#44-observation-targets-and-closure-criteria). This limited digital model holds the source value. Waiting for both paths to agree is specific to this example and cannot resolve arbitrary reconvergence.
 
 <a id="async-fifo"></a>
 
-## 4. 非同期FIFOを検証する
+## 4. Verify asynchronous FIFOs
 
-非同期FIFOは、書込み側と読出し側が異なるクロックで動く転送方式です。データはFIFOメモリを通し、空・満杯の判断に必要なポインターを相手側へ同期します。データバスの各ビットを独立に同期してワードを作る方式とは区別します。
+An asynchronous FIFO transfers data between write and read sides operating on different clocks. The data travels through FIFO memory. Each side synchronizes the pointer it needs from the other side to determine empty or full. This architecture keeps a word together in memory. Synchronizing each data-bus bit independently is a different scheme.
 
-| 項目 | 刺激・条件 | 期待値・チェッカー |
+| Item | Stimulus and conditions | Expected results and checkers |
 | --- | --- | --- |
-| 受理とデータ整合 | 連続書込み・読出し、同時エッジ、待ちと再開 | 受理したデータを独立キューへ積み、読出しの値・順序・欠落・重複を比較 |
-| 空・満杯と近傍 | 空への読出し、最後の空き、満杯への書込み、満杯から1件読む | 禁止操作で状態を進めず、受理条件とvalidが仕様どおり |
-| フラグの同期遅延 | 書込み直後のempty、読出し直後のfull、同期段数の違い | 相手ポインターの伝達とフラグ更新に許される遅延を反映して比較 |
-| ポインターと周回 | 空／満杯を跨ぐ反復、アドレス・周回ビットの折り返し | 送信元のGray値は通常動作の1ステップ更新で1ビット変化、非受理時は保持 |
-| クロック条件 | 書込みが速い／遅い、同周期・位相差、ジッター、許す停止・再開 | データ整合性とフラグを維持し、再開後に排出できる |
-| リセットと復帰 | 未読データがある時点、解除順序、仕様が許す片側リセット | 破棄・保持の契約に従い、古いデータの再出現や架空の受理がない |
-| 実メモリと実装 | 読出しレイテンシ、read-during-write、ポインター経路の遅延・スキュー | 使用するメモリ仕様・タイミング制約と、検証モデルが一致 |
+| Acceptance and data integrity | Back-to-back writes and reads, coincident edges, stalls, and resumption | Enqueue accepted data in an independent queue. Compare read values and order, and check for loss and duplication |
+| Empty and full boundaries | Reading when empty, using the last free entry, writing when full, and reading one entry from a full FIFO | A prohibited operation must leave state unchanged. Check acceptance conditions and valid against the specification |
+| Flag synchronization latency | Empty immediately after a write, full immediately after a read, and different synchronizer depths | Account for the allowed delay in receiving the remote pointer and updating the flag |
+| Pointers and wraparound | Repeated crossings of empty and full, address wrap, and rollover of the wrap bit | A normal single-step increment must change one bit of the source Gray pointer. With no acceptance it must hold |
+| Clock conditions | Faster and slower write clocks, equal periods with a phase offset, jitter, and permitted stop/restart | Preserve data integrity and flag correctness, and drain the FIFO after restart |
+| Reset and recovery | Reset with unread data, different release orders, and unilateral reset if permitted | Apply the discard/retain contract. Stale data must not reappear and spurious acceptances must not occur |
+| Memory and implementation | Read latency, read-during-write, and delay and skew on pointer paths | The verification model matches the selected memory specification and timing constraints |
 
-**full／emptyを、その瞬間の全体占有数と単純に一致させるチェッカーは使いません。** 相手側の進みが届くまで、読めるデータがあってもempty、空きがあってもfullのままという保守的な期間があり得ます。安全側の遅れと、仕様で許される解除期限を分けて検査します。無期限にフラグを保持する不具合まで許さないようにします。
+**Do not check full and empty flags against instantaneous global occupancy alone.** Until the remote side's progress arrives, empty may conservatively remain asserted even with data to read, and full may remain asserted even with space to write. Check the permitted conservative delay separately from the specified deadline for deassertion. Detect a flag that remains asserted indefinitely.
 
-**送信元Grayポインターの隣接更新と、受信側の連続サンプルを分けます。** 送信元が`000 → 001 → 011`と1ビットずつ更新しても、受信側が中間値を飛ばして`000 → 011`と観測することがあります。受信側へ一律の1ビット変化assertを置くと、この合法な観測を誤検出します。
+**Distinguish adjacent source Gray pointer updates from successive destination samples.** Even if the source advances one bit at a time through `000 → 001 → 011`, the receiver can miss the intermediate value and observe `000 → 011`. A blanket assertion that successive receiver samples differ by only one bit would flag this legal case.
 
-![送信元の1ビット更新と受信側の飛び越し観測](../figures/gray-pointer-sampling.svg)
+![One-bit source updates and skipped values at the receiver](../figures/gray-pointer-sampling.svg)
 
-Gray符号を使うだけで、実配線のスキューが無制限でもよいとは判断しません。登録された送信ポインター、同期器、実装上の遅延・スキューの条件を別途確認します。[AMDのGray転送マクロの説明](https://docs.amd.com/r/en-US/pg382-xpm-cdc-generator/XPM_CDC_GRAY)も、適用できる入力変化と使用条件を定めています。そのマクロ固有の条件を、すべての非同期FIFOに共通の条件として流用しません。
+Gray coding alone does not permit unlimited skew in the routed design. Check the registered source pointer, synchronizers, and implemented delay and skew constraints separately. [AMD Gray-code transfer macro documentation](https://docs.amd.com/r/en-US/pg382-xpm-cdc-generator/XPM_CDC_GRAY) also specifies permitted changes to the inputs and the conditions for use. Apply the macro-specific conditions only to that macro. Other asynchronous FIFOs may have different requirements.
 
-リセットでデータを破棄する仕様では、`書込み受理数＝読出し完了数＋破棄数＋残存数`を照合し、最後は仕様どおり排出または取消します。read要求の受理とデータの返却が別サイクルなら、その間の未完了も計上します。片側リセットの安全性は方式に依存するので、共通リセットしかない例の合格を、片側リセット対応の証拠にはしません。
+If reset discards data, reconcile `writes_accepted = reads_completed + discarded + remaining` and drain or cancel the remaining entries as specified. If a read request is accepted and its data returned in different cycles, account for outstanding reads in between. The safety of unilateral reset depends on the design. A passing common-reset example provides no evidence for unilateral reset.
 
-[既存の非同期FIFO例](../../examples/local-async-fifo/README.md)は、深さ4／8×同期段数2／3、クロック比・位相・ジッター、共通リセットを扱います。段数は構成ごとに固定しており、遷移ごとのメタスタビリティ影響注入、片側リセット、実メモリマクロや物理スキューの解析は含みません。
+The [Existing asynchronous FIFO example](../../examples/local-async-fifo/README.md) covers depths 4 and 8 with synchronizer depths 2 and 3, different clock ratios, phases and jitter, and common reset. Synchronizer depth remains fixed for each configuration. Per-transition metastability-effects injection, unilateral reset, and analysis of physical memory macros or skew are outside the scope.
 
-[画像パイプラインの実行例](../../examples/local-video-async/README.md)では、カラーキー、色変換、アルファ合成、表示を4クロックに分け、画素・alpha・背景・SOF/EOLを同じFIFOエントリで渡します。待てるストリーム受信器で転送を確認した後、固定表示でprefill・平均帯域・有効期間の不足量・underflow時の黒表示を確認します。片側だけのリセット継続には対応せず、全体を協調リセットして新しいフレームから再開します。
+The [Image pipeline example](../../examples/local-video-async/README.md) places color keying, color conversion, alpha blending, and display in four clock domains and transfers the pixel, alpha, background, and SOF/EOL in the same FIFO entry. First check transfers with a stream receiver that can stall. Then use a fixed-rate display to check prefill, average bandwidth, the data shortfall during the active display interval, and black output on underflow. Continuing through a unilateral reset is unsupported. Apply a coordinated reset to all domains and restart from a new frame.
 
-## 5. 複数ビット・イベント・RDCを区別する
+<a id="5-複数ビットイベントrdcを区別する"></a>
 
-複数ビットのワードを各ビット独立に同期すると、更新前後の値が混ざることがあります。req/ackなどでデータを保持し、受信時点と次の転送を許す時点を確認します。制御が最も早く到着してもデータが安定する条件、受信待ち中の保持、往復が終わる前の次要求を検証項目にします。制御の同期だけで、データの実装上の到着・保持制約まで確認したとは扱いません。
+## 5. Distinguish multibit transfers, events, and RDC
 
-単一ビットのレベル同期は、任意の短パルスの保存を保証しません。pulse伸長、toggle、イベントカウンター、ハンドシェイクなど、仕様のイベント率に合う方式を確認します。toggleが受信までに2回反転すれば、変化を見失う場合があります。欠落を許さないイベントなら最短間隔・送信側の待ち・バッファ容量を契約にします。
+Synchronizing the bits of a word independently can combine values from before and after an update. Use a scheme such as req/ack to hold the data and check both the capture point and the point when another transfer is allowed. Check that data is stable at the earliest possible control arrival, remains held while the receiver stalls, and that the design handles a new request before the round trip has completed. Control synchronization alone cannot establish the implementation's data arrival and hold constraints.
 
-RDCでは、解除だけでなく、送信側だけの非同期リセットのアサートでデータが変わる経路も調べます。同一クロックでも、リセットされない受信側がその変化を捕捉する条件があります。また、同じ外部resetを別々に同期解除した経路も、必ず同時に復帰するとは仮定しません。[AlteraのRDC-50002](https://resources.altera.com/quartushelp/21.3/da_rules/rdc_50002.htm)は、複数の解除同期器の先が再収束する構造を扱っています。
+A single-bit level synchronizer cannot guarantee capture of arbitrarily short pulses. Check that pulse stretching, toggles, an event counter, a handshake, or the selected alternative supports the specified event rate. A toggle that changes twice before capture can appear unchanged to the receiver. For lossless events, specify minimum spacing, source wait requirements, and buffering capacity.
 
-reset中のマスク、解除後のready条件、req/ack・FIFOの初期値、古い応答の破棄を確認します。共通初期化、片側だけのリセット、ウォームリセット、クロック停止中のリセットは別条件として記録します。
+For RDC, investigate paths where asserting an asynchronous reset on the source alone changes data, as well as reset-release paths. Even with a shared clock, a receiver that stays out of reset can capture that change. Independent release synchronizers for a common external reset can also resume on different cycles. [Altera RDC-50002](https://resources.altera.com/quartushelp/21.3/da_rules/rdc_50002.htm) describes structures that reconverge downstream of multiple reset-release synchronizers.
 
-## 6. 解析・試験を組み合わせる
+Check masking during reset, readiness after release, req/ack and FIFO initial values, and the removal of stale responses. Record common initialization, unilateral reset, warm reset, and reset while the clock is stopped as separate conditions.
 
-| 方式 | 確認すること | 完了判断へ残すもの |
+<a id="6-解析試験を組み合わせる"></a>
+
+## 6. Combine analysis and testing
+
+| Method | What it checks | Evidence for the closure decision |
 | --- | --- | --- |
-| 静的CDC/RDC解析 | 全交差の構造、同期器、再収束、クロック・リセット定義、除外 | 対象一覧、構成・制約・ルールの版、未解析・未解決・除外の根拠 |
-| 通常のRTLシミュレーション | 周波数・位相、転送の保持と順序、満杯・待ち、リセットと復帰 | 実際の受理・完了・取消、比較結果、必須条件への到達 |
-| Dynamic CDC・論理的な遅延注入 | 捕捉の不確定さによる相対到着と下流の機能 | 注入対象・モデル・条件、選択値と観測遅延、再収束の到着順、seed |
-| フォーマル検証 | 許された遅延・クロック・環境仮定の範囲での保持、整合、進行性 | モデル・仮定・到達性・反例、有界の深さと非有界証明の区別 |
-| 実装・タイミング・信頼性評価 | セル・配置・収束時間、バススキュー、解除タイミング、MTBF | 対象デバイス・条件、実装版、制約と解析結果 |
+| Static CDC/RDC analysis | Structures for all crossings, synchronizers, reconvergence, clock/reset definitions, and exclusions | Inventory, versions of configurations, constraints and rules, and reasons for unanalyzed, unresolved, or excluded items |
+| Ordinary RTL simulation | Frequency and phase, data hold and order, full conditions and stalls, reset, and recovery | Actual acceptances, completions and cancellations, comparison results, and mandatory conditions reached |
+| Dynamic CDC and logical delay injection | Relative arrivals caused by capture uncertainty and their downstream effects | Injection targets, model and conditions, selected and observed latency, arrival order at reconvergence, and seed |
+| Formal verification | Hold, consistency, and progress under the allowed latency, clock, and environment assumptions | Model, assumptions, reachability, counterexamples, and the distinction between bounded depth and unbounded proof |
+| Implementation, timing, and reliability analysis | Cells, placement, resolution time, bus skew, reset-release timing, and MTBF | Target device and conditions, implementation revision, constraints, and analysis results |
 
-クロックのジッター、実行ごとに固定した同期段数の変更、遷移ごとの同期化遅延注入は、別の試験です。注入モデルの因果関係・旧値／新値・経路間の相関、モデルが余分な遷移を作らないことは、[Dynamic CDCの手順](verification-gap-review.md#42-同期化遅延のランダム化とメタスタビリティ影響注入)で確認します。通常のRTLシミュレーションや遅延モデルの乱数分布から、物理的な収束やMTBFを求めません。
+Clock jitter, synchronizer depth fixed per run, and injection of synchronization delay per transition are different tests. Use the [Dynamic CDC procedure](verification-gap-review.md#42-randomizing-synchronization-latency-and-injecting-metastability-effects) to check causality, choice of old or new value, correlation across paths, and absence of extra transitions introduced by the model. Ordinary RTL simulation and the random distribution of a delay model cannot establish physical resolution or MTBF.
 
-最低限の重点クロスは、`交差方式×送受信の速度関係×相対到着順×受信側の待ち×リセット／停止の時点`から選びます。例えば、FIFOの満杯直前と読出し側の停止、再収束の片側先着と解除直後を固定ケースにします。仕様上禁止する組合せと、その仮定を確認する側も残します。停止中まで完了を要求せず、再開・受信許可などの進行条件と期限を定義します。
+Choose essential cross-coverage targets from `crossing mechanism × relative clock rates × arrival order × receiver stall × reset/stop timing`. For example, create fixed cases for a nearly full FIFO with its read clock stopped and for one reconverging path arriving first just after reset release. Record prohibited combinations and identify who checks the corresponding assumptions. Define progress conditions such as clock restart or receiver readiness, and their deadlines. A stopped clock need not complete a transfer.
 
-## 7. 既存の実行例から試す
+## 7. Start with existing runnable examples
 
-| 入口 | 学べる範囲 | 補うべき範囲 |
+| Where to start | What the example covers | What requires further work |
 | --- | --- | --- |
-| [CDC／RDCの構造解析](../../examples/local-cdc-structural/README.md) | Yosysネットリストから交差を列挙し、同期器の欠落、複数ビット、再収束、リセット解除を分類 | 実装した回路のCDC／RDCサインオフ、制約の整合、同期器の物理特性 |
-| [IRQ・CDC](../../examples/local-irq-cdc/README.md) | 2経路の相対遅延と再収束、早期受理・欠落・重複、18目標 | 実同期器の物理特性、一般の関連制御・データの再収束 |
-| [非同期FIFO](../../examples/local-async-fifo/README.md) | Grayポインター、同期遅延付きフラグ、周回、クロック条件、共通リセット | 遷移ごとの影響注入、片側リセット、実メモリ・配置配線 |
-| [非同期FIFO付き画像処理](../../examples/local-video-async/README.md) | 画素と制御情報の対応、4クロック、固定表示の帯域・蓄積量、周期変更、underflowと協調リセット | メタスタビリティ、Grayバスの実装制約、PLL、物理表示インターフェース |
-| [CDCハンドシェイク](../../examples/local-cdc-handshake/README.md) | 複数ビットの4相req/ack、パルス同期、リセットの同期解除 | 網羅的なRDC解析、実装上のデータ保持・到着制約 |
-| [非同期APBブリッジ](../../examples/local-cdc-bridge/README.md) | 要求／応答FIFO、APB接続、片側リセット時の全体破棄 | 任意のFIFOでの独立リセット対応、製品バス全体のサインオフ |
-| [クロック停止・リセット](../../examples/local-clock-reset/README.md) | 排出・停止・再開、停止中リセット、同期解除 | 実クロックセルのグリッチ・パルス幅、実装タイミング |
-| [クロックゲーティング](../../examples/local-clock-gating/README.md) | ラッチ型のゲート、イネーブルの変化とパルスの形、停止中の保持 | 実際のICGセル、STAのクロックゲーティング検査 |
-| [クロック切替](../../examples/local-clock-switch/README.md) | 2系統のクロックの凍結と切替、分周比の安全な反映、エッジ数の厳密な照合 | 非同期な位相関係、メタステーブル、実セルの遅れの差 |
-| [RTC](../../examples/local-rtc/README.md) | 外部イベントの2段同期とキャプチャの時刻、アラームとW1Cの競合 | 実際の32kHzクロックとの乗換え、同期器の信頼性 |
-| [複数電源領域](../../examples/local-power-domains/README.md) | 電源意図の表から作るX注入、隔離と保持、停止と復帰の順序 | UPFを読む電源認識シミュレーション、レベルシフター |
-| [複数クロックUVM](../../examples/local-uvm-multiclock/README.md) | リセット世代、取消、古い応答の拒否、解除順序、メールボックスの証明 | 物理CDC/RDCと同期器の信頼性評価 |
+| [Structural CDC/RDC analysis](../../examples/local-cdc-structural/README.md) | Enumerates crossings from a Yosys netlist and classifies missing synchronizers, multibit crossings, reconvergence, and reset release | CDC/RDC sign-off for the implemented circuit, constraint consistency, and synchronizer physical characteristics |
+| [IRQ and CDC](../../examples/local-irq-cdc/README.md) | Relative delay and reconvergence on two paths, early acceptance, loss and duplication, and 18 targets | Physical synchronizer characteristics and general reconvergence of related controls and data |
+| [Asynchronous FIFO](../../examples/local-async-fifo/README.md) | Gray pointers, flags with synchronization latency, wraparound, clock conditions, and common reset | Per-transition effects injection, unilateral reset, physical memory, and placement and routing |
+| [Image processing with an asynchronous FIFO](../../examples/local-video-async/README.md) | Association of pixels and control information, four clocks, fixed-rate display bandwidth and buffer occupancy, period changes, underflow, and coordinated reset | Metastability, implementation constraints on Gray buses, PLLs, and physical display interfaces |
+| [CDC handshake](../../examples/local-cdc-handshake/README.md) | Multibit four-phase req/ack, pulse synchronization, and synchronous reset release | Comprehensive RDC analysis and implementation constraints on data hold and arrival |
+| [Asynchronous APB bridge](../../examples/local-cdc-bridge/README.md) | Request/response FIFOs, an APB interface, and discarding all outstanding work on unilateral reset | Independent reset in arbitrary FIFOs and sign-off of a product bus |
+| [Clock stop and reset](../../examples/local-clock-reset/README.md) | Draining, stopping and restarting, reset while stopped, and synchronized release | Glitches and pulse widths in physical clock cells, and implementation timing |
+| [Clock gating](../../examples/local-clock-gating/README.md) | Latch-based gating, enable changes and pulse shape, and retention while stopped | Physical integrated clock-gating cells and STA clock-gating checks |
+| [Clock switching](../../examples/local-clock-switch/README.md) | Freezing and switching two clock sources, safely applying a new divide ratio, and checking exact edge counts | Asynchronous phase relationships, metastability, and delay differences in real cells |
+| [RTC](../../examples/local-rtc/README.md) | Two-stage synchronization of external events and capture timestamps, and an alarm coinciding with W1C | Crossing to a physical 32 kHz clock and synchronizer reliability |
+| [Multiple power domains](../../examples/local-power-domains/README.md) | X injection derived from a power-intent table, isolation and retention, and stop/restart sequencing | UPF-aware power simulation and level shifters |
+| [Multiclock UVM](../../examples/local-uvm-multiclock/README.md) | Reset generations, cancellation, rejection of stale responses, release order, and mailbox proofs | Physical CDC/RDC and synchronizer reliability assessment |
 
-Icarusで動かす4例の入口は次のとおりです。出力先は毎回新しくします。これは上表の限定した論理検証を動かす手順で、静的CDC/RDCツールの実行ではありません。
+Run the following four examples with Icarus. Use a new output directory for each run. These commands exercise the limited logical checks in the table. Static CDC/RDC analysis requires a separate run.
 
 ```sh
 python3 tools/run_regression.py --profile smoke \
@@ -150,14 +158,14 @@ python3 tools/run_regression.py --profile smoke \
   --out artifacts/asynchronous-smoke
 ```
 
-## 8. 完了判断と証跡
+## 8. Closure decisions and evidence
 
-交差ごとに、静的な指摘の処置と、機能の要求・チェッカー・到達目標・実績を対応付けます。少なくとも次をレビューします。
+For each crossing, connect the resolution of static findings with functional requirements, checkers, coverage targets, and observed results. Review at least the following.
 
-1. 必須の構成・モードで交差が分類され、再収束の相手と下流まで追えている。
-2. 合法な通常動作が合格し、関連する誤実装を予定ラベルで検出できる。注入や変異の実行回数だけで達成にしない。
-3. 必須の相対到着順、FIFO境界と周回、リセット・停止・復帰を実際に観測し、欠落・重複・不整合・残存を判定している。
-4. 静的解析・フォーマル・物理評価の対象と仮定、未実施・未解決・除外・残リスクが分かる。
-5. 交差一覧、RTL・制約・モデル・ツールの版、構成・クロック・seed、実際の観測、失敗と再実行の履歴が保存されている。
+1. Classify crossings for every required configuration and mode. Trace each to the signals with which it reconverges and through the downstream logic.
+2. Legal normal behavior passes, and related implementation faults produce the expected diagnostic labels. Counting injection or mutation runs alone does not establish coverage.
+3. Observe the mandatory relative arrival orders, FIFO boundaries and wraparound, and reset, stop, and recovery. Check loss, duplication, inconsistency, and outstanding items.
+4. Identify the scope and assumptions of static analysis, formal verification, and physical evaluation. Record work not performed, unresolved findings, exclusions, and residual risks.
+5. Retain the crossing inventory, RTL/constraint/model/tool versions, configurations, clocks, seeds, actual observations, and failure and rerun history.
 
-結果は[サインオフ記録](../templates/signoff-record.md)へ結び付けます。同期器が見つかった件数、指摘0件、シミュレーションPASSのどれか一つだけを、非同期検証全体の完了条件にしません。
+Link the results to the [Sign-off record](../templates/signoff-record.md). Synchronizer count, zero findings, and a passing simulation each supply only part of the evidence for closing asynchronous verification.

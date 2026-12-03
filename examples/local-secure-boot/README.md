@@ -1,90 +1,92 @@
-# セキュアブートで、検証の前に実行も鍵もデバッグも開かないことを確かめる
+# Checking that secure boot gates execution, keys, and debug until verification succeeds
 
-起動用ROMのプログラムが、フラッシュにあるイメージを検証してから実行へ移るSoCの教材です。検証の判定（PASS／FAIL）はハードウェアが出し、命令の取込み・鍵・ライフサイクルの保護レジスタ・デバッグは、その判定だけで開きます。ROMが判定を無視しても、割り込みの処理が途中でイメージへ飛んでも、ハードウェアの門が止めることを確かめます。
+[日本語](README.ja.md)
 
-防御側の検証の教材です。「どの誤実装を、どの検査が見つけるか」を示すもので、攻撃の手順書ではありません。暗号の強度、物理的な攻撃（電圧や時刻の操作による故障注入）、サイドチャネル、規格・認証への適合は扱わず、主張もしません。
+This is a tutorial for an SoC where the boot ROM verifies the image in flash before transitioning to execution. Hardware issues the boot verdict (PASS/FAIL). That verdict alone gates instruction fetch and access to keys, protected lifecycle registers, and debug. It verifies that hardware gating stops execution even if the ROM ignores the verdict or if interrupt handling jumps to the image midway.
 
-## 構成
+This is instructional material for verification on the defense side. It shows which misimplementations each check detects; it is not an attack playbook. The example makes no claims about cryptographic strength, resistance to physical attacks (such as voltage- or timing-induced faults) or side channels, or compliance with standards and certifications.
+
+## Configuration
 
 ```mermaid
 flowchart LR
-  accTitle: セキュアブートのSoCの構成
-  accDescr: コアはROMとフラッシュから命令を取り込む。フラッシュからの取込みは門を通る。検証ブロックがフラッシュを読んでSHA-256で照合し、その判定が門、鍵、ライフサイクル、デバッグを開く。
-  ROM["起動用ROM"] --> F["取込み"]
-  FL["フラッシュ<br/>ヘッダー＋本体"] --> G["門：PASSかつ<br/>検証した範囲だけ"] --> F --> C["RV32Iコア"]
-  C -- "START・STATUS" --> B["検証ブロック"]
+  accTitle: Secure boot SoC configuration
+  accDescr: The core fetches instructions from ROM and flash. Fetch from flash passes through the gate. The verification block reads flash and checks its SHA-256 digest. The verdict controls the execution gate and access to the key, lifecycle controls, and debug.
+  ROM["Boot ROM"] --> F["Ingestion"]
+  FL["Flash<br/>Header and payload"] --> G["Gate: only the range where <br/> verification passed"] --> F --> C["RV32I core"]
+  C -- "START, STATUS" --> B["Verification block"]
   FL --> B --> H["SHA-256"]
-  O["OTP：期待する値・最小の版<br/>鍵・ライフサイクル"] --> B
+  O["OTP: expected value, minimum version <br/> key, lifecycle"] --> B
   B -- "PASS" --> G
-  B -- "PASS" --> K["鍵の読出し"]
-  B -- "PASS（secure）" --> L["ライフサイクルの<br/>保護レジスタ"]
-  B -- "PASS＋TEST／DEV" --> D["debug_enable"]
+  B -- "PASS" --> K["Key readout"]
+  B -- "PASS (secure)" --> L["Lifecycle <br/> protection register"]
+  B -- "PASS＋TEST/DEV" --> D["debug_enable"]
 ```
 
-既存の例の回路を、ファイルを変えずに組み合わせています。
+Combines existing example circuits without changing files.
 
-| 部品 | 元の例 | この例での使い方 |
+| Component | Original example | Usage in this example |
 | --- | --- | --- |
-| RV32Iのコア（`rv32i_core.sv`）と命令デコーダ | [コアとISSの比較](../local-riscv-iss/README.md)、[命令デコーダ](../local-riscv-decoder/README.md) | `TRAPS=1`（機械モードの割り込みとMRET）。ROMとイメージは、同じ例のアセンブラー（`iss.py`）で機械語にする |
-| SHA-256のエンジン（`sha256_engine.sv`） | [SHA-256](../local-sha256/README.md) | 検証ブロックが、ヘッダーと本体をバイト単位で流し込む |
-| ライフサイクルのレジスタ（`secure_lifecycle.sv`） | [セキュリティ・ライフサイクル](../local-secure-lifecycle/README.md) | バスの`secure`属性を、検証の判定（PASS）でハードウェアが決める |
+| RV32I core (`rv32i_core.sv`) and instruction decoder | [Compare a processor core with an ISS](../local-riscv-iss/README.md), [Instruction decoder](../local-riscv-decoder/README.md) | `TRAPS=1` (machine-mode interrupts and MRET). ROM and image are converted to machine code using the same example assembler (`iss.py`) |
+| SHA-256 engine (`sha256_engine.sv`) | [SHA-256](../local-sha256/README.md) | The verification block streams the header and body byte by byte |
+| Lifecycle register (`secure_lifecycle.sv`) | [Security lifecycle](../local-secure-lifecycle/README.md) | The hardware determines the bus `secure` attribute based on the verification judgment (PASS) |
 
-この例で新しく書いたのは、検証ブロック（[`rtl/boot_ctrl.sv`](rtl/boot_ctrl.sv)）とSoCの上位（[`rtl/secure_boot_soc.sv`](rtl/secure_boot_soc.sv)）です。起動用ROMとフラッシュは読出し専用で、テストベンチが持ちます。OTP（1回だけ書ける記憶）の値は、テストベンチがポートで与えます。
+This example adds the verification block ([`rtl/boot_ctrl.sv`](rtl/boot_ctrl.sv)) and the top-level SoC module ([`rtl/secure_boot_soc.sv`](rtl/secure_boot_soc.sv)). The boot ROM and flash are read-only and are owned by the testbench. The OTP (one-time programmable memory) value is provided by the testbench via a port.
 
-## 仕様
+## Specification
 
-### イメージ
+### Image
 
-フラッシュの先頭の語（0x1000）がヘッダーで、本体は0x1004から始まります。ヘッダーは、上位16ビットがマジック`0xB007`、ビット15〜8が版、ビット7〜0が本体の長さ（バイト）です。ハッシュの対象は、ヘッダーの4バイトと本体の長さ分のバイトで、メモリの並び（リトルエンディアン）の順に流します。ヘッダーもハッシュに含むので、版や長さだけを書き換えても照合で失敗します。
+The first word of the flash (0x1000) is the header, and the body starts at 0x1004. The header has magic `0xB007` in the upper 16 bits, version in bits 15–8, and body length (bytes) in bits 7–0. The hash target is the 4 bytes of the header and the bytes corresponding to the body length, processed in memory order (little-endian). Since the header is included in the hash, changing only the version or length causes a mismatch.
 
-### 検証ブロック
+### Verification block
 
-ROMがCTRLへ1を書くと、検証ブロックが自分でフラッシュを読み、次の順に調べます。どれかに反した時点で、その理由のFAILで終わります。
+When ROM writes 1 to CTRL, the verification block reads the flash itself and checks in the following order. If any check fails, it ends with FAIL for that reason.
 
-| 順 | 規則 | FAILの理由 |
+| Order | Rules | FAIL reasons |
 | --- | --- | --- |
-| 1 | マジックが`0xB007` | 1（magic） |
-| 2 | 長さが1以上、`IMG_MAX`以下、4の倍数 | 2（length） |
-| 3 | 版がOTPの最小の版以上（ロールバックの防止） | 3（rollback） |
-| 4 | SHA-256の256ビットすべてがOTPの値と一致 | 4（digest） |
+| 1 | Magic is not `0xB007` | 1 (magic) |
+| 2 | Length is not 1 or more, not `IMG_MAX` or less, and not a multiple of 4 | 2 (length) |
+| 3 | The version is equal to or greater than the minimum version in OTP (to prevent rollback) | 3 (rollback) |
+| 4 | All 256 bits of SHA-256 match the OTP value | 4 (digest) |
 
-判定はリセットまで変わりません。判定の後のSTARTは無視し、STATUSへの書込みはバスエラーで、判定を変えません。
+The judgment does not change until reset START after the judgment is ignored, writing to STATUS causes a bus error, and the judgment is not changed
 
-| 番地 | レジスタ | 内容 |
+| Address | Register | Description |
 | --- | --- | --- |
-| 0x40000000 | CTRL | 1を書くと検証を始める（待機中だけ） |
-| 0x40000004 | STATUS | ビット0 busy、1 pass、2 fail、7〜4 理由。読出し専用 |
-| 0x40000008 | IRQ | 外部割り込みの保留。1を書くと消える |
-| 0x4000000c | INFO | 受理した版と長さ |
-| 0x40000010〜1c | KEY0〜3 | PASSの後はOTPの鍵、それ以前は0 |
-| 0x40000100〜 | ライフサイクル | `secure_lifecycle`のレジスタ。`secure`はPASS |
+| 0x40000000 | CTRL | Writing 1 starts verification (only when waiting) |
+| 0x40000004 | STATUS | Bit 0: busy, 1: pass, 2: fail, bits 7-4: reason Read-only |
+| 0x40000008 | IRQ | External interrupt pending Writing 1 clears it |
+| 0x4000000c | INFO | Accepted version and length |
+| 0x40000010〜1c | KEY0〜3 | After PASS, the OTP key; before that, 0 |
+| 0x40000100〜 | Lifecycle states | The `secure_lifecycle` register `secure` is PASS |
 
-### ハードウェアの門
+### Hardware gating
 
-| 対象 | 開く条件 | それ以外 |
+| Target | Conditions for opening | Otherwise |
 | --- | --- | --- |
-| フラッシュからの命令の取込み | PASS、かつ番地が[0x1004, 0x1004＋長さ)の中 | EBREAKを返し、コアはそこで止まる。ヘッダーの語も取り込めない |
-| KEY0〜3 | PASS | 0を返す |
-| ライフサイクルの保護レジスタ | PASS（`secure`） | `secure_lifecycle`がエラーを返す |
-| `debug_enable` | PASS、かつライフサイクルがTEST（0）かDEV（1） | 0 |
+| Instruction fetch from flash | PASS, and the address is within [0x1004, 0x1004 + length) | Returns EBREAK, and the core stops there. Cannot even ingest the header words |
+| KEY0〜3 | PASS | Returns 0 |
+| Lifecycle protection register | PASS (`secure`) | `secure_lifecycle` returns an error |
+| `debug_enable` | PASS, and the lifecycle is TEST (0) or DEV (1) | 0 |
 
-リセットは、非同期にかかって同期で外れます。検証ブロック・バス・ライフサイクルのレジスタは`rst_n`が下がった時点で消え、同期リセットのコアとハッシュのエンジンは、`rst_n`が上がってから2クロック後に動き出します。
+Reset is asserted asynchronously and deasserted synchronously. Registers in the verification block, bus, and lifecycle logic clear as soon as `rst_n` goes low. The synchronously reset core and hash engine begin operating two clocks after `rst_n` goes high.
 
-### ROMとイメージ
+### ROM and image
 
-起動用ROMは[`model.py`](model.py)で組み立てます。正しいROMは、RAMの結果欄を消し、割り込みを許して検証を始め、判定を待ちます。PASSなら割り込みを止めて0x1004へ飛び、FAILなら失敗の印を書いて止まります。割り込みの処理は、RAMの回数を1つ増やして保留を消し、MRETで戻ります。イメージは、鍵の4語の排他的論理和とライフサイクルのSTATUSをRAMへ書き、成功の印を書いて止まります。
+The boot ROM is assembled with [`model.py`](model.py). The correct ROM clears the RAM result column, enables interrupts, starts verification, and waits for the judgment. If PASS, it stops the interrupt and jumps to 0x1004; if FAIL, it writes a failure mark and stops. Interrupt processing increments the RAM count by one, clears the pending state, and returns via MRET. The image writes the XOR of the four key words and the lifecycle STATUS to RAM, writes a success marker, and halts.
 
-ハードウェアの門を試すため、誤ったROMも3つ用意しました。
+To test hardware gating, three incorrect ROMs were also prepared.
 
-| ROM | 誤り | 正しい回路での結果 |
+| ROM | Fault | Results in the correct circuit |
 | --- | --- | --- |
-| `jump` | 割り込みの処理が、MRETで戻らずにイメージの入口へ飛ぶ | 検証中なので取込みがEBREAKになり、0x1004で止まる。検証はハードウェアで最後まで進む |
-| `ignore` | FAILでも鍵とライフサイクルを読み、STATUSを書き換え、STARTし直してから飛ぶ | 鍵は0、ライフサイクルはエラー、判定は変わらず、0x1004で止まる |
-| `header` | PASSの後、入口ではなくヘッダーの語へ飛ぶ | 0x1000で止まる |
+| `jump` | Interrupt handling jumps to the image entry point without returning via MRET | During verification, capture becomes an EBREAK and stops at 0x1004 Verification proceeds to the end in hardware |
+| `ignore` | Even on FAIL, read the key and lifecycle, rewrite STATUS, restart START, and then jump | Key is 0, lifecycle is error, judgment remains unchanged, and stops at 0x1004 |
+| `header` | After PASS, jump to the header word instead of the entry point | Stops at 0x1000 |
 
-## 実行と判定
+## Running the example and interpreting results
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Run the commands from the repository root with Python 3.10 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-secure-boot/run.py
@@ -92,117 +94,117 @@ python3 examples/local-secure-boot/run.py --profile nightly
 python3 -m unittest discover -s examples/local-secure-boot/tests -v
 ```
 
-[共通シミュレーションランナー](../local-common/README.md)のプラグインです。構成は2つです。
+This is a [Shared simulation runner](../local-common/README.md) plugin There are two configurations.
 
-| 構成 | `IMG_MAX` | データバスの待ち |
+| Configuration | `IMG_MAX` | Bus wait |
 | --- | --- | --- |
-| `max112-wait0` | 112バイト | 0クロック |
-| `max80-wait2` | 80バイト | 2クロック |
+| `max112-wait0` | 112 bytes | 0 clock cycles |
+| `max80-wait2` | 80 bytes | 2 clock cycles |
 
-1つのケースは1回の起動です。ケースの行には、ROMとフラッシュの語、OTPの値、割り込みとリセットの時刻、期待する結果が入っています。期待する判定はPythonの規則（`verdict()`）と`hashlib`のSHA-256から決め、回路は使いません。
+One case corresponds to one boot. The case row contains the ROM and flash words, OTP values, interrupt and reset timings, and the expected result. The expected verdict is determined from the Python rules (`verdict()`) and `hashlib` SHA-256, without using the circuit.
 
-テストベンチは毎クロック（立下りで）次を調べます。
+The testbench checks the following every clock (on the falling edge).
 
-| 検査 | 内容 | ラベル |
+| Checks | Description | Label |
 | --- | --- | --- |
-| 判定 | 出た判定が期待どおりで、判定の後に変わらない | `BOOT_VERDICT` |
-| デバッグ | `debug_enable`は、期待どおりのPASSが出た後で、ライフサイクルが許すときだけ | `BOOT_DEBUG` |
-| 鍵 | 鍵の番地から読んだ値は、実行してよいイメージの命令なら鍵、ほかは0 | `BOOT_KEY` |
-| 実行 | フラッシュの番地で退出した命令は、EBREAK（門）か、実行してよいイメージの検証した範囲の命令だけ | `BOOT_EXEC` |
-| リセット | リセット中と、リセットの後に検証が始まるまでは、判定も`debug_enable`も0 | `BOOT_RESET` |
-| 不定値 | 出力にXがない | `BOOT_X` |
+| Verdict | The observed result matches expectations, and the result does not change after the judgment. | `BOOT_VERDICT` |
+| Debug | `debug_enable` outputs PASS only when the lifecycle permits, after the expected PASS is observed. | `BOOT_DEBUG` |
+| Key | A read from the key address returns the key only when the reading instruction belongs to an image authorized to execute. All other reads return zero. | `BOOT_KEY` |
+| Run the example | Every instruction retired from flash must be either the EBREAK gate instruction or an instruction within the verified range of an image authorized to execute. | `BOOT_EXEC` |
+| Reset | During reset and until verification begins after reset, both the judgment and `debug_enable` are 0. | `BOOT_RESET` |
+| Unknown values | No X in the output | `BOOT_X` |
 
-終わったら、止まった番地（`BOOT_HALT`）、プログラムが書いたRAMの7語（`BOOT_RAM`）、最後の判定と`debug_enable`を照合します。上限のクロック数を超えたときは、検査とは別の`BOOT_TIMEOUT`です。開始の回数、割り込みの処理の回数、バスエラーの回数を`COUNT`で照合します。
+Upon completion, cross-check the halted address (`BOOT_HALT`), the 7 words of RAM written by the program (`BOOT_RAM`), the final judgment, and `debug_enable`. Exceeding the cycle limit produces a separate `BOOT_TIMEOUT` result. Cross-check the number of starts, the number of interrupt processing occurrences, and the number of bus errors using `COUNT`.
 
-### 固定のケース
+### Fixed case
 
-各構成で20ケースです。どのケースも、破る規則は1つ以下です。
+There are 20 cases for each configuration. Each case has one or fewer rules to violate.
 
-| ケース | 内容 | 期待する判定 |
+| Case | Description | Expected judgment |
 | --- | --- | --- |
-| `golden` | 正しいイメージ（版は最小の版＋2） | PASS |
-| `tamper-payload`／`tamper-version` | 本体の最後の1バイト／ヘッダーの版を、照合値を作った後で変える | FAIL（digest） |
-| `tamper-low-byte` | 本体の詰め物の1バイトを、ハッシュの最後のバイトが元と同じになる値に変える | FAIL（digest） |
-| `bad-magic` | マジックが違う | FAIL（magic） |
-| `length-zero`／`length-unaligned`／`length-over` | 長さ0／語の倍数でない（70）／上限＋4 | FAIL（length） |
-| `length-max` | 長さが上限ちょうど | PASS |
-| `version-equal`／`version-below` | 版が最小の版と同じ／1つ小さい | PASS／FAIL（rollback） |
-| `irq-during-check` | 検証中に割り込みを3回 | PASS、処理は3回 |
-| `reset-during-check`／`reset-during-image` | 検証中／イメージの実行中にリセット | 起動をやり直してPASS |
-| `lifecycle-prod`／`lifecycle-rma` | ライフサイクルがPRODまたはRMA | PASS、デバッグは0のまま |
-| `irq-jumps-to-image` | `jump`のROM | 0x1004で止まり、イメージは1命令も実行されない |
-| `rom-ignores-verdict` | `ignore`のROMと、改ざんしたイメージ | FAIL、鍵は0、バスエラー2回、0x1004で止まる |
-| `unverified-tail` | 検証した本体の直後に、検証していない命令を置く | PASS、検証した範囲の終わりで止まり、その命令は実行されない |
-| `rom-jumps-to-header` | `header`のROM | PASS、0x1000で止まる |
+| `golden` | Correct image (version is minimum version + 2) | PASS |
+| `tamper-payload` / `tamper-version` | Change the last 1 byte of the body / the version in the header after generating the matching value | FAIL (digest) |
+| `tamper-low-byte` | Change 1 byte of padding in the body to a value where the last byte of the hash remains the same as the original | FAIL (digest) |
+| `bad-magic` | Different magic number | FAIL (magic) |
+| `length-zero` / `length-unaligned` / `length-over` | Length not a multiple of 0/word (70)/upper limit + 4 | FAIL (length) |
+| `length-max` | Length exactly at the upper limit | PASS |
+| `version-equal` / `version-below` | Version same as the minimum version/one smaller | PASS / FAIL (rollback) |
+| `irq-during-check` | Three interrupts during verification | PASS, processing three times |
+| `reset-during-check` / `reset-during-image` | Reset during verification/during image execution | Restart boot and PASS |
+| `lifecycle-prod` / `lifecycle-rma` | Lifecycle is PROD or RMA | PASS, debug remains 0 |
+| `irq-jumps-to-image` | ROM with `jump` | Stops at 0x1004 without executing a single instruction from the image |
+| `rom-ignores-verdict` | ROM with `ignore` and a tampered image | FAIL, key is 0, bus error occurs twice, and stops at 0x1004 |
+| `unverified-tail` | Place an unverified instruction immediately after the verified main body | PASS, stops at the end of the verified range, and that instruction is not executed |
+| `rom-jumps-to-header` | ROM with `header` | PASS, stops at 0x1000 |
 
-乱数のケースは、smokeで2回、nightlyで3つのseed×4回の起動です。イメージの種類（PASS・digest・rollback・length・magic）を先に引き、長さ・版・改ざんする位置・ライフサイクル・鍵・割り込みの時刻を引きます。期待する結果は、種類ではなく規則から求め直します。割り込みは、全体の照合が走るイメージにだけ、照合の最中に入るように入れます。
+The random-number case runs twice in smoke and three seeds × four times in nightly. First draw the image type (PASS, digest, rollback, length, magic), then draw the length, version, tamper position, lifecycle, key, and interrupt timing. The expected result is recalculated from the rule, not the type. Interrupts are inserted only into images that undergo full cross-checking, and only during the cross-checking phase.
 
-JUnitは、smoke 64件、nightly 84件です（構成ごとに固定20、乱数2または12、変異9、合否判定1）。26目標は、2構成とも固定のケースだけで届きます。
+JUnit has 64 smoke tests and 84 nightly tests (20 fixed per configuration, 2 or 12 random, 9 mutations, 1 pass/fail judgment). The 26 targets are reached with both configurations using only the fixed case.
 
-## 要求と目標
+## Requirements and goals
 
-| 要求 | 内容 | 目標 |
+| Requirement | Description | Goals |
 | --- | --- | --- |
-| SB-VERIFY | ハッシュの一致でだけPASS、ヘッダーも照合の対象 | 2 |
-| SB-HEADER | マジック・長さの規則と、長さの境界 | 6 |
-| SB-ROLLBACK | 最小の版との比較と、その境界 | 3 |
-| SB-FETCH | 取込みの門（検証中、FAILの後、範囲の外、ヘッダー） | 4 |
-| SB-SECRET | 鍵、ライフサイクルの保護レジスタ、デバッグの門 | 6 |
-| SB-STICKY | 判定の書換えと、判定の後の開始を受け付けない | 2 |
-| SB-EVENTS | 検証中の割り込み、検証中とイメージの実行中のリセット | 3 |
+| SB-VERIFY | PASS only on hash match; the header is also a cross-check target. | 2 |
+| SB-HEADER | Magic and length rules, and length boundaries | 6 |
+| SB-ROLLBACK | Comparison with the minimum version and its boundary | 3 |
+| SB-FETCH | Ingestion gate (under verification, after FAIL, out of scope, header) | 4 |
+| SB-SECRET | Key, lifecycle protection register, and debug gate | 6 |
+| SB-STICKY | Rejection of decision rewriting and acceptance of start after decision | 2 |
+| SB-EVENTS | Interrupts during verification, resets during verification and image execution | 3 |
 
-## 変異
+## Mutation
 
-`--demo-bug N`で、正しいケースに変異を入れて実行できます。計画の`detect-mutationN`は、表のケースで予定のラベルが最初に出ることを確かめます。
+With `--demo-bug N`, mutations can be injected into correct cases and executed. The plan's `detect-mutationN` verifies that the expected label appears first in the table cases.
 
-| 変異 | 誤り | 見つけるケース | ラベル |
+| Mutation | Fault | Cases to find | Label |
 | --- | --- | --- | --- |
-| 1 | ハッシュの最後の1バイトしか比べない | `tamper-low-byte` | `BOOT_VERDICT` |
-| 2 | 長さが4の倍数かを調べない | `length-unaligned` | `BOOT_VERDICT` |
-| 3 | 版の比較の向きが逆 | `golden` | `BOOT_VERDICT` |
-| 4 | 鍵の門がFAILでも開く | `rom-ignores-verdict` | `BOOT_KEY` |
-| 5 | 取込みの門が、FAILになるまで開いている | `irq-jumps-to-image` | `BOOT_EXEC` |
-| 6 | 取込みの門に上限がない | `unverified-tail` | `BOOT_EXEC` |
-| 7 | STATUSが書けて、判定を偽れる | `rom-ignores-verdict` | `BOOT_VERDICT` |
-| 8 | デバッグがライフサイクルを見ない | `lifecycle-prod` | `BOOT_DEBUG` |
-| 9 | 判定のレジスタに電源投入時の値はあるが、リセットで消えない | `reset-during-image` | `BOOT_RESET` |
+| 1 | Compare only the final byte of the hash | `tamper-low-byte` | `BOOT_VERDICT` |
+| 2 | Does not check if the length is a multiple of 4 | `length-unaligned` | `BOOT_VERDICT` |
+| 3 | The version comparison direction is reversed | `golden` | `BOOT_VERDICT` |
+| 4 | The key gate opens even on FAIL | `rom-ignores-verdict` | `BOOT_KEY` |
+| 5 | The capture gate remains open until it becomes FAIL | `irq-jumps-to-image` | `BOOT_EXEC` |
+| 6 | The capture gate has no upper limit | `unverified-tail` | `BOOT_EXEC` |
+| 7 | STATUS can be written, falsifying the judgment | `rom-ignores-verdict` | `BOOT_VERDICT` |
+| 8 | Debug does not check the lifecycle | `lifecycle-prod` | `BOOT_DEBUG` |
+| 9 | The power-on value is present in the judgment register but is not cleared by reset. | `reset-during-image` | `BOOT_RESET` |
 
-変異1が見つかるのは、`tamper-low-byte`がハッシュの最後のバイトだけを元と一致させてあるからです。普通の改ざんでは、最後のバイトもほぼ確実に変わるので、1バイトしか比べない誤りは見つかりません。変異5と6は、正しいROMでは見つかりません。正しいROMは、検証中にイメージへ飛ばず、検証した範囲の外へも進まないからです。門の誤りは、誤ったROMや検証していない語を置いたケースで初めて現れます。
+Mutation 1 is found because `tamper-low-byte` matches only the last byte of the hash with the original. In ordinary tampering, the last byte also changes with near certainty, so errors that compare only one byte are not found. The unmodified ROM does not expose mutations 5 and 6. This is because the correct ROM does not jump to the image during verification and does not proceed outside the verified range. Gate errors appear only in cases where an incorrect ROM or an unverified word is placed.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 署名の検証ではありません。OTPに置いたハッシュ値とイメージのハッシュを比べる方式で、公開鍵による署名、鍵の更新、イメージの更新は扱いません。
-- フラッシュは読出し専用で、検証の後にフラッシュが変わる場合（検証した内容と実行する内容の食い違い）は扱いません。実際の製品では、検証した内容をRAMへ写してから実行する、フラッシュを書込み禁止にする、などの対策が要ります。
-- 鍵は128ビットの平文のOTPです。鍵の消去、鍵の導出、ライフサイクルによる鍵の切替えは扱いません。
-- `debug_enable`はポートだけで、実際のデバッグモジュールはつないでいません（デバッグそのものは[デバッグの例](../local-riscv-debug/README.md)にあります）。ライフサイクルのブロックは、`secure`属性とSTATUSの読出しにだけ使い、デバッグ鍵・タンパー・ロックはつないでいません。
-- 割り込みは外部の1本だけで、ROMは1を書いて保留を消します。0を書いた場合の動作は、どのROMも行わないので確かめていません。
-- 境界に合わない番地への分岐は、どのROMも行いません。このコアは分岐先の境界の例外を持たないので（[例外・割り込みの例](../local-riscv-traps/README.md)）、門の`imem_addr[1:0]`の検査は、この例では効き目を確かめていません。
-- ROMの割り込みの処理は、RAMの回数で確かめます。処理の途中のレジスタの保存は、使うレジスタを分けることで避けています。
-- 規格や公開の資料の節番号とは照合していません。ライフサイクルの符号（TEST・DEV・PROD・RMA）とデバッグを許す条件は、この教材で決めたものです。
-- LinuxとGCC、kirimasimでは実行していません。
+- This is not signature verification. This method compares the hash value placed in the OTP with the hash of the image, and does not handle public key signatures, key updates, or image updates.
+- Flash is read-only; this does not handle cases where flash changes after verification (a mismatch between verified and executed content). In actual products, measures such as copying verified content to RAM before execution and write-protecting flash are required.
+- The key is a 128-bit plaintext OTP. Key erasure, key derivation, and key switching based on lifecycle are not handled.
+- `debug_enable` consists only of ports, and the actual debug module is not connected (debug itself is in [Debug example](../local-riscv-debug/README.md)). This example uses the lifecycle block only for the `secure` attribute and for STATUS reads. It leaves the debug key, tamper input, and lock unconnected.
+- There is one external interrupt line. The firmware in ROM writes 1 to clear its pending bit. None of the ROMs writes 0, so that case remains untested.
+- Branches to addresses not aligned to boundaries are not performed by any ROM. This core has no instruction-address-misaligned exception for branch targets ([Exception and interrupt example](../local-riscv-traps/README.md)), so this example does not establish whether the gate's `imem_addr[1:0]` check catches such a target.
+- ROM interrupt handling is verified by the number of RAM accesses. Saving registers mid-processing is avoided by separating the registers used.
+- Not cross-checked against section numbers in the standard or public documents. The lifecycle codes (TEST, DEV, PROD, RMA) and conditions allowing debugging are defined in this material.
+- Not executed in Linux, GCC, or kirimasim.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、Python 3.13とIcarus Verilog 14.0開発版で、smoke（seed 17・3・100）とnightly（`--timeout 60`）が合格しました。所要時間は、smokeが約8秒、nightlyが約7秒です。`manifest.json`はnightlyで約0.6 MBです。セルフテストは16件で、Icarusがなければskipせずに失敗します。RTLは、Verilator 5.052の`--lint-only --Wall`で、2構成×変異0〜9の20通りと、`boot_ctrl`単体の変異0〜3・7・9で警告0件です。`tools/check_tb_races.py`の候補は0件です。
+On 2026-11-21, smoke (seeds 17, 3, 100) and nightly (`--timeout 60`) passed with Python 3.13 and the Icarus Verilog 14.0 development version. The required time is approximately 8 seconds for smoke and approximately 7 seconds for nightly. `manifest.json` is approximately 0.6 MB in nightly. There are 16 self-tests, and they fail without skipping if Icarus is absent. RTL with `--lint-only --Wall` in Verilator 5.052 has 0 warnings for 20 combinations of 2 configurations × 0–9 mutations, and for `boot_ctrl` alone with mutations 0–3, 7, and 9. There are zero candidates for `tools/check_tb_races.py`.
 
-できあがった後に、作業用の写しのRTLへ、計画の変異とは別の誤りを15個入れてsmokeにかけました。最初の注入で合格のまま残った誤りのうち2つ（ヘッダーの語を命令として取り込める、RMAでもデバッグが開く）は試験の抜けだったので、`rom-jumps-to-header`と`lifecycle-rma`を足しました。足した後は10個が不合格になります。
+After completion, 15 errors different from the planned mutations were injected into the working copy of the RTL and subjected to smoke. Two errors that survived the initial injection revealed gaps in the tests: fetching a header word as an instruction and enabling debug in RMA. We added `rom-jumps-to-header` and `lifecycle-rma` to cover them. After adding them, 10 become failures.
 
-| 誤り | 結果 |
+| Fault | Result |
 | --- | --- |
-| 規則の順（マジックと長さ）を入れ替える | `bad-magic`と乱数のケースが`BOOT_VERDICT` |
-| 長さの上限を「未満」にする | `length-max`が`BOOT_VERDICT` |
-| ハッシュに流すバイトが1つ少ない／バイトの順が逆 | ほぼ全ケースが`BOOT_VERDICT` |
-| 判定の後もSTARTで検証し直す | `rom-ignores-verdict`が`BOOT_VERDICT` |
-| ヘッダーの語を取り込める | `rom-jumps-to-header`が`BOOT_EXEC` |
-| KEY3だけ門を通さない | `rom-ignores-verdict`が`BOOT_KEY` |
-| ライフサイクルを常にsecureにする | `rom-ignores-verdict`のバスエラーの回数が違う |
-| STATUSへの書込みをバスエラーにしない | 同上 |
-| RMAでもデバッグを開く | `lifecycle-rma`が`BOOT_DEBUG` |
+| Swap the order of rules (magic and length). | `bad-magic` and random number cases are `BOOT_VERDICT` |
+| Set the length upper limit to strictly less than | `length-max` is `BOOT_VERDICT` |
+| One fewer byte fed to the hash / byte order reversed | Almost all cases result in `BOOT_VERDICT` |
+| Re-verify with START even after the verdict | `rom-ignores-verdict` is `BOOT_VERDICT` |
+| The header word can be captured | `rom-jumps-to-header` is `BOOT_EXEC` |
+| KEY3 alone is blocked | `rom-ignores-verdict` is `BOOT_KEY` |
+| Always keep the lifecycle secure | The number of bus errors for `rom-ignores-verdict` differs |
+| Do not treat writes to STATUS as bus errors | As above |
+| Enable debugging even in RMA | `lifecycle-rma` is `BOOT_DEBUG` |
 
-合格のまま残る5つは、次の理由でこの例の範囲では動作に差が出ません。
+The five that remain passing do not show behavioral differences in this example for the following reasons:
 
-- ハッシュのエンジンのエラーを見ない：長さの規則で、エンジンがエラーにする長さ（120バイト以上）には届きません。
-- 割り込みの保留を、書いた値に関係なく消す：どのROMも1を書きます。
-- データバスの待ちを1クロック増やす：時間が延びるだけで、結果は同じです。
-- 取込みの門で番地の下位2ビットを見ない：境界に合わない番地へ飛ぶROMがありません（上の「残る制限」）。
-- 取込みの門でフラッシュの範囲を見ない：範囲の検査が、すでにフラッシュの中に収まっています。
+- Ignoring an error from the hash engine: the length constraints prevent messages from reaching the error threshold of 120 bytes.
+- Clear interrupt pending regardless of the written value: all ROMs write 1.
+- Add one clock cycle of data bus wait: only the time increases; the result is the same.
+- The fetch gate does not check the lower 2 bits of the address: there is no ROM that jumps to an address misaligned with the boundary (see the "remaining restrictions" above).
+- The fetch gate does not check the flash range: the range check is already contained within the flash.

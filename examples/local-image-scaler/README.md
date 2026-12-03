@@ -1,118 +1,120 @@
-# 有理比の画像の縮小・拡大を、厳密な有理数のモデルと照合する
+# Comparing rational-ratio image scaling with an exact rational model
 
-画像を3/4や5/3のような有理比で縮小・拡大する回路の教材です。補間は**最近傍（中心合わせ）**に絞りました。双線形の補間は、重みの丸めの決め方で期待値が変わり、ビット一致の判定と許容誤差の判定が混ざるためです。最近傍なら、出力の各画素がどの元画素から来るかが一意に決まり、ビット一致で判定できます。
+[日本語](README.ja.md)
 
-誤りが出やすいのは、出力の画素の中心が元の画素の境界にちょうど乗る位置、比に応じて繰り返す・飛ばす位置、右端と下端、フレームの大きさを変えたとき、出力を待たされたときです。この例は、それぞれを固定シナリオに入れ、Pythonの`fractions.Fraction`で書いた厳密なモデルと1画素ずつ比べます。
+This is a teaching circuit that scales images down and up by rational ratios such as 3/4 or 5/3. Interpolation is limited to **Nearest neighbor (center-aligned)**. Bilinear interpolation causes expected values to vary depending on how weights are rounded, mixing bit-exact comparison with tolerance-based comparison. With nearest neighbor, it is uniquely determined which source pixel each output pixel comes from, allowing judgment by bit-exact comparison.
 
-入出力は、ほかの画像の例（[Sobel IP](../local-image-sobel/README.md)、[畳み込みの窓](../local-conv-window/README.md)）と同じ8ビットの画素のストリーム（`in_valid`・`in_pixel`・`in_ready`、`out_valid`・`out_pixel`・`out_last`・`out_ready`）です。
+Errors are likely to occur when the center of an output pixel falls exactly on a boundary of a source pixel, at positions that repeat or skip depending on the ratio, at the right and bottom edges, when the frame size changes, and when output is stalled. This example places each case into a fixed scenario and compares it with an exact model written in Python's `fractions.Fraction`, one pixel at a time.
 
-## 仕様
+As in the other image examples ([Sobel IP](../local-image-sobel/README.md) and [Convolution window](../local-conv-window/README.md)), the interfaces carry streams of 8-bit pixels. Inputs use `in_valid`, `in_pixel`, and `in_ready`. Outputs use `out_valid`, `out_pixel`, `out_last`, and `out_ready`.
 
-[`image_scaler.sv`](rtl/image_scaler.sv)は、`in_w`×`in_h`の元画像を`out_w`×`out_h`へ変えます。出力の画素(x, y)は、次の元画素を取ります。
+## Specification
+
+[`image_scaler.sv`](rtl/image_scaler.sv) converts the source image of `in_w` × `in_h` to `out_w` × `out_h`. The output pixel (x, y) takes the following source pixel.
 
 ```text
-列 = floor((x + 1/2) × in_w ÷ out_w)      行 = floor((y + 1/2) × in_h ÷ out_h)
+column = floor((x + 1/2) × in_w ÷ out_w)      row = floor((y + 1/2) × in_h ÷ out_h)
 ```
 
-出力の画素の中心（x＋1/2）を元画像の座標へ写し、その点を含む元画素を選ぶ、という意味です。中心がちょうど境界に乗るときは、右（下）の画素を取ります。
+This means mapping the center of the output pixel (x + 1/2) to the coordinates of the source image and selecting the source pixel containing that point. When the center falls exactly on a boundary, take the pixel to the right (below).
 
-回路は割り算をしません。列ごとに2つの整数を比べます。
+The circuit does not perform division. Compare two integers for each column.
 
-| 値 | 意味 |
+| Value | Meaning |
 | --- | --- |
-| `ax` ＝ (2x＋1)×`in_w` | 出力の中心の位置（2×`out_w`倍した単位） |
-| `bx` ＝ 2×`out_w`×(p＋1) | 元の列 p の右端の位置（同じ単位） |
+| `ax` ＝ (2x＋1)×`in_w` | The position of the output center (in units multiplied by 2 × `out_w`) |
+| `bx` ＝ 2×`out_w`×(p＋1) | The position of the right end of the original column p (in the same units) |
 
-`ax < bx` なら出力 x は列 p を取り、`ax`に2×`in_w`を足します。そうでなければ p を1つ進め、`bx`に2×`out_w`を足します。両辺とも整数なので位相はずれず、出力`out_w`÷g 個ごと（g は2つの大きさの最大公約数）に、ちょうど最初と同じ位相へ戻ります。行も同じ規則で`ay`と`by`を比べます。
+If `ax < bx`, output x takes column p and adds 2×`in_w` to `ax`. Otherwise, advance p by one and add 2×`out_w` to `bx`. Integer dimensions prevent accumulated phase drift. After every `out_w`÷g output samples, the phase returns exactly to its initial value, where g is the greatest common divisor of the two sizes. Compare `ay` and `by` for rows using the same rule.
 
-ストリームの流れは次のとおりです。
+The flow of the stream is as follows.
 
-1. 待機中に、フレームの最初の画素を受け取ったときの`cfg_in_w`・`cfg_in_h`・`cfg_out_w`・`cfg_out_h`を取り込み、フレームの終わりまで保ちます。途中で入力が変わっても無視します。
-2. 元画像の1行を行バッファへ受け取ります（その間`in_ready`は1）。
-3. その行から作る出力の行をすべて出します（その間`in_ready`は0）。縮小では、出力の行を作らない元の行もあります。
-4. 次の元の行へ進みます。最後の元の行を終えると待機へ戻ります。
+1. During standby, capture `cfg_in_w`, `cfg_in_h`, `cfg_out_w`, and `cfg_out_h` when the first pixel of the frame is received, and hold them until the end of the frame. Ignore any changes in input that occur midway.
+2. Receive one row of the source image into the row buffer (during which `in_ready` is 1).
+3. Output all output rows generated from that row (during which `in_ready` is 0). In downscaling, there are source rows that do not produce an output row.
+4. Proceed to the next source row. Upon finishing the last source row, return to the idle state.
 
-大きさが0か、上限（`MAX_W`・`MAX_H`）を超えるときは、待機中に`cfg_error`を1にし、`in_ready`を0にして画素を受け取りません。`out_last`はフレームの最後の出力画素だけに付きます。
+When the size is 0 or exceeds the upper limit (`MAX_W`, `MAX_H`), set `cfg_error` to 1 and `in_ready` to 0 during idle, and do not receive pixels. `out_last` applies only to the last output pixel of the frame.
 
-| 構成 | 上限 | 固定シナリオの行数 | 固定シナリオのフレーム・出力画素 |
+| Configuration | Upper limit | Number of rows in the fixed scenario | Frames and output pixels in the fixed scenarios |
 | --- | --- | --- | --- |
-| `max12` | 12×12 | 509 | 10フレーム・173画素 |
-| `max24h6` | 24×6（2のべき乗でない幅） | 665 | 10フレーム・269画素 |
+| `max12` | 12×12 | 509 | 10 frames, 173 pixels |
+| `max24h6` | 24×6 (width not a power of two) | 665 | 10 frames, 269 pixels |
 
-## 期待値と、位相の累積誤差
+## Expected values and cumulative phase error
 
-期待値は[`model.py`](model.py)の`resize`です。`Fraction(2x+1, 2) × Fraction(in, out)`の切捨てで元の座標を直接求め、回路の累算器は使いません。セルフテストは、回路と同じ比較の方法をPythonで書いたものが、1〜24のすべての大きさの組で`resize`と一致することも確かめます。
+The expected value is the [`model.py`](model.py) of `resize`. The original coordinates are obtained directly by truncating `Fraction(2x+1, 2) × Fraction(in, out)`; the circuit's accumulator is not used. The self-test also verifies that the Python implementation of the same comparison method as the circuit matches `resize` for all size combinations from 1 to 24.
 
-多くの画像処理回路は、比を固定小数点の「1画素あたりの位相の歩幅」にして足し続けます。歩幅の丸めの誤差は画素ごとに積み重なり、行の途中で選ぶ元画素がずれます。`model.py`の`first_drift`で、その位置を数えました（小数部のビット数ごとに、最初にずれる出力の番号）。
+Many image processing circuits repeatedly add a fixed-point ratio representing the phase step size per pixel. Rounding errors in the step size accumulate per pixel, shifting the source pixel selected midway through a row. In `model.py`'s `first_drift`, the position was counted (the output index where drift first occurs, for each number of fractional bits).
 
-| 比（元→出力） | 4ビット | 6ビット | 8ビット | 10ビット |
+| Ratio (source to output) | 4 bits | 6 bits | 8 bits | 10 bits |
 | --- | --- | --- | --- | --- |
-| 3→4 | ずれない | ずれない | ずれない | ずれない |
-| 5→3 | 9 | 33 | 129 | 513 |
-| 7→5 | 6 | 18 | 66 | 258 |
-| 2→3 | 17 | 65 | 257 | 1025 |
-| 4→3 | 1 | 1 | 1 | 1 |
+| 3 → 4 | No drift | No drift | No drift | No drift |
+| 5 → 3 | 9 | 33 | 129 | 513 |
+| 7 → 5 | 6 | 18 | 66 | 258 |
+| 2 → 3 | 17 | 65 | 257 | 1025 |
+| 4 → 3 | 1 | 1 | 1 | 1 |
 
-3→4は歩幅0.75が2進数で割り切れるのでずれません。4→3は、出力1の中心がちょうど元の境界に乗るので、丸めた歩幅がわずかに小さいだけで、最初の数画素で左の画素を取ってしまいます。境界にちょうど乗る位置は、丸めに最も弱い位置です。この回路は整数の比較なので、どの比でもずれません。
+The 3-to-4 conversion has no drift because the stride of 0.75 has an exact binary representation. For 4→3, the center of output 1 aligns exactly with the original boundary, so the rounded step size is slightly smaller, causing the first few pixels to take the left pixel. Positions that align exactly with boundaries are the most susceptible to rounding errors. Since this circuit uses integer comparison, there is no shift for any ratio.
 
-## 要求と目標
+## Requirements and goals
 
-6要求・28目標を、2つの構成とも固定シナリオだけで満たします（[`requirements.json`](requirements.json)）。25目標はPythonの計画が行に付けた札で、その行が検査を通ったときにだけテストベンチが出力します。残る3目標（入力の途切れ、出力中の入力の待ち、出力の逆圧）は、テストベンチが自分で観測して出力します。
+Both configurations satisfy the 6 requirements and 28 targets using only fixed scenarios ([`requirements.json`](requirements.json)). The 25 targets are labels attached to rows in the Python plan, and the testbench outputs them only when the corresponding row passes inspection. The remaining 3 targets (input gaps, input waiting during output, and output backpressure) are observed and output by the testbench itself.
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| `SCALE-MAP` | 列と行の境界ちょうど、同じ元画素の繰返し（列・行）、元画素の飛越し（列・行）、位相が最初へ戻る位置 |
-| `SCALE-EDGE` | 右端・下端が最後の元画素、1画素幅の元画像と出力、上限の幅の縮小・拡大 |
-| `SCALE-RATIO` | 縮小、拡大、等倍 |
-| `SCALE-SIZE` | 大きさの違うフレームを続けて処理、フレームの途中の大きさの変更の無視 |
-| `SCALE-CONFIG` | 4つの大きさのそれぞれについて、0と上限を1つ超える値の拒否（8行。各行は1つの規則だけに反する） |
-| `SCALE-STREAM` | 入力の途切れ、出力中の入力の待ち、出力の逆圧での保持、`out_last` |
+| `SCALE-MAP` | Exact column and row boundaries, repeats or skips of source pixels along either axis, and positions where the phase returns to its starting value |
+| `SCALE-EDGE` | Right and bottom edges are the last source pixel; source image and output are 1 pixel wide; downsampling and upsampling to the maximum width |
+| `SCALE-RATIO` | Downsampling, upsampling, and 1:1 scaling |
+| `SCALE-SIZE` | Processing frames of different sizes consecutively; ignoring size changes in the middle of a frame |
+| `SCALE-CONFIG` | For each of the four dimensions, reject zero and a value one above its upper limit. This gives eight rows. Each row violates exactly one rule. |
+| `SCALE-STREAM` | Gaps in input, input backpressure while output is being emitted, output stability under backpressure, and `out_last` |
 
-固定シナリオのフレームは、3/4（両方向に境界ちょうど）、5/3（繰返し。元の幅が奇数なので境界には乗らない）、等倍、1画素幅、強い縮小（飛越し）、上限の幅の2つ、途中の大きさの変更、拒否の8行、拒否の後の正しい大きさ、上限の大きさから1画素への縮小です。
+Fixed-scenario frames: 3/4 (boundary exactly in both directions), 5/3 (repeating The original width is odd, so it does not align with the boundary), 1:1 scaling, 1-pixel width, strong downsampling (skipping), two cases of maximum width, mid-stream size change, 8 rows of rejection, correct size after rejection, and downsampling from the maximum size to 1 pixel.
 
-## テストベンチ
+## Testbench
 
-[テストベンチ](tb/image_scaler_tb.sv)は、行をすべて読んでから、入力側と出力側を同じクロックの繰返しで動かします。行の種類は3つです。
+[Testbench](tb/image_scaler_tb.sv) reads all lines, then drives the input and output sides with the same clock repetition. There are three line types.
 
-| 種類 | 列 | 意味 |
+| Type | Column | Meaning |
 | --- | --- | --- |
-| 大きさ | `in_w` `in_h` `out_w` `out_h` 旗 | 読んだ時点で入力へ出す。拒否の行は、それより前の出力をすべて受け取り、回路が待機に戻ってから、`cfg_error`と`in_ready`を確かめる |
-| 画素 | 値、待ち、先頭、先行の出力数 | 待ちのクロックだけ`in_valid`を下げてから出す。フレームの先頭の画素には、それより前のフレームの出力の数を持たせる |
-| 期待 | 値、`last`、待たせる数 | 出力が現れたら、決めたクロックだけ`out_ready`を下げてから受け取って比べる |
+| Magnitude | `in_w` `in_h` `out_w` `out_h` flags | Outputs to the input upon reading. For a rejection case, accept all preceding output and wait for the circuit to return to idle before checking `cfg_error` and `in_ready`. |
+| Pixel | Value, wait, head, and preceding output count | Lowers `in_valid` only during wait clocks before outputting. The first pixel of a frame carries the count of outputs from the preceding frame. |
+| Expectation | Value, `last`, number to wait | When the output appears, lower `out_ready` for the determined number of clocks, then receive and compare |
 
-失敗のラベルは次のとおりです。テストベンチの時間切れ（`SCALE_TIMEOUT`）は、どの変異の予定にも使いません。
+Failure labels are as follows: A testbench timeout (`SCALE_TIMEOUT`) is never the expected diagnostic for a mutation.
 
-| ラベル | 検査 |
+| Label | Checks |
 | --- | --- |
-| `SCALE_DATA`・`SCALE_LAST` | 受け取った画素と`out_last`が期待と違う（Xを含む） |
-| `SCALE_HOLD` | 待たせている間に、出力が消えたか変わった |
-| `SCALE_CONFIG` | 拒否すべき大きさで、`cfg_error`が1でないか、`in_ready`が1 |
-| `SCALE_FRAME` | 前のフレームの出力が出そろう前に、次のフレームの先頭の画素を受け取った（出力の受け取り待ちの1画素だけは許す） |
-| `SCALE_EXTRA` | 期待が残っていないのに出力が出た（全行の後に、十分な時間を待って確かめる） |
-| `SCALE_UNKNOWN` | 制御の出力がX |
-| `SCALE_TIMEOUT` | 進まないまま一定の時間が過ぎた |
+| `SCALE_DATA` and `SCALE_LAST` | Received pixel and `out_last` differ from expectation (including X) |
+| `SCALE_HOLD` | While waiting, the output disappeared or changed |
+| `SCALE_CONFIG` | For a size that should be rejected, `cfg_error` is not 1, or `in_ready` is 1 |
+| `SCALE_FRAME` | The design accepted the first pixel of the next frame too early. At most one output pixel from the preceding frame may still be waiting for acceptance. |
+| `SCALE_EXTRA` | Output was produced when no expectation remained (verify after waiting a sufficient time after all rows) |
+| `SCALE_UNKNOWN` | Control output is X |
+| `SCALE_TIMEOUT` | A fixed amount of time passed without progress |
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 変異 | 内容 | 検出 |
+| Mutation | Description | Detected |
 | --- | --- | --- |
-| 1 | 列の比較を`ax <= bx`にする（境界ちょうどで左の画素） | `SCALE_DATA` |
-| 2 | 列を左上合わせにする（`floor(x × in_w ÷ out_w)`） | `SCALE_DATA` |
-| 3 | 2行目以降の出力の行で、列の位相を最初へ戻さない | `SCALE_DATA` |
-| 4 | 行の比較を`ay <= by`にする（境界ちょうどで上の画素） | `SCALE_DATA` |
-| 5 | 累算器を、最大の大きさが必要とする幅より1ビット狭くする | `SCALE_DATA` |
-| 6 | `out_last`を毎行の終わりに付ける | `SCALE_LAST` |
-| 7 | `out_ready`を見ずに出力を上書きする | `SCALE_HOLD` |
-| 8 | 大きさをフレームの途中も入力から読む | `SCALE_DATA` |
-| 9 | 大きさの上限を確かめない | `SCALE_CONFIG` |
+| 1 | Set column comparison to `ax <= bx` (left pixel at the exact boundary) | `SCALE_DATA` |
+| 2 | Align columns to the top-left (`floor(x × in_w ÷ out_w)`) | `SCALE_DATA` |
+| 3 | Do not reset the column phase to the beginning in output rows from the second row onward | `SCALE_DATA` |
+| 4 | Set row comparison to `ay <= by` (upper pixel at the exact boundary) | `SCALE_DATA` |
+| 5 | Make the accumulator one bit narrower than the width required for the maximum size | `SCALE_DATA` |
+| 6 | Append `out_last` at the end of each line | `SCALE_LAST` |
+| 7 | Overwrite the output without checking `out_ready` | `SCALE_HOLD` |
+| 8 | Read the size from the input even in the middle of a frame | `SCALE_DATA` |
+| 9 | Do not verify the upper limit of the size | `SCALE_CONFIG` |
 
-2つの構成とも、9種類を固定シナリオで検出します（18件）。
+Both configurations detect 9 types using fixed scenarios (18 items).
 
-変異1と4は、境界にちょうど乗る位置がないと見つかりません。元の大きさが奇数なら、(2x＋1)×`in`は奇数で、2×`out`×(p＋1)と等しくならないので、境界には決して乗りません。5/3のフレームだけでは見つからず、3/4のフレームが見つけます。
+Mutations 1 and 4 are not found unless they land exactly on a boundary. If the original size is odd, (2x+1)×`in` is odd and does not equal 2×`out`×(p+1), so it never lands on a boundary. Frames with a 5/3 size ratio alone miss these mutations. The 3/4 frames expose them.
 
-変異5は、上限に近い大きさのフレームでしか現れません。`max12`では累算器が9ビットから8ビットになり、セルフテストの計算では、誤るのは大きさの組（11, 12）・（12, 11）・（12, 12）だけです。そのうち（11, 12）と（12, 12）は、元の列の番号が回り続けて止まり、時間切れになります。時間切れで見つけたことにしないため、固定シナリオは誤った画素が出る（12, 11）のフレームを、止まる（12, 12）より先に置いています。`max24h6`では、元と出力の幅が22〜24の組で誤った画素が出ます。
+Mutation 5 appears only with frames of size close to the upper limit. In `max12`, the accumulator becomes 8 bits from 9 bits, and in the self-test calculation, only the size pairs (11, 12), (12, 11), and (12, 12) are incorrect. Among them, (11, 12) and (12, 12) wrap around the original column numbers and time out. To avoid counting timeouts as found, the fixed scenario places the frame producing incorrect pixels (12, 11) before the one that stops (12, 12). In `max24h6`, incorrect pixels appear with width pairs of 22 to 24 for the original and output.
 
-## 実行方法
+## How to run
 
 ```sh
 python3 examples/local-image-scaler/run.py --profile smoke --out artifacts/image-scaler-smoke
@@ -120,30 +122,30 @@ python3 examples/local-image-scaler/run.py --profile nightly --out artifacts/ima
 python3 -m unittest discover -s examples/local-image-scaler/tests
 ```
 
-[共通シミュレーションランナー](../local-common/README.md)を使います。ランダムは、大きさ・画素・入力の途切れ・出力の待ちを乱数で決めたフレームを、smokeで4枚×1 seed、nightlyで12枚×3 seed流します。JUnitはsmoke 24件／nightly 28件（構成ごとに固定1、ランダム1／3、変異9と、要求の判定1）です。
+Use [Shared simulation runner](../local-common/README.md). Random testing runs 4 frames with 1 seed for smoke and 12 frames with 3 seeds for nightly, where frame size, pixels, input gaps, and output waits are determined by random numbers. JUnit has 24 smoke cases and 28 nightly cases (1 fixed per configuration, 1/3 random, 9 mutations, and 1 requirement judgment).
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 最近傍だけです。双線形などの補間、色の画像、行バッファを2本使う同時の受け取りと出力は扱いません。元の行を受け取る間は出力せず、出力する間は受け取らないので、処理の速さは最適ではありません。
-- 大きさは8ビットの入力で、上限は`MAX_W`・`MAX_H`です。リセットはフレームの外でだけ確かめ、フレームの途中のリセットは確かめていません。
-- 位相の累積誤差の表は、モデルの固定小数点の計算です。固定小数点の歩幅を使う回路は作っていません。
-- 画像処理の規格や文献の補間の定義とは照合していません。中心合わせの式はこの教材で決めたものです。
-- Linux、kirimasim、統合ランナー経由では実行していません。
+- Only nearest-neighbor. Does not handle bilinear or other interpolation, color images, or simultaneous reception and output using two line buffers. Does not output while receiving the original line, and does not receive while outputting, so processing speed is not optimal.
+- Size is an 8-bit input, with upper limits of `MAX_W` and `MAX_H`. Reset is verified only outside the frame; reset during the frame is not verified.
+- The table of phase accumulation error is based on the model's fixed-point calculation. This example does not implement a circuit with a fixed-point step size.
+- Has not cross-checked against interpolation definitions in image processing standards or literature. The centering formula is defined in this material.
+- It has not been executed via Linux, kirimasim, or the integrated runner.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、Python 3.13、Icarus Verilog 14.0開発版、Verilator 5.052で確認しました。
+Verified on 2026-11-21 with Python 3.13, Icarus Verilog 14.0 development version, and Verilator 5.052.
 
-- smoke（seed 17・3・100）とnightly（`--timeout 60`、seed 17〜19）が合格し、2構成とも28目標に届きました。nightlyの`manifest.json`は約1.9 MBです。
-- セルフテスト11件が合格しました（Icarusでの実行を含みます。Icarusがなければ失敗します）。
-- RTLのlint（Verilator `--lint-only --Wall`）は、2構成×変異0〜9で警告0件です。
+- smoke (seeds 17, 3, 100) and nightly (`--timeout 60`, seeds 17–19) passed, and both configurations reached all 28 targets. The nightly `manifest.json` is approximately 1.9 MB.
+- All 11 self-tests passed, including the runs with Icarus. These tests fail if Icarus is unavailable.
+- Verilator `--lint-only --Wall` reported no RTL lint warnings in either configuration for any mutant setting from 0 through 9.
 
-計画外の誤りを、作業用の写しのRTLへ10個入れて、2構成の固定シナリオにかけました。9個が不合格になりました。最初は「1画素幅の元画像でも行の取り込みに入る」誤りが時間切れでしか見つからなかったので、フレームの先頭の画素で前のフレームの出力の数を確かめる`SCALE_FRAME`の検査を足し、検査で見つかるようにしました。
+We introduced 10 faults outside the original plan into a working copy of the RTL and ran the fixed scenarios in both configurations. Nine failed. Initially a timeout was the only indication that the circuit incorrectly entered line capture for a one-pixel-wide source image. The added `SCALE_FRAME` check counts the preceding frame's outputs at the first pixel of the next frame and catches the fault directly.
 
-| 誤り | 結果 |
+| Fault | Result |
 | --- | --- |
-| 行の位相の初期値を0にする、列の歩幅を1大きくする、行の終わりの判定を1つ早める、出力の有効を受け取りで下げない、画素を1つ前の番地へ書く | `SCALE_DATA` |
-| 最後の元の行の判定を1つ早める | `SCALE_LAST` |
-| 1画素幅の元画像でも行の取り込みに入る、出力中も入力を受け取る | `SCALE_FRAME` |
-| 大きさ0の検査から出力の高さを外す | `SCALE_CONFIG` |
-| リセットで`out_pixel`を0にしない | 合格（`out_valid`が0の間の値で、使われない） |
+| Mutants set the initial row phase to 0, increase the column stride by one, end a row one step early, leave output valid asserted after acceptance, or write the pixel one address too early. | `SCALE_DATA` |
+| Advance the determination of the last source line by one. | `SCALE_LAST` |
+| A 1-pixel-wide source image still starts line capture; input is accepted during output. | `SCALE_FRAME` |
+| Remove output height from checks with size 0. | `SCALE_CONFIG` |
+| Do not reset `out_pixel` to 0 on reset. | Pass (values while `out_valid` is 0, unused). |

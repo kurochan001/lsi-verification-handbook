@@ -1,105 +1,107 @@
-# FP16／MXFP8／MXFP4のGEMMと量子化
+# FP16, MXFP8 and MXFP4 GEMM and quantization
 
-取り込み元の付録B（草案、非公開）の案Aを基に、3モードのブロック内積、GEMM、FP32からの変換を実装しました。MXFP8はE4M3です。E5M2、BF16、乗算器のビット分割による共有は今後の拡張対象です。元のMXFP4回路は[upstream/](upstream/)に保持し、拡張RTLは[rtl/](rtl/)へ分けています。
+[日本語](MULTIPRECISION.ja.md)
 
-## 回路とデータ配置
+This example implements a three-mode block dot product, GEMM and conversion from FP32, based on proposal A in the upstream project's Appendix B (a private draft). MXFP8 uses E4M3. E5M2, BF16 and sharing a multiplier by partitioning its bits are possible extensions. The original MXFP4 circuit is in [upstream/](upstream/), and the extended RTL is in [rtl/](rtl/).
+
+## Circuit and data layout
 
 ```mermaid
 flowchart LR
-  I["136ビット × A/B"] --> M{"開始時に捕捉したmode"}
-  M --> H["FP16: 8要素の厳密積・3段FP32加算ツリー"]
-  M --> E["MXFP8: 16要素 × 2拍・42ビット厳密積和・FP32丸め"]
-  M --> F["MXFP4: 32要素・厳密整数積和・拡張指数"]
-  H --> A["共有FP32加算器・アキュムレータ"]
+  I["136 bits each for A and B"] --> M{"Mode captured at start"}
+  M --> H["FP16. 8 exact products and a three-level FP32 adder tree"]
+  M --> E["MXFP8. 16 elements per beat, 2 beats, exact 42-bit sum of products, FP32 rounding"]
+  M --> F["MXFP4. 32 elements, exact integer sum of products, extended exponent"]
+  H --> A["Shared FP32 adder and accumulator"]
   E --> A
   F --> A
-  A --> O["FP32結果・出力保持"]
+  A --> O["FP32 result held at output"]
 ```
 
-1オペランドの1拍は136ビットで、`[127:0]`に要素、`[135:128]`にヘッダを置きます。要素0を最下位ビット側へ配置します。
+Each operand supplies 136 bits per beat. The elements occupy `[127:0]` and the header occupies `[135:128]`. Element 0 is at the least significant end.
 
-| mode | 形式 | 1拍の要素数 | 32要素の拍数 | ヘッダ | BDPの段数 |
+| Mode | Format | Elements per beat | Beats per 32 elements | Header | Block dot product stages |
 | --- | --- | --- | --- | --- | --- |
-| `00` | FP16（IEEE binary16） | 8 | 4 | `0x00` | 8 |
-| `01` | MXFP8（E4M3） | 16 | 2 | 両拍に同じE8M0スケール | 8 |
-| `10` | MXFP4（E2M1） | 32 | 1 | E8M0スケール | 6 |
-| `11` | 予約 | — | — | — | 入力拒否・エラー通知 |
+| `00` | FP16 (IEEE binary16) | 8 | 4 | `0x00` | 8 |
+| `01` | MXFP8 (E4M3) | 16 | 2 | Same E8M0 scale on both beats | 8 |
+| `10` | MXFP4 (E2M1) | 32 | 1 | E8M0 scale | 6 |
+| `11` | Reserved | — | — | — | Reject input and signal an error |
 
-`mp_pkg.sv`が形式変換と丸め、`mp_add.sv`が既存のFP32加算器を使う共通演算、`mp_bdp.sv`が3モードの内積、`mp_encoder.sv`が32個のFP32入力の変換、`mp_gemm.sv`が行列バッファとPE配列を担当します。
+`mp_pkg.sv` implements format conversion and rounding. `mp_add.sv` provides the shared arithmetic using the existing FP32 adder. `mp_bdp.sv` implements the three-mode dot product, `mp_encoder.sv` converts 32 FP32 inputs, and `mp_gemm.sv` implements the matrix buffers and processing-element (PE) array.
 
-1拍を受理するたびに処理するMAC数はFP16：MXFP8：MXFP4＝1：2：4です。GEMM全体にはLOADとDRAINの時間も必要です。周波数・面積・消費電力を測定した性能比ではなく、合成やSTAによる評価も今回の確認に含みません。
+The number of multiply-accumulates performed per accepted beat is in the ratio 1:2:4 for FP16, MXFP8 and MXFP4. A complete GEMM also needs LOAD and DRAIN time. This count does not establish a measured speed, area or power ratio. Synthesis and static timing analysis are outside the checks described here.
 
-## 数値規約と丸め位置
+## Numerical conventions and rounding points
 
-すべて最近接偶数丸め（RNE）を使います。FP32加算の入力はDAZ、結果はFTZ、オーバーフローは符号付きInf、NaNは`0x7fc00000`です。FP16とE4M3の入力要素の非正規化数は厳密に展開します。
+All rounding uses round to nearest, ties to even (RNE). FP32 addition treats denormal inputs as zero (DAZ) and flushes denormal results to zero (FTZ). Overflow produces signed infinity, and NaN is `0x7fc00000`. FP16 and E4M3 subnormal input elements are expanded exactly.
 
-- **MXFP4**：32項を整数で厳密に積和し、仮数24ビット・拡張指数の項に変換します。その項とFP32アキュムレータを加算してから丸めと範囲判定を行います。既存回路のビット列と6段のレイテンシを維持します。
-- **MXFP8**：要素を`M × 2^(E−3)`に展開し、`M_a × M_b << (E_a+E_b+12)`を符号付き42ビットで32項積和します。LSBの重みは`2^-18`、スケール合成は`sa+sb−272`です。**ブロック末のFP32化で一度丸めて範囲判定し、その値とアキュムレータの加算でもう一度丸めます**。厳密な全項和を最後に一度だけ丸める計算とは異なります。
-- **FP16**：有限値の積は、最小非正規化数同士の積を含めてFP32で厳密に表現できます。8個の積を隣接レーンの組から`8→4→2→1`の平衡加算ツリーで縮約し、各段でFP32に丸めます。その結果を拍ごとにアキュムレータへ加算し、再び丸めます。レーン0からの逐次加算とは結果が異なる場合があります。
+- **MXFP4.** Accumulate 32 products exactly as integers and convert the sum to a term with a 24-bit significand and an extended exponent. Add the term to the FP32 accumulator, then round and check the range. This preserves the original circuit's bit patterns and six-stage latency.
+- **MXFP8.** Expand each element as `M × 2^(E−3)` and sum 32 terms of the form `M_a × M_b << (E_a+E_b+12)` in a signed 42-bit accumulator. The least significant bit has weight `2^-18`, and the combined scale is `sa+sb−272`. **Round and check the range once when converting the block result to FP32. Round again when adding that value to the accumulator.** This can produce a different result from rounding the exact sum only once at the end.
+- **FP16.** Every finite product is exactly representable in FP32, including the product of two smallest subnormals. Start by pairing adjacent lanes, then reduce the eight products through a balanced `8→4→2→1` adder tree. Round to FP32 at each level. Add the result to the accumulator and round again for each beat. Sequential accumulation starting at lane 0 can give a different result.
 
-E4M3の要素NaN、またはE8M0スケール`0xff`がある場合、内積結果はNaNです。FP16ではNaNと`Inf×0`をNaNにし、Infの符号と加算時の相殺を扱います。厳密な相殺は`+0`、`-0`同士の加算は`-0`です。
+An E4M3 NaN element or an E8M0 scale of `0xff` makes the dot product NaN. In FP16, NaN inputs and `Inf×0` produce NaN. The arithmetic handles the sign of infinity and cancellation during addition. Exact cancellation produces `+0`, and adding two `-0` values produces `-0`.
 
-FP32からの変換は次の規約です。
+Conversion from FP32 follows these rules.
 
-| 出力 | スケールと変換 |
+| Output | Scale and conversion |
 | --- | --- |
-| MXFP4 | 既存のAlgorithm 1と同じスケール・RNE。NaN／Infを含むブロックはscale=`0xff`・要素全0 |
-| MXFP8 | `max(amax_exp−8, 0)`をスケールにし、E4M3へRNE。最大有限値448へ飽和。NaN／Infを含むブロックはscale=`0xff`・要素全0 |
-| FP16 | 各要素をRNEで変換。非正規化数を生成し、オーバーフローはInf、NaNは`0x7e00`。ヘッダは全拍0 |
+| MXFP4 | Use the scale and RNE rules from the existing Algorithm 1. If a block contains NaN or infinity, emit scale=`0xff` and zero for every element. |
+| MXFP8 | Use `max(amax_exp−8, 0)` as the scale and round to E4M3 with RNE. Saturate at the largest finite magnitude, 448. If the block contains NaN or infinity, emit scale=`0xff` and zero for every element. |
+| FP16 | Convert each element with RNE, including subnormal results. Overflow produces infinity, and NaN becomes `0x7e00`. The header is zero on every beat. |
 
-`amax_exp`は最大絶対値のFP32バイアス付き指数です。MX形式のFP32入力はDAZです。E4M3の非正規化領域では一定の`2^-9`刻みで丸めます。相対値がちょうど`2^-10`なら0、これを超えれば最小非正規化数へ丸めます。「相対指数が−10ならすべて0」という草案の記述を修正しました。最大指数の仮数がNaNコードへ丸まる場合も448へ制限します。
+`amax_exp` is the biased FP32 exponent of the value of largest magnitude. For conversion to MX formats, FP32 inputs use DAZ. Rounding in the E4M3 subnormal region uses a fixed step of `2^-9`. At the lowest midpoint, a relative magnitude of exactly `2^-10` rounds to zero. Just above it, the value rounds to the smallest subnormal. This corrects the draft's statement that all values with relative exponent −10 round to zero. At the maximum exponent, clamp the magnitude to 448 if rounding the significand would produce the NaN code.
 
-## 入出力と制御
+## Input, output and control
 
-`mp_bdp`は`in_valid && in_ready`で入力を受理します。計算列の先頭を`first`、末尾を`last`で示してください。先頭でmodeを捕捉し、途中の入力休止を許容します。MXFP8は32要素を必ず2拍で送り、`last`は後半の拍に付けます。
+`mp_bdp` accepts an input on `in_valid && in_ready`. Mark the start of a calculation sequence with `first` and the end with `last`. The block captures the mode at the start and permits gaps between input beats. Send all 32 MXFP8 elements in exactly two beats, with `last` on the second.
 
-1本の計算列を処理し、その結果を消費してから次の列を受理します。列内の入力は連続投入できます。最終入力の受理後は`in_ready=0`となり、出力は`out_valid && out_ready`まで保持します。出力を停止させるとパイプラインも停止します。入力休止・出力停止のない場合、最終入力を受理する立上りを第1段として、MXFP4は第6段、FP16／MXFP8は第8段の立上り直後に`out_valid`が立ちます。
+Input beats can arrive on consecutive cycles within a sequence. The block processes one sequence and waits for its result to be consumed before accepting the next. After accepting the final input, it drives `in_ready=0` and holds the output until `out_valid && out_ready`. An output stall also stalls the pipeline. With no input gaps or output stalls, count the rising edge that accepts the final input as stage 1. The block asserts `out_valid` immediately after the stage 6 rising edge for MXFP4 or the stage 8 rising edge for FP16 and MXFP8.
 
-MXFP8のスケールは、**受理した前半の拍**から保持します。途中に休止があっても保持値と後半の拍を比較し、不一致なら`err_scale_mismatch`を立て、演算には前半の値を使います。単に直前サイクルを参照する`$past`では、この契約を検査できません。スケールの不一致だけを理由にNaNへ変更しません。
+MXFP8 captures the scale from the **first accepted beat**. Even if there is a gap, it compares the second beat's scale with the stored value. A mismatch asserts `err_scale_mismatch`, and the calculation uses the scale from the first beat. An assertion that uses `$past` to look back just one cycle cannot check this contract. A scale mismatch alone does not turn the result into NaN.
 
-途中のmode変更とFP16の非ゼロヘッダは`err_protocol`で通知します。演算には捕捉したmodeを使い、FP16のヘッダは無視します。診断はその列が終わっても保持し、次の有効な列の開始またはリセットで初期化します。予約modeは受理しません。不正な`first/last`の並びは契約違反であり、結果の生成や回復は保証せず、リセットで復帰させます。SVAは出力保持、捕捉modeの保持、各違反に対する診断を検査します。
+A mode change within a sequence or a nonzero FP16 header asserts `err_protocol`. The computation uses the captured mode and ignores the FP16 header. Diagnostic flags persist after the sequence ends. They clear at the start of the next valid sequence or on reset. Reserved mode is rejected. An invalid `first/last` sequence violates the interface contract. Output generation and automatic recovery are unspecified in that case. Use reset to recover. SVA checks output stability, retention of the captured mode and the diagnostic for each violation.
 
-`mp_encoder`は32個のFP32を1回で受理し、捕捉したmodeに応じて1／2／4拍を出力します。最初の拍は受理した立上り直後に有効となり、`out_mode`と`out_last`もデータとともに保持します。出力中は次の入力を受理しません。既存の`quant_encoder`とは変換結果を比較しており、旧5段エンコーダのレイテンシを引き継ぐインターフェースではありません。
+`mp_encoder` accepts 32 FP32 elements at once and emits 1, 2 or 4 beats according to the captured mode. The first beat becomes valid immediately after the accepting rising edge. The encoder holds `out_mode` and `out_last` along with the data and accepts no new input while producing output. The tests compare its conversion results with the existing `quant_encoder`. This interface has its own latency, independent of the old five-stage encoder.
 
 ## GEMM
 
-`mp_gemm`の既定値は`ROWS=4, COLS=4, KBLK=4`で、内積長は`32×KBLK`です。`ROWS, COLS, KBLK`はいずれも1以上とし、単一ブロックにも対応します。各PEはAの行とBの列を受け取ります。
+The defaults for `mp_gemm` are `ROWS=4, COLS=4, KBLK=4`, with dot product length `32×KBLK`. Each of `ROWS, COLS, KBLK` must be at least 1. A single block is supported. Each PE receives one row of A and one column of B.
 
-A/Bの書込みはIDLE中に行います。`wr_sel=0`がA、`1`がBで、アドレスは`行または列の番号×BEATS+拍番号`です。1計算の`BEATS`はFP16が`4×KBLK`、MXFP8が`2×KBLK`、MXFP4が`KBLK`となります。バッファ自体は最大の`4×KBLK`拍分を確保し、実行modeに必要な全アドレスを書いてから`start`を与えます。範囲外とbusy中の書込み、busy中の再起動要求は無視します。
+Write A and B in IDLE. Select A with `wr_sel=0` and B with `1`. The address is `row_or_column_index × BEATS + beat_index`. For one calculation, `BEATS` is `4×KBLK` for FP16, `2×KBLK` for MXFP8 and `KBLK` for MXFP4. The buffer reserves the maximum of `4×KBLK` beats. Write every address required for the selected mode before asserting `start`. Out-of-range writes, writes while busy and restart requests while busy are ignored.
 
-`start`でmodeを捕捉します。起動を受理した立上りを第1サイクルと数えて`1+BEATS+LAT`サイクル目で`done`が立ちます。`LAT`はMXFP4が6、他が8です。結果`c_o`はdoneサイクル末にラッチされるため、**次のサイクル以降に読みます**。それまでは前回の結果を保持します。予約modeでの起動は演算せず、`done`と`error`を返します。PEの診断も計算完了時の`error`へ集約します。
+`start` captures the mode. Count the rising edge that accepts the start request as cycle 1. The block asserts `done` in cycle `1+BEATS+LAT`, where `LAT` is 6 for MXFP4 and 8 for the other modes. The result `c_o` is latched at the end of the done cycle. **Read it in the following cycle or later.** Until then, the previous result remains visible. A start in reserved mode returns `done` and `error` without performing the calculation. At completion, `error` also aggregates the PE diagnostics.
 
-リセットは演算を取り消し、出力と制御状態を初期化します。A/Bの内容は保持するため、処理中リセットの後に同じ入力で再起動できます。バッファが未初期化のアドレスを使うことはできません。
+Reset cancels an in-flight calculation and initializes the outputs and control state. The A/B buffer contents survive reset, so the same inputs can be reused to restart an interrupted operation. Every address read from the buffers must have been initialized.
 
-## 検証の範囲と実行
+## Verification scope and commands
 
-独立した[有理数モデル](reference_mp.py)で期待値を生成し、[SVテストベンチ](tb/)でビット列・受理数・出力数・出力時点を照合します。FP16は平衡加算ツリーと拍ごとの累積、MXFP8は2箇所の丸めをモデル化します。FP4モードでは既存BDP／GEMMの結果とサイクル、既存エンコーダの変換結果も直接比較します。
+The independent [rational-number model](reference_mp.py) generates expected values. The [SystemVerilog testbenches](tb/) compare bit patterns, accepted input counts, output counts and output timing. The model implements the balanced adder tree and per-beat accumulation for FP16 and both rounding points for MXFP8. In FP4 mode, it also compares results and cycle timing directly with the original block dot product and GEMM, and compares converted values with the original encoder.
 
-| 付録Bの要求 | 主な照合 |
+| Appendix B requirement | Main checks |
 | --- | --- |
-| X0・P1 | FP4の直接比較、3モードの要素配置、エンコーダの全出力拍 |
-| M1 | 途中mode変更、休止を挟むscale不一致、FP16ヘッダ、出力停止、リセット |
-| Q1・Q2 | 全256 E4M3コード、42ビット積和の直接比較、nightlyで256×256の全要素ペア |
-| Q3〜Q5 | GRSとタイ、極端なスケール、2段階丸め、NaN／非正規化数、乱数 |
-| H1〜H4 | FP16の厳密積、平衡ツリーと逐次和の差、特殊値、境界、乱数 |
-| エンコーダ | E4M3の全隣接有限値の中点と前後・正負、FP16の丸め境界、nightlyで全65,536 FP16コードのFP32経由の変換と隣接有限値31,743組の中点・前後・正負 |
-| GEMM | 4×4・KBLK=4、4×4・KBLK=1、2×3・KBLK=3、全出力・完了サイクル・再起動・範囲外書込み・起動拒否後の出力保持 |
+| X0, P1 | Direct FP4 comparison, element placement in all three modes and every encoder output beat |
+| M1 | Mid-sequence mode changes, scale mismatch across a gap, FP16 headers, output stalls and reset |
+| Q1, Q2 | All 256 E4M3 codes, direct comparison of the 42-bit sum of products and all 256×256 element pairs in nightly runs |
+| Q3–Q5 | Guard, round and sticky bits and ties, extreme scales, two-stage rounding, NaN, subnormals and random cases |
+| H1–H4 | Exact FP16 products, differences between balanced and sequential sums, special values, boundaries and random cases |
+| Encoder | Midpoints and both sides of each midpoint between adjacent finite E4M3 values, with both signs. FP16 rounding boundaries. Nightly runs convert all 65,536 FP16 codes via FP32 and check the 31,743 adjacent finite pairs at and on either side of each midpoint, with both signs. |
+| GEMM | 4×4 with KBLK=4, 4×4 with KBLK=1, and 2×3 with KBLK=3. Check every output, completion cycle, restart, out-of-range writes and output retention after a rejected start. |
 
-FP16の中点検査の期待値は、隣接コードと保持する仮数の偶奇から決め、変換モデルを流用しません。smokeは各指数の桁上がりと非正規化数／正規数の境界、nightlyは全31,743組を対象とし、オーバーフロー境界も別に確認します。GEMMのランナーは結果数だけでなく、完了前の保持・最終値・起動拒否・リセット取消しを含む予定比較件数の一致を要求します。内積とエンコーダのランナーも、出力停止中に保持を確認したサイクル数を予定値と照合し、出力停止が実際に起きたことを合格条件に含めます。
+For FP16 midpoint checks, derive the expected value directly from the adjacent codes and the parity of the retained significand. The conversion model is independent of that calculation. Smoke runs cover carry into the next exponent for each exponent and the subnormal/normal boundary. Nightly runs cover all 31,743 pairs. The overflow boundary is checked separately. For GEMM, the runner reconciles the planned comparison count as well as the result count. The comparisons cover retention before completion, the final value, a rejected start and cancellation on reset. The dot-product and encoder runners also check the expected number of cycles during which the output was held under stall. Passing therefore requires that output stalls actually occurred.
 
-全FP16コードの変換では、NaNは規定の正規化NaNへ変換します。これは全FP32入力の網羅でも、全FP16要素ペアの網羅でもありません。要求の対応は[requirements.json](requirements.json)へ記録し、ネイティブcovergroupやRTLコードカバレッジの達成率とは区別します。元のUVM環境への3モード追加は行っていません。
+For the all-code FP16 conversions, NaNs map to the specified canonical NaN. The tested set covers neither all FP32 inputs nor all pairs of FP16 elements. The mapping in [requirements.json](requirements.json) records requirement coverage. Native covergroup and RTL code coverage are separate metrics. The upstream UVM environment has not been extended with these three modes.
 
 ```sh
-# 既存MXFP4と拡張を一括実行：26件の合否判定
+# Original MXFP4 and extension together, with 26 verdicts
 python3 examples/local-mxfp4/run.py
 python3 examples/local-mxfp4/run.py --profile nightly
 
-# 拡張だけ：8件、既存部分だけ：19件
+# Extension only (8 checks) or original core only (19 checks)
 python3 examples/local-mxfp4/run.py --stage multiprecision
 python3 examples/local-mxfp4/run.py --stage core
 
-# 有理数モデル・判定処理：19件
+# Rational-number model and verdict logic, 19 tests
 python3 -m unittest discover -s examples/local-mxfp4/tests -v
 ```
 
-必要なツールと証跡ファイルは[README](README.md)を参照してください。誤った期待値を与える対照実行も行い、通常の照合箇所で異常終了することを要求します。ビルド失敗とタイムアウトは検出成功に数えません。
+See the [README](README.md) for required tools and evidence files. Control runs supply an incorrect expected value and must fail at the normal comparison point. Build failures and timeouts cannot earn detection credit.

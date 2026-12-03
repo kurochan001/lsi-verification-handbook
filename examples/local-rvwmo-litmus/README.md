@@ -1,29 +1,31 @@
-# ストアバッファのリトマス試験とフェンス
+# Store-buffering litmus tests and fences
 
-2つのhartが別々の共有変数に1を書き、相手の変数を一度ずつ読みます。書込みは各hartの1段バッファを通ります。両方の読み出しが0になる結果が、ストアとロードの間に入れるフェンスでどう変わるかを調べる教材です。
+[日本語](README.ja.md)
 
-回路のフェンスは「自分のストアがメモリへ届くまで、後のロードを待たせる」動作で、RISC-Vの`fence w,r`（または`fence rw,rw`）に当たります。RVWMOでは、フェンスなしの両方0は許される結果で、`fence w,r`以上を両hartに置くと禁止されます。`fence.tso`は先のストアと後のロードの順序を保証しないので、この結果を禁止しません（ISA Manualの`FENCE.TSO`の説明）。命令の種類は回路にないため、どのフェンス命令を表すかはこの対応づけで決めています。
+Each of two harts writes 1 to its own shared variable, then reads the other hart's variable once. Each hart's store passes through its own single-entry buffer. The exercise asks how inserting a fence between the store and load affects the outcome in which both loads read zero.
 
-| 観察する条件 | 動作 |
+The hardware fence delays the later load until the hart's own store reaches memory. It corresponds to the RISC-V `fence w,r` or `fence rw,rw`. Under RVWMO, both loads may read zero without fences. Placing `fence w,r` or a stronger fence on both harts forbids that outcome. `fence.tso` permits the earlier store and later load to remain unordered, so it permits this outcome (see the ISA manual's description of `FENCE.TSO`). The circuit does not decode instructions. This correspondence defines which fence instruction the model represents.
+
+| Condition to observe | Behavior |
 | --- | --- |
-| フェンスなし | 相手のストアがメモリへ届く前に両方のロードが完了し、両方が0を読み得る |
-| 両hartがフェンスを実行 | 各ロードが自分のストアの排出を待つ。両方が0を読むには互いの排出より先にロードを終える必要があり、この順序は成立しない |
-| 排出とロードが同じエッジ | ロードはエッジ直前の値を読む。待機中のロードはフェンスが退いた次のエッジから完了できる |
-| リセット | メモリ、待機中のストア、フェンス、ロード結果が初期状態へ戻る |
+| Without fences | Both loads can complete before the other hart's store reaches memory and therefore both can read zero |
+| Both harts execute a fence | Each load waits for its own store to drain. For both loads to read zero, each would have to complete before the other hart's store drains. Those ordering constraints cannot all hold |
+| Store drain and load on the same edge | The load reads the value immediately before the edge. A waiting load can complete from the edge after the fence clears |
+| Reset | Memory, pending stores, fences, and load results return to their initial states |
 
-## シミュレーション
+## Simulation
 
-`buf2`・`buf3` はストア受理から公開までの遅延が2・3クロックです。Pythonモデルは各ストアの公開予定時刻を記録し、2つのロードを同じメモリのスナップショットで評価します。固定刺激には、同時・時間差の発行、排出後のフェンス、リセットによる中断が含まれます。ランダム試験ではピンの同時入力もサイクル単位で比較します。順序に関する禁止結果の検査は、各hartが順番にストア、フェンス、ロードを要求した区間で行います。
+`buf2` and `buf3` delay publication by two and three clocks, respectively, after accepting a store. The Python model records when each store is scheduled to become visible and evaluates both loads from the same memory snapshot. Directed stimulus covers simultaneous and staggered issue, fences after drain, and interruption by reset. Random tests also compare simultaneous pin inputs on a cycle-by-cycle basis. The forbidden-outcome check applies during intervals in which each hart requests a store, a fence, and a load in that order.
 
-フェンスの待機を無視する変異は `MEM_ORD`、排出先の取り違え、排出の早まり、ロード元の取り違えは `MEM_DATA` で検出します。[要求と7つの観測目標](requirements.json)
+`MEM_ORD` detects a mutant that ignores the fence wait. `MEM_DATA` detects incorrect drain destinations, early drains, and reads from the wrong location. [Requirements and seven observation goals](requirements.json)
 
-## 形式検証
+## Formal verification
 
-`DRAIN=2` で、リセット、両ストア、フェンスの順を固定し、その後のロード要求の時刻をhartごとに自由にします。k帰納法で、両方のロード完了後に両方の値が0になる状態を排除します。ストアの公開期限と、公開フラグが立った変数の値を補助命題として証明します。カバーではフェンス付きで両方が1、フェンスなしで両方が0・両方が1に到達します。フェンスを迂回する変異では禁止結果の反例を要求します。[証明ハーネス](formal/litmus_formal.sv)
+`DRAIN=2` fixes the order of reset, both stores, and fences, then allows each hart to issue its load at any time. After both loads complete, k-induction rules out a state in which both return zero. Auxiliary properties establish the deadline for each store to become visible and the value of a variable once its publication flag is set. Cover properties reach the both-one outcome with fences, and both-zero and both-one outcomes without fences. The fence-bypass mutant must produce a counterexample exhibiting the forbidden outcome. [Proof harness](formal/litmus_formal.sv)
 
-この試験の範囲は、2番地・各hart1ストアと1ロードのSBパターンです。RVWMO全体へのISA適合性、複数キャッシュ間のコヒーレンス、任意のプログラムは範囲外です。[ストアバッファの状態探索例](../local-store-buffer/README.md)と併読できます。
+The scope is the store-buffering pattern with two addresses, one store per hart, and one load per hart. Full ISA conformance to RVWMO, coherence across multiple caches, and arbitrary programs are outside scope. See also [Store-buffer state exploration example](../local-store-buffer/README.md).
 
-## 実行と確認範囲
+## Running the example and verification scope
 
 ```sh
 python3 examples/local-rvwmo-litmus/run.py --out artifacts/rvwmo-smoke
@@ -31,4 +33,4 @@ python3 examples/local-rvwmo-litmus/run.py --profile nightly --out artifacts/rvw
 python3 -m unittest discover -s examples/local-rvwmo-litmus/tests -v
 ```
 
-形式検証にはYoWASP版SBY・YosysとZ3を使います。2026-11-23の実測はsmoke 12件、nightly 16件、各構成で7目標すべてに到達し、4変異を検出しました。単体テストは形式検証4件を含む13件です。
+The formal tests use YoWASP SBY and Yosys with Z3. The 2026-11-23 run recorded 12 smoke cases and 16 nightly cases. Each configuration reached all seven goals and detected four mutants. The 13 unit tests include four formal tests.

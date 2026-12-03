@@ -1,64 +1,66 @@
-# UARTのランダム検証を実行する
+# Randomized verification of a UART
 
-8ビットUARTの送受信を、シリアル波形と独立した期待値で検証する教材です。PythonとIcarus Verilogを使い、8N1／8E1／8O1と、1ビットあたり8／16クロックの計6構成を実行します。正常転送に加え、パリティ・フレーミングエラー、偽スタート、転送中のリセットを扱います。
+[日本語](README.ja.md)
 
-## 1. 説明用回路の仕様
+This example checks an 8-bit UART's transmit and receive behavior using the serial waveform and independent expected values. Using Python and Icarus Verilog, it executes a total of six configurations: 8N1, 8E1, and 8O1, with 8 or 16 clocks per bit. In addition to normal transfers, it handles parity errors, framing errors, false start bits, and resets during transfer.
 
-- フレームはスタート0、データ8ビット（LSBから）、任意のパリティ、ストップ1の順です。アイドルはhighです。`PARITY=0/1/2`はパリティなし／偶数／奇数です。
-- `DIVISOR=8/16`は1ビットのクロック数です。ボーレートは`clk周波数 / DIVISOR`です。テストのクロック周期は10 nsで、値は短時間で実行するための設定です。
-- `tx_ready=1`のクロック立ち上がりで`tx_start=1`なら送信を開始します。`tx_start`は1クロックの開始パルスです。送信中の開始パルスは無視し、キューには保存しません。
-- 受信入力は2段FFを経由し、スタートの中央付近を確認後、各ビットを1回ずつサンプリングします。多数決方式は実装していません。
-- 受信完了時に`rx_valid`を1クロック出力します。エラーのあるフレームもデータとともに通知し、`parity_error`と`framing_error`はその有効パルスに付随します。パリティなしでは`parity_error=0`です。
-- ストップビットがlowならフレーミングエラーです。受信後は入力がhighになるまで待機します。`rst_n`はlow有効の同期リセットで、送受信途中のフレームを破棄します。
+## 1. Specification of the explanatory circuit
 
-フレーム形式とエラーの基本事項は、Microchipの[Frame Formats](https://onlinedocs.microchip.com/oxy/GUID-173AD72D-41FE-4760-A93C-7078A02BD908-en-US-7.1.1/GUID-585072A2-2328-4EDD-B24F-E2E7672632B5.html)と[Receiver Error Flags](https://onlinedocs.microchip.com/oxy/GUID-173AD72D-41FE-4760-A93C-7078A02BD908-en-US-7.1.1/GUID-7B4385C0-7B06-44CC-B8BC-07E8CDDB8721.html)を参照しました。開始パルス、エラー通知のタイミング、リセットなどはこの教材独自の仕様で、特定製品のUARTを再現したものではありません。
+- The frame consists of a start bit of 0, 8 data bits (LSB first), optional parity, and a stop bit, in that order. Idle is high. `PARITY=0/1/2` is no parity, even, or odd.
+- `DIVISOR=8/16` specifies the number of clocks per bit. The baud rate is `clk_frequency / DIVISOR`. The test clock period is 10 ns, a setting for execution in a short time.
+- If `tx_ready=1`, transmission starts on the rising edge of the clock when `tx_start=1`. `tx_start` is a one-clock start pulse. Start pulses during transmission are ignored and not stored in the queue.
+- The receive input passes through a two-stage FF, checks near the center of the start bit, and samples each bit once. A majority-vote scheme is not implemented.
+- `rx_valid` is output for one clock at receive completion. Frames with errors are reported with their data. `parity_error` and `framing_error` accompany the corresponding valid pulse. With no parity, `parity_error=0`.
+- If the stop bit is low, it is a framing error. After reception, it waits until the input goes high. `rst_n` is an active-low synchronous reset that discards frames in the middle of transmission or reception.
 
-## 2. 検証構成
+The basic details of frame format and errors refer to Microchip's [Frame Formats](https://onlinedocs.microchip.com/oxy/GUID-173AD72D-41FE-4760-A93C-7078A02BD908-en-US-7.1.1/GUID-585072A2-2328-4EDD-B24F-E2E7672632B5.html) and [Receiver Error Flags](https://onlinedocs.microchip.com/oxy/GUID-173AD72D-41FE-4760-A93C-7078A02BD908-en-US-7.1.1/GUID-7B4385C0-7B06-44CC-B8BC-07E8CDDB8721.html). The timing of start pulses, error notifications, resets, etc., follows specifications unique to this textbook and does not reproduce a specific product's UART.
+
+## 2. Verification Configuration
 
 ```mermaid
 flowchart LR
-  accTitle: UARTの独立した送受信検証
-  accDescr: Pythonで固定ケースとseed付き入力を作り、送信は期待フレームで波形比較、受信は別のシリアル生成器と完了モニターで照合する。
-  P["Python：固定ケースとseed付き入力"] --> T["TX開始・busy中の追加パルス"]
-  P --> R["RX波形生成：データ・位相・エラー"]
+  accTitle: Independent verification of UART transmit and receive
+  accDescr: Generate fixed cases and seed-based inputs in Python, compare waveforms for transmission using expected frames, cross-check reception using a separate serial generator and a completion monitor.
+  P["Python: fixed cases and seed-based inputs"] --> T["TX start and additional pulses during busy"]
+  P --> R["RX waveform generation: data, phase, and errors"]
   T --> D["UART DUT"]
   R --> D
-  D --> TX["TX：各ビットを全クロックで比較"]
-  D --> RX["RX：データ・有効パルス・エラーを照合"]
-  TX --> G["予定完了数・要求目標・変異検出の判定"]
+  D --> TX["TX: compare each bit across all clocks"]
+  D --> RX["RX: cross-check data, valid pulse, and errors"]
+  TX --> G["Determination of planned completion count, requirement targets, and mutation detection"]
   RX --> G
 ```
 
-送信データと受信データは別に生成します。単なるTX→RXループバックでは、送信と受信の同じ誤りが相殺される場合があるためです。TXは独立に作った期待フレームと各クロックで比較し、ビット長、データ順、パリティ、ストップ、完了を確認します。RXは別の時間ベースで生成したシリアル入力に対し、完了モニターでデータ、エラーフラグ、1クロックの有効パルス、余分な受信や未完了を確認します。
+Transmit and receive data are generated separately. In a simple TX→RX loopback, the same errors in transmit and receive may cancel each other out. Compare the TX output with independently generated expected frames at each clock, verifying bit length, data order, parity, stop bits, and completion. For the RX, against serial input generated with a different time base, use a completion monitor to verify data, error flags, one-clock valid pulses, extra receptions, and incomplete receptions.
 
-## 3. 固定ケースとランダム化
+## 3. Fixed cases and randomization
 
-固定ケースでは送受信の`00/FF/55/01/80`、同時送受信、送信中の開始パルス、低いストップビット、短い偽スタート、転送中リセットと復帰を必ず実行します。低いストップビットの後は2ビット分lowを保ち、ラインがhighへ戻るまで次のスタートと誤認しないことを確認します。パリティ有効時は、パリティ反転と、パリティ反転と低いストップビットの同時発生も実行します。最後の2操作は、データとパリティの各ビットが中央の半分（ビット幅の25〜75%）でだけ正しい値になり、前後の4分の1は反対の値になる波形です。開始位相の2種類で1回ずつ与えます。
+For fixed cases, always execute `00/FF/55/01/80`, simultaneous transmit and receive, start pulse during transmission, low stop bits, short false start, reset during transfer, and recovery. After an invalid low stop bit, hold the line low for two more bit periods. Verify that the receiver waits for the line to return high before it will recognize another start bit. When parity is enabled, execute parity inversion and the simultaneous occurrence of parity inversion and low stop bits. In the final two operations, each data and parity bit has its correct value only during the middle half of the bit period (25–75%). The first and last quarters carry the opposite value. Provided once each for the two start phases.
 
-ランダムケースでは、送受信データ、正常／各エラー／偽スタート／リセットの操作、送信中の追加パルスの有無、待ち時間0～2ビット分、受信開始位相2種類と、上の「中央の半分だけが有効な波形」にするかどうかを選びます。受信開始はクロックの立ち下がりから1 ns／7 ns後です。送受信のビット周期は同じで、周波数誤差は付けていません。操作間にはハーネスの待ち時間も入るため、最小間隔の連続フレームを検証したとは扱いません。
+For random cases, select from: transmit/receive data, normal/error/fake-start/reset operations, presence or absence of additional pulses during transmission, wait times of 0 to 2 bits, two receive start phases, and whether to use the waveform where only the central half is valid. Receive start occurs 1 ns or 7 ns after the clock falling edge. The bit period for transmit and receive is the same, with no frequency error applied. Since harness wait times are included between operations, continuous frames with the minimum interval are not treated as verified.
 
-smokeはseed 1個×32操作、nightlyは連続したseed 3個×128操作です。各seedの最後には正常転送を追加し、最後がリセットでも復帰を確認します。`--frames`はランダム操作数で、すべてが完了フレームになるわけではありません。固定ケースはパリティなし11操作、有効時13操作です。
+Smoke uses 1 seed × 32 operations; nightly uses 3 consecutive seeds × 128 operations. Add a normal transfer at the end of each seed, and verify recovery even if the last operation is a reset. `--frames` is the number of random operations. Some of these operations do not complete a frame. The fixed case is 11 operations without parity and 13 operations with valid.
 
-## 4. 要求・カバーと変異
+## 4. Requirements, coverage, and mutations
 
-[要求カタログ](requirements.json)には9要求を定義しています。パリティなしではパリティ要求を理由付きで除外し、8要求・22目標、有効時は9要求・24目標を構成ごとに判定します。代表データ、送受信、同時動作、busy中の開始無視、エラー、偽スタート、リセット／復帰、アイドル、開始位相、中央の半分だけが有効な波形が対象です。全256データや全条件の直積を網羅したという意味ではありません。
+[Requirements catalog](requirements.json) defines 9 requirements. With parity disabled, record why the parity requirement is excluded and check eight requirements and 22 targets. With parity enabled, check nine requirements and 24 targets per configuration. Targets include representative data, transmission/reception, simultaneous operation, ignoring start during busy, errors, false start, reset/recovery, idle, start phase, and waveforms where only the middle half is valid. The coverage claim does not extend to all 256 data values or to the full Cartesian product of the conditions.
 
-カバーはテストベンチの観測から集計します。正常ケース全体が成功した場合だけ加算し、変異ケースや途中まで実行した失敗ケースの観測は加算しません。SystemVerilogのcovergroupやSVAの例ではありません。
+Coverage is aggregated from testbench observations. Only increment when the entire normal case succeeds; do not increment based on observations from mutation cases or failed cases that were only partially executed. This is not an example of a SystemVerilog covergroup or SVA.
 
-変異は次の意図的な不具合です。期待する違反ラベルで失敗した場合だけ検出として扱います。
+The mutations are the following intentional defects. Only treat as detected if it fails with the expected violation label.
 
-| 番号 | 不具合 | 期待する違反 |
+| ID | Defects | Expected violations |
 |---|---|---|
-| 1 | 送信データのLSB反転 | `UART_TX_DATA` |
-| 2 | 受信データのLSB反転 | `UART_RX_DATA` |
-| 3 | フレーミングエラーの通知抑制 | `UART_RX_FRAMING` |
-| 4 | パリティエラーの通知抑制 | `UART_RX_PARITY` |
+| 1 | LSB inversion of transmitted data | `UART_TX_DATA` |
+| 2 | LSB inversion of received data | `UART_RX_DATA` |
+| 3 | Suppression of framing error notification | `UART_RX_FRAMING` |
+| 4 | Suppression of parity error notification | `UART_RX_PARITY` |
 
-パリティなしの構成では変異4を実行しません。ビルド失敗、タイムアウト、無関係な異常終了は検出成功に数えません。
+Mutation 4 is not run in the configuration without parity. Build failures, timeouts, and unrelated abnormal exits are not counted as detection successes.
 
-## 5. ローカル実行
+## 5. Local execution
 
-Python 3とIcarus Verilogの`iverilog`／`vvp`が必要です。リポジトリのルートから実行します。
+Python 3 and `iverilog`/`vvp` are required. Run from the repository root.
 
 ```sh
 python3 examples/local-uart/run.py --divisor 8 --parity 0
@@ -66,35 +68,35 @@ python3 examples/local-uart/run.py --divisor 16 --parity 2 --profile nightly --s
 python3 -m unittest discover -s examples/local-uart/tests -v
 ```
 
-再現には`manifest.json`の構成、seed、操作数、ソース版を使います。`--out`には未作成のディレクトリを指定します。1ツール実行あたりの既定タイムアウトは10秒です。
+Reproduction uses the configuration, seed, operands, and source version of `manifest.json`. Specify an uncreated directory for `--out`. The default timeout is 10 seconds per tool invocation.
 
 ```sh
-# 正常ケースにも不具合を入れてリグレッションの失敗を確認する例（終了コード1が期待値）
+# Example of introducing defects into normal cases to verify regression failures (exit code 1 is the expected value)
 python3 examples/local-uart/run.py --parity 1 --demo-bug 4
 ```
 
-通常リグレッション内の「予定した変異を検出できた」という成功と、この失敗デモは別です。`--demo-bug 4`はパリティ有効時だけ適用でき、パリティなしの構成で指定すると引数エラーになります。
+The success of "expected mutation detected" in a normal regression is separate from this failure demo. `--demo-bug 4` can only be applied when parity is enabled; specifying it in a configuration without parity results in an argument error.
 
-## 6. 件数と保存する証跡
+## 6. Counts and evidence to retain
 
-分周数2種類×パリティ3種類の6構成を、`--divisor`と`--parity`で1構成ずつ実行します。seedは`--seed`で変更できます。
+Execute one configuration each with `--divisor` and `--parity` across the six configurations of two divisor values and three parity types. The seed can be changed with `--seed`.
 
-smokeはパリティなし各6件、有効時各7件、合計40件のJUnitを出力します。nightlyは各8／9件、合計52件です。各件数には要求・カバーの合否判定1件と変異検出を含み、ランナーのセルフテスト13件は別枠です。
+smoke outputs 40 JUnit tests in total: 6 each for the no-parity configurations and 7 each for the parity-enabled configurations. nightly consists of 8 or 9 tests each, totaling 52 tests. Each count includes one pass/fail determination for requirements and coverage, and mutation detection; the runner's self-tests (13 tests) are separate.
 
-出力先（既定は`artifacts/uart-local-日時/`）へ、全入力・seed・構成・ソースハッシュ、ツール版、ビルド結果、ケース別のログ・波形・判定、要求カタログ、カバーと除外理由、JUnitを保存します。`METRICS`の送受信完了数・リセット数・偽スタート数を予定入力と照合し、欠落や不一致をエラーにします。`clocks`は実際のシミュレーションのクロック数です。
+Save all inputs, seed, configuration, source hash, tool version, build results, per-case logs, waveforms, and determinations, the requirements catalog, coverage and exclusion reasons, and JUnit to the output destination (default is `artifacts/uart-local-timestamp/`). Cross-check the `METRICS` transmission/reception completion count, reset count, and false start count against the planned inputs, and treat omissions or mismatches as errors. `clocks` is the actual simulation clock count.
 
-## 7. 適用範囲と実行確認
+## 7. Scope and execution confirmation
 
-この例は説明用RTLの有限シミュレーションです。FIFO・オーバーラン、BREAK、5～9ビットの切替、2ストップビット、RTS/CTS、APBレジスタ・割り込みとの結合、周波数ずれの限界、ジッター・ノイズの耐性、CDC構造解析、メタスタビリティのアナログ挙動、製品UARTの規格適合性は対象外です。2段FFと位相変更だけでCDCの安全性を証明したとは扱いません。
+This example is a finite simulation of explanatory RTL. FIFO, overrun, BREAK, 5–9-bit switching, 2 stop bits, RTS/CTS, integration with APB registers and interrupts, frequency deviation limits, jitter/noise tolerance, CDC structural analysis, metastability analog behavior, and product UART standard compliance are out of scope. Two synchronizer flip-flops and tests with shifted clock phases alone do not prove CDC safety.
 
-ローカルで6構成のsmoke、ランナーのセルフテスト13件、および各構成で3 seed×1000ランダム操作を確認しました。
+Locally confirmed 6 configurations of smoke, 13 runner self-tests, and 3 seeds × 1000 random operations per configuration.
 
-2026-10-26には、Icarus Verilog 11.0の環境でも6構成のsmokeが成功し、保存した証跡で21/21または22/22目標、3／4種類の変異、予定した全5／6ケースの完了、送受信完了数を確認しました。
+On 2026-10-26, smoke for 6 configurations also succeeded in the Icarus Verilog 11.0 environment; saved evidence showed 21/21 or 22/22 targets, 3 or 4 types of mutations, completion of all 5/6 planned cases, and verified transmission/reception completion counts.
 
-2026-10-30の全体レビューで、パリティ誤りと低いストップビットの同時発生の目標を追加しました。その時点の計画はパリティ有効時に23目標で、上記の22目標とは区別します。
+In the overall review on 2026-10-30, the target for simultaneous occurrence of parity errors and low stop bits was added. The plan at that time targeted 23 with parity enabled, which is distinct from the 22 targets mentioned above.
 
-2026-11-21に、レビューで見つかった試験の抜けを補いました。それまでの受信波形は、各ビットの値を1ビットの間ずっと保っていたので、受信側がビットのどこでサンプリングしても合格していました。データとパリティの各ビットが中央の半分でだけ正しい波形を固定ケースとランダムへ足し、目標`phase/center-window`を加えました（パリティなし22目標、有効時24目標）。正しい回路は、ビットの先頭から半ビット＋0.4〜0.8クロックの位置でサンプリングします。作業用の写しのRTLで、最初のデータビットまでの待ちを3クロック短くした誤り（分周数8では、ビットの18〜23%の位置でサンプリングする）は、変更前の試験ではnightlyまで合格し、変更後は固定ケースが`UART_RX_DATA`で検出します。
+On 2026-11-21, it filled in test gaps found during review. The previous receive waveforms held each bit constant for its entire period, so a receiver sampling anywhere in the bit would pass. Added fixed and random cases where each data and parity bit has the correct waveform only in the center half, and added target `phase/center-window` (22 targets without parity, 24 targets with parity enabled). The correct circuit samples at a position of half a bit plus 0.4 to 0.8 clocks from the start of the bit. In a working RTL copy, shortening the wait for the first data bit by three clocks moved sampling to 18–23% of the bit interval at divider 8. The old tests missed it even in nightly. After the change, the directed cases detect it with `UART_RX_DATA`.
 
-確かめているのは「中央の半分に入ること」までです。待ちを1〜2クロック短くする程度のずれ（分周数8で、ビットの30〜48%の位置）は中央の半分に入るので、この試験でも合格します。送受の周波数の差、ジッター、多数決方式がないことによる雑音への弱さは、引き続き確かめていません。JUnitの件数（6構成でsmoke 40件／nightly 52件）とセルフテストの件数（13件）は変わりません。Icarus Verilog 14.0開発版で、6構成のsmokeとnightlyが合格しました。kirimasimでは実行していません。
+What is being verified is only that it falls within the center half. A deviation that shortens the wait by 1 to 2 clocks (at the 30–48% position of the bit with a division ratio of 8) falls within the center half, so it also passes this test. The frequency difference between transmission and reception, jitter, and susceptibility to noise due to the lack of a majority-voting scheme remain unverified. The number of JUnit tests (40 smoke tests and 52 nightly tests across 6 configurations) and the number of self-tests (13 tests) remain unchanged. With the Icarus Verilog 14.0 development version, the smoke and nightly tests for the 6 configurations passed. Not executed in kirimasim.
 
-APBレジスタ・割り込みとの接続は、別の[結合検証例](../local-apb-uart/README.md)で扱います。単体例の確認範囲とは分けて記録します。
+The connection to the APB register and interrupt is handled in a separate [Integration verification example](../local-apb-uart/README.md). Record separately from the scope of the unit test verification.

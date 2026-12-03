@@ -1,100 +1,101 @@
-# IEEE 1800-2023 全要求の洗い出し結果
+# Inventory of requirements extracted from IEEE 1800-2023
 
-本資料はkirimasim-testsでの適用記録です。数値・ツール版・作業状況は本文に記載した確認時点のもので、パス・コマンド・CIは特記のない限り複製元の構成を前提とします。[実行に必要なファイルと復元先](../../tools/README.md#動作確認する場所と依存ファイル)も参照してください。
+[日本語](requirement-extraction.ja.md)
 
-2026-10-22、提供された規格資料について、全節の資料確認と要求の登録を完了しました。
-資料内で整合しない記述も抽出し、解釈保留として残しています。
-要求の意味の重複整理、保留の解決、全テストへの対応付けは未完了です。
+This case study records work performed in kirimasim-tests. Numeric values, tool versions, and work status reflect the verification point documented in the main text; paths, commands, and CI assume the source configuration unless otherwise specified. See also [Required files and restoration layout](../../tools/README.md#working-directory-and-dependencies).
 
-## 資料確認と要求解釈の進捗
+On 2026-10-22, the team finished reading every section of the supplied standard and registering its requirements.
+The extraction also includes inconsistent provisions, with their interpretation marked as deferred.
+Work remains to consolidate overlapping requirements, resolve deferred items, and map all tests.
 
-全節の資料確認と要求登録を終えた後も、解釈保留・重複整理・テスト対応は別の作業として残ります。
+## Progress on document verification and requirement interpretation.
+
+After every section has been read and its requirements recorded, resolving deferred interpretations, reconciling duplicates, and mapping tests remain separate tasks.
 
 ```mermaid
 flowchart TD
-  accTitle: 資料確認と要求解釈の進捗
-  accDescr: 全節の資料確認と要求登録を終えた後も、解釈保留・重複整理・テスト対応は別の作業として残ります。
-  S["全節・出典ブロックを確認"] --> R["要求行を登録"]
-  R --> C["解釈を整理"]
-  C --> H["解釈保留を台帳へ残す"]
-  C --> D["重複・要求単位・分母をレビュー"]
-  D --> T["テストとの対応を確認"]
+  accTitle: Progress on document verification and requirement interpretation.
+  accDescr: After every section has been read and its requirements recorded, resolving deferred interpretations, reconciling duplicates, and mapping tests remain separate tasks.
+  S["Verify all sections and source blocks."] --> R["Register the requirement rows"]
+  R --> C["Organize interpretations."]
+  C --> H["Leave interpretation deferrals in the ledger"]
+  C --> D["Review duplicate entries, requirement granularity and the denominator"]
+  D --> T["Verify the mapping to the tests"]
 ```
 
-本文の記録時点を要約した表です。現在の上流の集計を新しく取得した数値ではありません。
+This table summarizes the recording time of the main text These figures are historical. They do not come from a fresh count of the current upstream repository.
 
-| 作業 | この文書の記録 | 状態の意味 |
+| Task | Recording of this document | Meaning of status |
 | --- | --- | --- |
-| 資料の確認 | 1,740節・15,846ブロックを確認 | 確認済みの範囲 |
-| 要求登録 | 12,319行 | 重複を整理した一意な要求数ではない |
-| 解釈保留 | 2026-10-24見直し後に19論点・21行 | 解釈確定や分母承認は未完了 |
+| Confirmation of materials | Verify Section 1,740 and Block 15,846 | Scope of confirmed items |
+| Requirement registration | 12,319 rows | Not the count of unique requirements after deduplication |
+| Interpretation pending | After review on 2026-10-24: 19 issues, 21 rows | Interpretation confirmation and denominator approval are incomplete |
 
-## 確認範囲と結果
+## Confirmation scope and results
 
-- 本文1–41章と附属書A–Q: **1,740/1,740節（100%）**。
-- 規定部分: **1,703/1,703節（100%）**。参考部分37節も確認済み。
-- 出典ブロック: **15,846/15,846（100%）**。要求、見出し、説明、例、他節参照に分類。
-- 登録: **12,319行**。初期登録105行に、12,214行を追加。
-- 解釈保留: **19論点・20節・21行**（当初46論点・42節・49行。2026-10-24に27論点を解消）。[根拠と全台帳ID](requirement-extraction-notes.md)。
-- 規定節のうち解釈保留なし: **1,683/1,703節（98.83%）**。
+- For Clauses 1–41 and Annexes A–Q, see **Sections 1,740/1,740 (100%)**.
+- Prescribed sections: **Sections 1,703/1,703 (100%)** Reference section 37 also confirmed
+- Source block: **15,846/15,846 (100%)** Categorize into requirement, heading, description, example, and other section references.
+- Register: **12,319 rows**. Add 12,214 rows to the initial registration of 105 rows.
+- Interpretations still open: **19 topics, 20 sections, 21 rows**. The initial review recorded 46 issues across 42 clauses and 49 rows. The reviewers resolved 27 issues on 2026-10-24. [Basis and full ledger ID](requirement-extraction-notes.md).
+- Normative clauses with no unresolved interpretation: **Sections 1,683/1,703 (98.83%)**.
 
-親見出し自身の導入本文、脚注、文法の選択肢・省略条件、表の値、VPI図の関係・多重度、
-APIの型・戻り値、数式の境界、Cヘッダ・アルゴリズムも対象です。
-数式や図表などテキストだけでは誤読し得る箇所はPDF画像とも照合し、確認方法を監査台帳に記録しました。
-第41章は廃止の説明を確認し、現行動作なしとしています。
-参考附属書D・E・O・P・Qは規範的な要求の分母に含めていません。
-附属書Cは概要と本文の規定／参考表示が異なるため、本文の規定表示を採用しています。
+The scope also includes a parent heading’s own introductory text, footnotes, grammar alternatives and omission rules, table values, relationships and multiplicities in VPI diagrams, API types and return values, formula boundaries, C headers, and algorithms.
+For sections that could be misread from text alone, such as formulas and figures, cross-checking was performed against PDF images, and the verification method was recorded in the audit ledger.
+Chapter 41 was reviewed for obsolescence explanations and is treated as having no current behavior.
+Informative Annexes D, E, O, P and Q are excluded from the normative requirements denominator.
+The Annex C overview and main text disagree on whether the annex is normative or informative. This review follows the normative designation in the main text.
 
-## 2026-10-24の台帳見直し
+## Ledger review on 2026-10-24
 
-テストで観測できない形で登録されていた行を、意味を変えずに観測可能な形へ直しました。
-要求IDと出典ブロックは変えていないので、登録行数（12,319）は変わりません。
-要求文と種別が変わったため、分母の識別子（SHA-256）は更新しました。基準値は理由付きで書き直しています。
+The affected rows were rewritten in terms a test can observe, while preserving the original requirements.
+The requirement IDs and source blocks are unchanged, so the register still contains 12,319 rows.
+Because the requirement text and type changed, the denominator identifier (SHA-256) was updated. The baseline values have been rewritten with reasons.
 
-- **予約語の503行**：附属書Bの248行、22.14.xの版別の予約行248行、版ごとの集合の7行（VERSION-SET 6行とNOCONFIG-BASE）。
-  - 「予約されている」ことは、その綴りをエスケープしない識別子として使うと拒否されることでしか観測できません。
-    このため、種別を正常系から違法系（5.6）に変えました。
-  - `begin_keywords`を書かないときのキーワード集合は実装依存なので（22.14）、版を明示した範囲での拒否として書いています。
-  - 附属書Bの行の後半（版指定とエスケープ識別子の規則）は、5.6.1と22.14の既存の行と重なるので、それぞれの行に任せています。
-  - 22.14.9の「1800-2017と1800-2023は新しい予約語を加えない」行は、観測しにくい条件を含むので変更していません。
-- **解釈保留46論点**：
-  - 27論点は規格の内部に決定的な根拠があると判断し、解消しました。根拠の種類は、規範的なヘッダ（附属書I/K/M）、APIや構文・表の定義、同じ概念を定める本文や他の式と一貫して復元できる数式です。
-  - 解消した論点の要求文は採用した解釈で書き直し、22節を完了にしました。
-  - 判断は分析用のエージェントが作り、別の検証用エージェントが誤りや検証漏れがないか確認したものです。IEEEの公式な訂正・解釈ではありません。
-  - 規範どうしが実質的に衝突する19論点は、保留を続けます。論点ごとの結論は[未解決事項](requirement-extraction-notes.md)に記録しています。
+- **503 lines of reserved words** comprise 248 rows in Annex B, 248 version-specific reserved-keyword rows in 22.14.x, and seven rows for the keyword sets (six VERSION-SET rows and NOCONFIG-BASE).
+  - The fact that something is 'reserved' can only be observed by rejection when used as an identifier without escaping its spelling.
+    Therefore, the type was changed from normal case to invalid case (5.6).
+  - The keyword set when not writing `begin_keywords` is implementation-dependent (22.14), so it is written as a rejection within the scope where the version is explicitly specified.
+  - The second part of the Annex B row describes version selection and escaped identifiers. Existing rows for 5.6.1 and 22.14 cover these rules, so each is handled there.
+  - The row in 22.14.9 stating '1800-2017 and 1800-2023 do not add new reserved words' has not been changed because it includes conditions that are difficult to observe.
+- **46 open interpretation issues**:
+  - The reviewers resolved 27 issues on the strength of decisive evidence within the standard itself. The evidence includes normative headers (Annexes I, K, and M), API and syntax definitions, tables, and formulas that can be reconstructed consistently from other equations or text defining the same concept.
+  - The requirement text for the resolved issues was revised to reflect the adopted interpretations, and 22 clauses were marked complete.
+  - An analysis agent made the judgments, and a separate verification agent checked them for errors and omitted coverage. This is not an official IEEE correction or interpretation.
+  - Nineteen issues remain open because the normative provisions conflict in substance. Conclusions for each issue are recorded in [Open interpretation issues](requirement-extraction-notes.md).
 
 
-上の100%は、資料の各節・各ブロックの確認と分類が終わった割合です。
-規格全動作のテストカバレッジ100%を示すものではありません。
+The 100% above represents the completion ratio of verification and classification for each section and block of the document.
+This does not indicate 100% test coverage of all standard operations.
 
-登録行には、同じ要求が別節で繰り返される出現箇所、条件別の検証項目、初期の具体的な観測ケースを含みます。
-12,319を、意味的に重複のない確定要求数とは扱いません。
-追加抽出の12,214行はすべて出典ブロックと双方向で対応しています。
-初期105行のうち92行は従来の節単位の根拠を保持しており、具体例と抽出要求の統合整理が必要です。
+The register includes repeated occurrences of the same requirement in different sections, verification items for different conditions, and concrete observations recorded during the initial extraction.
+The figure 12,319 is provisional. It does not establish how many distinct requirements remain after semantic deduplication.
+All 12,214 rows of additional extraction are bidirectionally mapped to source blocks.
+Of the initial 105 rows, 92 retain the older section-level evidence. The concrete examples and the extracted requirements still need to be reconciled.
 
-`coverage/behaviors.json`の`denominator_review.state`は`pending`です。
-全節を読むだけで、全規格の動作網羅率の分母が自動承認される仕組みにはしていません。
-解釈保留の行はテスト対応を承認できず、該当節も`in_progress`のままです。
-この状態を資料確認100%とは別に表示します。
+`coverage/behaviors.json` is `denominator_review.state`, which is `pending`.
+We do not have a mechanism where reading all sections automatically approves the denominator of the full standard's behavior coverage.
+Reviewers cannot approve a test mapping while the row’s interpretation is unresolved. The associated clause also remains `in_progress`.
+Report this status separately from the fact that every section of the source material has been reviewed.
 
-要求の洗い出し完了時点（既存テストの追加照合前）のテスト対応は94行、現行入力に対応する実行成功証跡は85行でした。
-対応未確認は、既存テストにそのケースが存在しないという判定ではありません。
-今回の作業ではテストを追加していません。
-[暫定値・確定値と動作別・環境別の集計](https://github.com/kurochan001/kirimasim-tests/blob/0ccbd37/docs/behavior-coverage-summary.md)を参照してください。
+At the end of requirement extraction, before the additional review of existing tests, 94 rows had test mappings and 85 had evidence of a successful run with the current inputs.
+An unverified mapping leaves open whether an existing test already contains that case.
+No tests were added in this work.
+See [Provisional values and confirmed values, aggregated by behavior and by environment](https://github.com/kurochan001/kirimasim-tests/blob/0ccbd37/docs/behavior-coverage-summary.md).
 
-## 保存先と更新
+## Destination and Update
 
-- [要求台帳](https://github.com/kurochan001/kirimasim-tests/blob/0ccbd37/coverage/behaviors.json): 安定ID、動作、合格基準、性質、出典、テスト対応。
-- [出典監査](https://github.com/kurochan001/kirimasim-tests/blob/0ccbd37/coverage/requirement-audit.json): 全節・全ブロックの分類と要求への対応、図表の確認方法。
-- [出典索引](https://github.com/kurochan001/kirimasim-tests/blob/0ccbd37/coverage/requirement-source-index.json): 原本・各節・各ブロックのハッシュと物理ページ・行位置。
-- [節台帳](https://github.com/kurochan001/kirimasim-tests/blob/0ccbd37/coverage/standard-sections.json): 規定／参考、節の状態と確認根拠。
-- [未解決事項](requirement-extraction-notes.md): 46論点の出典と影響、2026-10-24の再検討結果。
-- [管理手順](coverage-rules.md): テスト対応付け、証跡更新、分母の管理方法。
+- [Requirement Ledger](https://github.com/kurochan001/kirimasim-tests/blob/0ccbd37/coverage/behaviors.json): Stable ID, behavior, pass criteria, nature, source, test mapping.
+- [Source Audit](https://github.com/kurochan001/kirimasim-tests/blob/0ccbd37/coverage/requirement-audit.json): Classification of all sections and all blocks and their mapping to requirements, verification of diagrams and tables.
+- [Source Index](https://github.com/kurochan001/kirimasim-tests/blob/0ccbd37/coverage/requirement-source-index.json): Hashes of the original, each section, and each block, along with physical page and line positions.
+- [Section Ledger](https://github.com/kurochan001/kirimasim-tests/blob/0ccbd37/coverage/standard-sections.json): standard/reference, section state, and verification evidence.
+- [Open interpretation issues](requirement-extraction-notes.md): Source and impact of 46 issues, with re-examination results as of 2026-10-24.
+- [Management procedure](coverage-rules.md): Test mapping, evidence updates, and denominator management methods.
 
-原本は、リポジトリの外の資料ディレクトリ（既定はリポジトリの隣の`IEEE_1800-2023_SystemVerilog`、環境変数`IEEE1800_SOURCE`で変更）にある`IEEE_Std_1800-2023_SystemVerilog.pdf`です。
-PDFの全1,354ページを位置の基準とし、規格本文そのもののキャッシュはリポジトリに複製していません。
+The original is the `IEEE_Std_1800-2023_SystemVerilog.pdf` located in a document directory outside the repository (default: the `IEEE_1800-2023_SystemVerilog` adjacent to the repository, modifiable via environment variable `IEEE1800_SOURCE`).
+The full 1,354 pages of the PDF serve as the positional reference; the standard text itself is not cached in the repository.
 
-検証コマンド:
+Verification command:
 
 ```sh
 python3 tools/behavior_coverage.py --check --require-source-reviewed \
@@ -104,6 +105,6 @@ python3 -m unittest discover -s tools -p 'test_behavior_coverage.py'
 python3 -m unittest discover -s tools -p 'test_requirement_audit.py'
 ```
 
-CIも全資料の確認を必須にし、確認済みの節を落とす変更を基準値で検出します。
-`--require-complete`は解釈・分母・テスト対応・実行成功のすべてを要求するため、現在は意図どおり失敗します。
-監査はAIによる確認であり、機械検査の成功が規格解釈の正しさや独立した人の承認を証明するものではありません。
+CI requires all sources to be checked. It compares against the baseline to detect changes that drop a previously checked clause.
+`--require-complete` currently fails as intended because it requires resolved interpretations, a complete denominator, test mappings, and passing executions.
+AI agents performed the audit. Passing automated checks does not establish that an interpretation of the standard is correct or that an independent person approved it.

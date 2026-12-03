@@ -1,67 +1,71 @@
-# CIの実行範囲と結果の読み方
+# What CI runs and how to read the results
 
-GitHub Actionsに、変更時の[Quality](../.github/workflows/quality.yml)と、変更影響を調べる[Affected verification](../.github/workflows/affected.yml)と、定期実行の[Nightly verification](../.github/workflows/nightly.yml)と、kirimasimの最新版で動かす[Kirimasim latest](../.github/workflows/kirimasim.yml)を用意しています。ローカルと同じPython入口・登録表を使い、依存の存在確認だけでは合格にしません。
+[日本語](CI.ja.md)
 
-| ワークフロー | 起動条件 | 実行する範囲 |
+GitHub Actions provides [Quality](../.github/workflows/quality.yml) for changes, [Affected verification](../.github/workflows/affected.yml) for change-impact selection, [Nightly verification](../.github/workflows/nightly.yml) for scheduled runs, and [Kirimasim latest](../.github/workflows/kirimasim.yml) for checks with the latest kirimasim. CI uses the same Python entry points and registry as local runs. Checking dependency presence alone cannot pass.
+
+| Workflow | Triggers | Checks run |
 | --- | --- | --- |
-| Quality | push、pull request、手動 | 全文書・Mermaid、toolsのセルフテスト、FIFO・APB・stream・ネイティブSVAのsmoke構成行列 |
-| Affected verification | push、pull request、手動 | [差分選択](AFFECTED.md#ciの比較基準)した例のsmokeと履歴監査。pushは同じブランチで最後に成功した実行からの差分を見る。不明な依存・共通入力変更は全例へ戻す。回路を1件以上選んだときは、全例のセルフテスト（skipなし）も実行する。文書のみは回路0件と記録 |
-| Nightly verification | 毎日UTC 18:23（日本時間翌03:23）、手動 | 全文書、skipなしの全セルフテスト、全例のnightly、全フォーマル・STA・lint、保存結果の履歴照合 |
-| Kirimasim latest | 毎日UTC 19:07（日本時間翌04:07）、mainへのpush（例と実行ツールの変更）、手動 | [kirimasim](https://github.com/kurochan001/kirimasim)の`main`の最新コミットで、[Icarus向け139例・166構成](../docs/case-study-kirimasim/README.md)のsmokeを実行 |
-| FPGA verification | mainへのpush、PR、毎日UTC 18:43（日本時間翌03:43）、手動 | [iCEBreakerの専用回帰](../examples/manual-fpga-icebreaker/README.md)。固定版OSS CAD Suite、2回路×2配置配線seed、26判定。実機書込みは行わない |
+| Quality | Push, pull request, or manual dispatch | All documentation and Mermaid diagrams, tools self-tests, and the FIFO, APB, stream, and native SVA smoke configuration matrices |
+| Affected verification | Push, pull request, or manual dispatch | Runs smoke tests for examples selected by [Change-based selection](AFFECTED.md#ci-comparison-base) and audits the run history. For a push, compare against the last successful run on the same branch. Unknown dependencies or changes to shared inputs trigger all examples. When at least one design example is selected, run all example self-tests with no skips. For documentation-only changes, record zero design examples |
+| Nightly verification | Daily at 18:23 UTC (03:23 JST the following day), or manual dispatch | All documents, all self-tests with no skips, nightly runs for every example, all formal, STA, and lint checks, and a history audit of the saved results |
+| Kirimasim latest | Daily at 19:07 UTC (04:07 JST the following day), pushes to main that change examples or execution tools, or manual dispatch | Runs the smoke profile for [139 examples across 166 configurations for Icarus](../docs/case-study-kirimasim/README.md) with the latest commit on `main` of [kirimasim](https://github.com/kurochan001/kirimasim) |
+| FPGA verification | Push to main, pull request, daily at 18:43 UTC (03:43 JST the following day), or manual dispatch | [Dedicated iCEBreaker regression](../examples/manual-fpga-icebreaker/README.md). Pinned OSS CAD Suite, two designs × two place-and-route seeds, and 26 checks. Does not program hardware |
 
-スケジュールはmainのワークフローを使います。GitHub側の混雑等で開始が遅れる場合があり、時刻どおりの開始を保証する仕組みではありません。2026-11-01から11-06までのNightlyは、予定の約3時間50分から6時間40分後に作成されました。`--profile nightly`というランナー引数自体には、定期起動の機能はありません。
+Scheduled runs use the workflows on main. GitHub load can delay a start. Scheduled times are not guaranteed start times. From 2026-11-01 through 2026-11-06, Nightly runs were created approximately 3 hours 50 minutes to 6 hours 40 minutes after the scheduled time. The runner argument `--profile nightly` selects a workload. It cannot schedule a run.
 
 
-## 実行環境
+## Execution environment
 
-Ubuntu 24.04、Python 3.13、Node.js 24を使います。[環境の準備と診断](ENVIRONMENT.md)でPython・Mermaid・UVM・フォーマルの依存パッケージを導入し、Icarus・Verilator・OpenSTA・CUDD・SystemCは[`environment.json`](environment.json)のコミットから構築します。MCY・ネイティブYosys・SBY・ABCは[固定版OSS CAD Suite](ENVIRONMENT.md#oss-cad-suiteの固定版)を別キャッシュで準備し、配布アーカイブと展開内容のハッシュを照合します。Actionsの参照も完全なコミットSHAに固定しています。ネイティブツールのキャッシュは、OS・CPUと構築コード・版台帳のハッシュをキーにします。キャッシュがあっても、環境診断と実際の検証は毎回行います。
+CI uses Ubuntu 24.04, Python 3.13, and Node.js 24. [Environment setup and diagnostics](ENVIRONMENT.md) installs the Python, Mermaid, UVM, and formal dependencies. CI builds Icarus, Verilator, OpenSTA, CUDD, and SystemC from the commits in [`environment.json`](environment.json). For MCY, native Yosys, SBY, and ABC, CI prepares [Pinned OSS CAD Suite](ENVIRONMENT.md#pinned-oss-cad-suite) in a separate cache and verifies the hashes of the archive and extracted contents. GitHub Actions references are pinned to full commit SHAs. The native tool cache key includes the OS, CPU, and hashes of the build scripts and version registry. Every run performs environment diagnostics and actual verification even when a cache is available.
 
-AffectedとNightlyは、[RISC-Vの公開の試験プログラム](ENVIRONMENT.md#risc-vの公開の試験プログラム)の固定版も取得し、SHA-256を照合します。取得は1回あたり約600 KBです。
+Affected and Nightly also fetch the pinned [Public RISC-V test programs](ENVIRONMENT.md#public-risc-v-test-programs) and verify the SHA-256. Each download is approximately 600 KB.
 
-ツール取得にはネットワークを使います。OSイメージや全推移依存まで固定する構成ではないため、更新時の診断失敗はログの版と取得先から切り分けます。キャッシュは検証結果の代用ではありません。
+Tool downloads require network access. The OS image and all transitive dependencies are not pinned. If diagnostics fail following an update, inspect the logged versions and distribution sources. Cache availability does not establish a verification result.
 
-Ubuntuの既定ミラーで接続が停滞したため、CIのamd64ランナーにミラー一覧ファイルがある場合は、Ubuntu公式のHTTPS配布元へ切り替えます。通信のタイムアウトは30秒、再試行は最大2回、OS依存の導入ステップは10分を上限にします。インデックス更新は`--error-on=any`で、一部の取得失敗もエラーへ反映します。[APTのミラー一覧](https://manpages.ubuntu.com/manpages/noble/en/man1/apt-transport-mirror.1.html)と[取得失敗の判定](https://manpages.ubuntu.com/manpages/noble/en/man8/apt-get.8.html)はUbuntuの公式資料を参照してください。
+After a connection stalled on Ubuntu's default mirror, CI switched to Ubuntu's official HTTPS distribution source whenever its amd64 runner has a mirror list file. The network timeout is 30 seconds with up to two retries. Installing OS dependencies has a 10-minute limit. Index updates use `--error-on=any` so that even a partial download failure returns an error. See Ubuntu's official documentation on [APT mirror list](https://manpages.ubuntu.com/manpages/noble/en/man1/apt-transport-mirror.1.html) and [Handling download failures](https://manpages.ubuntu.com/manpages/noble/en/man8/apt-get.8.html).
 
-ネイティブツールは構築と環境診断が成功した時点でキャッシュへ保存します。後段のセルフテストや回路検証が失敗した場合も、次の実行で診断済みの構築結果を再利用できます。検証の合否は各実行で新しく判定します。
+Native tools enter the cache once the build and environment diagnostics pass. Even if a later self-test or design check fails, a subsequent run can reuse the diagnosed build. Each run determines its own verification verdict.
 
-Nightlyの文書検査、全セルフテスト、全例の実行は、環境の準備が成功していれば、前の検査が失敗しても実行します。Qualityの文書検査とtoolsのセルフテストも同じです。どれか1つでも失敗すればジョブは失敗です。文書のリンク切れ1件で、その夜の回路の結果がなくなることはありません。
+When environment setup succeeds, Nightly runs documentation checks, all self-tests, and all examples even if a preceding check failed. Quality follows the same rule for documentation checks and tools self-tests. Any failed check fails the job. A single broken documentation link therefore does not prevent that night's design checks from producing results.
 
-## kirimasimの最新版
+<a id="kirimasimの最新版"></a>
 
-他のツールはコミットやハッシュで固定していますが、Kirimasim latestだけは固定しません。kirimasimの変更がこのリポジトリの例で問題を起こしていないかを、早く知るためです。
+## Latest kirimasim
 
-起動ごとに`main`の先頭を1度だけ調べ、そのコミットをUbuntu 24.04のGCCと`dev`プリセットでビルドします。`dev`は`-O1 -g`にライブラリーのassertを加えた構成で、[2026-11-03の実測](../docs/case-study-kirimasim/README.md)と同じプリセットです。`kirimasim --version`のコミットが一致しなければ、検証へ進みません。バイナリーはコミットごとにキャッシュし、同じコミットならビルドを省きます。[最初の実行](../PROVENANCE.md#kirimasim-latest-ci-20261107)では、ビルドが約8分、smokeが約20分でした。判定には[アダプター](run_kirimasim_examples.py)の監査をそのまま使います。未実装、クラッシュ、タイムアウトがあれば不合格です。
+Other tools are pinned by commit or hash. Kirimasim latest follows the current upstream revision. This provides early notice when a kirimasim change affects the examples in this repository.
 
-各実行のSummaryには、[`kirimasim_results.py`](kirimasim_results.py)で作った例ごとの表を出します。記録した結果は[実行結果の一覧](../docs/case-study-kirimasim/results.md)にまとめています。
+At the start of each run, the workflow resolves the head of `main` once and builds that commit with GCC on Ubuntu 24.04 using the `dev` preset. The `dev` preset combines `-O1 -g` with library assertions. It is the same preset used for [Measurements from 2026-11-03](../docs/case-study-kirimasim/README.md). Verification proceeds only if the commit reported by `kirimasim --version` matches. Binaries are cached by commit, so the same commit can reuse its build. In [First run](../PROVENANCE.md#kirimasim-latest-ci-20261107), the build took about eight minutes and smoke took about 20 minutes. Run verdicts use the audit in [Adapter](run_kirimasim_examples.py). An unimplemented feature, crash, or timeout fails the run.
 
-Summaryの先頭には、kirimasimがUVMを処理できるかの確認も出します。[`kirimasim_uvm_check.py`](kirimasim_uvm_check.py)が、固定版のUVMライブラリの解析と`local-uvm`のloweringを試します。選択した構成の合否には影響せず、UVMの取得に失敗しても「未実行」と表示するだけです。`local-uvm`のloweringが通ると案内を出すので、[UVM例の実行](../docs/case-study-kirimasim/README.md#kirimasimがuvmに対応したら)を検討します。解析はLinuxのビルドで毎回通るので、案内の条件にしていません。通過してもメールなどの通知はなく、Summaryと実行の注釈に出るだけです。
+Each run summary displays a per-example table generated by [`kirimasim_results.py`](kirimasim_results.py). See [List of run results](../docs/case-study-kirimasim/results.md) for the recorded results.
 
-kirimasimへのコミットそのものでは起動しません。kirimasimのpushごとに動かすには、kirimasim側にワークフローとトークンを追加する必要があります。
+The run summary begins with a check of kirimasim's ability to process UVM. [`kirimasim_uvm_check.py`](kirimasim_uvm_check.py) tries to analyze the pinned UVM library and lower `local-uvm`. This diagnostic does not affect verdicts for the selected configurations. If UVM cannot be fetched, it reports that the check did not run. Successful lowering of `local-uvm` produces a notice prompting a review of [Running the UVM examples](../docs/case-study-kirimasim/README.md#when-kirimasim-supports-uvm). Analysis succeeds on every tested Linux build, so it is not used as the condition for that notice. The notice appears only in the summary and run annotations. No email is sent.
 
-このワークフローが赤くなっても、他のワークフローの合否は変わりません。kirimasim自身のCIが不合格のコミットを試して赤くなることもあります。次の順に切り分けます。
+A commit in the kirimasim repository itself does not trigger this workflow. Running after each kirimasim push would require adding a workflow and token on the kirimasim side.
 
-1. 実行のSummaryで、試したkirimasimのコミットと失敗したジョブを確認します。コミットのリンク先で、kirimasim自身のCIの結果も分かります。
-2. 同じコミットのAffectedとNightlyを確認します。合格なら、その例はIcarusでは動いています。
-3. 前に合格したkirimasimのコミットを指定して再実行します。これも失敗すればこのリポジトリか環境の変更が原因で、合格すればkirimasimの変更が原因です。
+Failure of this workflow does not affect the verdicts of other workflows. It can fail on a commit that also fails kirimasim's own CI. Investigate in the following order.
+
+1. Use the run summary to identify the kirimasim commit tested and the job that failed. Follow the commit link to check kirimasim's own CI result.
+2. Check Affected and Nightly for the same commit of this repository. If they passed, the example ran successfully with Icarus.
+3. Rerun with a kirimasim commit that previously passed. If that commit also fails, investigate changes to this repository or its environment. If it passes, investigate changes to kirimasim.
 
 ```sh
-gh workflow run kirimasim.yml --ref main -f commit=<kirimasimの40桁のコミット>
+gh workflow run kirimasim.yml --ref main -f commit=<40-digit-kirimasim-commit>
 ```
 
-## 失敗と証跡
+## Failures and evidence
 
-各ランナーが予定件数・必須目標・完了・JUnit・入力ハッシュを判定し、非0終了をジョブの失敗へ反映します。Nightlyは最後に[`regression_report.py`](REPORTING.md)でも保存結果を監査します。JUnitをアップロードするだけで合否を決める構成ではありません。ジョブと子コマンドには時間上限を設けています。
+Each runner checks planned counts, mandatory targets, completion, JUnit, and input hashes. A nonzero exit fails the job. Nightly finishes by auditing the saved results with [`regression_report.py`](REPORTING.md). Uploading JUnit alone does not determine a verdict. Both jobs and child commands have time limits.
 
-アップロードは`always()`で指定し、失敗したステップより前に作成された証跡も14日間保存します。Qualityの文書ジョブは文書・ツールの証跡を保存し、RTLジョブとNightlyはマニフェスト・summary・JUnit・ログ・入力列・カバレッジDB・反例波形などを選んで保存します。全ビルド生成物・全通常波形・外部ライブラリ本体は容量を考慮して転送しません。転送対象の厳密なパターンはYAMLを参照してください。
+Uploads use `always()`, retaining evidence created before a failed step for 14 days. The Quality documentation job preserves document and tool evidence. RTL jobs and Nightly retain selected manifests, summaries, JUnit records, logs, input sequences, coverage databases, and counterexample waveforms. To limit storage, uploads exclude the complete build outputs, ordinary waveforms, and external libraries themselves. See the workflow YAML for the exact upload patterns.
 
-画像処理IP・SoCが生成する入力画像、期待画像、ROM、RAM読戻しと、ネットワークIP・SoCの入力／期待フレーム・長さの`.hex`ファイルも保存対象です。退出命令の`retirement.log`と合わせ、画像とソフトウェアの実行条件を確認できます。保存期間後も必要な場合は、コミットと関連する証跡をプロジェクト側へ保管してください。
+Retained files also include input and expected images, ROM, and RAM readback from the image IP and SoC, plus `.hex` files containing input and expected frames and lengths from the network IP and SoC. Together with the retired instruction trace in `retirement.log`, these files identify the image and software execution conditions. To retain evidence beyond the retention period, archive the commit and its associated evidence within the project.
 
-ローカルの`runs/`全体とは保存範囲が異なります。失敗の解析で転送対象外の波形や中間ネットリストが必要なら、Actionsで示されたコミット・構成・seedを同じ環境で再実行し、ローカルの完全な証跡を確認します。外部UVM・ネイティブツールの取得元と版・ハッシュはマニフェストと診断に残します。
+The uploaded subset differs from the complete local `runs/` tree. If failure analysis requires an omitted waveform or intermediate netlist, replay the commit, configuration, and seed from Actions in the same environment and inspect the complete local evidence. Manifests and diagnostics retain the source locations, versions, and hashes of external UVM and native tools.
 
-## 手動実行と確認
+## Manual runs and checks
 
-GitHubのActions画面でワークフローとmainを選び、Run workflowから実行できます。GitHub CLIを使う場合は次のとおりです。
+In GitHub Actions, select the workflow and main branch, then choose Run workflow. To use the GitHub CLI, run the following commands.
 
 ```sh
 gh workflow run fpga.yml --ref main
@@ -72,8 +76,8 @@ gh workflow run kirimasim.yml --ref main
 gh run list --workflow nightly.yml --limit 5
 ```
 
-全例の確認にはNightlyの完了を待ちます。Qualityだけの成功は、全例・全フォーマルの成功を意味しません。マージ時に必須にするチェック、PRの承認、Draft、ブランチ保護はGitHub側の運用設定です。このワークフローを置くだけでは設定されません。初回の実行結果とローカルの確認記録は[由来](../PROVENANCE.md#quality-automation-20261101)へ残します。
+For all examples, wait for Nightly to finish. Quality alone does not establish that all examples and formal checks passed. Required merge checks, PR approvals, draft status, and branch protection are GitHub repository settings. Adding the workflow alone does not configure them. [Provenance and revision history](../PROVENANCE.md#quality-automation-20261101) records initial workflow results and local checks.
 
-SoCLibの例では`systemc-source.json`も保存し、実際にリンクした静的ライブラリー・使用ヘッダー・設定コマンドのハッシュを全体集約時に再照合します。SoCLibのCABAモデルの検証結果と、SystemVerilog RTLのlint・コードカバレッジは別に扱います。
+The SoCLib example also saves `systemc-source.json`. During aggregation it rechecks the hashes of the actual linked static library, headers used, and configuration command. Report SoCLib CABA model verification separately from SystemVerilog RTL lint and code coverage.
 
-C++参照モデルとSPICE協調も全例の計画に含めます。ngspiceは固定ソースと互換パッチから別キャッシュへ構築し、実APIのRC解析で診断します。`ngspice-source.json`、実行時の回路、CSV、数値誤差、ビルドコマンドも保存します。文書だけの更新では、この回路検証を新たに実行したと数えません。
+The full plan also includes the C++ reference model and SPICE co-simulation. CI builds ngspice from pinned source with a compatibility patch in a separate cache and diagnoses it by running an RC analysis through the real API. It also saves `ngspice-source.json`, the circuit used at run time, CSV data, numerical errors, and build commands. A documentation-only update does not count as a new execution of these design checks.

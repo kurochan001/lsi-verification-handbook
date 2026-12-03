@@ -1,138 +1,140 @@
-# LSIロジック検証における機能クロスの網羅とテスト数抑制の提案
+# Covering feature interactions while limiting test count in LSI logic verification
 
-作成日：2026-10-29。状態：運用案を既存手順へ反映し、APB教材でローカルの比較試行を実施しました。製品への採用、製品でのテスト数の削減効果、シリコンでの検出力は未評価です。
+[日本語](feature-interaction-coverage-proposal.ja.md)
 
-## 既存手順への反映先
+Creation date: 2026-10-29. Status: The operational proposal has been reflected in the existing procedures, and local comparison trials were conducted in the APB training materials. Adoption in the product, the effect of reducing the number of tests in the product, and detection capability in silicon are unevaluated.
 
-提案の背景と試行計画をこの文書に残し、日常の計画・計測・完了判断は次の手順へ統合しました。
+## Reflection destination in the existing procedures
 
-- [機能間クロス検証の4.1〜4.3節・6.1節](method/feature-interaction-verification.md#41-因子水準制約と必要な次数をモデルにする)：モデル化、重点範囲、既存テストからの追加、3種類の充足状況。
-- [検証規模の削減の4因子・3水準の例](method/verification-reduction.md#4因子3水準の説明例)：9行で54件の2因子目標を覆う数学的な例。
-- [機能カバレッジの計画上の充足と観測を分ける手順](method/functional-coverage.md#組合せモデルの計画上の充足と観測を分ける)：計測の粒度とチェッカーとの対応。
-- [クロスモデルと検証結果の記録](templates/interaction-coverage-plan.md)：モデルの版、対象集合、既存の証跡、未達、比較コストを記録する雛形。
+The background and trial plan of the proposal are recorded in this document, and daily planning, measurement, and completion judgment have been integrated into the next procedure.
 
-以下は提案の背景と設計・試行計画を残した記録です。[APB＋割り込みの比較例](../examples/local-apb-irq-coverage/README.md)では、限定した因子モデルのコレクターと候補選択を実装しました。汎用生成器の実装、既存必須目標の変更、製品のサインオフ基準の承認とは区別します。
+- [Sections 4.1 to 4.3 and 6.1 of inter-feature cross-verification](method/feature-interaction-verification.md#41-model-factors-levels-constraints-and-required-interaction-strength): Modeling, focus areas, additions from existing tests, and three types of coverage status.
+- [Example of four factors and three levels for reducing verification scale](method/verification-reduction.md#example-of-a-4-factor-3-level-description): A mathematical example covering 54 two-factor targets in 9 lines.
+- [Procedure for separating planned satisfaction and observation in functional coverage](method/functional-coverage.md#distinguish-planned-combinatorial-coverage-from-observed-occurrences): Granularity of measurement and mapping to checkers.
+- [Cross-coverage model and results record](templates/interaction-coverage-plan.md): Template for recording model version, target set, existing evidence, unmet items, and comparison cost.
 
-## 1. 結論と提案の位置付け
+The following is a record of the proposal's background and design/experiment plan. In [APB and interrupt comparison example](../examples/local-apb-irq-coverage/README.md), a collector for a limited-factor model and candidate selection were implemented. Distinguish from implementation of a generic generator, modification of existing mandatory targets, and approval of product sign-off criteria.
 
-「通常の範囲は制約付きの2因子網羅、重要な相互作用は3因子以上または全組合せで補強する」という方針は、デジタルLSIの機能検証にも適用できます。設定値だけでなく、DUTの事前状態、受理した操作、同時動作、順序、中断・復帰をモデルへ含めることが条件です。
+## 1. Conclusion and positioning of the proposal
 
-UVMの機能カバレッジ、制約付きランダム刺激、ディレクテッドテスト、SVA、スコアボードへ、対象の選び方と到達・合格の測り方を接続する提案です。AccelleraのUVM 1.2 User's Guideの4.10.1〜4.10.2節にも、単一指標では検証完了を保証できないことと、トランザクションの種類とFIFO状態をクロスする考え方が記載されています。[UVM User's Guide](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf)
+The policy of "the normal range is constrained two-factor coverage, and important interactions are reinforced with three or more factors or all combinations" can also be applied to functional verification of digital LSI. The condition is to include not only setting values but also the DUT's initial state, accepted operations, concurrent actions, order, and interruption/resumption in the model.
 
-pairwiseをLSIの一般的なサインオフ基準とする提案ではありません。必要な次数・構成・時間関係は仕様とリスクから決めます。NISTも、2因子だけで十分と仮定せず、必要な相互作用の次数を検討するよう示しています。ソフトウェアでの故障検出実績や削減率を、そのままLSIの保証へ読み替えません。[NISTの指針](https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/software-testing-methodology/dos-and-don-ts-of-testing)
+This is a proposal to connect the selection of targets and the measurement of reachability and pass/fail to UVM functional coverage, constrained-random stimulus, directed tests, SVA, and scoreboard. Sections 4.10.1 through 4.10.2 of the Accellera UVM 1.2 User's Guide also describe that verification completion cannot be guaranteed by a single metric and the concept of crossing transaction types with FIFO states. [UVM User's Guide](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf)
 
-本リポジトリには既に次の手順があります。
+This is not a proposal to make pairwise a general sign-off criterion for LSI. The required order, configuration, and timing relationships are determined from the specification and risk. NIST also indicates that one should not assume two factors are sufficient, but should instead examine the order of interactions required. Do not directly reinterpret software fault detection records or reduction rates as LSI guarantees. [NIST guidelines](https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/software-testing-methodology/dos-and-don-ts-of-testing)
 
-- [機能間の相互作用とクロス検証](method/feature-interaction-verification.md)：共有資源、同時・順序・中断、クロス目標と合格条件。
-- [検証規模の削減](method/verification-reduction.md)：同値分割、t-way、可変次数、代表構成、削減の根拠。
-- [機能カバレッジ](method/functional-coverage.md)：観測からのサンプリング、bin・cross、除外、インスタンス別集計。
-- [制約付きランダム検証](method/constrained-random-verification.md)：探索、seed、未達への調整、再現・縮小。
+The following procedures already exist in this repository.
 
-この提案では、それらを一つの運用へつなぎます。追加する中心的な成果物は、版管理したクロスモデル、既存テストの充足状況、未検証の組合せ一覧、実測コストとの比較記録です。既存の必須目標・合格基準を変更するものではありません。
+- [Verifying feature interactions with cross coverage](method/feature-interaction-verification.md): Shared resources, concurrency, ordering, preemption, cross-objectives, and pass/fail criteria.
+- [Reducing the verification space](method/verification-reduction.md): Equivalence partitioning, t-way, variable order, representative configurations, and rationale for reduction.
+- [Functional coverage](method/functional-coverage.md): Sampling from observations, bins and crosses, exclusions, and per-instance aggregation.
+- [Constrained-random verification](method/constrained-random-verification.md): Exploration, seeds, adjustment for unmet conditions, reproduction, and reduction.
 
-## 2. 機能名から、検証する相互作用へ分解する
+This proposal connects them into a single operation. The central deliverables to add are a version-controlled cross-model, the coverage status of existing tests, a list of unverified combinations, and a comparison record with measured costs. It does not change existing mandatory goals or pass criteria.
 
-まず、仕様とブロック構成から機能の依存関係を洗い出します。共有するレジスタ・メモリ・FIFO・バス・クレジット、制御依存、エラー伝播、クロック・リセット・電源の接点を確認します。機能AとBが別ブロックでも、共通の調停器やリセットがあれば相互作用を検討します。
+## 2. Decompose from the feature name into the interactions to verify
 
-依存関係がある領域ごとに、次の因子と水準を定義します。
+First, identify feature dependencies from the specification and block configuration. Check shared registers, memory, FIFOs, buses, credits, control dependencies, error propagation, and clock, reset, and power intersections. Even if features A and B are in separate blocks, consider interactions if they share a common arbiter or reset.
 
-- **設定・構成**：転送長、データ幅、チャネル、モード、許可・禁止、製品オプション。
-- **事前状態**：FIFOの空・1要素・満杯直前・満杯、割り込み保留、未完了トランザクションの有無。
-- **操作と競合相手**：読出し・書込み、DMAとCPU、イベントとW1C、送受信とバックプレッシャ。
-- **時間関係**：A→B、B→A、同じ受理エッジ、受理直前・直後、処理中断、再発、連続回数。
-- **異常と復旧**：エラー注入、タイムアウト境界、リセット種別、電源状態、復帰後の最初の処理。
+For each area with dependencies, define the following factors and levels.
 
-各因子には要求ID、区分の理由、代表値、境界値、観測点を付けます。中間値を代表化しても、アドレスデコード、符号、バイトレーン、ビット位置などの違いは別に検討します。データ整合性を調べる際は、欠落・重複・入替えを識別できるデータやIDも残します。
+- **Settings and configuration**: Transfer length, data width, channels, modes, enable/disable, product options.
+- **Preconditions**: FIFO empty, one element, just before full, full, pending interrupts, presence of incomplete transactions.
+- **Operations and contention partners**: Read/write, DMA and CPU, events and W1C, transmit/receive and backpressure.
+- **Timing relationships**: A→B, B→A, same acceptance edge, just before/after acceptance, processing interruption, recurrence, consecutive count.
+- **Abnormal conditions and recovery**: Error injection, timeout boundaries, reset types, power states, and the first processing after recovery.
 
-実行時状態は、設定ファイルへ値を書くだけでは成立しません。たとえば「満杯時の同時読書きの受理」「受理済み・未完了中のリセット」には、そこへ至る操作列と受理・状態の観測が必要です。
+Assign a requirement ID, classification rationale, representative values, boundary values, and observation points to each factor. Even if intermediate values are represented, differences in address decoding, signedness, byte lanes, and bit positions are examined separately. When checking data integrity, retain data and IDs that can identify missing, duplicate, or swapped items.
 
-### 制約と対象外の扱い
+Runtime state is not established merely by writing values to a configuration file. For example, "acceptance of simultaneous read/write when full" and "reset during accepted but incomplete operations" require the operation sequences leading to them and observations of acceptance and state.
 
-合法性制約は仕様・環境契約に基づいて定義します。2因子の値の組を対象にする条件は、残りの因子と必要な操作列を補えば、モデル全体の条件を満たせることです。生成後に禁止行を取り除く方式でも、必要な組合せが残っているかを再計測します。
+### Handling of constraints and exclusions
 
-- 規格・仕様で禁止される操作は、エラー応答や状態保持などを確認する別の異常系目標へ対応付けます。
-- 製品構成に適用されない組は、根拠とレビューを記録して対象外とします。
-- 未実装、ツール未対応、単なる未到達、仕様未確定は、それぞれの状態を保持します。
-- 仕様上合法な状態へDUTが到達しない場合は、刺激・仮定・DUTの問題を調査します。現在のRTLが到達させないことだけを除外根拠にしません。
-- フォーマル検証で到達不能となった場合も、仕様、初期状態、assume、抽象化の範囲を確認してから扱いを決めます。
+Define legality constraints based on specifications and environment contracts. Conditions targeting pairs of two-factor values can satisfy the model's overall conditions by supplementing the remaining factors and required operation sequences. Even with methods that remove prohibited combinations after generation, re-measure whether the required combinations remain.
 
-## 3. 通常範囲・重点範囲・時間関係を分けて選ぶ
+- Map operations prohibited by the standard/specification to other error-case objectives for verifying error responses or state retention.
+- For combinations not applicable to the product configuration, record the rationale and review results to exclude them from the scope.
+- Keep distinct statuses for unimplemented, unsupported by the tool, not yet reached, and awaiting specification.
+- If the DUT does not reach a state that is legal according to the specification, investigate the stimulus, assumptions, or DUT issues. Do not use the fact that the current RTL does not reach a state as the sole basis for exclusion.
+- Even if formal verification determines a state to be unreachable, confirm the specification, initial state, assume blocks, and scope of abstraction before deciding how to handle it.
 
-| 範囲 | 対象 | 選び方 | 達成とみなさないこと |
+## 3. Select normal ranges, focused ranges, and temporal relationships separately.
+
+| Scope | Target | Selection method | Do not count as achieved |
 | --- | --- | --- | --- |
-| 通常範囲 | 適用対象と高次の依存をレビューした領域 | 制約付き2因子網羅（covering arrayなど） | 全ブロックへの一律の適用基準とすること |
-| 重点範囲 | 共有状態の更新、データの損失・重複、優先順位、デッドロック、権限逸脱、異常復旧 | 指定した因子群で3因子・4因子へ次数を上げる。小さい重要領域は全組合せ | A×B、B×C、A×Cの充足をA×B×Cの達成とすること |
-| 時間関係 | 順序、時間窓、同時発生、中断、反復 | 受理エッジと観測時点を決めた専用シナリオ | 同じシミュレーション時刻であることだけで同時動作の達成とすること |
+| Normal range | Areas reviewed for applicability targets and higher-order dependencies | Constraint-based 2-factor coverage (e.g., covering arrays) | Apply uniform criteria to all blocks |
+| Focus areas | Shared state updates, data loss/duplication, priority, deadlock, privilege escalation, error recovery | Increase the order of the specified factor groups to 3-factor and 4-factor. Small critical areas use full enumeration | Treat the satisfaction of A×B, B×C, and A×C as the achievement of A×B×C |
+| Timing relationships | Order, time window, simultaneous occurrence, interruption, repetition | Dedicated scenarios with determined acceptance edges and observation points | Treat simultaneous operation as achieved solely by being at the same simulation time |
 
-表は以下の各項の要約です。根拠と例は各項を参照してください。
+The table summarizes the following items. See each item for the rationale and examples.
 
-### 通常範囲：制約付き2因子網羅
+### Standard scope: constrained 2-factor coverage
 
-承認したモデルの各2因子について、成立可能な水準の組を覆うケースを選びます。covering arrayなどを使い、一つのケースで複数の2因子目標を満たします。適用対象や高次依存をレビューした領域で使う初期案であり、全ブロックへ一律に適用する基準ではありません。
+For each 2-factor of the approved model, select cases that cover all feasible combinations of levels. Use a covering array, etc., to satisfy multiple 2-factor targets with a single case. This is an initial proposal to be used in areas where applicability and higher-order dependencies have been reviewed; it is not a uniform criterion for applying to all blocks.
 
-### 重点範囲：3因子・4因子、または全組合せ
+### Focused scope: 3-factor, 4-factor, or full combination
 
-共有状態の更新、データ損失・重複、優先順位、デッドロック、権限逸脱、異常復旧などの領域は、必要な因子群を指定して次数を上げます。因子群ごとに次数を変える可変次数（variable strength）で計画し、小さい重要領域は全組合せを維持します。
+In areas such as shared state updates, data loss/duplication, priority, deadlock, privilege escalation, and error recovery, increase the order by specifying the required factor groups. Plan with variable strength, varying the strength per factor group, while preserving full combinations for small, important areas.
 
-例として「W1C×イベント×マスク」「未完了DMA×バックプレッシャ×リセット」「権限状態×デバッグ操作×ライフサイクル遷移」があります。具体的な水準と期待動作は、対象製品の仕様で確定します。
+Examples include "W1C × event × mask", "incomplete DMA × backpressure × reset", and "permission state × debug operation × lifecycle transition". Specific levels and expected behaviors are determined by the target product specification.
 
-A×B、B×C、A×Cが埋まっても、A×B×Cの達成とは扱いません。既存の必須クロス、既知バグの再現条件、重要な境界は、pairwise生成器の出力へ置き換えず保持します。
+Even if A×B, B×C, and A×C are covered, this is not treated as achieving A×B×C. Existing mandatory crosses, known bug reproduction conditions, and important boundaries are retained and not replaced by the output of the pairwise generator.
 
-### 時間関係：受理・状態遷移を伴う専用シナリオ
+### Timing relationships: dedicated scenarios involving acceptance and state transitions.
 
-値の組合せに加え、順序、時間窓、同時発生、中断、反復を目標化します。NISTの事象列の試験も順序を対象にしますが、順序の網羅から隣接性、サイクル間隔、同時性、繰返しまで自動的に導くことはできません。[Event Sequence Testing](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software/combinatorial-methods-in-testing/event-sequence-testing)
+In addition to value combinations, order, time windows, simultaneous occurrence, interruption, and iteration are targeted. NIST event sequence tests also target order, but order coverage cannot automatically derive adjacency, cycle intervals, simultaneity, or repetition. [Event Sequence Testing](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software/combinatorial-methods-in-testing/event-sequence-testing)
 
-同一クロックでは受理エッジと前後の観測時点を決めます。異なるクロックでは、どのドメインで受理・完了を定義するか、許容する同期遅延と因果関係を定めます。同じシミュレーション時刻だけで同時動作の達成としません。
+For a single clock, determine the capture edge and the observation points before and after it. For signals in different clock domains, identify which domain defines request acceptance and which defines completion. Specify the allowed synchronization delay and the causal relationship between events. Do not assume simultaneous operation is achieved solely at the same simulation time.
 
-## 4. 既存テストを利用し、未検証のクロスから追加する
+## 4. Use existing tests and add from unverified cross combinations.
 
 ```mermaid
 flowchart TD
-  accTitle: 必須の相互作用を残しながら追加テストを選ぶ
-  accDescr: 仕様からクロスモデルと重点目標を定め、既存テストの観測・判定を対応付け、未達に刺激を追加して実測と残リスクで見直す。
-  S["仕様・要求・構成<br/>依存関係"] --> M["因子・水準・制約<br/>次数・時間関係"]
-  M --> H["重点クロス・境界<br/>既知不具合を保持"]
-  M --> E["既存テストの観測<br/>チェッカーと照合"]
-  H --> P["未達への<br/>追加ケースを選ぶ"]
+  accTitle: Select additional tests while retaining required interactions.
+  accDescr: Define cross models and key objectives from the specification, map observations and judgments of existing tests, add stimuli for unmet conditions, and review with actual measurements and residual risks.
+  S["Specification, requirement, and configuration<br/> dependencies"] --> M["Factors, levels, and constraints<br/>Interaction strength and timing relationships"]
+  M --> H["Preserve priority crosses, boundary cases,<br/>and known defects"]
+  M --> E["Compare against observations<br/>and checkers in existing tests"]
+  H --> P["Select additional tests<br/>for uncovered cases"]
   E --> P
-  P --> R["DUTで到達・判定<br/>実行コストを記録"]
-  R --> G["未達・失敗・判定不能<br/>原因を分析"]
+  P --> R["Exercise and check the target on the DUT<br/>and record execution cost"]
+  R --> G["Analyze uncovered, failed,<br/>and inconclusive cases"]
   G --> P
 ```
 
-1. 要求・構成・相互作用ごとにモデルを作り、対象集合と重点目標を固定します。
-2. 既存のディレクテッドテスト、ランダム実行、SVA・スコアボードの記録を対応付けます。
-3. 同じ機能名が含まれることではなく、対象の相互作用に到達し、期待結果を判定した証拠を確認します。
-4. 未検証の目標を列挙し、それを成立させる初期化・操作列・環境応答を設計します。
-5. 一つのケースが新たに満たす目標と、実測または推定の実行コストを使って追加順を決めます。
-6. 実行後の観測から充足状況を再計算し、未達を次の刺激へ戻します。
+1. Create models for each requirement, configuration, and interaction, and fix the target set and key objectives.
+2. Map existing directed tests, random executions, and SVA/scoreboard records.
+3. Verify evidence that the target interactions were reached and expected results were judged, rather than merely containing the same function name.
+4. List unverified goals, and design initialization, operation sequences, and environmental responses to satisfy them.
+5. Determine the addition order using the new goals satisfied by a single case and the measured or estimated execution cost.
+6. Recalculate coverage status from post-execution observations, and feed uncovered items back as the next stimulus.
 
-選択に重みやgreedy法を使う場合も、必須目標の削除や最小ケース数の保証には使いません。複数の異なる要求を同じbinへまとめる判断には、代表化の根拠が必要です。
+Weights and greedy selection neither justify removing a required target nor guarantee the smallest possible test set. A decision to group multiple distinct requirements into the same bin requires justification for representativeness.
 
-既存のテスト集合へ後から組合せの尺度を適用する考え方は、NIST IR 7878も扱っています。生成器を導入したという理由だけで、その到達率を100%にしない運用へつなげます。[Combinatorial Coverage Measurement](https://csrc.nist.gov/pubs/ir/7878/final)
+The idea of applying a combinatorial metric to an existing test set afterwards is also addressed by NIST IR 7878. Do not lead to operations that do not achieve 100% reachability simply because a generator has been introduced. [Combinatorial Coverage Measurement](https://csrc.nist.gov/pubs/ir/7878/final)
 
-## 5. 生成予定・到達・合格を別に計測する
+## 5. Measure planned generation, reachability, and pass status separately.
 
-モデル・次数・構成・インスタンスごとに対象集合を持ち、少なくとも次を分けます。
+Maintain a target set per model, degree, configuration, and instance, and distinguish at least the following.
 
-- **計画上の充足率**：選んだケースと操作列が、対象クロスを成立させる計画になっている割合。
-- **観測した到達率**：DUTの受理・状態・時間関係から、実際に到達を確認した目標の割合。
-- **判定付きの合格率**：対象へ到達し、対応するチェッカーが有効に動作して合格した証跡のある目標の割合。
-- **未完了の内訳**：未到達、失敗、判定不能、未実行、未確定、対象外とその根拠。
+- **Planned coverage rate**: The proportion of selected cases and operation sequences that are planned to satisfy the target cross.
+- **Observed reachability rate**: The proportion of targets actually confirmed to be reached based on DUT acceptance, state, and timing relationships.
+- **Fraction of targets with passing checks**: The proportion of targets that have evidence of being reached, with the corresponding checker operating correctly and passing.
+- **Breakdown of incomplete items**. List unreached, failed, inconclusive, unexecuted, undecided and out-of-scope items, with the reasons.
 
-ログ欠落、異常終了、古い入力への証跡などで有効な判定を確認できない場合は、合格に用いません。生成設定やドライバーの送信予定だけを到達として数えません。モニターで確認した受理を基準に、事前状態、操作、結果、構成、トランザクションIDを対応付けます。NBA更新前後やclocking blockの観測時点も固定します。判定は仕様に基づく独立した参照モデル・スコアボード・SVAへ接続し、DUTの誤った結果を期待値へ戻さない構成にします。
+Missing logs, abnormal termination, or evidence from stale inputs cannot support a passing verdict. Generation settings and transfers the driver merely plans to send do not count as coverage hits. For each transfer accepted as observed by the monitor, record the preceding state, operation, result, configuration, and transaction ID. Fix the observation points for both before and after NBA updates and for clocking blocks. Connect determinations to independent reference models, scoreboards, and SVAs based on specifications, ensuring the DUT's incorrect results are not fed back as expected values.
 
-たとえば、対象100目標のすべてに到達し、2目標で結果が誤り、残り98目標で有効なチェックが合格した場合、到達率100/100、判定付きの合格率98/100です。失敗した2目標を分母から外しません。対象集合が未定義、または0件の場合は、件数と理由を示し、検証済み100%として扱いません。
+For example, if all 100 targets are reached, results are incorrect for 2 targets, and valid checks pass for the remaining 98 targets, the reach rate is 100/100 and the pass rate with determination is 98/100. Do not exclude the 2 failed targets from the denominator. If the target set is undefined or has zero items, show the count and reason, and do not treat it as 100% verified.
 
-異なるケースの通常の到達集合は、同じ版のモデルと適用条件の下で重複を除いて集約できます。一方、一つの競合や順序を成立させるための事象・前後状態・判定は、同じシナリオの証跡で結び付けます。異なる実行からAとBを持ち寄って同時動作を達成したことにはしません。複数メンバーを要求するAND集合は、既存の証跡規則を維持します。
+The normal reachability sets of different cases can be aggregated without duplication under the same model version and applicability conditions. Conversely, events, preceding/following states, and judgments required to establish one conflict or ordering are linked in the evidence of the same scenario. Do not assume that simultaneous operation was achieved by bringing A and B from different executions. AND sets requiring multiple members maintain existing evidence rules.
 
-2因子、重点の3因子以上、時間関係、構成・インスタンスの内訳を別に表示します。平均値や和集合で、必須構成や特定チャネルの未達を隠しません。モデル・制約・要求・RTL・チェッカーが変わった場合は、対応を再評価して古い証跡を区別します。
+Display two-factor, three-factor or more focus, temporal relationships, and composition/instance breakdowns separately. Report gaps for each required configuration and each channel so that an average or a union cannot conceal them. When the model, constraints, requirements, RTL, or checker change, re-evaluate the mappings and distinguish old evidence.
 
-covergroupは小さなcrossや明示したbinへ分割し、観測器やソフトウェア側のコレクターで目標IDを記録する方法も検討します。テスト生成を2因子へ抑えても、計測側で全因子の自動crossを作ればbin数が増大するため、生成モデルとカバレッジモデルの粒度を合わせます。
+The covergroup is divided into small crosses and explicitly defined bins, and we also consider recording target IDs in observers or software-side collectors. Even if test generation is limited to two factors, if the measurement side automatically generates crosses for all factors, the number of bins increases; therefore, we align the granularity of the generation model and the coverage model.
 
-## 6. 件数抑制の数学的な説明例
+## 6. Mathematical explanation example for suppressing the number of cases
 
-制約のない4因子A・B・C・Dに各3水準があると、全組合せは3^4＝81行です。a・bを0〜2で動かし、次の9行を使えば、任意の2因子の全水準対を含められます。
+If there are four factors A, B, C, and D without constraints, each with three levels, the total combinations are 3^4 = 81 rows. By varying a and b from 0 to 2 and using the following 9 rows, all level pairs for any two factors can be included.
 
 ```text
 A = a
@@ -141,75 +143,77 @@ C = (a + b) mod 3
 D = (a + 2*b) mod 3
 ```
 
-2因子の目標は、因子対6通り×水準対9通り＝54件です。9行でこれを覆っても、3因子以上の全組合せや動的な状態遷移を覆ったことにはなりません。
+The goal for two factors is 6 factor pairs × 9 level pairs = 54 cases. Even if these are covered by 9 rows, it does not mean that all combinations of three or more factors or dynamic state transitions are covered.
 
-これは独立した有限モデルの説明です。制約がある場合、水準数が違う場合、成立に複数の操作・構成変更が必要な場合は、行数と実行コストを別に求めます。「9行」を「9本のRTLテスト」や「9クロック」へ読み替えず、製品で同じ削減率が得られるとは主張しません。
+This is an explanation of an independent finite model. When constraints exist, when levels differ, or when multiple operations/configuration changes are required for satisfaction, calculate the line count and execution cost separately. The nine rows are neither nine RTL tests nor nine clock cycles. The example makes no claim about the reduction achievable in a product.
 
-## 7. 最初の試行：APBと割り込みの結合例
+<a id="7-最初の試行apbと割り込みの結合例"></a>
 
-対象は、既存の[APBと割り込みの結合検証例](../examples/local-apb-irq/README.md)です。以下の計画を具体化した[ローカルの比較例](../examples/local-apb-irq-coverage/README.md)を追加しました。通常RTLと合格基準を維持し、任意の観測出力からモデルへ対応付けます。各要因で計測する2因子96・重点32・時間関係48目標と既存44／45目標を別集計にし、学習とは別の再実行で比較します。
+## 7. First attempt: APB and interrupt combination example
 
-この教材の仕様では、マスクは割り込み出力を制御し、イベント保持を止めません。W1Cとイベントが同じビットで重なればイベント優先です。バスの待ち状態やエラー応答でも、独立したイベントの取り込みを継続します。この規則は教材の仕様であり、実製品では優先順位・受理条件・リセット条件を改めて確認します。
+The target is the existing [APB and interrupt combination verification example](../examples/local-apb-irq/README.md). Added [Local comparison example](../examples/local-apb-irq-coverage/README.md) that concretizes the following plan. Maintain normal RTL and pass criteria, and map from any observation output to the model. Measure 96 two-factor targets, 32 priority targets, and 48 timing targets across the interrupt sources. Report them separately from the existing 44/45 targets and compare them using replays independent of training.
 
-### 既存の必須目標を維持する
+Per this material's specification, the mask controls interrupt outputs but does not stop event retention. If W1C and a hardware event target the same bit at the same time, the event takes priority. Even during bus wait states or error responses, independent event capture continues. This rule is part of the material's specification; in actual products, priority, acceptance conditions, and reset conditions must be reconfirmed.
 
-- [相互作用の手順書](method/feature-interaction-verification.md)の12目標は、初期PEND 2通り×IRQ_EN 2通り×イベントとW1Cの受理エッジ差3通りです。IRQ_EN一定などの前提も保持します。
-- 実行できるAPB教材の32クロスは、4要因×マスク2状態×クリア2状態×イベント2状態です。対象ビットの事前PENDINGが1で、有効なW1C転送が完了した場合に記録する前提も保持します。待ち時間0／1／3の各構成で独立に判定する方針を維持します。
-- 両者はモデルと適用範囲が異なるため、同じ目標集合として合算しません。
+### Maintain existing mandatory targets.
 
-### 観測と判定を結び付ける例
+- The 12 goals in [Interaction procedure](method/feature-interaction-verification.md) cover two initial PEND values × two IRQ_EN values × three relative timings between the event and the edge that accepts the W1C operation. The premise such as IRQ_EN being constant is also maintained.
+- The runnable APB exercise has 32 cross targets: 4 interrupt sources × 2 mask states × 2 clear states × 2 event states. The premise that recording occurs when the pre-PENDING of the target bit is 1 and a valid W1C transfer is completed is also maintained. The policy of independently determining each configuration with wait times of 0, 1, and 3 is maintained.
+- Since the two differ in model and scope, they are not aggregated as the same target set.
 
-以下の目標IDは提案上の例であり、既存ランナーに登録済みのIDではありません。
+### Example of linking observation and determination
 
-- **目標ID**：`PROP-IRQ-EVENT-W1C-SAME-EDGE`。
-- **条件**：リセット非アクティブ期間に、要因kのイベントと、同じ要因を消すW1C転送を同じPCLKエッジで受理する。
-- **受理の観測**：APBの実際の転送完了と書込先・データ、イベント入力を対応付ける。SETUPや待ち状態での書込要求をW1Cの受理としない。
-- **記録する水準**：要因k、受理前のPEND、マスク、待ち時間、受理エッジと判定時点。
-- **判定**：更新後のPENDINGの要因kが1となり、全要因の保持状態とマスクから計算したIRQに一致する。他の要因でIRQが立ち続けることによる見逃しを防ぐため、PENDINGも照合する。
-- **期待値の生成**：参照モデルがリセットと受理済み操作から状態を保持し、仕様の更新則を適用する。DUT内部の更新結果を期待値として採用しない。
-- **適用**：必要な各待ち時間構成で、到達とチェッカーの有効な合格を確認する。
+The following target IDs are examples in the proposal and are not IDs already registered with existing runners.
 
-次に、マスク更新とイベント、待ち・エラー中のイベント、リセット後の新規イベントなど、既存の仕様が定める相互作用を対応付けます。新しい時間関係や復帰条件が必要なら、目標と合格基準をレビューしてから追加します。
+- **Target ID**: `PROP-IRQ-EVENT-W1C-SAME-EDGE`.
+- **Condition**. While reset is inactive, accept an event for source k and a W1C transfer clearing the same source on the same PCLK edge.
+- **Observation of acceptance**: Map the actual APB transfer completion, write destination, data, and event input. A write request during SETUP or a wait state does not count as acceptance of a W1C write.
+- **Levels to record**. Record source k, PEND before acceptance, mask, wait duration, acceptance edge, and verdict time.
+- **Verdict**. After the update, PENDING bit k must be 1, and IRQ must match the value calculated from the pending state and masks of all sources. Compare PENDING as well as IRQ so an interrupt held active by another source cannot hide an error.
+- **Expected value generation**: The reference model retains state from resets and accepted operations, applying the specification's update rules. Do not adopt DUT internal update results as expected values.
+- **Application**: Verify reachability and valid checker pass for each required wait-time configuration.
 
-### 試行の成果物と評価
+Next, map the interactions defined by the existing specification, such as mask updates and events, events during waits and errors, and new events after resets. If new timing relationships or recovery conditions are required, review the targets and pass criteria before adding them.
 
-1. 因子・水準・制約・重点群・時間関係と、その版を持つモデル。
-2. 既存テストと、実際に観測・判定できた目標の対応。
-3. 未検証の組合せと、その刺激・観測点・判定を定めた追加候補。
-4. 既存方式と提案方式を同じRTL・モデル・必須構成・判定条件で実行した比較記録。
-5. 必須目標、既知バグ、意図的な誤実装を引き続き検出できるかの確認。
+### Test artifacts and evaluation
 
-変異の例はセット／クリアの優先順位反転、マスク中の保持欠落、未完了書込みの副作用です。各変異を予定したチェッカーで検出することを確認し、単なる起動・コンパイル失敗を検出成功へ数えません。すべての不具合を検出できる証明とは区別します。[ミューテーション検証](method/mutation-verification.md)へ接続します。
+1. A model with factors, levels, constraints, focus groups, temporal relationships, and its version.
+2. The mapping between existing tests and the goals that were actually observed and judged.
+3. Unverified combinations and additional candidates that define their stimuli, observation points, and judgments.
+4. A comparison record of executing the existing method and the proposed method with the same RTL, model, required configuration, and judgment conditions.
+5. Confirmation of whether it can continue to detect required goals, known bugs, and intentional misimplementations.
 
-比較時は、テスト本数・実行数・RTLクロック数、CPU時間、壁時計時間、ライセンス使用量、カバレッジ収集のメモリと失敗解析コストを記録します。必要な検出力を維持した条件で、実測から採用を判断します。本提案時点で削減率や目標テスト本数は設定しません。
+Examples of mutations include inversion of set/clear priority, missing hold during masking, and side effects of incomplete writes. Confirm that each mutation is detected by the planned checker, and do not count mere startup or compilation failures as detection success. Distinguish this from a proof that all defects can be detected. Connect to [Mutation testing](method/mutation-verification.md).
 
-## 8. リグレッションと完了判断への組込み
+During comparison, record the number of tests, execution count, RTL clock count, CPU time, wall-clock time, license usage, memory for coverage collection, and failure analysis cost. Make adoption decisions based on actual measurements under conditions that maintain the required detection capability. At the time of this proposal, reduction rates and target test counts are not set.
 
-- **変更時の短時間検査**：変更影響に対応するケース、必須の重点クロス、既知バグの再現を選ぶ。
-- **Nightly**：選定したモデルの対象集合と必須構成を広く実行し、未達・失敗から追加刺激を選ぶ。
-- **節目・サインオフ前**：広い構成、必要な高次相互作用、長時間・高負荷、異常復旧、他方式の結果を含めて判定する。
+## 8. Integration into regression and completion determination
 
-予算・時間の上限は事前に決め、打ち切り時は未実行・判定不能を保持します。短時間検査の合格で広い範囲を合格にせず、必須目標の低下や除外変更は既存の計画変更手順へ対応付けます。[継続的リグレッション](method/continuous-regression.md)と[サインオフ記録](templates/signoff-record.md)を利用します。
+- **Short-time inspection upon change**: select cases affected by the change, required high-priority coverage crosses, and reproducers for known bugs.
+- **Nightly**: Broadly execute the target set and mandatory configurations of the selected model, and select additional stimuli from uncovered items and failures.
+- **Milestones and pre-sign-off**: Evaluate by including broad configurations, necessary higher-order interactions, long-duration and high-load scenarios, error recovery, and results from other methods.
 
-ケース数を減らす選択と、長い失敗シナリオを縮小して原因を探す操作は、目的を分けて扱います。失敗の再現には、seedだけでなく、仕様・RTL・モデル・ツール・構成・刺激と実行条件を保存します。
+Set budget and time limits in advance; at timeout, retain unexecuted and undeterminable items. Do not pass broad ranges based on short-duration test passes; map reductions in mandatory targets or exclusion changes to existing plan change procedures. Use [Continuous regression](method/continuous-regression.md) and [Sign-off record](templates/signoff-record.md).
 
-## 9. 適用限界と採用前の確認事項
+Treat the selection to reduce case counts and the operation to shorten long failure scenarios to find causes separately. For failure reproduction, save not only the seed but also specifications, RTL, models, tools, configurations, stimuli, and execution conditions.
 
-- 選んだモデルでの2因子網羅100%は、要求カバレッジ100%、全状態探索、バグ不在、テープアウト可能の証明ではありません。
-- 前件が起きないSVAの成功、無効なチェッカー、未完了のスコアボード照合は、判定付きの合格に含めません。
-- 必須の高次相互作用、履歴、反復回数、境界、非対称なチャネル接続を維持します。安全・権限・復旧の目標はリスクに応じた独立の方針で選びます。
-- CDC/RDCの構造、メタスタビリティの物理特性、STA、電源・アナログ特性、DFT・量産テスト、ソフトウェア・実機での統合は、それぞれ必要な検証・解析へつなぎます。
-- フォーマル検証の仮定・抽象化・時間境界、シミュレータの2値／4値やX伝搬方式、無効化した計測は、結果と併せて明示します。
-- 新機能、共有資源、パラメータ、クロック・リセット・電源、仕様の優先順位が変わったら、モデル・制約・重点群・既存証跡を再評価します。
+## 9. Applicability limits and items to confirm before adoption
 
-まず一つのIPでモデル化と既存テストの充足状況を測り、必須目標と検出力を維持できることを確認します。その後、共通バスやメモリを含む複数IP、SoCの相互作用へ対象を広げる提案です。
+- 100% two-factor coverage in the chosen model does not prove 100% requirement coverage, full state-space exploration, absence of bugs, or tapeout readiness.
+- Exclude vacuous SVA passes in which the antecedent never occurs, disabled checkers, and incomplete scoreboard comparisons from the count of checked passes.
+- Maintain mandatory higher-order interactions, history, iteration counts, boundaries, and asymmetric channel connections. Select safety, authority, and recovery goals using independent policies commensurate with risk.
+- Connect CDC/RDC structure, metastability physical characteristics, STA, power/analog characteristics, DFT/manufacturing test, and software/hardware integration to the necessary verification and analysis.
+- Explicitly state formal verification assumptions, abstractions, and time bounds, simulator two-valued/four-valued and X-propagation methods, and disabled measurements alongside results.
+- When new features, shared resources, parameters, clock/reset/power, or specification priorities change, re-evaluate the model, constraints, focus areas, and existing evidence.
 
-## 10. 一次資料と既存手順
+First, measure model coverage and the sufficiency of existing tests for a single IP, and confirm that mandatory goals and detection capability can be maintained. Subsequently, this proposal extends the scope to interactions among multiple IPs, including a common bus and memory, within an SoC.
 
-- [Accellera UVM 1.2 User's Guide](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf)、4.10.1〜4.10.2節：機能カバレッジの位置付けとクロスの例。UVMの最新版を指定する引用ではありません。
-- [NIST SP 800-142: Practical Combinatorial Testing](https://csrc.nist.gov/pubs/sp/800/142/final)：組合せ試験の方法・適用条件・制約を検討する際の背景資料。
-- [NIST: DOs and DON'Ts of Testing](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software/software-testing-methodology/dos-and-don-ts-of-testing)：要求に基づく因子選定、境界・同値分割、次数選択の注意。
-- [NIST: Event Sequence Testing](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software/combinatorial-methods-in-testing/event-sequence-testing)：値の組合せと事象列の区別。
-- [NIST IR 7878: Combinatorial Coverage Measurement](https://csrc.nist.gov/pubs/ir/7878/final)：既存のテスト集合に対する組合せの計測。
+## 10. Primary sources and existing procedures
 
-資料中の運用フロー、目標の分類、APB教材への導入手順、採用判断は本リポジトリへの提案です。上記資料が、そのまま製品のサインオフ条件や本提案の実証結果を与えるという意味ではありません。
+- [Accellera UVM 1.2 User's Guide](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf), sections 4.10.1–4.10.2: the role of functional coverage and examples of coverage crosses. This is not a citation specifying the latest version of UVM.
+- [NIST SP 800-142: Practical Combinatorial Testing](https://csrc.nist.gov/pubs/sp/800/142/final): Background materials for considering methods, applicable conditions, and constraints of combinatorial testing.
+- [NIST: DOs and DON'Ts of Testing](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software/software-testing-methodology/dos-and-don-ts-of-testing): Cautions regarding requirement-based factor selection, boundary and equivalence partitioning, and strength selection.
+- [NIST: Event Sequence Testing](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software/combinatorial-methods-in-testing/event-sequence-testing): Distinction between value combinations and event sequences.
+- [NIST IR 7878: Combinatorial Coverage Measurement](https://csrc.nist.gov/pubs/ir/7878/final): Measurement of combinations for existing test sets.
+
+The operational flow, goal classification, integration steps into the APB training materials, and adoption decisions in the document are proposals for this repository. The above document does not mean that it directly provides the product sign-off criteria or the validation results of this proposal.

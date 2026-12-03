@@ -1,98 +1,102 @@
-# covergroupで機能を体系的に網羅する
+# Organizing functional coverage with covergroups
 
-[一般化した検証手順](spec-to-verification-method.md)の9.11節を具体化した資料です。要求と機能一覧を、観測できる操作・状態・遷移・結果・組み合わせの目標へ展開し、SystemVerilogのcovergroupで到達を計測します。カバレッジモデルに何を含めるか自体をレビューし、明示した目標の網羅と、仕様全体を確認したという判断を分けます。
+[日本語](functional-coverage.ja.md)
 
-ここでは本リポジトリの運用案、説明用コレクター、実RTLと接続した計測例を示します。covergroupは、用意したbinを観測したかを数える仕組みです。要求どおりの結果かはスコアボード・SVAなどで判定し、その証跡と対応付けます。
+This guide expands Section 9.11 of the [General verification procedure](spec-to-verification-method.md). Turn the requirements and feature inventory into observable goals for operations, states, transitions, results, and combinations. Measure their occurrence with SystemVerilog covergroups. Review what belongs in the coverage model. Assess coverage of its explicit targets separately from verification of the entire specification.
 
-## 読む順序と実行例
+This guide presents the repository's procedure, a teaching collector, and examples measuring actual RTL. A covergroup records whether the bins it defines have been hit. Use a scoreboard, SVA, or another checker to establish whether the result meets the requirement, and link its evidence to the hit.
 
-機能カバレッジ（functional coverage）は、要求から選んだ機能条件への到達を計測します。実装の行・分岐などを見るコードカバレッジ、結果を比較するスコアボード・アサーションと対応付けて使います。用語の違いは[用語集](../glossary.md#3-カバレッジと完了判断)、環境や計測方式への疑問は[FAQ](../faq.md#10-機能カバレッジの計測)にまとめています。
+## Reading order and runnable examples
 
-1. 1〜5節で、要求と目標、観測時点、構成・除外、比較結果との対応を決めます。
-2. [DRAM・SHA-256・スイッチの実行例](../../examples/local-functional-coverage/README.md)で、実際の端子からcoverpoint・crossを計測し、DBのbin集合とヒット数を照合します。[UVMの実行例](../../examples/local-uvm-random/README.md)ではmonitorとsubscriberを接続します。
-3. [7節](#7-集計mergeと完了条件)で未達・構成別の集計を確認し、[検証計画](../templates/verification-scope.md)と[サインオフ記録](../templates/signoff-record.md)へ残します。
+Functional coverage measures whether selected conditions derived from the requirements occurred. Use it alongside code coverage of the implementation's lines and branches and scoreboards or assertions that check results. The [Glossary](../glossary.md#3-coverage-and-closure) distinguishes the terms, and the [FAQ](../faq.md#10-measuring-functional-coverage) explains environments and measurement methods.
 
-ネイティブ計測例は、Verilator 5.052・Python 3.10以上・C++20コンパイラー・makeで実行できます。準備とコマンド、必須bin、収集無効化と刺激不足の診断は、リンク先に記載しています。6節の割り込みコレクターと9節の一時ハーネスによる確認は、これらの実RTLのリグレッションとは区別します。
+1. In Sections 1–5, define requirements and targets, observation times, configurations, exclusions, and their relationship to comparison results.
+2. Use the [DRAM, SHA-256, and switch examples](../../examples/local-functional-coverage/README.md) to collect coverpoints and crosses at actual interface pins and reconcile the bin set and hit counts in the database. The [UVM example](../../examples/local-uvm-random/README.md) connects a monitor to a subscriber.
+3. Use [Section 7](#7-aggregation-merging-and-closure-criteria) to examine gaps and per-configuration totals, then record them in the [Verification plan](../templates/verification-scope.md) and [Sign-off record](../templates/signoff-record.md).
 
-## 1. 機能一覧からカバレッジモデルを作る
+The native measurement examples require Verilator 5.052, Python 3.10 or later, a C++20 compiler, and make. The linked examples provide prerequisites, commands, mandatory bins, and diagnostics for disabled collection or insufficient stimulus. The interrupt collector in Section 6 and the temporary harness check in Section 9 are separate from these RTL regressions.
 
-仕様の節、レジスタ表、状態遷移、ユースケースと照合して、次の観点で確認目標を洗い出します。
+## 1. Build a coverage model from the feature inventory
 
-| 観点 | bin・目標へ展開するものの例 |
+Cross-check specification sections, register tables, state transitions, and use cases to identify targets from the following viewpoints.
+
+| Aspect | Examples of items to turn into bins or targets |
 | --- | --- |
-| 機能・操作 | 読み出し、書き込み、転送、停止、通知、クリアなどの各機能 |
-| 状態・モード | 初期化前後、idle・busy、許可・禁止、電源状態、権限 |
-| 値・境界 | 0・最大値・最小値、幅・符号、FIFOの空・満杯・境界付近 |
-| 遷移・シナリオ | 開始→完了、中断→復帰、エラー→回復、設定変更の前後 |
-| 結果 | 正常応答、規定されたエラー、タイムアウト、割り込み、データ保持 |
-| 機能間の関係 | 操作×状態、モード×応答、共有資源の競合、同時発生と優先順位 |
-| 構成・適用先 | 必須パラメータ、製品バリアント、チャネル・ポート・IPインスタンス |
+| Features and operations | Read, write, transfer, stop, notify, clear, and other operations |
+| States and modes | Before and after initialization, idle and busy, enabled and disabled, power state, and privileges |
+| Values and boundaries | Zero, maximum and minimum, width and signedness, and FIFO empty, full, and neighboring values |
+| Transitions and scenarios | Start to completion, interruption to resumption, error to recovery, and before and after configuration changes |
+| Result | Normal responses, specified errors, timeouts, interrupts, and data retention |
+| Interactions between features | Operation × state, mode × response, contention for shared resources, concurrent events, and priority |
+| Configurations and instances | Required parameters, product variants, channels, ports, and IP instances |
 
-目標ごとに、要求ID・改訂、適用構成、観測点、covergroup・coverpoint・bin・crossの識別子、サンプリング条件、合否を判定するチェッカーを対応表に残します。1要求を複数binで分担する場合、どのbinが必須かを明記します。bin名を付けただけで要求に対応済みとはしません。
+For each target, record the requirement ID and revision, applicable configurations, observation point, covergroup/coverpoint/bin/cross identifiers, sampling conditions, and checker that determines pass or fail. If several bins cover one requirement, identify which bins are mandatory. A bin name alone does not establish traceability to a requirement.
 
-モデルの項目が仕様のどこを覆うか、逆に各要求がどの目標で観測されるかを双方向にレビューします。自動生成したbinの数を増やすだけでなく、例外・復帰・機能間の抜けがないかを確認します。UVMの[機能カバレッジの説明](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf)の4.10節と、OpenTitanの[検証計画・カバレッジの運用](https://opentitan.org/book/doc/contributing/dv/methodology/index.html)も参考にしています。
+Review traceability in both directions, from each model item to the specification and from each requirement to the targets observing it. Check for missing exceptions, recovery behavior, and interactions as well as the number of generated bins. Further references include Section 4.10 of the UVM [Functional coverage guidance](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf) and OpenTitan's [Verification planning and coverage practice](https://opentitan.org/book/doc/contributing/dv/methodology/index.html).
 
-## 2. coverpoint・bin・crossの粒度を決める
+## 2. Choose the granularity of coverpoints, bins, and crosses
 
-- **値のbin**：仕様上の同値クラスや境界を明示する。広い範囲を1つのbinにまとめた場合、その中の1値の到達でbinが埋まるため、全値を検査したとは扱わない。
-- **配列のbin・自動bin**：値の分割数と意味を確認する。`auto_bin_max`による自動分割だけに機能の分類を任せず、必須の境界・例外は明示する。
-- **遷移のbin**：サンプル列の間の遷移を数える。サンプリングを間引く場合は「連続したクロック」か「連続した完了処理」かを明確にする。別ケースやリセットをまたぐ見かけの遷移に注意する。
-- **cross**：必要な軸の組み合わせを定義する。AとBのcoverpointがそれぞれ100%でも、A×Bが埋まるとは限らない。自動で作る全組と、承認した必須の組が一致するかを確認する。
+- **Value bins** should identify the specification's equivalence classes and boundaries. If a single bin spans a broad range, one value can fill the bin. The other values remain unchecked.
+- For **Bin arrays and automatic bins**, review how many value partitions are created and what each means. Define mandatory boundaries and exceptions explicitly alongside the automatic partitioning from `auto_bin_max`.
+- **Transition bins** count transitions between samples. When sampling selected events, distinguish successive clock cycles from successive completed operations. Look for apparent transitions that cross a case boundary or reset.
+- A **cross** defines the required combinations of axes. Two coverpoints A and B can each reach 100% while combinations in A × B remain uncovered. Compare the automatically generated combinations with the approved mandatory set.
 
-機能的に意味のある粒度で分けます。たとえば「満杯直前」と「中間」を同じbinにすると、境界条件の検証漏れを見落とすおそれがあります。一方、無関係な全ビット値の直積を作っても、有用な目標になるとは限りません。機能間の選び方は[クロス検証](feature-interaction-verification.md)に従います。
+Choose granularity that reflects the function being verified. For example, grouping nearly full and midrange occupancy in one bin can hide a missing boundary test. A Cartesian product of unrelated bit values can create many bins without a useful target. See [Cross coverage](feature-interaction-verification.md) for selecting feature interactions.
 
-## 3. 観測した同じケースからサンプリングする
+## 3. Sample observations from the same case
 
-モニターが確認した受理・完了・状態を使い、生成予定のトランザクションやドライバーの送信開始だけを到達として記録しません。ケースID・トランザクションIDと、受理前の状態・処理結果を関連付けてからサンプリングします。
+Count acceptances, completions, and states observed by the monitor. Planned transactions and the start of a driver attempt alone provide no hit. Associate the case and transaction IDs with the pre-acceptance state and resulting behavior before sampling.
 
-クロックイベントによるサンプリングと、`sample()`による明示的なサンプリングのどちらを使うかを決めます。DUTのNBA更新前後、clocking block、モニターのサンプリング時点を合わせ、同じエッジの古い値と新しい値を混ぜません。`iff`によるサンプリング条件もレビューします。`iff`はサンプルの採否を制御するもので、binの定義を自動で要求に合わせるものではありません。
+Choose between sampling on a clock event and explicit sampling with `sample()`. Align the monitor, clocking block, and DUT NBA updates so that a sample does not mix pre-update and post-update values from the same edge. Review sampling conditions expressed with `iff`. `iff` determines whether to accept a sample. Bin definitions still need to match the requirements.
 
-UVMではanalysis portからsubscriberなどへ観測情報を渡してカバレッジを収集できます。複数モニターの情報を待つ場合は同じトランザクションの情報を対応付けるコレクターを置き、保持するトランザクションは後で上書きされないようコピーなどで保全します。同一ケースの到達を二重に数えないようにします。
+In UVM, an analysis port can deliver observations to a subscriber for coverage collection. If information arrives from several monitors, use a collector to correlate observations from the same transaction. Preserve retained transactions, for example by copying them before handles are reused. Count each occurrence for a given case once.
 
-長いシナリオは、SVAのシーケンス・cover propertyや観測履歴で完了を判定し、その結果をcovergroupの属性として数える方式も使えます。値・組み合わせを分割するcovergroupと、時間関係を観測する[SVAのcover](sva-verification.md)を関連付けます。
+For long scenarios, an SVA sequence, cover property, or observation history can establish completion, which a covergroup can then count as an attribute. Relate covergroups for values and combinations to [SVA cover](sva-verification.md) for timing relationships.
 
-### 組合せモデルの計画上の充足と観測を分ける
+<a id="組合せモデルの計画上の充足と観測を分ける"></a>
 
-pairwiseや可変次数を使う場合も、[クロス検証の3種類の指標](feature-interaction-verification.md#61-計画上の充足観測した到達判定付きの合格を分ける)を分けます。生成したケースが予定上の水準対を覆うこと、モニターが実際の受理・状態・時間関係を観測したこと、同じケースのチェッカーが完了して合格したことは別の記録です。
+### Distinguish planned combinatorial coverage from observed occurrences
 
-2因子・重点の高次クロス・時間関係ごとに、対象集合と目標IDを持たせます。生成を2因子へ抑えても、計測で全因子の自動crossを作ればbin数は増大します。必要な因子群の小さなcrossや明示したbin、観測器・ソフトウェア側の目標IDコレクターを使い分け、生成モデルと計測モデルの粒度を対応付けます。
+Keep the [Three metrics for feature interaction coverage](feature-interaction-verification.md#61-distinguish-planned-coverage-observed-hits-and-passes-with-checked-results) separate even when using pairwise or variable-strength generation. Keep separate records for planned factor-level pairs covered by generated cases, acceptances/states/timing actually observed by the monitor, and completed, passing checks for those same cases.
 
-同じ目標IDに異なる要求をまとめる場合は代表化の根拠を残します。コレクターの実装・有効化と、その目標に対応する判定の完了を確認してから実績に計上します。[クロスモデルと検証結果の記録](../templates/interaction-coverage-plan.md)は記入用の雛形であり、現行ランナーへの自動集計機能の追加を示すものではありません。
+Assign a target set and IDs to each two-factor combination, selected higher-order cross, and timing relationship. Even with pairwise generation, automatically crossing all factors when measuring can produce a large number of bins. Use targeted small crosses, explicit bins, or an observer or software collector keyed by target ID. Match the granularity of generation and measurement.
 
-## 4. 除外と計測オプションを管理する
+Document why one target can represent several requirements if they share an ID. Credit the result only after verifying that the collector exists, is enabled, and that the relevant checker has completed. The [Cross-coverage model and results record](../templates/interaction-coverage-plan.md) is a template for recording results. It adds no automatic aggregation to the current runner.
 
-| 設定・判断 | この手順での扱い |
+## 4. Manage exclusions and measurement options
+
+| Setting or decision | Treatment in this procedure |
 | --- | --- |
-| `ignore_bins`・適用外の組 | 仕様・構成から除く根拠と承認を残す。未到達という理由で除かない |
-| `illegal_bins` | 禁止条件の宣言と、合否へ伝えるチェッカー・診断を関連付ける。宣言だけで十分な検査と決めない |
-| `option.at_least` | binを達成とするヒット数を事前に固定する。回数を増やしても異なる値・経路の網羅を自動で意味しない |
-| `goal`・`weight` | 総合値の表示・重み付けと、必須目標の合格条件を分ける。目標値を下げて未達を解消しない |
-| `per_instance`と集計方式 | インスタンスごとの内訳を保存し、型全体の平均・和集合の意味と区別する |
+| `ignore_bins` and inapplicable combinations | Record the specification or configuration basis for each exclusion and its approval. An unhit item alone is not grounds for exclusion |
+| `illegal_bins` | Link each declaration of a prohibited condition to a checker or diagnostic that can affect the verdict. A declaration alone does not establish adequate checking |
+| `option.at_least` | Set the required hit count for each bin in advance. More hits do not automatically exercise more distinct values or paths |
+| `goal` and `weight` | Keep aggregate displays and weighting separate from the acceptance criteria for mandatory goals. A lower target does not resolve an uncovered item |
+| `per_instance` and aggregation | Retain per-instance details and distinguish them from a type-wide average or union |
 
-APIの表示値は既知のサンプルで校正します。[11-binモデルの検算](uvm-practical-design.md#62-binの割合と項目の平均を区別する)では、全bin比率、項目ごとの平均、Verilator 5.052の`get_inst_coverage()`・`get_coverage()`の差を記録しています。必須binの一覧と実カウンター、判定完了を独立に確認します。
+Calibrate values reported by the coverage API with known samples. The [Cross-check of an 11-bin model](uvm-practical-design.md#62-distinguish-the-overall-bin-fraction-from-the-average-across-coverage-items) records the differences among the overall bin fraction, the average by coverage item, and Verilator 5.052 results from `get_inst_coverage()` and `get_coverage()`. Independently check the mandatory bin list, actual counters, and completion of the corresponding checks.
 
-除外を変えると分母が変わります。変更前後のモデル、分母、除外件数と根拠を残し、率だけを比較しません。仕様上の禁止、構成上の対象外、未実装、到達不能、単なる未到達を同じ扱いにしません。
+Changing exclusions changes the denominator. Retain the model, denominator, and number and justification of exclusions before and after each change to give the percentages context. Distinguish prohibited behavior, inapplicability in a configuration, unimplemented behavior, proven unreachability, and an unhit target.
 
-チャネルAが半分、チャネルBが残り半分を観測しても、和集合100%だけでは各チャネルの検証完了にはなりません。`option.per_instance = 1`を設定する場合も、取得するAPI・型の集計・DBのmergeの設定を確認し、必要な適用先ごとの目標を判定します。
+If channel A hits half the targets and channel B hits the other half, a 100% union still leaves each channel partially covered. Even when using `option.per_instance = 1`, check the API queried, type-level aggregation, and database merge settings, then evaluate the targets for each required instance.
 
-## 5. カバレッジ項目への到達状況とチェッカーの合否を分けて管理する
+## 5. Track coverage observations separately from checker verdicts
 
-同じケースについて、次の2つを対応付けます。
+Link the following two records for the same case.
 
-1. **観測に基づくカバレッジ**：必要な入力・操作・事前状態の組が実際に起き、結果を観測できたか。
-2. **チェッカー合格ケースのカバレッジ**：そのケースに必要な比較・assertが実際に完了し、合格したか。
+1. **Observed coverage** asks whether the required inputs, operations, and prior state actually coincided and the result was observed.
+2. **Coverage of cases with passing checkers** asks whether the comparisons and assertions required for that case actually completed and passed.
 
-失敗したケースも、未達の原因分析に使う観測情報として保存します。ただし、不正な結果を出した処理でbinが埋まっても、その要求を合格にはしません。チェッカーが未実行・未完了のケースは、合格ケースのカバレッジには加算しません。テスト全体の失敗・実行エラーも別に保持します。
+Retain observations from failed cases for diagnosis of gaps. A bin hit by an operation with an incorrect result cannot establish a passing requirement. Exclude cases with missing or incomplete checks from coverage of passing cases. Retain whole-test failures and execution errors separately.
 
-合格ケースのカバレッジは、対象要求のチェッカーが完了し、合格したことを条件に収集します。観測結果の値だけで収集の可否を決めず、対応するチェッカーを明記します。ケースの完了を待ち、後から必要な応答が失われたケースを、先の比較成功だけで合格にしません。ケースIDと実行IDから元の比較・波形・assert結果をたどれるようにします。
+Collect coverage of passing cases only when the checker for the target requirement completes and passes. Identify the corresponding checker explicitly. The observed value alone cannot decide whether a case qualifies. Wait for case completion. An early successful comparison cannot qualify a case if a required later response is lost. Use case and run IDs to trace back to the original comparisons, waveforms, and assertion results.
 
-## 6. 例：割り込みの基本機能をcovergroupで見る
+## 6. Example: interrupt functions with a covergroup
 
-[クロス検証の割り込みIP](feature-interaction-verification.md#7-例イベント発生とw1cクリアの競合)と同じ架空の仕様を使います。ここでは1回の状態更新をケースとし、イベント／クリアの組を「保持・クリア・セット・同時」の4種類へ分けます。事前PEND 0/1、IRQ_EN 0/1との全組を必須とし、`4 × 2 × 2 = 16`目標です。
+Use the same illustrative specification as [Interrupt IP from the feature interaction guide](feature-interaction-verification.md#7-example-conflict-between-event-occurrence-and-w1c-clear). Treat one state update as a case and group the event/clear combinations into hold, clear, set, and simultaneous set and clear. Require every combination with prior PEND 0/1 and IRQ_EN 0/1 for `4 × 2 × 2 = 16` targets.
 
-さらに、観測したPENDの更新を00・01・10・11の4種類で分類します。これは同じケースの事前・事後値のペアであり、別ケース間の値をつないだ遷移ではありません。リセット・中断・復帰のシナリオは別に計画します。
+Also classify the observed PEND updates into four pairs: 00, 01, 10, and 11. Each pair contains the before and after values from the same case. Values from distinct cases must remain separate. Plan reset, interruption, and recovery scenarios separately.
 
-次は観測とチェッカー結果を受け取るコレクター例です。`record_case()`は、同じケースの受理と状態更新後の観測がそろい、必要なチェッカーの結果が確定した時点で1回呼ぶものとします。
+The following example collector accepts observations and checker results. Call `record_case()` once when acceptance and post-update observations are available for the same case and all required checker results are final.
 
 ```systemverilog
 module irq_function_coverage;
@@ -160,66 +164,68 @@ module irq_function_coverage;
 endmodule
 ```
 
-`observed`と`checked`は同じ型の別インスタンスです。型全体の率を1つ読むのではなく、それぞれの`x_atomic`、coverpoint、binの内訳を確認します。既知値を確認してからbit型へ渡し、X/Zを0/1へ変換して到達したように見せない構成にしています。
+`observed` and `checked` are separate instances of the same type. Inspect each instance's `x_atomic`, coverpoints, and bins instead of relying on one percentage for the entire type. The collector checks that values are known before passing them to a bit type so a conversion of X/Z to 0/1 cannot create a false hit.
 
-**観測したケースと、チェッカーで合格を確認したケースを分けて集計する流れ**
-
-```mermaid
-flowchart TD
-  accTitle: 観測カバレッジとチェッカー合格ケースのカバレッジ
-  accDescr: 未完了と未知値を分離し、完了した既知値のケースをobservedへ記録する。チェッカーが実行され合格した場合だけcheckedにも記録する。
-  M["同じケースIDの観測とチェッカー結果をそろえる"] --> C{"completeか"}
-  C -- "いいえ" --> I["未完了として記録"]
-  C -- "はい" --> K{"観測値はすべて既知か"}
-  K -- "いいえ" --> X["未知値を記録し、エラーを報告"]
-  K -- "はい" --> O["observedへsample"]
-  O --> J{"チェッカーを実行し、合格したか"}
-  J -- "はい" --> P["checkedへもsample"]
-  J -- "いいえ" --> F["合格ケースには加算せず、判定結果・残件を保持"]
-```
-
-図は6節の`record_case()`の分類を表します。チェッカーの未実行・失敗の詳細やテスト全体の終了状態は、コレクターへ渡す判定の元記録でも管理します。
-
-コレクター自体は期待値を作りません。PENDの更新とIRQの値を、[SVAのチェッカー](sva-verification.md#5-例イベントとw1cの優先順位)やスコアボードが確認し、対応する判定を渡します。`checker_passed`を固定値にしたり、前件が成立していないassertの違反なしを合格として渡したりしないようにします。
-
-この16目標は基本の状態更新を分類するもので、前後のタイミングを扱う既存の12クロス目標とは別です。機能の基本動作と、相互作用の時間関係の両方を検証計画へ登録します。coverpointのbinとcrossのbinを足した総数を、意味の異なる要求数として扱いません。
-
-## 7. 集計・mergeと完了条件
-
-必須bin・cross目標の集合と必要ヒット数を固定し、要求・機能・構成・適用先ごとに、分子／分母、未達の目標、除外と未確定の根拠を表示します。covergroupの総合率だけで、重要なbinの未達や機能の検証漏れが隠れていないかを確認します。
-
-異なるseedのDBをまとめる場合も、カバレッジモデル、要求改訂、DUT・チェッカーの入力、構成、適用先を確認します。異なるモデルや別構成の率を無条件でmergeせず、元の実行IDとDBを保存します。失敗した実行の到達情報を診断に使う場合は、要求の合格を示す証跡と分けて表示します。
-
-完了には、必須の機能・状態・遷移・クロスの各目標へ到達し、そのケースの必要な判定が合格した証跡が必要です。目標自体の抜けは、仕様・要求・相互作用表とのレビューで確認します。covergroupが100%でも、モデルに含めなかった機能や全値・全経路まで検証したとはいえません。
-
-未達は、刺激不足、過剰なサンプリング条件・生成制約、サンプリングの誤り、適用判断の未確定、仕様上の到達不能に分けて調べます。[ランダムリグレッション](constrained-random-verification.md)の重みやシナリオを見直す、ディレクテッドテストを足す、[フォーマル検証で到達性を調べる](formal-verification.md#8-証明対象の漏れと不具合の検出力を確認する)などの対応を決めます。有限深さのcover未到達だけを根拠にbinを除外しません。
-
-仕様・機能・構成が変わったら、bin、cross、除外、必要ヒット数、チェッカーとの対応を再レビューします。結果と残件を[サインオフ記録](../templates/signoff-record.md)へ反映します。
-
-コードカバレッジの指標・計測・DB統合は[専用の手順](code-coverage.md)、未達を追加試験で補う流れは[実行例](../../examples/local-code-coverage/README.md)を参照してください。
-
-機能モデル自体の抜けは、[コードカバレッジの未達分析](verification-gap-review.md#10-コードカバレッジの未達を分析し対応する)からも点検します。行・分岐・toggle・FSMなどの計測は別の指標として扱い、実装にあるが機能目標にない経路や、正常リグレッションでは到達しない保護経路を見直します。
-
-### 集約前に構成と判定をそろえる
-
-各実行の到達を採用できるかを確認してから、同じモデル版・構成の結果を集約します。
+**Recording observed cases and cases with passing checks separately**
 
 ```mermaid
 flowchart TD
-  accTitle: 集約前に構成と判定をそろえる
-  accDescr: 各実行の到達を採用できるかを確認してから、同じモデル版・構成の結果を集約します。
-  R["ケースの到達記録"] --> C{"比較・収集・実行は有効？"}
-  C -- "はい" --> V["モデル版・構成・インスタンスを照合"]
-  C -- "いいえ" --> N["診断・失敗・欠落として別記録"]
-  V --> M["許可した単位でDB・到達を集約"] --> G["構成別の不足を確認"]
+  accTitle: Observed coverage and coverage of cases with passing checkers
+  accDescr: Separate incomplete or unknown-valued cases. Record completed cases with known values in observed. Also record the case in checked only when its checker ran and passed.
+  M["Match observations and checker results using the same case ID"] --> C{"Is the case complete?"}
+  C -- "No" --> I["Record as incomplete"]
+  C -- "Yes" --> K{"Are all observed values known?"}
+  K -- "No" --> X["Record the unknown value and report an error"]
+  K -- "Yes" --> O["Sample into observed"]
+  O --> J{"Did the checker run and pass?"}
+  J -- "Yes" --> P["Also sample into checked"]
+  J -- "No" --> F["Keep the verdict and outstanding issues outside the passing-case count"]
 ```
 
-この図は一般的な集約手順です。local-uvm-random例は、さらに各通常実行ごとの24 bin到達を要求するため、別実行の和集合で不足を補いません。
+The diagram shows how `record_case()` in Section 6 classifies cases. The underlying verdict record sent to the collector also identifies checkers that did not run or failed and records the final status of the entire test.
+
+The collector generates no expected values. The [SVA checker](sva-verification.md#5-example-of-event-and-w1c-priority) or a scoreboard checks the PEND update and IRQ value and supplies the corresponding verdict. Do not fix `checker_passed` to a constant or credit an assertion solely because it reported no violation when its antecedent never occurred.
+
+These 16 targets classify basic state updates. The existing 12 cross targets cover timing before and after an interaction. Include both the basic function and the timing of interactions in the verification plan. Adding coverpoint and cross bins produces a bin count. It does not count distinct requirements.
+
+<a id="7-集計mergeと完了条件"></a>
+
+## 7. Aggregation, merging, and closure criteria
+
+Define the mandatory bin and cross targets and required hit counts. For each requirement, feature, configuration, and instance, report numerator, denominator, gaps, and the reasons for exclusions or pending decisions. Check whether an aggregate covergroup percentage hides mandatory bins or entirely missing functionality.
+
+When combining databases across seeds, check the coverage model, requirement revision, DUT and checker inputs, configuration, and instances. Check compatibility before merging different models or configurations and retain the original run IDs and databases. Label observations from failed runs used for diagnosis separately from evidence for passing requirements.
+
+Closure requires evidence that each mandatory feature, state, transition, and cross target was reached and that the necessary checks for that case passed. Review the specification, requirements, and interaction matrix for targets omitted from the model. A 100% covergroup cannot establish coverage of omitted features, all values, or all paths.
+
+Investigate insufficient stimulus, overly restrictive sampling or generation constraints, sampling errors, unresolved applicability, and behavior made unreachable by the specification. Possible actions include adjusting weights or scenarios in the [Random regression](constrained-random-verification.md), adding a directed test, or using [Formal reachability analysis](formal-verification.md#8-check-for-missing-proof-obligations-and-assess-defect-detection). An unreached cover at finite depth alone does not justify excluding a bin.
+
+When the specification, features, or configurations change, review the bins, crosses, exclusions, required hit counts, and checker mappings again. Update the [Sign-off record](../templates/signoff-record.md) with results and outstanding items.
+
+See the [Dedicated procedure](code-coverage.md) for code coverage metrics, collection, and database merging, and the [Runnable example](../../examples/local-code-coverage/README.md) for using additional tests to close gaps.
+
+Also use [Investigating code coverage gaps](verification-gap-review.md#10-analyze-and-resolve-code-coverage-gaps) to identify omissions in the functional model. Treat line, branch, toggle, and FSM coverage as distinct metrics. Review implementation paths absent from the functional goals and protection paths unreachable during a normal regression.
+
+### Align configurations and verdicts before aggregation
+
+Check whether observations from each run are eligible, then aggregate results from the same model revision and configuration.
+
+```mermaid
+flowchart TD
+  accTitle: Align configurations and verdicts before aggregation
+  accDescr: Check whether observations from each run are eligible, then aggregate results from the same model revision and configuration.
+  R["Record of targets reached by the case"] --> C{"Are comparison, collection, and execution valid?"}
+  C -- "Yes" --> V["Reconcile model revision, configuration, and instance"]
+  C -- "No" --> N["Record diagnostics, failures, and missing data separately"]
+  V --> M["Aggregate databases and observations at the approved granularity"] --> G["Check for gaps per configuration"]
+```
+
+The figure shows a general aggregation procedure. The local-uvm-random example additionally requires all 24 bins in each normal run. A union across runs cannot fill a gap in one run.
 
 
-## 8. 記録例
+## 8. Example record
 
-以下は未実施の機能検証計画の例で、現行の照合キットへ投入できる形式ではありません。
+This is a functional verification plan that has not been executed. The current matching kit uses a different input format.
 
 ```json
 {
@@ -245,46 +251,46 @@ flowchart TD
 }
 ```
 
-## 9. コレクター例の確認範囲
+## 9. Scope of the collector check
 
-2026-10-25に、6節のコレクターを一時ハーネスへ接続し、Verilator 5.052の`--binary --coverage`で実行しました。既知の観測記録とチェッカー結果を入力し、独立に列挙したbin集合と、DBのbin・インスタンス照会の結果を照合しました。
+On 2026-10-25, the collector from Section 6 was connected to a temporary harness and run with Verilator 5.052 and `--binary --coverage`. Known observation records and checker results were supplied, and an independently enumerated bin set was compared with the database bins and instance-query results.
 
-| 入力したケース | 確認した結果 |
+| Cases supplied | Observed result |
 | --- | --- |
-| 正常な全16組 | 観測カバレッジ・合格ケースのカバレッジとも必須crossは16/16 |
-| 保持・事前PEND=0・IRQ_EN=0の1組を抜く | 個々のcoverpointは全bin到達しても、必須crossは15/16 |
-| 同時発生時にクリア優先となる観測結果を入力 | 観測カバレッジは16/16でも、チェッカー不合格4件により合格ケースのカバレッジは12/16 |
-| チェッカー未実行 | 観測カバレッジは16/16、合格ケースのカバレッジは0/16 |
-| 未完了のケース | 観測カバレッジ・合格ケースのカバレッジとも0/16、未完了16件を記録 |
-| 同じ1組を16回入力 | 必須crossは1/16であり、全16組の到達にはならない |
-| 2インスタンスへ事前PEND=0と1を分配 | 各インスタンスは8/16。DBの和集合16/16だけでは各適用先の完了を判断できない |
+| All 16 valid combinations | Mandatory cross coverage is 16/16 both for observed cases and for cases with passing checks |
+| Omit the one hold case with prior PEND=0 and IRQ_EN=0 | Each coverpoint still hits all its bins, but the mandatory cross reaches only 15/16 |
+| Supply results in which clear takes priority during simultaneous events | Observed coverage reaches 16/16, but four checker failures leave passing-case coverage at 12/16 |
+| Checker did not run | Observed coverage is 16/16 and passing-case coverage is 0/16 |
+| Incomplete cases | Observed and passing-case coverage are both 0/16, with 16 incomplete cases recorded |
+| Supply the same combination 16 times | Only 1/16 mandatory cross targets is reached, despite 16 observations |
+| Distribute cases with prior PEND=0 and PEND=1 across two instances | Each instance reaches 8/16. A database union of 16/16 cannot establish closure for either instance |
 
-この環境では、coverpoint・crossの直接照会APIが未対応で、引数を省略したインスタンス照会にもコード生成上の問題がありました。また、同じ型のインスタンスのbinがDBでまとまったため、そのDBだけでは観測カバレッジ・合格ケースのカバレッジ・適用先を分離して判定できません。確認ではインスタンス照会と既知入力・bin内訳を併用しました。採用するツールでは、必要な内訳が原本とレポートの両方に保持されることを確認します。
+This environment lacked direct coverpoint and cross query APIs, and an instance query with omitted arguments caused a code-generation issue. The database also combined the bins of instances sharing a type. From that database alone, observed coverage, passing-case coverage, and individual instances could not be evaluated separately. The check used instance queries together with known inputs and the bin breakdown. Confirm that both the original data and reports from the chosen tool retain the breakdowns required.
 
-これはコレクターの2値の合成観測記録による動作確認です。製品DUTの機能検証、X/Z、すべてのカバレッジオプションやツールが提供する遷移binの対応を確認したものではありません。一時ハーネスも製品のリグレッション環境ではありません。
+The test exercised the collector with synthetic two-state observation records. It did not evaluate a product DUT, X/Z, all coverage options, or the tool's support for transition bins. The temporary harness was solely for this check.
 
-## 10. 参考にした一次資料
+## 10. Primary sources
 
-- [Accellera UVM 1.2 User's Guide](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf)：4.10節のカバレッジモデル、収集と検証目標の関係を参考にしました。
-- [OpenTitanの検証方法論](https://opentitan.org/book/doc/contributing/dv/methodology/index.html)：検証計画、機能・コードカバレッジ、レビューを関連付ける実践例を参照しました。
-- [Verilatorのカバレッジ説明](https://verilator.org/guide/latest/simulating.html#covergroup-coverage)、[対応言語](https://verilator.org/guide/latest/languages.html)、[集計ツール](https://verilator.org/guide/latest/exe_verilator_coverage.html)：covergroupの対応範囲、有効化、DBの集計の確認先です。使用する版で未対応・無視された構文がないか確認します。
+- Section 4.10 of the [Accellera UVM 1.2 User's Guide](https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf) informed the coverage model and the relationship between collection and verification targets.
+- [OpenTitan verification methodology](https://opentitan.org/book/doc/contributing/dv/methodology/index.html) provides an example linking a verification plan, functional and code coverage, and review.
+- [Verilator coverage documentation](https://verilator.org/guide/latest/simulating.html#covergroup-coverage), [Supported languages](https://verilator.org/guide/latest/languages.html), and the [Coverage aggregation tool](https://verilator.org/guide/latest/exe_verilator_coverage.html) document covergroup support, enablement, and database aggregation. Check the chosen tool revision for unsupported or ignored constructs.
 
-モデル、コレクター、記録例は本リポジトリで作成した運用案です。規格のコード例を転載したものではありません。
+The model, collector, and sample records were developed for this repository. The code examples were written independently of the standard.
 
-## ローカルで試す追加例
+## Additional examples to run locally
 
-[観測カバレッジによる刺激調整例](../../examples/local-coverage-feedback/README.md)では、実RTLの到達ログから次の操作を選びます。固定分布との比較は同じサイクル予算で行い、失敗した実行の到達を加算しません。教材用の手続き的な目標集計で、ネイティブcovergroup DBの実行例とは区別します。
+The [Example of adjusting stimulus from observed coverage](../../examples/local-coverage-feedback/README.md) selects the next operation from coverage logs observed on real RTL. Compare against a fixed distribution with the same cycle budget and exclude observations from failed runs. This teaching example uses procedural target counts. The native covergroup database example provides a separate measurement.
 
-[ネイティブcovergroupの実行例](../../examples/local-uvm-random/README.md)では、APB完了の実観測からアドレス・読書き・エラーとクロス、イベントとW1Cの競合をsampleします。Verilatorの`coverage.dat`に含まれる24 binの一覧・ヒット数を、各構成・各通常実行で照合します。固定境界操作とランダム刺激を併用し、失敗時や収集無効化時のDBを通常リグレッションへ足しません。
+The [Native covergroup example](../../examples/local-uvm-random/README.md) samples actual APB completions for address, read/write direction, errors and their crosses, and simultaneous events and W1C. For each configuration and each normal run, check the list of 24 bins and their hit counts in the Verilator `coverage.dat`. Combine fixed boundary operations with random stimulus. Keep databases from failed runs or runs with disabled collection out of the normal regression.
 
-## 実観測に基づく組合せカバレッジの実行例
+## Example of combinatorial coverage from observed behavior
 
-[APB＋割り込みの比較例](../../examples/local-apb-irq-coverage/README.md)では、更新前後の実信号とサイクルごとの判定を記録し、Pythonコレクターで2因子96・重点32・時間関係48目標を計測します。計画上の充足と実際の到達、全チェックが合格した通常ケースの到達を分け、構成ごとに不足を判定します。既存カタログの44／45目標も保持します。ネイティブcovergroup DBとは別方式の教材です。
+The [APB and interrupt comparison example](../../examples/local-apb-irq-coverage/README.md) records actual signals before and after updates and per-cycle verdicts. A Python collector measures 96 two-factor targets, 32 priority targets, and 48 timing-relationship targets. Track planned coverage, actual observations, and observations in normal cases where all checks passed separately. Identify gaps for each configuration. The example also retains the existing catalog's 44/45 targets. It uses a separate measurement method from a native covergroup database.
 
-## ネイティブcovergroupをオープンソースで実測する
+## Measure native covergroups with open-source tools
 
-[DRAM・SHA-256・パケットスイッチの計測例](../../examples/local-functional-coverage/README.md)を追加しました。導入済みのVerilator 5.052で`covergroup`・`coverpoint`・`cross`を実行し、DBのbin集合・全ヒット・bin別の期待件数を確認できます。[公式の対応範囲](https://verilator.org/guide/latest/languages.html#coverage)は一部対応であり、使う構文と版を実行して確認します。
+Added [DRAM, SHA-256, and packet-switch measurements](../../examples/local-functional-coverage/README.md). Run `covergroup`, `coverpoint`, and `cross` with the installed Verilator 5.052 and check the database's bin set, all hits, and expected count per bin. The [Official support documentation](https://verilator.org/guide/latest/languages.html#coverage) describes partial support. Exercise the selected constructs with the actual tool version.
 
-各構成18・17・14 binで、別の構成やseedから不足を補いません。通常実行は元の期待値比較と完了検査も成功する必要があります。刺激不足とサンプリング無効化を検出する診断を含みます。これは`COVER`ログを集計する既存の手続き的な機能目標とは別の証跡です。
+The configurations require 18, 17, and 14 bins respectively. Runs from another configuration or seed cannot fill missing bins. Normal runs must also pass the original expected-value comparisons and completion checks. The examples include diagnostics for insufficient stimulus and disabled sampling. This provides evidence separate from the existing procedural coverage targets aggregated from `COVER` logs.
 
-機能カバレッジは特定の構文でしか実現できないものではありません。手続き的な観測も、要求との対応・観測点・分母・サンプリング条件・未達判定が明確なら計画に使えます。covergroupへ移しても、対象の選定漏れや誤ったサンプリングは自動では解決しないため、計測環境自身の検出力とヒット数も確認します。
+Functional coverage can be implemented with more than one sampling mechanism. Procedural observations can support the plan when their requirement mapping, observation point, denominator, sampling conditions, and gap criteria are explicit. Moving to a covergroup alone cannot recover omitted targets or correct faulty sampling. Check the measurement environment's own detection capability and hit counts.

@@ -1,87 +1,89 @@
-# AHB-Liteのパイプライン・待ち状態・ERROR応答を検証する
+# AHB-Lite pipelining, wait states, and ERROR responses
 
-32ビットのAHB-Liteレジスタ回路を、独立した参照モデルで検証するローカル教材です。アドレスとデータの対応、待ち状態、バイトレーン、2サイクルのERROR応答、転送中リセットを扱います。待ち状態0／1／3の3構成で動きます。
+[日本語](README.ja.md)
 
-## アドレス受付とデータ完了を分ける
+This is a local tutorial that verifies a 32-bit AHB-Lite register circuit using an independent reference model. It handles address-to-data mapping, wait states, byte lanes, 2-cycle ERROR responses, and resets during transfers. It operates with three configurations: 0, 1, and 3 wait states.
 
-HREADYが有効なエッジで保持したアドレスを、対応するデータフェーズの完了まで使います。
+## Separates address acceptance from data completion.
+
+Uses the address latched on the edge where HREADY is valid until the corresponding data phase completes.
 
 ```mermaid
 flowchart LR
-  accTitle: アドレス受付とデータ完了を分ける
-  accDescr: HREADYが有効なエッジで保持したアドレスを、対応するデータフェーズの完了まで使います。
-  A["HSEL・有効HTRANS・HREADY"] --> S["アドレス・方向・サイズを保持"]
-  S --> D["対応するデータフェーズ"] --> W{"HREADYOUTで完了？"}
-  W -- "いいえ" --> D
-  W -- "はい" --> C["保持済みアドレスとHWDATA／HRDATAを照合"]
+  accTitle: Separates address acceptance from data completion.
+  accDescr: Uses the address latched on the edge where HREADY is valid until the corresponding data phase completes.
+  A["HSEL, valid HTRANS, HREADY"] --> S["Holds address, direction, and size."]
+  S --> D["Corresponding data phase"] --> W{"Is HREADYOUT indicating completion?"}
+  W -- "No" --> D
+  W -- "Yes" --> C["Cross-check the latched address with HWDATA/HRDATA"]
 ```
 
-待ち中に提示する次アドレスを、進行中のデータフェーズへ取り違えないことが中心です。下記のT0〜T3表は、待ち0の具体例です。
+The main point is to avoid confusing the next address presented during wait states with the data phase of the ongoing transaction. The tables T0 through T3 below are concrete examples of zero wait states.
 
-## 1. インターフェースとレジスタ
+## 1. Interface and Registers
 
-AHB-Liteの信号サブセットを使い、単一マスター・単一スレーブのバスを想定します。`HREADYOUT`をバスの`HREADY`へ戻し、応答マルチプレクサーは置きません。アドレスは10ビットで、HSELが選択する1KB領域の相対バイトアドレスとして扱います。
+Using the AHB-Lite signal subset, assume a single-master, single-slave bus. Return `HREADYOUT` to the bus's `HREADY`, and do not place a response multiplexer. The address is 10 bits, treated as a relative byte address for the 1 KB region selected by HSEL.
 
-| アドレス | 属性 | 内容 |
+| Address | Attributes | Description |
 | --- | --- | --- |
-| 0x000、0x004、0x008、0x00C | R/W | 初期値0の32ビットレジスタ4個 |
-| 0x010〜0x013 | R/O | IDの32ビットワード0x4148424Cの各バイト |
-| その他の領域 | エラー | 未定義アドレス |
+| 0x000, 0x004, 0x008, 0x00C | R/W | Four 32-bit registers with an initial value of 0 |
+| 0x010〜0x013 | R/O | Each byte of the 32-bit word 0x4148424C for the ID |
+| Other regions | Error | Undefined addresses |
 
-リトルエンディアンで、HSIZE=0／1／2をバイト／ハーフワード／ワードとして扱います。書込みデータはHADDR下位とHSIZEで選ばれた**HWDATAのレーン**から取り、他のバイトを保持します。例えばアドレス1のバイト書込みにはHWDATA[15:8]を使います。読出しでは対応するワード全体をHRDATAへ出し、要求元が必要なレーンを選ぶ仕様です。
+In little-endian, HSIZE=0/1/2 is treated as byte/halfword/word. Take the write data from **HWDATA lanes** selected by the low bits of HADDR and by HSIZE, preserving the other bytes. For example, a byte write at address 1 uses HWDATA[15:8]. For reads, HRDATA carries the entire addressed word. The requester selects the lanes it needs.
 
-非整列、32ビットバスを超えるHSIZE、未定義領域、IDへの書込みはERRORにします。非整列と過大HSIZEは、プロトコル上不正な要求を意図的に加える異常系テストです。正常なAHB転送の例として扱いません。
+Unaligned accesses, HSIZE exceeding 32-bit bus width, undefined regions, and writes to ID are set to ERROR. Unaligned accesses and oversized HSIZE are error-case tests that intentionally add protocol-invalid requests. These are not treated as examples of normal AHB transfers.
 
-## 2. アドレスとデータを分けて受け付ける
+## 2. Accepts addresses and data separately
 
-`HREADY=1`の立上りで、HSEL=1かつHTRANSがNONSEQ／SEQのアドレス・制御だけを保持します。HSELや現在のHADDRは次のアドレスフェーズの信号なので、進行中のデータフェーズの書込み先には使いません。
+On a rising clock edge with `HREADY=1`, capture the address and control only when HSEL=1 and HTRANS is NONSEQ or SEQ. HSEL and the current HADDR are signals for the next address phase, so they are not used for the write destination of the ongoing data phase.
 
-| 立上り | T0 | T1 | T2 | T3 |
+| Rising edge | T0 | T1 | T2 | T3 |
 | --- | --- | --- | --- | --- |
-| アドレスフェーズ | write A | write B | read A | IDLE |
-| データフェーズ | なし | data A | data B | read結果A |
+| Address phase | write A | write B | read A | IDLE |
+| Data phase | None | data A | data B | Read result A |
 
-上は待ち状態0の例です。書込みは、対応するデータフェーズがOKAYで完了する立上りで反映します。待ち中は、次の有効アドレス・制御と現在の書込みデータを保持し、アドレスを重複受理しません。HSEL=0、IDLE、BUSYは新たなデータフェーズを作りませんが、既に受理した転送は完了できます。
+The above is an example with zero wait states. Writes are reflected on the rising edge when the corresponding data phase completes with OKAY. During wait states, the next valid address and control signals and the current write data are held, and duplicate acceptance of addresses is not performed. HSEL=0, IDLE, and BUSY do not create a new data phase, but already accepted transfers can complete.
 
-固定刺激はSINGLEとINCR4を使い、INCR4のNONSEQ＋3つのSEQの途中にBUSYも入れます。RTLはHBURSTによるビート数管理をせず、受付済みアドレスごとに処理します。WRAPや他のバースト長、HPROT・ロック属性、複数マスター、インターコネクトは検証範囲に含めません。
+Use SINGLE and INCR4 for fixed stimulus, and include BUSY in the middle of INCR4's NONSEQ and three SEQs. The RTL does not manage beat counts by HBURST; it processes each accepted address individually. The scope excludes WRAP and other burst lengths, the HPROT and lock attributes, multiple masters, and interconnects.
 
-## 3. OKAY・ERRORとリセット
+## 3. OKAY, ERROR, and reset
 
-正常転送は、データフェーズ開始からWAIT_CYCLES個の待ちを入れて完了します。エラーでは通常の待ちに続けて、次の2サイクルを必ず返します。
+A normal transfer completes by inserting WAIT_CYCLES wait states from the start of the data phase. In an error, after the normal wait, two cycles are always returned.
 
-| 応答サイクル | HREADYOUT | HRESP | 動作 |
+| Response cycle | HREADYOUT | HRESP | Behavior |
 | --- | --- | --- | --- |
-| ERRORの前半 | 0 | 1 | データフェーズを延長し、次アドレスの取消しを可能にする |
-| ERRORの後半 | 1 | 1 | エラーとして完了、書込みは反映しない |
+| First half of ERROR | 0 | 1 | Extend the data phase to allow cancellation of the next address |
+| Second half of ERROR | 1 | 1 | Complete as an error without reflecting the write |
 
-ERROR前半を観測した刺激側は、次サイクルにHTRANSをIDLEへ変えて、提示中の次要求を取り消します。その要求は改めてNONSEQとして発行します。追加の通常待ちではHRESP=0です。
+The stimulus side that observed the first half of ERROR changes HTRANS to IDLE in the next cycle, cancelling the pending next request Issue that request again as NONSEQ HRESP=0 during additional normal wait states
 
-アクティブLowの非同期リセットで全レジスタと受付状態をクリアし、HREADYOUT=1、HRESP=0へ戻します。受理後でも、データフェーズ完了前のリセットなら書込みを破棄します。
+The active-low asynchronous reset clears all registers and the state tracking accepted transfers, and restores HREADYOUT=1 and HRESP=0. If reset occurs after acceptance but before data phase completion, discard the write
 
-アドレスの受付、HTRANS、待ち、2サイクルのERROR応答は[Arm IHI 0033A AHB-Lite仕様](https://documentation-service.arm.com/static/5f914801f86e16515cdc2a27)の3〜5章を参照しています。レジスタ構成、固定待ち数、読出し未使用レーンの値、エラー対象は教材独自の仕様です。
+Address acceptance, HTRANS, wait states, and two-cycle ERROR responses refer to chapters 3–5 of [Arm IHI 0033A AHB-Lite specification](https://documentation-service.arm.com/static/5f914801f86e16515cdc2a27). Register configuration, fixed wait count, unused read byte lane values, and error targets follow the course's own specification.
 
-## 4. 独立した期待値と検査
+## 4. Independent expected values and checks
 
-Pythonは、RTLのレジスタ配列・待ちカウンタを写さず、**バイト単位の記憶領域と絶対時刻の完了予定**を使います。前の転送の完了と次のアドレス受理を同じエッジで処理し、HWDATAはその時点で進行中の転送へ対応付けます。
+Python does not replicate the RTL register array or wait counter; it uses **Byte-granularity memory and absolute-time completion schedule**. Complete the previous transfer and accept the next address on the same edge, and map HWDATA to the transfer in progress at that point.
 
-テストベンチはエッジ前にready・response・成功読出しデータを、エッジ後に全レジスタを比較します。別の経過サイクル計測でも応答長を確認します。各ベクトルは1クロックで、生成した刺激はDUTの応答を見て進める方式ではありません。RTLが停止したり誤ったreadyを返したりすれば、予定との不一致で失敗します。
+The testbench compares ready, response, and successful read data before the edge, and all registers after the edge. Verify response lengths also with other elapsed cycle measurements. Each vector takes one clock; the generated stimulus does not advance by observing the DUT response. If the RTL stops or returns an incorrect ready, it fails due to a mismatch with the plan.
 
-固定シナリオには連続書込み・読出し、3サイズ、IDLE／BUSY／非選択、代表データ、4種のエラー、次要求取消し、リセット復帰を含みます。ランダム検証はアドレス・方向・データ・サイズ・IDLE挿入を変更し、SINGLE／INCR4、バースト中のBUSY、受理後のデータフェーズをリセットで中断する操作も選びます。意図的な不正要求も加えます。[要求カタログ](requirements.json)は4要求・21目標で、受理・読出し・書込み・エラー・待ちの件数も照合します。
+The fixed scenario includes continuous write/read, three sizes, IDLE/BUSY/unselected, representative data, four types of errors, next-request cancellation, and reset recovery. Random verification changes address, direction, data, size, and IDLE insertion, and also selects operations such as SINGLE/INCR4, BUSY during bursts, and resetting to interrupt the data phase after acceptance. Intentional illegal requests are also added. The [Requirements catalog](requirements.json) defines four requirements and 21 goals. The checks also compare counts of acceptances, reads, writes, errors, and waits.
 
-## 5. 意図的な誤実装
+## 5. Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | データフェーズで現在のHADDRへ書く | AHB_STATE |
-| 2 | 狭いサイズでもワード全体を上書き | AHB_STATE |
-| 3 | ERRORを1サイクルで完了 | AHB_RESPONSE |
-| 4 | 読出しデータのLSB反転 | AHB_DATA |
+| 1 | Write to the current HADDR during the data phase. | AHB_STATE |
+| 2 | Overwrite the entire word even with narrow sizes | AHB_STATE |
+| 3 | Complete the ERROR in one cycle | AHB_RESPONSE |
+| 4 | Invert the LSB of read data | AHB_DATA |
 
-予定したチェッカーと非ゼロ終了まで確認します。変異検出の観測は通常の21目標へ算入しません。
+Verify that the expected checker reports the violation and the run exits with a nonzero status. Observations from mutation detection runs do not count toward the 21 normal-run targets.
 
-## 6. 実行と確認範囲
+## 6. Running the example and verification scope
 
-[共通の準備・証跡](../local-common/README.md)に従い、リポジトリのルートから実行します。
+Follow [Shared preparation and evidence](../local-common/README.md) and run the commands from the repository root.
 
 ```sh
 python3 examples/local-ahb/run.py --out artifacts/ahb-smoke
@@ -90,28 +92,28 @@ python3 examples/local-ahb/run.py --profile nightly --out artifacts/ahb-nightly
 python3 -m unittest discover -s examples/local-ahb/tests -v
 ```
 
-構成名は`wait0`、`wait1`、`wait3`です。smokeは64ランダム操作×1 seed、nightlyは500×3 seedを実行します。1操作はSINGLE、4ビートのINCR4、または転送中リセットです。BUSYやIDLE、末尾の4レジスタ読出しとリセットの追加サイクルはiterationsに含みません。`checks`は入力サイクル数です。
+Component names are `wait0`, `wait1`, and `wait3` smoke executes 64 random operations × 1 seed; nightly executes 500 × 3 seeds An operation is SINGLE, INCR4 of 4 beats, or a reset during transfer. BUSY, IDLE, the final four register reads, and additional reset cycles are not included in iterations. `checks` is the number of input cycles.
 
-構成当たりのJUnitはsmoke **7件**、nightly **9件**（固定1＋ランダム1／3＋変異4＋合否判定1）。3構成の合計は**21／27件**です。
+JUnit per configuration: smoke **7 items**, nightly **9 items** (fixed 1 + random 1/3 + mutation 4 + pass/fail 1). The total for 3 configurations is **21/27 items**.
 
 ```sh
 python3 examples/local-ahb/run.py --configuration wait1 --demo-bug 1 --out artifacts/ahb-intentional-failure
 ```
 
-このコマンドは通常回路側にもアドレス対応の不具合を入れるため、終了コード1と`AHB_STATE`による失敗が期待結果です。
+This command introduces an address-mapping fault into the normal DUT as well. The expected result is exit code 1 and a failure from `AHB_STATE`.
 
-2026-10-27にPython 3.14.7、Icarus Verilog 14.0開発版で全3構成のsmoke／nightly、各21目標・4種類の変異、セルフテスト9件が成功しました。AHB全体への適合、任意の入力列の証明や製品への適用実績を示す結果ではありません。
+On 2026-10-27, smoke and nightly passed for all 3 configurations with Python 3.14.7 and the Icarus Verilog 14.0 development build. Each configuration met 21 goals and detected 4 types of mutation. All 9 self-tests passed. This does not demonstrate compliance with the entire AHB specification, nor does it show proof for arbitrary input sequences or track record of application to products.
 
-## 7. フォーマル検証も実行する
+## 7. Also execute formal verification
 
-[AHB／AXIのフォーマル例](../local-bus-formal/README.md)を追加しました。AHBは同じ3構成で、応答・ERROR・リセットの3プロパティを非有界に証明し、データを含む4プロパティを既定深さ12で検査します。8到達目標、4種類の変異の反例、過剰な仮定の診断も実行します。証明の仮定と適用範囲、ツールの準備はリンク先を参照してください。
+Added [Formal examples for AHB/AXI](../local-bus-formal/README.md). AHB uses the same 3 configurations, proving 3 properties (response, ERROR, reset) unboundedly, and checking 4 properties (including data) at a default depth of 12. The suite also checks eight reachability goals, obtains counterexamples for four mutation types, and runs a diagnostic for overly restrictive assumptions. Refer to the linked page for proof assumptions, scope of application, and tool preparation.
 
 ```sh
 python3 examples/local-bus-formal/run.py --bus ahb --out artifacts/ahb-formal
 ```
 
-フォーマルの目標・JUnitは、このページのシミュレーションの21目標・21／27件とは別です。
+The formal goals and JUnit are separate from the 21 simulation goals and 21/27 items on this page.
 
-## 8. プロトコル・クロス・結合・性能を追加で確認する
+## 8. Additionally verify protocol cross-combination and performance.
 
-[バス検証の追加例](../local-bus-validation/README.md)では、同じRTLの全3構成へ独立チェッカー・ネイティブSVAを接続し、方向×サイズ×応答の12クロス、X、短パルスリセット、性能、lint・line／toggleを確認します。[APB結合例](../local-bus-bridge/README.md)は別のブリッジRTLを使います。元の21目標やフォーマルの集計と区別して実行してください。
+In [Additional examples of bus verification](../local-bus-validation/README.md), connect independent checkers and native SVA to all three configurations of the same RTL, and verify 12 cross combinations of direction × size × response, X, short pulse reset, performance, and lint/line/toggle. [APB combination example](../local-bus-bridge/README.md) uses a different bridge RTL. Execute separately from the original 21 goals and formal aggregation.

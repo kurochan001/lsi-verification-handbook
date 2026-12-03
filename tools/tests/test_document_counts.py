@@ -40,9 +40,12 @@ def root_jobs(registry):
 
 class DocumentCountTests(unittest.TestCase):
     def test_rtl_and_timescale_counts_in_the_readme_are_current(self):
-        found = quoted((ROOT / 'README.md').read_text(), r'（(\d+)ファイル中(\d+)）')
+        found = quoted((ROOT / 'README.ja.md').read_text(), r'（(\d+)ファイル中(\d+)）')
+        english = quoted((ROOT / 'README.md').read_text(), r'(\d+) of (\d+) RTL files')
         files = rtl_files()
-        self.assertEqual(found, [timescale_counts(files)])
+        total, with_timescale = timescale_counts(files)
+        self.assertEqual(found, [(total, with_timescale)])
+        self.assertEqual(english, [(with_timescale, total)])
         inventory = json.loads((ROOT / 'tools/lint_targets.json').read_text())['rtl_files']
         self.assertEqual(sorted(str(path.relative_to(ROOT)) for path in files), sorted(inventory))
 
@@ -57,11 +60,14 @@ class DocumentCountTests(unittest.TestCase):
     def test_kirimasim_selection_is_quoted_as_the_runner_lists_it(self):
         plan = K.selection_plan(REGISTRY)
         current = (plan['selected_examples'], plan['planned'])
-        readme = (ROOT / 'README.md').read_text()
-        self.assertEqual(quoted(readme, r'自動選択計画は(\d+)例・(\d+)構成'), [current])
-        self.assertEqual(quoted((ROOT / 'tools/CI.md').read_text(), r'Icarus向け(\d+)例・(\d+)構成'), [current])
-        study = (ROOT / 'docs/case-study-kirimasim/README.md').read_text()
-        self.assertEqual(quoted(study, r'自動選択する計画は(\d+)例・(\d+)構成'), [current])
+        pairs = r'(\d+) examples across (\d+) configurations'
+        for name, japanese, english in (
+                ('README.md', r'自動選択計画は(\d+)例・(\d+)構成', 'current selection covers ' + pairs),
+                ('tools/CI.md', r'Icarus向け(\d+)例・(\d+)構成', pairs + ' for Icarus'),
+                ('docs/case-study-kirimasim/README.md', r'自動選択する計画は(\d+)例・(\d+)構成', 'automatic selection covers ' + pairs)):
+            path = ROOT / name
+            self.assertEqual(quoted(path.with_suffix('.ja.md').read_text(), japanese), [current], name)
+            self.assertEqual(quoted(path.read_text(), english), [current], name)
 
     def test_selection_plan_expands_the_matrices_of_pure_icarus_examples_only(self):
         registry = dict(examples=[
@@ -76,14 +82,18 @@ class DocumentCountTests(unittest.TestCase):
         current = (len(REGISTRY['examples']), root_jobs(REGISTRY))
         for name in ('examples/README.md', 'docs/method/open-source-dv-environments.md',
                      'examples/reference-opentitan-dv/README.md', 'examples/reference-picorv32/README.md'):
-            found = quoted((ROOT / name).read_text(), r'(\d+)登録項目・(\d+)ルートジョブ')
-            self.assertTrue(found, name)
-            self.assertEqual(set(found), {current}, name)
+            path = ROOT / name
+            for source, pattern in ((path, r'(\d+) registry entries and (\d+) root jobs'),
+                                    (path.with_suffix('.ja.md'), r'(\d+)登録項目・(\d+)ルートジョブ')):
+                self.assertEqual(set(quoted(source.read_text(), pattern)), {current}, str(source))
 
     def test_lint_scope_in_the_example_index_is_the_inventory(self):
         targets = json.loads((ROOT / 'tools/lint_targets.json').read_text())
         current = (len(targets['rtl_files']), len({(t['file'], t['top']) for t in targets['targets']}), len(targets['targets']))
-        found = quoted((ROOT / 'examples/README.md').read_text(), r'共通lintの対象は(\d+) RTLファイル・(\d+)モジュール・(\d+)構成')
+        english = quoted((ROOT / 'examples/README.md').read_text(),
+                         r'(\d+) RTL files, (\d+) modules,? and (\d+) configurations')
+        self.assertEqual(english, [current])
+        found = quoted((ROOT / 'examples/README.ja.md').read_text(), r'共通lintの対象は(\d+) RTLファイル・(\d+)モジュール・(\d+)構成')
         self.assertEqual(found, [current])
 
 

@@ -1,146 +1,148 @@
-# 浮動小数点の加算器を、有理数のモデル・全数・フォーマルで確かめる
+# Verifying a floating-point adder with a rational model, exhaustive tests, and formal checks
 
-浮動小数点の加算は、ほとんどの入力で正しく動く回路でも、丸めの中間点、桁上げ、subnormal、ゼロの符号といった境界でだけ誤ります。一様な乱数は、この境界にほとんど当たりません。この教材では、IEEE 754の2進形式の加算器（加算と減算）を1つのRTLで書き、次の3つの方法で確かめます。
+[日本語](README.ja.md)
 
-1. 8ビットの小さな形式で、全入力の組・全丸めモード・加算と減算を**全数**でシミュレーションする。
-2. 同じ小さな形式を、別の考え方で書いた参照回路との一致として**フォーマル**に証明する。
-3. binary32は、境界値どうしの全組合せと、境界を厚くしたランダムで確かめる。
+A floating-point adder can produce correct results for most inputs yet fail at rounding midpoints, carry boundaries, subnormals, or signed zero. Uniform random inputs rarely hit these boundaries. This example implements IEEE 754 binary addition and subtraction in a single RTL design and verifies it in three ways.
 
-期待値は、Pythonの`fractions`で書いた有理数のモデルです。判定の使い分けは[演算データパスの検証手順](../../docs/method/arithmetic-datapath-verification.md)、プロセッサの中での位置付けは[プロセッサの検証手順](../../docs/method/processor-verification.md)にあります。
+1. For a small 8-bit format, simulate **Exhaustive** across all operand pairs, rounding modes, and both addition and subtraction.
+2. For the same small format, use **Formal verification** to prove equivalence to a reference circuit based on a different approach.
+3. Check binary32 using all combinations of boundary values, plus random inputs biased toward the boundaries.
 
-## 3つの確認と期待値の関係
+The expected values are rational-number models written in Python using the `fractions` module. See [Arithmetic datapath verification guide](../../docs/method/arithmetic-datapath-verification.md) for when to use each checking method and [Processor verification workflow](../../docs/method/processor-verification.md) for how the datapath fits into a processor.
+
+## Relationship between the three checks and expected values
 
 ```mermaid
 flowchart LR
-  accTitle: 浮動小数点加算器の3つの確認
-  accDescr: 有理数のモデルは、オペランドを有理数に直して正確な和を求め、形式と丸めモードで1回だけ丸める。このモデルが、小さな形式の全数のシミュレーションと、binary32の境界値とランダムのシミュレーションの期待値を作る。フォーマルでは、正確な整数の和を1回だけ丸める参照回路とRTLの一致を、小さな形式の全入力について証明する。
-  M["有理数のモデル（model.py）<br/>正確な和を1回だけ丸める"] --> E["小さな形式の全数<br/>65,536組×5モード×2演算"]
-  M --> B["binary32<br/>境界値の全組合せとランダム"]
-  R["fp_adder.sv<br/>整列・加減算・正規化・丸め"] --> E
+  accTitle: Three checks for the floating-point adder
+  accDescr: The rational-number model converts operands to rational numbers, computes the exact sum, and rounds once according to the format and rounding mode. This model generates expected values for simulation of all values in small formats, as well as boundary values and random cases for binary32. In formal verification, prove that the RTL matches a reference circuit that rounds the exact integer sum once, for all inputs in small formats.
+  M["Rational-number model (model.py)<br/>Rounds the exact sum once"] --> E["All values in small formats<br/>65,536 combinations × 5 modes × 2 operations"]
+  M --> B["binary32<br/>All boundary-value combinations and random cases"]
+  R["fp_adder.sv<br/>Align, add or subtract, normalize, and round"] --> E
   R --> B
-  R --> F["フォーマル<br/>全入力で参照回路と一致"]
-  S["参照回路（fp_adder_formal.sv）<br/>正確な整数の和を1回だけ丸める"] --> F
+  R --> F["Formal verification<br/>Check agreement with the reference circuit for all inputs"]
+  S["Reference circuit (fp_adder_formal.sv)<br/>Round the exact integer sum just once"] --> F
 ```
 
-## 仕様（契約）
+## Specification (contract)
 
-[`fp_adder.sv`](rtl/fp_adder.sv)は組合せ回路です。指数部`EXP`ビット、仮数部`FRAC`ビットをパラメーターで決めます。`EXP=8`・`FRAC=23`がbinary32です。
+[`fp_adder.sv`](rtl/fp_adder.sv) is a combinational circuit. Parameters set the exponent width to `EXP` bits and the fraction width to `FRAC` bits. `EXP=8` and `FRAC=23` for binary32.
 
-| 信号 | 向き | 内容 |
+| Signal | Direction | Description |
 | --- | --- | --- |
-| `sub` | 入力 | 0で`a + b`、1で`a - b` |
-| `rm` | 入力 | 丸めモード（下の表） |
-| `a`・`b` | 入力 | オペランド。上位から符号1ビット、指数部、仮数部 |
-| `result` | 出力 | 結果。同じ形式 |
-| `flags` | 出力 | 例外フラグ。上位から`NV`（invalid）・`DZ`・`OF`（overflow）・`UF`（underflow）・`NX`（inexact） |
+| `sub` | Input | 0 for `a + b`, 1 for `a - b` |
+| `rm` | Input | Rounding mode (table below) |
+| `a` and `b` | Input | Operands. From most significant to least significant: one sign bit, exponent field, fraction field |
+| `result` | Output | Result. Same format. |
+| `flags` | Output | Exception flags. From the most significant bit: `NV` (invalid), `DZ`, `OF` (overflow), `UF` (underflow), `NX` (inexact). |
 
-丸めモードの符号と`flags`の並びは、RISC-VのF拡張の`frm`と`fflags`に合わせています。
+The rounding-mode encodings and bit order of `flags` follow `frm` and `fflags` in the RISC-V F extension.
 
-| `rm` | 名前 | 丸め方 |
+| `rm` | Name | Rounding method. |
 | --- | --- | --- |
-| 0 | RNE | 最も近い値へ。中間なら仮数の最下位が偶数の側 |
-| 1 | RTZ | 0の方向 |
-| 2 | RDN | 負の無限大の方向 |
-| 3 | RUP | 正の無限大の方向 |
-| 4 | RMM | 最も近い値へ。中間なら絶対値の大きい側 |
-| 5〜7 | － | 契約外です。テストベンチは与えず、フォーマルは仮定で除きます |
+| 0 | RNE | Round to nearest value. If midway, round to the side with an even least significant bit of the significand. |
+| 1 | RTZ | Round toward zero. |
+| 2 | RDN | Round toward negative infinity. |
+| 3 | RUP | Round toward positive infinity. |
+| 4 | RMM | Round to nearest value. If midway, round toward the side with the larger absolute value. |
+| 5〜7 | － | Out of contract. The testbench does not drive this case, and the formal assumptions exclude it. |
 
-規格が実装に選択を任せている点と、この教材での選択は次のとおりです。
+The points left to implementation choice by the standard and the choices made in this tutorial are as follows.
 
-| 項目 | この教材の選択 |
+| Item | Choices made in this tutorial |
 | --- | --- |
-| NaNの結果 | 入力のNaNの符号やペイロードは伝えず、必ず正準のquiet NaN（符号0、指数部がすべて1、仮数部は最上位だけ1）を返します |
-| quiet NaNとsignaling NaNの区別 | 仮数部の最上位が1ならquiet、0ならsignalingです |
-| invalid | どちらかの入力がsignaling NaNのとき、または符号の違う無限大どうしの加算のとき。quiet NaNだけでは立ちません |
-| ゼロの符号 | 正確な和が0で、2つの項の符号が違うときは+0、RDNのときだけ−0。符号が同じとき（ゼロどうし）はその符号 |
-| overflow | 丸めた結果が最大の有限値を超えたとき。`OF`と`NX`を立て、結果はモードと符号で決まります。RNE・RMMは無限大、RTZは最大の有限値、RDNは正なら最大の有限値・負なら−∞、RUPは正なら+∞・負なら絶対値が最大の負の有限値です |
-| underflow | 丸めた後の値が小さく、かつ不正確なとき（tininessを丸めの後で判定）。ただし、加算では起きません（下記） |
-| 例外のトラップ | ありません。フラグを出すだけで、積算もしません |
+| NaN results | The result is always a canonical quiet NaN with a zero sign bit, all exponent bits set, and only the highest fraction bit set. The input NaN sign and payload are discarded. |
+| Distinction between quiet NaN and signaling NaN | A NaN is quiet when the highest fraction bit is 1 and signaling when it is 0. |
+| invalid | When either input is a signaling NaN, or when adding infinities with different signs. A quiet NaN alone does not raise the invalid flag. |
+| Sign of zero | When the exact sum is 0 and the signs of the two operands differ, the result is +0, except for RDN, which yields −0. When the signs are the same (including zero operands), the result takes that sign. |
+| overflow | When the rounded result exceeds the maximum finite value. Set `OF` and `NX`; the result is determined by the rounding mode and sign. For RNE and RMM, the result is infinity; for RTZ, the maximum finite value; for RDN, the maximum finite value if positive and −∞ if negative; for RUP, +∞ if positive and the negative finite value with the largest magnitude if negative. |
+| underflow | When the rounded result is both tiny and inexact (tininess is determined after rounding). However, this does not occur in addition (see below). |
+| Exception trapping | None. Only raises flags; does not accumulate. |
 
-**加算ではunderflowは起きません。** 同じ形式の2つの数は、どちらも最小のsubnormalの整数倍です。和もその整数倍なので、subnormalの範囲に入る和は必ず正確に表せます。このためRTLは`UF`を常に0にしています。有理数のモデルは、丸めを任意の有理数に対して定義どおりに書いてあり、`UF`も計算します。小さな形式の全数で、モデルの`UF`が一度も立たないことをセルフテストで確かめています。`DZ`も加算では立ちません。
+**Underflow does not occur in addition.** Both numbers in a pair of operands of the same format are integer multiples of its smallest subnormal. Since the sum is also an integer multiple, any sum that falls within the subnormal range can be represented exactly. For this reason, the RTL keeps `UF` always at 0. The rational-number model defines rounding as specified for any rational number, and also computes `UF`. Self-tests verify that the model's `UF` never occurs in the full enumeration of small formats. Addition never raises `DZ` either.
 
-## 回路
+## Circuit
 
-1. 2つのオペランドを、絶対値の大きい側`x`と小さい側`y`に分けます。subnormalは、指数を最小の正規化数と同じにし、隠れビットを0にします。
-2. `y`の仮数を指数の差だけ右へ寄せます。仮数の下にguard・round・stickyの3ビットを付け、押し出されたビットはすべてstickyにまとめます。
-3. 符号が同じなら足し、違えば引きます。
-4. 桁上げが出たら1ビット右へ、上位に0が並んだら左へ正規化します。左への正規化は、指数が最小になるところで止めます（結果がsubnormalになる場合です）。
-5. guardと、それより下のビットから、モードに従って1を足すかを決めます。足した結果が仮数からあふれたら、指数を1つ上げます。
-6. 指数が上限に達したらoverflowです。NaN・無限大・正確な0は、別に扱います。
+1. The two operands are divided into the larger absolute value side `x` and the smaller absolute value side `y`. For subnormals, set the exponent to the same value as the minimum normalized number and set the hidden bit to 0.
+2. Right-shift the significand of `y` by the difference in exponents. Append three bits—guard, round, and sticky—to the bottom of the significand, and combine all shifted-out bits into sticky.
+3. If the signs are the same, add; if they differ, subtract.
+4. If there is a carry-out, right-shift by 1 bit; if leading bits are all 0, left-shift to normalize. Left normalization stops when the exponent reaches its minimum (when the result becomes subnormal).
+5. Determine whether to add 1 according to the rounding mode, based on the guard bit and bits below it. If the addition result overflows the significand, increment the exponent by one.
+6. If the exponent reaches its upper limit, it is an overflow. NaN, infinity, and exact zero are handled separately.
 
-## 独立した期待値：有理数のモデル
+## Independent expected value: rational-number model
 
-[`model.py`](model.py)は、RTLの手順（整列、guardビット、正規化）を使いません。
+[`model.py`](model.py) does not use RTL steps (alignment, guard bit, normalization).
 
-1. 有限のオペランドを`Fraction`に直します。
-2. 和を`Fraction`のまま正確に求めます。
-3. 和を挟む2つの表現可能な値を、指数から直接求め、余りと1/2の大小でモードごとに丸めます。
+1. Convert finite operands to `Fraction`.
+2. Compute the sum exactly as `Fraction`.
+3. Determine the two representable values surrounding the sum directly from the exponent, and round according to the mode based on the comparison between the remainder and 1/2.
 
-無限大・NaN・正確な0の符号は、仕様の表から分岐で決めます。モデル自身は、次の方法で確かめています。
+Determine the signs of infinity, NaN, and exact zero via branching from the specification table. The model itself verifies the following methods.
 
-- binary32のRNEを、Pythonの`struct`によるホストの単精度への変換と突き合わせます（倍精度の和が正確になる組だけを使い、二重の丸めを避けます）。
-- 小さな形式で、加算の可換性、`a - b`と`a + (-b)`の一致、`x - x`の符号、`b`を大きくしたときに結果が減らないことを確かめます。
-- 手で求めた結果とフラグ（中間点、桁上げ、overflowのモード別の結果、NaN、ゼロの符号）を固定の試験にしています。
+- Cross-check binary32 RNE against the host's single-precision conversion using Python `struct` (using only pairs where the double-precision sum is exact to avoid double rounding).
+- Verify commutativity of addition in small formats, consistency between `a - b` and `a + (-b)`, the sign of `x - x`, and that the result does not decrease when `b` is increased.
+- Fix the manually computed results and flags (mode-specific results for midpoint, carry, overflow, NaN, and zero sign) as fixed tests.
 
-## 検証すること
+## What to verify
 
-### 小さな形式の全数
+### Exhaustive enumeration of small formats
 
-構成`small`は、符号1・指数4・仮数3の8ビットです。オペランドの組は65,536通りで、5つの丸めモードと2つの演算を掛けた**655,360通りをすべて**、smokeでもnightlyでも実行します。モードと演算ごとに1ケース（`exhaustive-rne-add`など10ケース）に分けています。結果の全ビットと全フラグを照合します。
+The `small` configuration is 8 bits: 1 sign bit, 4 exponent bits, and 3 mantissa bits. Both smoke and nightly run **All 655,360 cases**, covering 65,536 operand pairs, five rounding modes, and two operations. Cases are divided into one case per mode and operation (e.g., `exhaustive-rne-add`, totaling 10 cases). Cross-check all result bits and all flags.
 
 ### binary32
 
-構成`binary32`では全数はできないので、次の2つを実行します。
+Exhaustive testing is not possible with the `binary32` configuration, so perform the following two:
 
-- **境界値の全組合せ**（`boundaries`）：62個の境界値どうしのすべての組を、5モード・2演算で実行します（38,440通り）。境界値は、±0、最小と最大のsubnormal、最小の正規化数、1.0の前後、1.5、1.0の最下位の半分（中間点を作る値）とその前後、指数の差が仮数の幅の前後になる値、最大の有限値とその前後、±∞、quiet NaN（ペイロードの違う2つ）、signaling NaN（符号の違う2つ）です。
-- **ランダム**（`random-seed<n>`）：1行が32演算です。相手のオペランドは、符号を反転した値の近く（大きな相殺）、指数が仮数の幅の前後だけ離れた値、境界値、一様な乱数から選びます。smokeは100行×1 seed、nightlyは1000行×3 seedです。
+- **All combinations of boundary values** (`boundaries`): Run every pair of the 62 boundary values in all five rounding modes and both operations (38,440 combinations). The boundary values include ±0, the smallest and largest subnormals, the smallest normal, values around 1.0, 1.5, half an ulp at 1.0 and its neighbors for rounding ties, exponent differences around the significand width, values around the largest finite value, ±∞, two quiet NaNs with different payloads, and two signaling NaNs with opposite signs.
+- **Random** (`random-seed<n>`): one line contains 32 operations. Choose the other operand near the negation of the first (to exercise severe cancellation), with an exponent difference just below or above the significand width, at boundary values, or from a uniform random distribution. Smoke is 100 lines × 1 seed; nightly is 1000 lines × 3 seeds.
 
-小さな形式でも、同じ作り方の境界値（60個）とランダムを実行します。
+The small format also runs randomized tests and 60 boundary values constructed by the same method.
 
-### 目標
+### Goals
 
-[要求カタログ](requirements.json)は6要求・25目標です。目標は刺激の種類で、有理数のモデルが演算ごとに判定します（中間点だったか、丸めで桁上げが起きたか、など）。テストベンチは、その行の比較がすべて合格したときに目標を数えます。両方の構成で、境界値の全組合せだけで25目標すべてに達します。
+[Requirements catalog](requirements.json) lists 6 requirements and 25 targets. Goals are based on stimulus types, and the rational number model determines per operation (whether it was a midpoint, whether rounding caused a carry, etc.). The testbench counts a goal when all comparisons for that line pass. In both configurations, all 25 targets are reached using only the full combination of boundary values.
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| オペランドの種類 | ゼロ、subnormal、無限大、quiet NaN、signaling NaN |
-| 結果の種類 | +0、−0、subnormal、overflowで無限大、overflowで最大の有限値、無限大どうしのinvalid |
-| 丸め | 正確、中間点、絶対値の大きい側へ、小さい側へ、丸めによる指数への桁上げ |
-| 整列 | 大きな相殺、指数が離れていて小さい側がすべてstickyになる |
-| 演算とモード | 加算、減算、5つのモード |
+| Operand types | Zero, subnormal, infinity, quiet NaN, signaling NaN |
+| Result types | +0, −0, subnormal results, overflow to infinity or to the largest finite value, and invalid addition of opposite infinities |
+| Rounding | Exact, midpoint, round toward larger absolute value, round toward smaller absolute value, rounding carry into exponent |
+| Alignment | Large cancellation, or an exponent difference large enough that the entire smaller operand contributes only to the sticky bit |
+| Operations and modes | Addition, subtraction, and five modes |
 
-### フォーマル
+### Formal verification
 
-[`fp_adder_formal.sv`](fp_adder_formal.sv)の参照回路は、RTLと別の構造です。有限のオペランドを「最小のsubnormalを1とする整数」に直し、正確に足すか引き、広い整数のまま先頭の1の位置で切って、1回だけ丸めます。整列のシフトも、guard・round・stickyも、正規化もありません。
+The reference circuit for [`fp_adder_formal.sv`](fp_adder_formal.sv) has a different structure from the RTL. Convert finite operands to integers with the smallest subnormal as 1, add or subtract exactly, keep the wide integer, truncate at the position of the leading 1, and round only once. There is no alignment shift, guard, round, sticky, or normalization.
 
-[`formal.py`](formal.py)は、全オペランド・2演算・5モードについて、結果とフラグが参照回路と一致することを証明します。組合せ回路なので、1ステップの検査がそのまま全入力の証明になります。
+[`formal.py`](formal.py) proves that the results and flags match the reference circuit for all operands, two operations, and five modes. Because it is a combinational circuit, a one-step check serves as a proof for all inputs.
 
-| 構成 | 形式 | 証明の時間（手元） |
+| Configuration | Formal | Proof time (local) |
 | --- | --- | --- |
-| `e4f3` | 8ビット（指数4、仮数3）。シミュレーションの`small`と同じ | 約37秒 |
-| `e5f4` | 10ビット（指数5、仮数4） | 約150〜180秒（他の処理と並行したときの値を含む） |
+| `e4f3` | 8-bit (4-bit exponent, 3-bit mantissa). Same as `small` in simulation | Approximately 37 seconds |
+| `e5f4` | 10-bit (5-bit exponent, 4-bit mantissa) | Approximately 150–180 seconds (including values when running concurrently with other processes) |
 
-これより広い形式の証明は試していません。binary16やbinary32の証明は、この方式（1つのSMTの問い合わせ）では行っていません。
+Proofs for wider formats have not been attempted. Proofs for binary16 and binary32 have not been performed using this method (a single SMT query).
 
-### 意図的な誤り
+### Intentional errors
 
-| 番号 | 誤り | シミュレーションの検出 | フォーマルで反例が出るアサーション |
+| ID | Fault | Simulation detection | Assertions that produce counterexamples in formal verification |
 | --- | --- | --- | --- |
-| 1 | 整列で押し出したビットをstickyに入れない | `FP_FLAGS` | `ap_flags` |
-| 2 | RNEの中間点を、いつも絶対値の大きい側へ丸める | `FP_VALUE` | `ap_result` |
-| 3 | subnormalの結果の指数部を0にしない | `FP_VALUE` | `ap_result` |
-| 4 | 丸めの桁上げで指数を上げない | `FP_VALUE` | `ap_result` |
-| 5 | 正確な0の符号を、RDNでも+0にする | `FP_VALUE` | `ap_result` |
-| 6 | overflowの結果を、どのモードでも無限大にする | `FP_VALUE` | `ap_result` |
-| 7 | inexactをguardビットだけで決める | `FP_FLAGS` | `ap_flags` |
+| 1 | Do not insert bits shifted out by rounding into sticky | `FP_FLAGS` | `ap_flags` |
+| 2 | Round the RNE midpoint always toward the side with the larger absolute value | `FP_VALUE` | `ap_result` |
+| 3 | Do not set the exponent of subnormal results to 0 | `FP_VALUE` | `ap_result` |
+| 4 | Do not increment the exponent due to rounding carry | `FP_VALUE` | `ap_result` |
+| 5 | Set the sign of exact zero to +0 even under RDN | `FP_VALUE` | `ap_result` |
+| 6 | Make the overflow result infinity in all modes | `FP_VALUE` | `ap_result` |
+| 7 | Determine inexact based solely on the guard bit | `FP_FLAGS` | `ap_flags` |
 
-変異1は、値も誤らせます。境界値の最初の食い違いがフラグなので、ラベルは`FP_FLAGS`です。フラグの検査を外すと`FP_VALUE`で検出されることを、セルフテストで確かめています。フォーマルの変異タスクは、予定したアサーションだけを残して実行するので、別のアサーションの反例を検出に数えません。
+Mutation 1 also corrupts the value Since the first discrepancy at the boundary value is the flag, the label is `FP_FLAGS` The self-test verifies that removing the flag check is detected by `FP_VALUE` The formal mutation task executes while leaving only the intended assertions, so counterexamples of other assertions are not counted as detections
 
-テストベンチには、出力のXを見る`FP_X`もあります。期待値やRTLを書き換えて、`FP_VALUE`・`FP_FLAGS`・`FP_X`がそれぞれ働くことをセルフテストで確かめています。
+The testbench also includes `FP_X` to observe X in the output The self-test verifies that `FP_VALUE`, `FP_FLAGS`, and `FP_X` each function correctly by rewriting the expected values and RTL
 
-## 実行
+## Run the example
 
-シミュレーションはIcarus Verilogだけで動きます。フォーマルには、[共通フォーマル手順](../local-formal-common/README.md)の固定版のYosys・SBY・Z3が要ります。
+Simulation runs only with Icarus Verilog. Formal verification requires the pinned versions of Yosys, SBY, and Z3 listed in [Shared formal verification procedure](../local-formal-common/README.md).
 
 ```sh
 python3 examples/local-fp-adder/run.py --out artifacts/fp-adder
@@ -152,41 +154,41 @@ python3 examples/local-fp-adder/formal.py --out artifacts/fp-adder-formal
 python3 -m unittest discover -s examples/local-fp-adder/tests -v
 ```
 
-`run.py`は[共通手順](../local-common/README.md)を使います。`--iterations`はseedごとのランダムの行数（1行32演算）で、全数と境界値は減りません。`--demo-bug 1..7`は、通常の検証にも変異を入れて、終了コード1になることを確かめるためのものです。
+`run.py` uses [Shared procedure](../local-common/README.md). `--iterations` sets the number of random rows per seed (32 operations per row). It does not reduce the exhaustive or boundary-value tests. `--demo-bug 1..7` injects a mutation into the normal verification run as well, to check that it exits with code 1.
 
-## 証跡
+## Evidence
 
-`run.py`は、共通手順の証跡（`manifest.json`、`builds.json`、ケースごとの`vectors.txt`・`simulation.log`・`wave.vcd`・`result.json`、`coverage.json`、`summary.json`、`junit.xml`）を残します。
+`run.py` saves the common workflow’s evidence: `manifest.json`, `builds.json`, per-case `vectors.txt`, `simulation.log`, `wave.vcd` and `result.json`, plus `coverage.json`, `summary.json`, and `junit.xml`.
 
-- ベクトルの1行は、演算、モード、`a`、個数、`b`の列、期待する結果とフラグの列、目標の語です。1行に最大256個の`b`をまとめています。
-- テストベンチは、DUTの出力から数えた加算の数、減算の数、`NV`の数、`NX`の数を`COUNT`で出し、ランナーがモデルの件数と照合します。
-- 波形にはポートだけを記録します。内部の信号まで記録すると、全数のケースでファイルが大きくなるためです。
+- Each vector row contains the operation, mode, `a`, count, list of `b` values, expected results and flags, and target word. Up to 256 operand `b` values are combined in one line.
+- From the DUT outputs, the testbench counts additions, subtractions, `NV`, and `NX` and reports those counts in `COUNT`. The runner compares them with the model’s counts.
+- The waveform records only the ports. Recording internal signals would make the waveform files large in the exhaustive cases.
 
-`formal.py`は、共通フォーマル手順の証跡（タスクごとのSBYのログ、読み込んだアサーションの一覧、反例と到達例の波形、`summary.json`、`junit.xml`）を残します。
+`formal.py` leaves formal procedure evidence (SBY logs per task, list of loaded assertions, counterexample and reachability waveforms, `summary.json`, `junit.xml`).
 
 | | smoke | nightly |
 | --- | --- | --- |
-| `run.py`のJUnit | 30件 | 34件 |
-| 比較した演算の数（通常ケース） | 736,200 | 921,800 |
-| `formal.py`のJUnit | 18件（区別なし） | 同じ |
+| `run.py`'s JUnit | 30 items | 34 items |
+| Number of operations compared (normal cases) | 736,200 | 921,800 |
+| `formal.py`'s JUnit | 18 items (indistinguishable) | Same |
 
-## 適用範囲と対象外
+## Scope and exclusions
 
-2026-11-21に、macOS arm64のPython 3.14、Icarus Verilog 14.0開発版、Verilator 5.052（lint）、YoWASP版Yosys 0.70とSBY、Z3 4.15.3で、2構成のsmoke 30件とnightly 34件、小さな形式の全655,360通り、7変異の検出、フォーマルの2構成18件、セルフテスト15件が成功しました。Linuxとkirimasimでは実行していません。
+On 2026-11-21, 2 configurations of 30 smoke tests, 34 nightly tests, all 655,360 combinations of small formats, detection of 7 mutations, 2 configurations of 18 formal tests, and 15 self-tests succeeded with Python 3.14 on macOS arm64, Icarus Verilog 14.0 development version, Verilator 5.052 (lint), YoWASP version Yosys 0.70 and SBY, and Z3 4.15.3. This example has not been run on Linux or with kirimasim.
 
-この教材で確かめていないことは次のとおりです。
+The following items are outside the scope of this exercise.
 
-- 乗算、除算、平方根、積和（FMA）、整数や他の形式との変換、比較は扱いません。
-- binary64、binary16、十進の形式は実行していません。RTLはパラメーターで幅を変えられますが、確かめたのは8ビット、10ビット（フォーマルだけ）、binary32です。
-- binary32は、境界値の全組合せとランダムの範囲です。全入力の確認ではなく、フォーマルの証明もありません。
-- 公開の試験ベクトル（Berkeley TestFloatなど）との照合はしていません。TestFloatは取得しておらず、ライセンスの条件もこの作業では確認していません。使う場合は、固定する版と配布元のライセンスの表示を確かめてください。
-- 例外のトラップ、フラグの積算、丸めモードのレジスタ、NaNのペイロードの伝搬は扱いません。
-- 組合せ回路です。パイプライン化、逆圧、動作周波数、面積は扱いません。
-- IEEE 754やRISC-Vへの適合の認定ではありません。
+- Multiplication, division, square root, fused multiply-add (FMA), conversion to/from integers or other formats, and comparison are not handled.
+- binary64, binary16, and decimal formats are not executed. RTL width can be changed via parameters, but only 8-bit, 10-bit (formal only), and binary32 were verified.
+- For binary32, the tests cover every combination of the selected boundary values, plus random inputs. Not all inputs are checked, and no formal proofs are provided.
+- Cross-checking with public test vectors (such as Berkeley TestFloat) has not been performed. TestFloat has not been obtained, and license conditions have not been verified in this work. When using, verify the fixed version and the distributor's license notice.
+- It does not handle exception traps, flag accumulation, rounding mode registers, or NaN payload propagation.
+- It is a combinational circuit. It does not handle pipelining, backpressure, operating frequency, or area.
+- It is not a certification of compliance with IEEE 754 or RISC-V.
 
-## 参考にした一次資料
+## Primary sources
 
-- IEEE Std 754-2019：2進の交換形式の符号化（3.4節）、丸め方向の属性（4.3節）、加算と減算（5.4.1節）、無限大の演算（6.1節）、NaNの扱い（6.2節）、符号ビット（6.3節）、invalid・overflow・underflow・inexact（7.2節、7.4〜7.6節）。本文は写していません。
-- [The RISC-V Instruction Set Manual, Volume I](https://docs.riscv.org/reference/isa/)のF拡張の章：丸めモードとフラグの符号、正準のNaN、tininessを丸めの後で判定すること。
-- [Berkeley TestFloat](http://www.jhauser.us/arithmetic/TestFloat.html)：浮動小数点の実装を試験する公開のプログラム。名前を挙げるだけで、この教材では使っていません。
-- [Pythonの`fractions`](https://docs.python.org/3/library/fractions.html)：有理数のモデルに使った標準ライブラリ。
+- IEEE Std 754-2019: binary interchange format encodings (3.4), rounding-direction attributes (4.3), addition and subtraction (5.4.1), operations involving infinity (6.1), NaN handling (6.2), the sign bit (6.3), and invalid operation, overflow, underflow, and inexact exceptions (7.2 and 7.4–7.6). The main text is not copied.
+- The F-extension chapter of [The RISC-V Instruction Set Manual, Volume I](https://docs.riscv.org/reference/isa/) covers rounding-mode and exception-flag encodings, the canonical NaN, and detection of tininess after rounding.
+- [Berkeley TestFloat](http://www.jhauser.us/arithmetic/TestFloat.html): Public programs for testing floating-point implementations. Mentioned by name only; not used in this material.
+- [Python `fractions`](https://docs.python.org/3/library/fractions.html): Standard library used for the rational-number model.

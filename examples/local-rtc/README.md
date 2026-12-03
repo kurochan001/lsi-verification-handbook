@@ -1,69 +1,71 @@
-# RTC・アラーム・スリュー補正・キャプチャを検証する
+# RTC, alarms, slew correction, and capture
 
-秒カウンタ、アラーム割り込み（W1C）、スリュー（レートを緩やかに変える）補正、2FF非同期キャプチャを持つRTC風のカウンタの教材です。秒とサブカウンタをピンとして毎サイクル比較し、時刻・アラーム・補正の3つのラベルで判定します。
+[日本語](README.ja.md)
 
-## 回路の契約
+This RTC-style counter includes a seconds counter, a W1C alarm interrupt, slew adjustment of the rate, and asynchronous capture through a two-flop synchronizer. The test compares the seconds and subcounter pins every cycle and uses distinct labels for time, alarm, and adjustment failures.
+
+## Circuit contract
 
 ```mermaid
 flowchart LR
-  accTitle: RTCとアラーム・スリュー補正・キャプチャ
-  accDescr: enのあいだサブカウンタがDIVで1周し、秒が進む。スリュー補正中は秒の増分が1+ADJ（0にクランプ）になる。
-  EN["CTRL bit0 en"] --> PS["サブカウンタ（0..DIV-1）"]
-  PS -->|1周| SEC["秒カウンタ（16b）"]
-  ADJ["CTRL[6:4] ADJ（signed）<br/>CTRL bit1 slew"] --> SEC
+  accTitle: RTC with alarm, slew adjustment, and capture
+  accDescr: While en is asserted, the subcounter wraps every DIV cycles and advances the seconds counter. During slew adjustment the seconds increment is 1+ADJ, clamped to a minimum of zero.
+  EN["CTRL bit0 en"] --> PS["Subcounter (0..DIV-1)"]
+  PS -->|Wrap| SEC["Seconds counter (16 bits)"]
+  ADJ["CTRL[6:4] ADJ(signed)<br/>CTRL bit1 slew"] --> SEC
   SEC --> PINS["sec_pin / sub_pin"]
-  SEC --> AM["アラーム比較<br/>（1周の行の更新前の秒）"]
-  AM --> IRQ["irq（W1C）"]
-  CAP["cap（非同期）"] --> FF["2FF同期→ラッチ"] --> CAPR["CAP読み出し"]
-  SET["CTRL bit2 set"] -->|SETSEC書込み| SEC
+  SEC --> AM["Alarm comparison<br/>Use seconds before the wrap update"]
+  AM --> IRQ["irq(W1C)"]
+  CAP["cap (asynchronous)"] --> FF["Two-flop synchronizer → latch"] --> CAPR["CAP read"]
+  SET["CTRL bit2 set"] -->|SETSEC write| SEC
 ```
 
-| 条件 | 要求する動作 |
+| Condition | Required behavior |
 | --- | --- |
-| `en` | サブカウンタが`0..DIV-1`を進み、1周の行の**終わりに**秒が`inc`だけ進む |
-| スリュー | `slew_mode`のあいだ`inc = clamp(1+ADJ, 0, 4)`。**負方向へ戻さない**（ADJ≤-1で秒は停止、サブカウンタは位相を保つ） |
-| ジャンプセット | `set=1`のあいだ秒は進まず、SETSECへの書込みが秒をロードしてサブカウンタをクリアする。`set=0`のSETSEC書込みは無視 |
-| アラーム | 1周の行で`alarm != 0`かつ**更新前の秒の下位8ビット**が一致すると`irq`セット。読み出しは`{irq, alarm[7:1]}` |
-| W1C | `irq`が1のときALARMのbit1に1を書くとクリア。**同じサイクルに新しい一致があれば一致が勝つ**（ビットは立ったまま） |
-| キャプチャ | `cap`は2FFで同期し、最初のFFへの取り込みから2サイクル後のエッジで`{秒の下位8ビット, サブカウンタ}`をラッチ。R3で秒、観測ピン `capture_sub` でサブカウンタを確認できる。読出しやSETSECでラッチは動かない |
-| リセット | 全カウンタ・レジスタ・フラグをクリア |
+| `en` | The subcounter advances through `0..DIV-1`. The seconds counter advances by `inc` **at the end** of the wrap cycle |
+| Slew | While `slew_mode` is active, use `inc = clamp(1+ADJ, 0, 4)`. **Time never moves backward**. For ADJ≤−1 the seconds counter stops, but the subcounter retains its phase |
+| Direct time setting | While `set=1` is active the seconds counter stops advancing. Writing SETSEC loads the seconds value and clears the subcounter. Ignore SETSEC writes when `set=0` |
+| Alarm | At wrap, if `alarm != 0` and the alarm matches the **low eight bits of the seconds counter before the update**, set `irq`. Readback returns `{irq, alarm[7:1]}` |
+| W1C | When `irq` is set, writing one to bit 1 of ALARM clears it. **A new match in the same cycle takes priority**, so the bit remains set |
+| Capture | Synchronize `cap` through two flip-flops. Latch `{seconds[7:0], subcounter}` on the edge two cycles after the first stage samples the input. Read the seconds in R3 and observe the subcounter at the `capture_sub` pin. Reads and SETSEC do not change the captured value |
+| Reset | Clear all counters, registers, and flags |
 
-## 秒の増分と割込の状態
+## Seconds increment and interrupt state
 
 ```mermaid
 stateDiagram-v2
-  カウント中 --> 1周: sub==DIV-1でen
-  1周 --> カウント中: 秒+inc、サブ0へ（セット中は秒据え置き）
-  irq待ち --> アーム中: W1Cでクリア
-  アーム中 --> irq待ち: 更新前の秒がalarmと一致
-  irq待ち --> irq待ち: W1C書込みと同じサイクルの一致（クリア負け）
+  Counting --> Rollover: en asserted with sub==DIV-1
+  Rollover --> Counting: Add inc to seconds and clear the subcounter (hold seconds in set mode)
+  IrqPending --> Armed: Clear with W1C
+  Armed --> IrqPending: Pre-update seconds match the alarm
+  IrqPending --> IrqPending: New alarm match in the W1C cycle overrides the clear
 ```
 
-秒の検査は`irq`→サブピン→秒ピン→読出し値の順で行い、秒ピンの不一致はスリュー中の行なら`RTC_ADJ`、そうでなければ`RTC_TIME`とラベル分けします（判定は行の内容だけで決まる決定的な規則です）。
+Time checks run in the order `irq`, subcounter pin, seconds pin, then read data. A seconds mismatch on a slew row reports `RTC_ADJ`, and any other seconds mismatch reports `RTC_TIME`. The input row alone determines this label.
 
-## 独立した期待値と構成
+## Independent expected results and testbench structure
 
-Pythonはサブ・秒・CTRL・ALARM・キャプチャラッチ・2FF同期線・`irq`をRTLと別に保持し、毎サイクルの`sec_pin`・`sub_pin`・`irq`・読み出し値を独立に計算します。固定シナリオは通常の1周、ジャンプセットのロードと停止、キャプチャ、アラーム一致とW1C、ADJ=+2/+3の増速、ADJ=-1/-2の停止（巻き戻し禁止）、W1Cと同時刻の再一致、リセット復帰を含みます。
+Python independently maintains the subcounter, seconds, CTRL, ALARM, capture latch, two synchronizer stages, and `irq`. Every cycle it computes `sec_pin`, `sub_pin`, `irq`, and the read value independently of the RTL. Directed scenarios cover normal wrap, direct time load and hold, capture, alarm match and W1C, faster counting with ADJ=+2/+3, a monotonic stop with ADJ=−1/−2, a new match coincident with W1C, and reset recovery.
 
-| 構成 | DIV（秒あたりのサイクル数） |
+| Configuration | DIV (cycles per second) |
 | --- | --- |
 | `div4` | 4 |
 | `div9` | 9 |
 
-[要求カタログ](requirements.json)は5要求・14目標です。秒とサブカウンタはピンとして毎サイクル比較するため、1周の取りこぼしや巻き戻しは読み出しを待たずに捕まります。
+[Requirements catalog](requirements.json) has five requirements and 14 goals. Checking the seconds and subcounter pins every cycle catches a missed wrap or backward step without waiting for a register read.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | サブカウンタの1周で秒のキャリが失われる | RTC_TIME |
-| 2 | アラームが更新後の秒と比較する（1秒遅れ/前倒し） | RTC_IRQ |
-| 3 | スリュー補正が現在値より巻き戻せる（非単調） | RTC_ADJ |
-| 4 | W1Cが同じサイクルの新しい一致に勝ってしまう | RTC_IRQ |
+| 1 | A subcounter wrap fails to carry into the seconds counter | RTC_TIME |
+| 2 | The alarm compares against the updated seconds value, moving the event one second early or late | RTC_IRQ |
+| 3 | Slew adjustment allows time to move backward | RTC_ADJ |
+| 4 | W1C overrides a new alarm match in the same cycle | RTC_IRQ |
 
-変異3は`slew_mode`中の秒ピン不一致という判定ラベルで`RTC_ADJ`になり、それ以外の秒のずれは`RTC_TIME`になるため、決定的に区別できます。
+Mutant 3 produces a seconds pin mismatch during `slew_mode`, so it reports `RTC_ADJ`. Other seconds mismatches report `RTC_TIME`, giving deterministic classification.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-rtc/run.py --out artifacts/local-rtc-smoke
@@ -71,10 +73,10 @@ python3 examples/local-rtc/run.py --profile nightly --out artifacts/local-rtc-ni
 python3 -m unittest discover -s examples/local-rtc/tests -v
 ```
 
-smokeは200操作×1 seed、nightlyは1000操作×3 seedを固定シナリオへ加えます。各構成6／8件、全体12／16件の回帰に構成別の目標ゲート2件を足したJUnitです。
+In addition to directed scenarios, smoke runs 200 operations with one seed and nightly runs 1,000 operations for each of three seeds. Each configuration has six smoke or eight nightly cases. The JUnit totals include all 12 or 16 regression cases plus two per-configuration coverage verdicts.
 
-## 確認範囲
+## Verification scope
 
-2026-11-23にPython 3.14.7、Icarus Verilog 14.0開発版で両構成のsmoke（回帰12件・JUnit 14・目標14/14・変異は各構成4/4検出）とnightly（回帰16件・JUnit 18）が成功し、セルフテスト10件も成功しました。各実行の `summary.json` に合否と件数、`coverage.json` に構成別の到達目標を記録します。
+On 2026-11-23, both configurations passed smoke (12 regression cases, 14 JUnit cases, 14/14 goals, 4/4 mutants detected per configuration) and nightly (16 regression cases, 18 JUnit cases) with Python 3.14.7 and Icarus Verilog 14.0 development. All 10 self-tests also passed. Each run records verdicts and counts in `summary.json` and per-configuration coverage goals in `coverage.json`.
 
-この教材は実RTCの仕様には対応しません。分・時への桁上げ、カレンダー・うるう年、16ビット全域の秒ロールオーバー近傍の動作、割込マスク・ステータス多重ビット、実32kHzクロックでの長時間動作、スリューのランプ制限（毎秒変化幅の上限）は対象外です。アラームは秒の下位8ビットのみ比較します。
+The exercise models a teaching RTC. The scope excludes carries into minutes and hours, calendars and leap years, behavior near a full 16-bit seconds rollover, multi-bit IRQ masks and status, long-duration operation at a physical 32 kHz, and slew ramp limits on changes per second. The alarm compares only the low eight bits of the seconds count.

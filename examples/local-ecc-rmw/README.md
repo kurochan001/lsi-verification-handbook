@@ -1,38 +1,40 @@
-# ECC付きRAMの部分書き込みとRead-Modify-Write
+# Partial writes and read-modify-write in ECC RAM
 
-32／64bitのSECDED付きRAMへ、Byte enableを使って一部のバイトを書き込みます。[8bitのECCメモリ例](../local-ecc-memory/README.md)から、ワード単位のECCとバイト単位の更新を組み合わせる教材です。[4教材の入口](../local-memory-common/README.md)から関連例へ進めます。
+[日本語](README.ja.md)
 
-## データだけの書き換えでは足りません
+Write some bytes using byte enable to SECDED RAM with 32/64-bit data. This lesson combines word-level ECC with byte-level updates, starting from [8-bit ECC memory example](../local-ecc-memory/README.md). Proceed from [Entry point for the four lessons](../local-memory-common/README.md) to related examples.
 
-例えば`0x11223344`の第1バイトだけを`0xAA`にすると、データは`0x1122AA44`です。ECCの検査ビットも、この新しいワードに対応する値へ更新します。本例では、部分書き込みを「旧ワードを同期読出し → 必要なら1bit誤りを訂正 → 指定バイトを変更 → ECCを再計算 → 書戻し」として実装します。[OpenTitanのSRAM制御](https://opentitan.org/book/hw/ip/sram_ctrl/doc/theory_of_operation.html)にも、ワードの整合性ビットを更新するための部分書き込みのRead-Modify-Writeが説明されています。
+## Rewriting only the data is insufficient.
 
-RTLの状態は`IDLE → READ → DECODE → WRITE → RESPONSE`です。途中に別の要求を受理すると、読み出した旧値が古くなり、新しい書き込みを失う恐れがあります。本例は要求から応答の受理まで他の要求を待たせます。TBは同一ワードの別バイトへの次要求を提示し、最初の応答まで待った後に両方の更新が残ることも確認します。
+For example, if only the first byte of `0x11223344` is updated with `0xAA`, the data becomes `0x1122AA44`. Update the ECC check bits to the values corresponding to this new word as well. In this example, partial writes are implemented as "synchronously read the old word → correct a 1-bit error if necessary → modify the specified byte → recalculate ECC → write back". [OpenTitan SRAM controller](https://opentitan.org/book/hw/ip/sram_ctrl/doc/theory_of_operation.html) also describes partial-write Read-Modify-Write for updating word integrity bits.
 
-## インターフェースと契約
+The RTL state is `IDLE → READ → DECODE → WRITE → RESPONSE`. Accepting another request in the middle may cause the read old value to become stale, risking loss of the new write. This example makes other requests wait from request to response acceptance. The TB issues a subsequent request to a different byte of the same word and verifies that both updates remain after waiting for the first response.
 
-- `DATA_W`は32／64、既定32です。深さは既定8ワードで、回帰も深さ8です。アドレスはRAMのワード番号です。32bitの符号語は39bit、64bitは72bitです。
-- `req_valid && req_ready`の立上りで、方向・アドレス・データ・ストローブを受理します。`req_strb[0]`は`req_data[7:0]`を選びます。送信側は待機中の要求を保持します。
-- 全バイト有効なら旧値を読まずワード全体とECCを書き換えます。全ストローブ0は無変更で正常応答し、故障も消しません。
-- 部分書き込みの旧値に1bit誤りがあれば、訂正してから変更し、`rsp_corrected=1`を返します。旧値が2bit誤りなら`rsp_uncorrectable=1`と`rsp_error=1`を返し、保存値を変更しません。全ワード書き込みなら、旧値が訂正不能でも新しい符号語で置き換えられます。
-- 読出しは訂正済みのデータを返し、1bit誤りは書き戻します。訂正不能時の応答データは0です。書き込みの応答データも0です。
-- `rsp_valid && !rsp_ready`の間はデータと全ステータスを保持します。応答を受理するまで次の要求を受け付けません。
-- 同期・アクティブLowリセットで制御と保留要求を破棄します。RAM配列はリセットしません。初期内容は未規定なので、TBは各ワードを正常に書いてから使います。コミット前に中断した部分書き込みは反映されません。
+## Interface and contract
 
-バックグラウンドのスクラブはアイドル時だけ始めます。同じエッジでは「リセット → 試験用注入 → 正常要求 → スクラブ開始」の優先順位です。開始済みの処理を途中で割り込みません。通常要求と修復が同一ポートを取り合うため、1つの処理を終えてから次へ進みます。スクラブは全ワードを巡回し、訂正可能な誤りだけを書き戻します。
+- `DATA_W` is 32 or 64, default 32. The depth is 8 words by default, and the regression also uses a depth of 8. The address is the RAM word number. A 32-bit data word has a 39-bit codeword, and a 64-bit data word has a 72-bit codeword.
+- On a rising clock edge with `req_valid && req_ready`, the circuit accepts the direction, address, data, and strobes. `req_strb[0]` selects `req_data[7:0]`. The transmitter holds pending requests.
+- If all bytes are valid, it rewrites the entire word and ECC without reading the old value. A write with all strobes low receives a normal response, changes no data, and leaves any fault in place.
+- If the old value of a partial write has a 1-bit error, correct it, apply the change, and return `rsp_corrected=1`. If the old value has a 2-bit error, return `rsp_uncorrectable=1` and `rsp_error=1` without modifying the stored value. For a full-word write, the new codeword replaces the old value even if it is uncorrectable.
+- Reads return corrected data. After a single-bit error, the circuit writes the corrected value back to memory. Response data for uncorrectable errors is 0. Response data for writes is also 0.
+- During `rsp_valid && !rsp_ready`, data and all status are held. The next request is accepted only after the response has been accepted.
+- It discards control and pending requests with synchronous active-low reset. It does not reset the RAM array. The initial content is unspecified, so the TB writes each word correctly before using it. A partial write aborted before commit has no effect.
 
-## 故障と独立した期待値
+Background scrubbing starts only when idle. The priority at the same edge is: reset → test injection → normal request → scrub start. It does not interrupt an already started operation midway. Since the normal request and repair contend for the same port, proceed to the next only after completing one. The scrubber visits every word and writes back corrected data only for correctable errors.
 
-`inject_valid && inject_ready`で、指定ワードの**実際の符号語メモリ**へ`inject_mask`を一度XORします。データ出力に一時的なマスクを掛ける方式ではありません。注入は検証用フックで、アイドル時だけ受理し、正常要求とは区別します。通常動作のSEUモデルは0／1の反転です。持続するstuck-atや任意の多重故障はこの教材の対象外です。
+## Expected values independent of faults
 
-[model.py](model.py)は故障のないバイト配列と、別管理の故障位置集合を持ちます。1bitなら訂正、2bitなら拒否という契約から期待値を作り、RTLのシンドロームや復号データを正解に使いません。正常書き込み・修復で故障集合も更新し、故障を意図せず蓄積させません。
+In `inject_valid && inject_ready`, XOR `inject_mask` once into **Actual codeword memory** of the specified word. This method does not apply a temporary mask to the data output. Injection is a verification hook; it is accepted only during idle and is distinguished from normal requests. The SEU model for normal operation is a 0/1 inversion. Persistent stuck-at and arbitrary multiple faults are out of scope for this material.
 
-## 試験と意図的な誤実装
+[model.py](model.py) holds a fault-free byte array and a separately managed set of fault locations. Derive expected values from the contract of correcting 1-bit errors and rejecting 2-bit errors; do not use the RTL syndrome or decoded data as the ground truth. Update the fault set during normal writes and repairs to prevent unintended accumulation of faults.
 
-全バイトレーン、ゼロストローブ、全符号語ビットの単一反転、代表的な2bit反転、読出し修復、巡回修復、前景要求との競合、同じワードへの次要求、RMW途中のリセット、応答停止、seed付きランダム試験を実行します。要求・必須目標は[requirements.json](requirements.json)へ対応付けています。単一故障は修復または全ワード再書き込みで独立させます。
+## Tests and intentional misimplementations
 
-4種類の変異は、非選択バイトの上書き、ECCの再計算漏れ、訂正通知の欠落、スクラブ有効時に旧値で部分書き込みを上書きする誤りです。通常試験と区別して検出します。セルフテストでは、未知値を内部保持値へ与えた診断が4値比較で拒否されることも確認します。X注入の診断を物理SEUとは呼びません。
+The tests cover every byte lane, zero write strobes, a single-bit flip at every codeword position, representative two-bit flips, repair on read, periodic scrubbing, contention with foreground requests, a subsequent request to the same word, reset during RMW, output backpressure, and seeded random cases. Map requests and mandatory goals to [requirements.json](requirements.json). Isolate single faults via repair or full-word rewrite.
 
-固定試験には、全8ワードへ訂正可能な故障を1個ずつ入れてからスクラブを1巡させ、その後の全ワードの読出しで訂正の通知が出ないことを確かめる手順があります。訂正の書戻しの後に巡回の番地を0へ戻す、進めない、1つ飛ばす、といった誤りは、1巡で直せるワードが減るので、この読出しで見つかります。テストベンチの時間切れは、検査の失敗とは別のラベル（`ECC_RMW_TIMEOUT`）で報告します。変異で回路が止まっただけの実行を、予定どおりの検出とは数えません。
+The four mutations are: overwriting non-selected bytes, failing to recalculate ECC, missing correction notifications, and overwriting partial writes with old values when scrubbing is enabled. Detect them separately from normal tests. In self-tests, also verify that diagnostics applying unknown values to internal held values are rejected by four-value comparison. Diagnostics injecting X are not called physical SEUs.
+
+One directed test injects a correctable fault into each of the 8 words, runs one full scrub pass, then reads every word and checks that no correction is reported. After correction writeback, resetting the scrub address to 0, failing to advance it, or skipping an address reduces the number of words repaired in one complete pass. The readback detects these faults. Testbench timeouts are reported with a separate label (`ECC_RMW_TIMEOUT`). Executions where the circuit halts due to a mutation are not counted as expected detections.
 
 ```sh
 python3 examples/local-ecc-rmw/run.py --out artifacts/ecc-rmw-smoke
@@ -41,12 +43,12 @@ python3 examples/local-ecc-rmw/run.py --waves --out artifacts/ecc-rmw-wave
 python3 -m unittest discover -s examples/local-ecc-rmw/tests -v
 ```
 
-smokeは2構成×1 seed、nightlyは2構成×3 seedです。固定試験に加えるランダム操作は各seed 32／128組、JUnitは10／14件です。セルフテストは7件です。波形は`width32/seed17/trace.vcd`などで、`state`、`read_word`、`write_word`、要求・応答・スクラブ信号を追います。注入成立と訂正通知を先に確認し、その後の再読出しが訂正なしで正しいことを確認します。
+Smoke uses 2 configurations × 1 seed; nightly uses 2 configurations × 3 seeds. Random operations added to fixed tests are 32/128 sets per seed; JUnit has 10/14 items. There are 7 self-tests. Waveforms include `width32/seed17/trace.vcd`, etc., and trace `state`, `read_word`, `write_word`, request/response, and scrub signals. First confirm injection success and correction notification, then verify that subsequent re-reads are correct without correction.
 
-## ファイルと確認範囲
+## Files and verification scope
 
-[ecc_rmw_ram.sv](rtl/ecc_rmw_ram.sv)がRAM・符号化・復号・直列化制御、[ecc_rmw_tb.sv](tb/ecc_rmw_tb.sv)が入力とNBA後の判定、[run.py](run.py)が回帰計画です。共通の実行環境・証跡は[共通手順](../local-memory-common/README.md)を参照してください。
+[ecc_rmw_ram.sv](rtl/ecc_rmw_ram.sv) covers RAM, encoding, decoding, and serialization control; [ecc_rmw_tb.sv](tb/ecc_rmw_tb.sv) covers input and post-NBA judgment; [run.py](run.py) is the regression plan. For the common execution environment and evidence, refer to [Shared procedure](../local-memory-common/README.md).
 
-2026-11-20にIcarus Verilog 14.0開発版でsmoke／nightlyを実行しています。正確な版と結果は[実行記録](../../PROVENANCE.md#memory-integration-four)へ記録します。他シミュレータでの実行、特定のSRAMマクロへの合成、物理タイミング、ECCの故障率やスクラブ周期の設計は未確認です。3bit以上の故障に、任意の訂正・検出を保証しません。
+Smoke and nightly were executed on 2026-11-20 with the Icarus Verilog 14.0 development version. Record the exact version and results in [Run record](../../PROVENANCE.md#memory-integration-four). Execution on other simulators, synthesis to specific SRAM macros, physical timing, ECC failure rates, and scrub cycle design are unverified. For faults affecting three or more bits, neither correction nor detection is guaranteed.
 
-2026-11-21に、レビューで見つかった試験の抜けを補いました。それまでの固定試験は、1巡に置く訂正可能な故障が1個だけで、訂正の書戻しの後に巡回の番地を0へ戻す回路でもsmoke・nightlyが合格していました。全ワードへ故障を入れる手順を足し、作業用の写しのRTLで、番地を0へ戻す・進めない・1つ飛ばすの3通りの誤りがsmokeで不合格になることを確かめています。番地を0へ戻す誤りは、セルフテストでも毎回確かめます。JUnitの件数は変わりません。
+On 2026-11-21, it filled in test gaps found during review. Earlier fixed tests injected only one correctable fault per sweep. The smoke and nightly suites therefore passed even when the circuit incorrectly returned the scrub address to zero after writing back a correction. By adding a procedure to inject faults into all words, we verified that three types of errors—returning the address to 0, not advancing, and skipping one—fail in smoke when using a working copy of the RTL. Every self-test run checks that it detects the fault that incorrectly resets the address to 0. The number of JUnit cases remains unchanged.

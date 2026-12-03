@@ -1,93 +1,95 @@
-# シミュレーションの時間を測り、短くする
+# Measuring and reducing simulation runtime
 
-回帰が遅くなったら、まず時間の内訳を測ります。推測で最適化すると、効かない所を直したり、検査の強さを落としたりします。この文書は、内訳の測り方と、波形の出力・4値と2値・ビルドの分け方が時間にどう効くかを、手元で測った数値とともにまとめます。
+[日本語](simulation-performance.ja.md)
 
-## 1. 内訳を分けて測る
+If regression slows down, first measure the time breakdown. Optimizing by guesswork may fix areas that do not need fixing or reduce the rigor of checks. This document summarizes how to measure the breakdown, how waveform output, 4-state vs. 2-state, and build separation affect time, along with measured values.
 
-1回の実行の時間は、次の3つに分かれます。
+## 1. Measure the breakdown separately
 
-| 部分 | 中身 | 測り方 |
+The time for one execution is divided into the following three parts.
+
+| Part | Content | Measurement method |
 | --- | --- | --- |
-| ビルド | Icarusの変換、Verilatorの変換とC++のコンパイル | ビルドのコマンドだけを時間を測って実行する |
-| 実行 | シミュレーターが回路を動かす時間 | ビルド済みの実行ファイルだけを実行する |
-| ランナー | 入力の生成、ログの判定、証跡の保存、子プロセスの起動と待ち | Pythonの `cProfile` で、ランナー全体を動かす |
+| Build | Icarus conversion, Verilator conversion, and C++ compilation | Measure and execute only the build commands |
+| Run the example | Time for the simulator to run the circuit | Execute only the built executable |
+| Runner | Input generation, log judgment, evidence saving, and child process launch and wait | Run the entire runner in Python's `cProfile` |
 
-**壁時計の時間と、子プロセスのCPU時間を両方記録します。** 共有の計算機では、ほかの仕事のために壁時計の時間が大きく揺れます。CPU時間（ユーザーとシステムの和）は、混み具合の影響を受けにくい値です。Pythonでは `resource.getrusage(resource.RUSAGE_CHILDREN)` の差で、子プロセスのCPU時間を取れます。
+**Record both wall-clock time and child process CPU time.** On shared machines, other jobs can cause wide variations in wall-clock time. CPU time (the sum of user and system time) is a value less affected by congestion. In Python, the difference in `resource.getrusage(resource.RUSAGE_CHILDREN)` yields the child process's CPU time.
 
-**同じ条件で3回以上測り、中央値を使います。** 1回目だけキャッシュが冷えている、といった差を避けるためです。計算機の混み具合（負荷平均）も一緒に残します。
+This is to avoid differences such as **Measure at least three times under the same conditions and use the median.**, where only the first run has a cold cache. Also record the computer's congestion (load average).
 
-## 2. 手元で測った例
+## 2. Examples measured locally
 
-次の条件で測りました（2026-11-21）。
+Measured under the following conditions (2026-11-21).
 
-- 対象：[FIFOの例](../../examples/local-fifo/README.md)の `sync_fifo`（幅16・深さ16）を、乱数で読み書きする小さなテストベンチで20万サイクル動かす。テストベンチはこの測定のために書いたもので、リポジトリには入れていない。
-- 計算機：macOS arm64。ほかの仕事と共有していて、負荷平均は120〜130。
-- ツール：Icarus Verilog 14.0開発版（`ca6b8d3`）、Verilator 5.052（`--binary --timing`）。
-- 各条件3回の中央値。
+- Target: Run `sync_fifo` from [FIFO example](../../examples/local-fifo/README.md) (width 16, depth 16) for 200,000 cycles in a small testbench that generates random reads and writes. The testbench was written for this measurement and is not included in the repository.
+- Computer: macOS arm64. Shared with other work; load average is 120–130.
+- Tools: Icarus Verilog 14.0 development version (`ca6b8d3`), Verilator 5.052 (`--binary --timing`).
+- Median of three runs per condition.
 
-| 条件 | 壁時計（秒） | CPU（秒） |
+| Condition | Wall-clock time (seconds) | CPU (seconds) |
 | --- | --- | --- |
-| Icarus：ビルド | 0.03 | 0.02 |
-| Icarus：実行、波形なし | 2.88 | 0.72 |
-| Icarus：実行、波形あり（VCD 36 MB） | 5.72 | 1.41 |
-| Verilator：ビルド、`-j 1`、ccacheなし | 23.0 | 5.83 |
-| Verilator：ビルド、`-j 4`、ccacheなし | 7.23 | 5.79 |
-| Verilator：ビルド、`-j 4`、`--trace` つき、ccacheなし | 8.13 | 7.12 |
-| Verilator：ビルド、`-j 4`、ccacheが効いた場合 | 0.53 | 0.35 |
-| Verilator：実行、`--trace` なし | 0.29 | 0.071 |
-| Verilator：実行、`--trace` つきで波形を出さない | 0.22 | 0.070 |
-| Verilator：実行、`--trace` つきで波形あり（VCD 35 MB） | 0.37 | 0.134 |
+| Icarus: Build | 0.03 | 0.02 |
+| Icarus: Run, no waveform | 2.88 | 0.72 |
+| Icarus: Run, with waveform (VCD 36 MB) | 5.72 | 1.41 |
+| Verilator: Build, `-j 1`, no ccache | 23.0 | 5.83 |
+| Verilator: Build, `-j 4`, no ccache | 7.23 | 5.79 |
+| Verilator: Build, `-j 4`, with `--trace`, no ccache | 8.13 | 7.12 |
+| Verilator: Build, `-j 4`, when ccache is effective | 0.53 | 0.35 |
+| Verilator: Run, without `--trace` | 0.29 | 0.071 |
+| Verilator: execution without `--trace` does not produce waveforms | 0.22 | 0.070 |
+| Verilator: execution with `--trace` produces waveforms (VCD 35 MB) | 0.37 | 0.134 |
 
-壁時計の時間はCPU時間の3〜4倍で、混み具合のために大きく揺れています。比べるときはCPU時間を見ます。
+Wall-clock time is 3 to 4 times CPU time and fluctuates significantly due to contention. When comparing, use CPU time.
 
-この例から読めることです。
+This is what can be read from this example.
 
-- **波形の出力は、実行のCPU時間をほぼ2倍にしました。** IcarusでもVerilatorでも同じ傾向で、VCDは20万サイクルで約36 MBでした。
-- **Verilatorは、`--trace` つきでビルドしても、波形を出さなければ実行の時間は変わりませんでした。** ビルドのCPU時間は約2割増えました。
-- **ビルドの並列（`-j 4`）は、壁時計の時間を約3分の1にしましたが、CPU時間は変わりません。** 並列は待ち時間を減らすだけで、計算の量は減りません。
-- **ccacheが効くと、Verilatorのビルドはほぼ0になります。** 同じソースを何度もビルドする回帰では、ビルドの再利用の効果が大きくなります。
-- **短い実行では、Verilatorの時間のほとんどがビルドです。** この例では、ビルドのCPU時間5.8秒に対し、実行は0.07秒でした。Icarusは逆に、実行がほとんどです。
+- **Writing waveforms nearly doubled the CPU time for the run.** Icarus and Verilator showed the same trend. The VCD was about 36 MB for 200,000 cycles.
+- **Even when built with `--trace`, Verilator did not change execution time if waveforms were not output.** Build CPU time increased by about 20%.
+- **Parallel builds (`-j 4`) reduced wall-clock time to about one-third while consuming the same CPU time.** parallelism only reduces wait time; it does not reduce the amount of computation.
+- **When ccache is effective, Verilator build time becomes nearly zero.** Reusing build results has a substantial effect in regressions that repeatedly build the same sources.
+- **For short executions, most of the Verilator time is spent on building.** In this example, building used 5.8 seconds of CPU time and running used 0.07 seconds. Conversely, for Icarus, execution takes up most of the time.
 
-## 3. 波形の出力
+## 3. Waveform output
 
-波形は、失敗の解析に欠かせない一方で、時間と容量を大きく使います。
+While waveforms are indispensable for failure analysis, they consume significant time and storage capacity.
 
-- すべてのケースで全信号を出すのではなく、出す範囲（`$dumpvars` の階層）と期間（`$dumpoff`・`$dumpon`）を絞れます。このリポジトリの例は、ケースごとに波形を保存し、長い統計のケースでは先頭だけを出すもの（[誤り訂正の例](../../examples/local-fec-ber/README.md)）があります。
-- 失敗したケースだけを、波形つきで実行し直す方法もあります。この場合は、同じseed・同じ入力で失敗が再現することを先に確かめます。再現しない失敗は、波形なしの最初の実行の証跡を残します。
-- 波形を出すかどうかで結果が変わってはいけません。上の測定では、波形あり・なしで、テストベンチが最後に出す読出しの和が同じでした。
+- Instead of dumping all signals in every case, the dump scope (`$dumpvars` hierarchy) and duration (`$dumpoff`, `$dumpon`) can be restricted. Examples in this repository save waveforms per case; for long-statistics cases, some dump only the beginning ([Example of error correction](../../examples/local-fec-ber/README.md)).
+- It is also possible to re-run only failed cases with waveforms enabled. In such cases, first verify that the failure is reproducible with the same seed and same inputs. Non-reproducible failures leave evidence from the initial execution without waveforms.
+- The results must not change depending on whether waveforms are generated. In the above measurement, the sum of the final reads output by the testbench was the same with and without waveforms.
 
-## 4. 4値と2値
+## 4. Four-valued and Two-valued
 
-Icarusは4値（0・1・X・Z）で、Verilatorは2値で動きます。上の測定で実行のCPU時間は約10倍違いましたが、Icarusは解釈して実行し、VerilatorはC++へ変換して実行するので、**この差のすべてが4値か2値かによるものではありません。**
+Icarus operates with four values (0, 1, X, Z), while Verilator operates with two values. In the above measurement, the CPU execution time differed by approximately 10x; however, since Icarus interprets and executes while Verilator converts to C++ and executes, **Two-state versus four-state simulation accounts for only part of this difference.**
 
-- 2値のシミュレーターでは、Xは0か1になり、初期化の漏れやXの伝搬は見えません。このリポジトリでは、Xの確認が要る例はIcarusで実行し、リセットの漏れのように4値でも見逃すものは[フォーマル](../../examples/local-reset-x-formal/README.md)で確かめています。
-- **シミュレーターを変えると、同じseedでも乱数の列が変わりました。** 上の測定で、`$random(seed)` に同じseedを与えても、IcarusとVerilatorで最初の値から違いました（読出しの和も違いました）。このリポジトリの多くの例は、刺激をPythonで作ってファイルで渡すので、シミュレーターを変えても刺激は変わりません。シミュレーターを変えて速くするときは、刺激が同じであることを先に確かめます。
+- In two-valued simulators, X becomes 0 or 1, and initialization omissions or X propagation are not visible. In this repository, examples requiring X verification are executed with Icarus, and items that might be missed even with four values, such as reset omissions, are verified with [Formal verification](../../examples/local-reset-x-formal/README.md).
+- On **Changing the simulator changed the random number sequence even with the same seed.**, even when the same seed was given to `$random(seed)`, the initial values differed between Icarus and Verilator (the sum of reads also differed). Many examples in this repository generate stimuli in Python and pass them via files, so the stimuli do not change when the simulator is changed. When changing the simulator to speed up, first verify that the stimuli are the same.
 
-## 5. ビルドの分け方
+## 5. How to split builds
 
-- **同じ構成のビルドを、ケースの間で使い回します。** このリポジトリの[共通シミュレーションランナー](../../examples/local-common/README.md)は、構成と変異の組ごとに1回だけビルドし、そのビルドで固定・ランダム・診断のケースを実行します。
-- **並列は、ビルドの壁時計の時間を減らします。** 計算機の数（コア数）以上には効かず、ほかの仕事と共有しているときは効きが小さくなります。
-- **ccacheのような道具は、同じソースのビルドを速くします。** ソースやオプションが変わると効きません。測るときは、キャッシュが効いた結果と効かない結果を分けて書きます。上の表では、ccacheを止めた値（`CCACHE_DISABLE=1`）と、効いた値を分けています。
+- **Reuse builds with the same configuration across test cases.** [Shared simulation runner](../../examples/local-common/README.md) in this repository is built only once per combination of configuration and mutation, and fixed, random, and diagnostic cases are executed with that build.
+- **Parallelism reduces the wall-clock time of builds.** The speedup is limited by the number of available cores and decreases when other jobs share the machine.
+- **Tools such as ccache speed up builds of the same source.** The cached result cannot be reused when the sources or options change. When measuring, record the results with and without cache hits separately. In the table above, values with ccache disabled (`CCACHE_DISABLE=1`) and values with it enabled are listed separately.
 
-## 6. ランナーの時間を見る
+## 6. Examine runner times
 
-FIFOの例のランナーを `cProfile` で動かすと、全体0.37秒のうち、11回の子プロセス（ビルドと実行）の起動と待ちが0.34秒でした。Python自身の処理（入力の生成、ログの判定、証跡の書出し）は約0.03秒です。
+Running the FIFO example runner with `cProfile`, out of a total of 0.37 seconds, the startup and wait times for 11 child processes (build and execution) accounted for 0.34 seconds. Python spends about 0.03 seconds generating inputs, evaluating the logs and writing evidence.
 
 ```sh
 python3 -m cProfile -o fifo.prof examples/local-fifo/run.py --out artifacts/fifo-profile
 python3 -c "import pstats; pstats.Stats('fifo.prof').sort_stats('cumulative').print_stats(12)"
 ```
 
-この例では、ランナーを速くしても全体はほとんど変わりません。ケースが多く1回が短い例では、子プロセスの起動の時間が目立つようになります。その場合は、1回の起動で複数のケースを実行する形にできますが、ケースの間で状態が残らないこと（リセット、乱数の状態、ファイル）を別に確かめる必要があります。
+In this example, speeding up the runner makes little difference overall. In examples with many short cases, child-process startup becomes a noticeable part of the runtime. In that case, you can run multiple cases in a single spawn, but you must separately verify that state does not persist between cases (reset, random state, files).
 
-Verilatorには、実行の内訳を出すオプション（`--prof-exec` と、付属の `verilator_gantt` など）があります。この文書の測定では使っておらず、結果は確かめていません。使い方はVerilatorの説明書で、使う版のものを確かめてください。
+Verilator provides options to output execution breakdowns (`--prof-exec` and the accompanying `verilator_gantt`, etc.). This was not used in the measurements in this document, and the results have not been verified. For usage, consult the Verilator manual and verify the version you are using.
 
-## 7. 速くするときに守ること
+## 7. Things to observe when speeding up
 
-- **検査の強さを落として速くしない。** 波形を減らす、ケースを減らす、seedを減らすときは、何を確かめなくなるかを記録します。ケースの選び方は[検証の削減](verification-reduction.md)にあります。
-- **速くした前後で、同じ入力の結果が同じであることを確かめる。** 判定の件数、JUnitの件数、最後の出力が一致することを見ます。
-- **時間の上限を、短くなった時間に合わせて詰めすぎない。** 混んだ計算機では時間が数倍になります。このリポジトリのCIは、統合ランナーにコマンドの上限60秒を渡しています。上限の扱いは[統合ランナー](../../tools/REGRESSION.md)と[継続的リグレッション](continuous-regression.md)にあります。
+- When reducing **Do not speed up by reducing the strength of checks.** waveforms, cases, or seeds, record what is no longer verified. Case selection is in [Verification reduction](verification-reduction.md).
+- **Verify that the results for the same inputs are identical before and after speeding up.** Check that the verdict counts, JUnit counts, and final outputs match across the two runs.
+- **Do not set the time limit too tightly to match the reduced time.** On a busy machine, a run may take several times longer. The CI for this repository passes a command limit of 60 seconds to the integrated runner. [Unified runner](../../tools/REGRESSION.md) and [Continuous regression](continuous-regression.md) explain how to set the limits.
 
-## 8. この文書の範囲
+## 8. Scope of this document
 
-数値は、1つの小さなテストベンチを、混んだ1台の計算機で測ったものです。回路の大きさ、信号の数、テストベンチの書き方、計算機が違えば、比は変わります。手順の参考として使い、自分の回路では測り直してください。商用のシミュレーターは扱っていません。
+The values were measured with one small testbench on one busy computer. If the circuit size, number of signals, testbench implementation, or computer differ, the ratios will change. Use this as a reference for the procedure and re-measure with your own circuit. Commercial simulators are not covered.

@@ -1,40 +1,42 @@
-# シリアルフラッシュの書込み許可・消去境界・タイムアウトを検証する
+# Serial flash write enable, erase boundaries, and timeouts
 
-16バイトのNORメモリを持つ模擬デバイスに、コントローラがシリアルでコマンドを送ります。書込み前の許可、送信ビット列、ステータスのサンプリング、読出しデータ、XIP窓から見える内容を独立に照合します。コマンド番号・アドレス幅・ステータス転送はこの教材用に定義しています。
+[日本語](README.ja.md)
 
-## 回路の契約
+The controller sends serial commands to a mock device with 16 bytes of NOR memory. Independent checks cover write enable, transmitted bits, status sampling, read data, and the contents visible through the XIP window. The opcodes, address width, and status transfers are specific to this exercise.
 
-ホストはアイドル時に `go` を1サイクル立て、コマンド、8ビットアドレス、1バイトのデータを渡します。転送中は入力を書き換えても、受け付けたフレームが最後まで送られます。完了を `done`、拒否・タイムアウトを `err` の1サイクルパルスで報告します。
+## Circuit contract
 
-| コマンド | シリアルで送るバイト（送信順） | 完了時の状態 |
+While idle, the host pulses `go` for one cycle and supplies a command, an eight-bit address, and one data byte. After acceptance, the controller transmits the entire frame even if the input changes during transfer. It reports completion with a one-cycle `done` pulse and rejection or timeout with a one-cycle `err` pulse.
+
+| Command | Bytes transmitted on the serial link, in order | State at completion |
 | --- | --- | --- |
-| 読出し `03` | 03、アドレス、00、00 | 第3バイトの返答のbit 0が状態、第4バイトがデータ。状態が1ならエラー。読出し値を保持 |
-| 書込み許可 `06` | 06 | `wel` をセット |
-| プログラム `A0` | A0、アドレス、データ | 指定した1バイトの1→0書込み。許可を消費し、正常なら4回のビジー応答 |
-| セクタ消去 `32` | 32、アドレス | アドレスを含む4バイト区画をFFに戻し、6回のビジー応答 |
-| 全消去 `D8` | D8 | 全16バイトをFFに戻し、6回のビジー応答 |
-| 障害解除 `C7` | C7 | ラッチした障害を解除。障害があれば4回のビジー応答 |
+| Read `03` | 03, address, 00, 00 | Bit 0 of the third response byte carries status. The fourth byte carries data. Status 1 reports an error. Retain the read value |
+| Write enable `06` | 06 | Set `wel` |
+| Program `A0` | A0, address, data | Program the specified byte using only 1-to-0 transitions. Consume write enable and, on success, return four busy samples |
+| Sector erase `32` | 32, address | Restore all four bytes in the addressed sector to FF and return six busy samples |
+| Chip erase `D8` | D8 | Restore all 16 bytes to FF and return six busy samples |
+| Clear fault `C7` | C7 | Clear the latched fault. If a fault was present, return four busy samples |
 
-コマンドの番号は、市販のシリアルNORフラッシュとは対応しません。多くのデータシートでは、`02`がページプログラム、`20`が4KBのセクタ消去、`D8`が64KBのブロック消去、`C7`（または`60`）がチップ全体の消去、`05`がステータスの読出しです（例：[W25Q128JV](https://cdn.sparkfun.com/assets/7/2/4/9/e/w25q128jv.pdf)、[S25FL204K](https://www.infineon.com/dgdl/Infineon-S25FL204K_4-Mbit_3.0_V_SPI_Flash_Memory-AdditionalTechnicalInformation-v09_00-EN.pdf)）。この教材では`D8`が全消去、`C7`が障害解除なので、実デバイスの番号と取り違えないでください。実デバイスへ向けたコントローラーでは、使うデバイスのデータシートかSFDP（JESD216）の情報から番号を決め、その表を期待値の側にも独立に持たせます。
+The teaching opcodes differ from commercial serial NOR flash opcodes. Many datasheets use `02` for page program, `20` for 4 KB sector erase, `D8` for 64 KB block erase, `C7` or `60` for chip erase, and `05` for status read (see [W25Q128JV](https://cdn.sparkfun.com/assets/7/2/4/9/e/w25q128jv.pdf) and [S25FL204K](https://www.infineon.com/dgdl/Infineon-S25FL204K_4-Mbit_3.0_V_SPI_Flash_Memory-AdditionalTechnicalInformation-v09_00-EN.pdf)). In this exercise `D8` performs chip erase and `C7` clears a fault. Use the exercise's opcode table when reading these traces. For a real controller, derive opcodes from the target device datasheet or its SFDP (JESD216) data, and maintain an independent opcode table in the reference model.
 
-未定義コマンド、および `wel=0` でのプログラム・消去はCSを駆動せず拒否します。正常に送った `06` 以外のフレームで許可が消費されます。禁止した0→1書込みや範囲外への書込みではメモリを保持し、解除まで障害を記憶します。XIP窓はアイドル時に入力アドレスの値を返し、同時に入力されたコマンドは受け付けません。範囲外の読出し値および転送中のホスト読出し値はFFです。
+The controller rejects undefined commands and program or erase operations with `wel=0`, without asserting CS. A successfully transmitted frame other than `06` consumes write enable. A prohibited 0-to-1 program operation or an out-of-range write preserves memory and latches a fault until it is cleared. While idle, the XIP window returns the value at the input address and takes priority over a simultaneous command. Out-of-range reads and host reads during a transfer return FF.
 
-`div1` と `div4` ではSCLKの半周期をそれぞれ1、4入力クロックにします。CSは負論理でSCLKは通常Low、MSBから送信し、立上りで取り込み、立下りで次ビットに移ります。更新コマンドの後はCSを1入力クロック解除してから再選択します。この待機区間ではSCLKをLowに保ち、1ビット周期ごとにMISOのビジーレベルをサンプリングします。6回ビジーでも7回目が0なら成功し、7回目も1ならエラーです。リセット時には転送を中断し、模擬メモリをアドレスとA0の排他的論理和で初期化します。
+`div1` uses one input clock per SCLK half-period, and `div4` uses four. CS is active low and SCLK idles low. Data is sent MSB first, sampled on rising edges, and advanced to the next bit on falling edges. After a modifying command, the controller deasserts CS for one input clock before selecting the device again. During the wait, SCLK remains low and the controller samples the MISO busy level once per bit period. Six busy samples followed by zero on the seventh indicate success. A seventh busy sample reports an error. Reset aborts the transfer and initializes each mock memory byte to its address XOR A0.
 
-## 期待値と検出
+## Expected results and fault detection
 
-[Pythonモデル](run.py)が命令単位でバイト配列、許可、障害、シリアルフレーム、許される待ち時間を計算します。[テストベンチ](tb/flash_tb.sv)は各入力クロックで実ピンのCS・SCLK・MOSIを調べ、MISOがクロックHigh中に安定していること、および応答と許可を確認します。[模擬デバイス](rtl/flash_model.sv)はピンから受け取ったビットだけで動作します。セクタ消去後は隣接区画を含む全アドレス、全消去後は各バイトのシリアル読出しを照合します。
+[Python reference model](run.py) calculates the byte array, write enable, fault state, serial frame, and permitted wait times for each instruction. [Testbench](tb/flash_tb.sv) checks CS, SCLK, and MOSI on the actual pins every input clock, verifies that MISO remains stable while SCLK is high, and checks the response and write-enable state. [Mock device](rtl/flash_model.sv) acts only on the bits it receives at its pins. After a sector erase, check every address, including neighboring sectors. After chip erase, compare a serial read from every byte.
 
-| 変異 | 観測する失敗 | ラベル |
+| Mutation | Observed failure | Label |
 | --- | --- | --- |
-| 1 | 許可なしでプログラムのCSが下がる | FLASH_CTRL |
-| 2 | 消去の6回目のビジーで早期終了 | FLASH_CTRL |
-| 3 | プログラムのデータだけLSBから送信 | FLASH_DATA |
-| 4 | ビジー解除のサンプルでもWIP表示が残る | FLASH_STATE |
+| 1 | CS asserts for a program operation without write enable | FLASH_CTRL |
+| 2 | Erase terminates early on the sixth busy sample | FLASH_CTRL |
+| 3 | Only the program data is transmitted LSB first | FLASH_DATA |
+| 4 | WIP remains asserted on the sample where busy clears | FLASH_STATE |
 
-[要求カタログ](requirements.json)は4要求・14目標です。固定58操作に、smokeは乱数20操作×1 seed、nightlyは100操作×3 seedを加えます。乱数操作には必要に応じて許可とXIP読出しが付くため、実際のベクトル行数はseedごとに変わります。
+[Requirements catalog](requirements.json) has four requirements and 14 goals. In addition to 58 fixed operations, smoke runs 20 random operations for one seed and nightly runs 100 for each of three seeds. Random operations add write enable and XIP reads as needed, so the number of vector rows varies by seed.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-flash-ctrl/run.py --out artifacts/flash-ctrl-smoke
@@ -42,4 +44,4 @@ python3 examples/local-flash-ctrl/run.py --profile nightly --out artifacts/flash
 python3 -m unittest discover -s examples/local-flash-ctrl/tests -v
 ```
 
-2026-11-23にPython 3.14.7とIcarus Verilog 14.0開発版で、両構成のsmoke 12件とnightly 16件が成功しました。各構成で14/14目標に到達し、4/4変異を検出しました。セルフテストは9件です。確認範囲は命令当たり1バイトのプログラム、2つの分周値、この16バイトモデルの論理動作です。実フラッシュのページ折返し、物理的な不揮発性・耐久性、製品固有の命令には別の検証が必要です。
+On 2026-11-23, both configurations passed 12 smoke and 16 nightly cases using Python 3.14.7 and Icarus Verilog 14.0 development. Each configuration reached 14/14 goals and detected 4/4 mutants. There are nine self-tests. The scope is one-byte programming per command, two clock divider settings, and the logical behavior of this 16-byte model. Page wraparound, physical nonvolatility and endurance, and device-specific instructions require verification on the target flash.

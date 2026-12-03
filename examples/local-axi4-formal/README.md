@@ -1,32 +1,34 @@
-# AXI4回路の制御証明・データBMC・到達性
+# Control proofs, bounded data checks, and reachability for AXI4
 
-[AXI4 RAM](../local-axi4/README.md)そのものを小さいメモリ構成で検証します。制御の非有界証明と、条件を絞ったデータの有界検査を分けるローカル教材です。全AXI4やDMA・インターコネクトの証明ではありません。
+[日本語](README.ja.md)
 
-## 制御証明とデータBMCを分ける
+Verify [AXI4 RAM](../local-axi4/README.md) itself with a small memory configuration. This is a local tutorial that separates unbounded proofs of control from bounded checks of constrained data. This is not a proof for all AXI4, DMA, or interconnects.
 
-同じAXI4 RTLに対し、制御用の過大近似と実メモリを使うタスクを明示的に分けます。
+## Separate control proofs from data BMC.
+
+For the same AXI4 RTL, explicitly separate tasks using over-approximation for control and actual memory.
 
 ```mermaid
 flowchart TD
-  accTitle: 制御証明とデータBMCを分ける
-  accDescr: 同じAXI4 RTLに対し、制御用の過大近似と実メモリを使うタスクを明示的に分けます。
-  U["AXI4 RAM：bytes16／bytes32"] --> C["制御モデル：読出し値を任意化"] --> P["safety-proof：非有界"]
-  U --> M["実メモリモデル"] --> B["data-bmc：入力を直列化・深さ12"]
-  M --> R["scenario-cover：並行受付も到達確認"]
-  U --> N["変異・過剰な仮定の診断"]
+  accTitle: Separate control proofs from data BMC.
+  accDescr: For the same AXI4 RTL, explicitly separate tasks using over-approximation for control and actual memory.
+  U["AXI4 RAM: bytes16 / bytes32"] --> C["Control model: arbitrary read values"] --> P["safety-proof: unbounded"]
+  U --> M["Actual memory model"] --> B["data-bmc: serialize inputs, depth 12"]
+  M --> R["scenario-cover: confirm reachability even with concurrent acceptance"]
+  U --> N["Diagnosis of mutations and excessive assumptions"]
 ```
 
-2つのモデルの結果を、8KiB・全属性・任意の並行データ列を含むAXI4全体の証明へ拡張しません。
+Do not extend the results of the two models to proofs of the entire AXI4, including 8 KiB, all attributes, and arbitrary concurrent data sequences.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 制御prove | 保持・件数等を非有界に証明 | データ値の正しさは対象外 |
-| データBMC | 実メモリを直列入力で深さ12まで検査 | 任意の並行データ列の証明ではない |
-| 通常cover | 直列化制約なしで目標へ到達 | 到達経路と全経路証明を区別 |
+| Control prove | Prove retention, counts, etc., as unbounded | Correctness of data values is out of scope |
+| Data BMC | Inspect up to depth 12 with a real memory as a serial input | Not a proof for arbitrary concurrent data sequences |
+| Normal cover | Reach the goal without serialization constraints | Distinguish between reachability paths and full-path proofs |
 
-## 準備と実行
+## Setup and execution
 
-[共通フォーマル手順](../local-formal-common/README.md)で固定版のYoWASP・Z3を準備し、activateしてから実行します。
+Prepare fixed versions of YoWASP and Z3 with [Shared formal verification procedure](../local-formal-common/README.md), then activate and run.
 
 ```sh
 python3 examples/local-axi4-formal/run.py --out artifacts/axi4-formal
@@ -34,32 +36,32 @@ python3 examples/local-axi4-formal/run.py --configuration bytes16 --task safety-
 python3 -m unittest discover -s examples/local-axi4-formal/tests -v
 ```
 
-`bytes16`／`bytes32`の2構成。データ幅32ビット、2ビットID、INCR 1／2ビート、各方向2件までの未完了転送です。アドレス入力も各メモリに合わせて4／5ビットに縮め、RTLの13ビットポートへゼロ拡張します。8KiB・4ビートまでのシミュレーション構成全体を証明した結果ではありません。
+Two configurations: `bytes16` and `bytes32`. Data width 32 bits, 2-bit ID, INCR 1 or 2 beats, up to 2 incomplete transfers per direction. Shrink the address input to 4 or 5 bits according to each memory, and zero-extend to the 13-bit RTL port. This is not a result proving the entire simulation configuration up to 8 KiB and 4 beats.
 
-## タスクと保証範囲
+## Tasks and scope of assurance
 
-各構成9タスク、計18件のJUnitを出します。
+Produce 9 tasks per configuration, totaling 18 JUnit tests.
 
-- `safety-proof`：B／Rの保持、リセット、受付から最終応答までの件数と上限、書込みの未処理件数＋完了応答の保存、リングポインター等の補助不変条件、計11個のassertを非有界に証明します。
-- `data-bmc`：ID、LAST、RESP、任意に選んだ1バイトのデータ比較を加え、計15個を既定深さ12まで検査します。**このタスクは、読書きを合わせて1件ずつ完了させる入力へ制限**します。複数未完了トランザクションの全データ整合性の証明ではありません。
-- `scenario-cover`：2件の書込み受付、2件の読出し受付、AWより先に出したWが受理されずに待つこと、B／R待ち、2ビート読出し、ゼロWSTRB、未完了時のリセット、復帰の9目標を到達確認します。こちらはデータBMCの直列化制約を入れません。到達経路でもデータassertを有効にしますが、到達だけで任意の並行入力列を証明したとは扱いません。
-- `detect-mutation1..4`：データ反転、BIDの誤り、RLAST反転、WSTRB無視について、予定したデータ／ID／LAST assertの反例を要求します。
-- `overconstrained-proof`／`detect-overconstraint`：常時リセットという過剰な仮定で証明はPASSしても、全正常目標が深さ12で未達になることを確認します。
+- `safety-proof` proves 11 assertions without a depth bound, covering stability of B and R, reset, transaction counts and bounds from acceptance through the final response, conservation of outstanding writes plus buffered completion responses, and auxiliary invariants such as those for ring pointers.
+- `data-bmc`: Add comparisons of ID, LAST, RESP, and arbitrarily selected 1-byte data, and check a total of 15 items up to a bounded depth of 12. **This task restricts the inputs to one completed transaction at a time across reads and writes combined**. This is not a proof of full data consistency across multiple in-flight transactions.
+- `scenario-cover`: Verify coverage of nine targets: two write acceptances, two read acceptances, W issued before AW waiting without being accepted, B/R waiting, two-beat read, zero WSTRB, reset during in-flight state, and recovery. This task omits the serialization constraint used for data BMC. Data assertions are enabled even on reachability paths, but this does not constitute a proof of arbitrary concurrent input sequences based solely on reachability.
+- `detect-mutation1..4`: Request counterexamples for the planned data/ID/LAST assertions regarding data inversion, BID error, RLAST inversion, and WSTRB ignoring.
+- `overconstrained-proof`/`detect-overconstraint`: Confirm that all normal targets remain unmet at depth 12, even if the proof passes under the excessive assumption of constant reset.
 
-RTLに追加した`FORMAL`専用の不変条件もassertとして証明します。assumeで成立させるものではありません。通常のシミュレーション動作は変えません。
+Also prove the invariant conditions added to the RTL specifically for `FORMAL` as assertions. The proof must establish this condition. Do not introduce it as an assumption. Normal simulation behavior is unchanged.
 
-## 仮定・抽象化・期待値
+## Assumptions, abstractions, and expectations
 
-共通の仮定は最初のエッジでのリセット、AW／W／ARが待たされたときのVALID・ペイロード保持です。BREADY／RREADYに公平性の仮定はありません。
+Common assumptions are reset at the first edge and VALID/payload retention when AW/W/AR are stalled. There are no fairness assumptions on BREADY/RREADY.
 
-制御証明では、メモリ読出し値を任意の値としてレジスタへ取り込む**過大近似**を使います。取込み後の保持や受付数は元の制御です。値を固定して正しく見せる手法ではなく、この証明でデータの正しさを主張しないための抽象化です。制御タスクでは非整列・領域を越える要求も禁止しません。
+In the control proof, **Over-approximation** is used to load the memory read value into the register as an arbitrary value. Retention and acceptance counts after loading are controlled by the original control. This is an abstraction to avoid claiming data correctness in this proof, rather than a technique to make values appear correct by fixing them. Control tasks do not prohibit unaligned or cross-region requests.
 
-データBMCと通常coverでは、実際のメモリを使います。整列・領域内・長さ1／2・AWLENと整合するWLASTを仮定します。データBMCにはさらに、AWとARを同時に出さず、未完了がある間は次のアドレスを出さない3条件を加えます。これらはマニフェストとコンパイル済みモデルで確認できます。
+The data BMC and normal cover use actual memory. Assume that accesses are aligned and stay within the region, that each burst has length 1 or 2, and that WLAST agrees with AWLEN. Data BMC adds three constraints. AW and AR cannot be issued together, and neither kind of address may be issued while a transaction is outstanding. These can be verified with the manifest and the compiled model.
 
-参照側は受付したAW／ARの番地・長さ・IDを別キューへ保存します。任意の定数`watched_byte`で1バイトを選び、WSTRBで許可された書込みだけ期待値を更新し、そのバイトを含む読出しと比較します。選択を特定番地へ固定していないため、各メモリ内の任意のバイトが検査対象になれます。読出しのスナップショットは同じエッジの書込みより前の値という、元RTLの動作に合わせています。
+The reference side saves the address, length, and ID of accepted AW/AR to a separate queue. Select one byte with an arbitrary constant `watched_byte`, update the expected value only for writes permitted by WSTRB, and compare with the read that includes that byte. Since the selection is not fixed to a specific address, any byte in each memory can be a check target. The read snapshot follows the original RTL behavior, capturing values prior to the write on the same edge.
 
-単一クロック・2値・`async2sync`によるサンプリング時のリセットです。短パルス、X/Z、CDC、物理タイミング、無限時間の完了性は対象外です。
+This setup uses a single clock, two-state values, and reset sampled via `async2sync`. Short pulses, X/Z, CDC, physical timing and unbounded liveness are outside the scope.
 
-## 確認と証跡
+## Verification and evidence
 
-2026-10-27に固定版ツールとPython 3.14.7で全18タスクが予定どおりの結果となり、通常coverは9×2＝18目標、変異は4×2＝8反例を確認しました。ランナーとは別に、計画・制約・対象範囲を確認する3テストがあります。保存と厳密な終了判定は[共通手順](../local-formal-common/README.md)を参照してください。
+With the pinned tools and Python 3.14.7 on 2026-10-27, all 18 tasks produced the planned results: 9 × 2 = 18 normal cover targets reached and 4 × 2 = 8 mutation counterexamples found. In addition to the runner, there are 3 tests to verify the plan, constraints, and scope. For persistence and strict termination criteria, refer to [Shared procedure](../local-formal-common/README.md).

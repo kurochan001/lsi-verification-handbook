@@ -1,159 +1,163 @@
-# 公開の試験プログラム（riscv-tests）で、コアと自作ISSを外部の基準と照合する
+# Checking a core and a custom ISS against public riscv-tests programs
 
-このリポジトリのプロセッサの例は、コアを自作の命令セットシミュレーター（ISS）と比べています。コアとISSを同じ読み方で書いていると、両方が同じ向きに誤っていても比較は一致します。この教材では、第三者が書いた公開の試験プログラム[riscv-tests](https://github.com/riscv-software-src/riscv-tests)のうち、RV32Iの基本命令を確かめる`rv32ui`の40本を、コアとISSの両方で実行します。試験は自分で合否を判定するので、ISSと独立した基準になります。
+[日本語](README.ja.md)
 
-位置付けは[プロセッサの検証手順](../../docs/method/processor-verification.md)の「独立した期待値を用意する」にあります。RISC-Vの互換性の認定ではありません。
+The processor example in this repository compares the core with a custom instruction set simulator (ISS). If the core and ISS are written with the same reading, both being wrong in the same direction will still result in a matching comparison. The example runs 40 `rv32ui` programs from the public third-party [riscv-tests](https://github.com/riscv-software-src/riscv-tests) suite on both the core and the ISS to check basic RV32I instructions. Since the tests determine pass/fail independently, they serve as a reference independent of the ISS.
 
-## 取得からの流れ
+The positioning lies in the public test programs [Processor verification workflow](../../docs/method/processor-verification.md)'s instruction to 'prepare independent expected values.' This is not a RISC-V compatibility certification.
+
+## Process from acquisition
 
 ```mermaid
 flowchart LR
-  accTitle: 公開の試験プログラムを取得してコアとISSで実行する流れ
-  accDescr: 準備スクリプトが、固定したコミットのriscv-testsとriscv-test-envを取得し、SHA-256を照合して展開する。ランナーは、試験のソースをこの例の環境ヘッダーと一緒に前処理し、llvm-mcでアセンブルし、この例の簡易リンクで1つのイメージにする。同じイメージをコアのテストベンチと自作ISSの両方で実行し、tohostの値と、退出した命令の列を照合する。
-  P["riscv_tests.json<br/>コミットとSHA-256"] --> S["setup_riscv_tests.py<br/>取得・照合・展開"]
-  S --> H["取得物<br/>リポジトリの外"]
-  H --> C["前処理<br/>この例の riscv_test.h"]
-  C --> A["llvm-mc<br/>アセンブル"]
-  A --> L["link.py<br/>配置と再配置"]
-  L --> I["イメージ"]
-  I --> R["コア（3構成）<br/>official_tb.sv"]
-  I --> M["自作ISS（2モード）"]
-  R --> J["tohost＝1<br/>退出の列の一致"]
+  accTitle: Process of acquiring public test programs and executing them on the core and ISS
+  accDescr: The preparation script fetches riscv-tests and riscv-test-env at a fixed commit, cross-checks the SHA-256, and extracts them. The runner preprocesses each test source with this example's environment header, assembles it with llvm-mc, and uses the example's minimal linking procedure to produce a single image. Run the same image on both the core testbench and the custom ISS, and cross-check the tohost value and the sequence of retired instructions.
+  P["riscv_tests.json<br/>Commit and SHA-256"] --> S["setup_riscv_tests.py<br/>Fetch, verify, and extract"]
+  S --> H["Downloaded files<br/>Outside the repository"]
+  H --> C["Preprocessing<br/>This example’s riscv_test.h"]
+  C --> A["llvm-mc<br/>Assemble"]
+  A --> L["link.py<br/>Placement and relocation"]
+  L --> I["Image"]
+  I --> R["Core (three configurations)<br/>official_tb.sv"]
+  I --> M["Custom ISS (2 modes)"]
+  R --> J["tohost = 1<br/>Matching retirement sequences"]
   M --> J
 ```
 
-## 取得するものとライセンス
+## What to fetch and licenses
 
-取得したソースは、このリポジトリへ転載しません。[`riscv_tests.json`](riscv_tests.json)に、コミットとアーカイブのSHA-256を固定しています。
+The fetched source will not be reposted to this repository. The commit and archive SHA-256 are fixed in [`riscv_tests.json`](riscv_tests.json).
 
-| 取得するもの | コミット | アーカイブのSHA-256 | ライセンス |
+| Items obtained | Commit | Archive SHA-256 | License |
 | --- | --- | --- | --- |
-| [riscv-tests](https://github.com/riscv-software-src/riscv-tests) | `3df703cd52d5f0d8224e3c50bf03c6cb70efff98` | `26f60be0…70282981` | 同梱の`LICENSE`：カリフォルニア大学評議員会の3条項BSD形式 |
-| [riscv-test-env](https://github.com/riscv/riscv-test-env)（上のコミットが指す`env`サブモジュール） | `6de71edb142be36319e380ce782c3d1830c65d68` | `c261a872…eec66edf` | 同梱の`LICENSE`：同じ形式 |
+| [riscv-tests](https://github.com/riscv-software-src/riscv-tests) | `3df703cd52d5f0d8224e3c50bf03c6cb70efff98` | `26f60be0…70282981` | Included `LICENSE`: 3-clause BSD form of the Regents of the University of California |
+| [riscv-test-env](https://github.com/riscv/riscv-test-env) (`env` submodule pointed to by the above commit) | `6de71edb142be36319e380ce782c3d1830c65d68` | `c261a872…eec66edf` | Included `LICENSE`: same form |
 
-ライセンスは、それぞれの`LICENSE`ファイルを読んで確かめました。各`.S`の先頭は、そのファイルを参照する1行です。取得するのは約590 KBです。
+The license was verified by reading each `LICENSE` file. The beginning of each `.S` is a single line referencing that file. The size obtained is approximately 590 KB.
 
-ビルドが読むのは、`isa/rv32ui/*.S`、その実体の`isa/rv64ui/*.S`、`isa/macros/scalar/test_macros.h`です。上流の環境`env/p/riscv_test.h`と`env/encoding.h`は、[環境ヘッダーの選択](#環境ヘッダーの選択)の確認にだけ使います。これら87ファイルのハッシュをまとめた値も固定していて、1つでも変わると実行は不合格になります。
+The build reads `isa/rv32ui/*.S`, its actual `isa/rv64ui/*.S`, and `isa/macros/scalar/test_macros.h`. The upstream environment `env/p/riscv_test.h` and `env/encoding.h` are used only for confirming [Selection of environment headers](#selection-of-environment-headers). The aggregated hash value of these 87 files is also fixed, and if even one changes, execution will fail.
 
-## 対象の試験
+## Target tests
 
-`rv32ui`の42本のうち、40本を実行します。
+Of the 42 `rv32ui` tests, 40 are executed.
 
-| 分類 | 試験 |
+| Category | Tests |
 | --- | --- |
-| 演算（レジスタどうし） | `add` `sub` `and` `or` `xor` `sll` `srl` `sra` `slt` `sltu` |
-| 演算（即値） | `addi` `andi` `ori` `xori` `slli` `srli` `srai` `slti` `sltiu` `lui` `auipc` |
-| 分岐とジャンプ | `beq` `bne` `blt` `bge` `bltu` `bgeu` `jal` `jalr` |
-| ロードとストア | `lb` `lbu` `lh` `lhu` `lw` `sb` `sh` `sw` `ld_st` `st_ld` |
-| そのほか | `simple` |
-| 対象外 | `fence_i`：命令を書き換えて実行する試験で、FENCE.I（Zifencei拡張）が要ります。このコアはRV32Iだけです |
-| 対象外 | `ma_data`：境界に合わないロード・ストアが正しい値を読み書きすることを確かめます。このコアは、それを境界違反の例外にします。仕様はどちらの実装も認めています |
+| Operations (register-to-register) | `add` `sub` `and` `or` `xor` `sll` `srl` `sra` `slt` `sltu` |
+| Operations (immediate) | `addi` `andi` `ori` `xori` `slli` `srli` `srai` `slti` `sltiu` `lui` `auipc` |
+| Branches and jumps | `beq` `bne` `blt` `bge` `bltu` `bgeu` `jal` `jalr` |
+| Loads and stores | `lb` `lbu` `lh` `lhu` `lw` `sb` `sh` `sw` `ld_st` `st_ld` |
+| Others | `simple` |
+| Out of scope | `fence_i`: This test modifies instructions and executes them. It requires FENCE.I from the Zifencei extension. This core supports only RV32I. |
+| Out of scope | `ma_data`: Check that misaligned loads and stores read and write the correct values. This core treats them as alignment violation exceptions. The specification permits either implementation. |
 
-取得物の`rv32ui`にこの42本以外の試験があれば、実行は不合格になります。上流で試験が増えたことに気付くためです。
+If the `rv32ui` package contains tests other than these 42, execution fails. To notice that tests have been added upstream.
 
-## ビルドと簡易リンク
+## Build and simple linking
 
-固定環境には、アセンブラー（`llvm-mc`）はありますが、リンカー（`ld.lld`）がありません。そこで、次の3段でイメージを作ります。
+The fixed environment has an assembler (`llvm-mc`) but no linker (`ld.lld`). Therefore, create the image in the following three stages.
 
-1. **前処理**：`clang -E -P -x assembler-with-cpp -D__riscv_xlen=32`。clangはCのプリプロセッサーとしてだけ使います。Apple clangはRISC-Vのコードを出せませんが、前処理には使えます。clangがなければ`cc`を使います。
-2. **アセンブル**：`llvm-mc -triple=riscv32 -mattr=-relax,-c -filetype=obj`。
-3. **配置と再配置**：[`link.py`](link.py)が、1つのオブジェクトファイルを読み、セクションを決まった番地へ置いて再配置を解決します。
+1. **Preprocessing**: `clang -E -P -x assembler-with-cpp -D__riscv_xlen=32`. Use clang only as a C preprocessor. Apple clang cannot generate RISC-V code, but it can be used for preprocessing. If clang is unavailable, use `cc`.
+2. **Assembly**: `llvm-mc -triple=riscv32 -mattr=-relax,-c -filetype=obj`.
+3. **Placement and relocation**: [`link.py`](link.py) reads one object file, places its sections at fixed addresses, and resolves relocations.
 
-`link.py`の範囲は次のとおりです。これ以外は、読み飛ばさずにエラーにします。
+The scope of `link.py` is as follows. Anything else is treated as an error without skipping.
 
-| 項目 | 扱う範囲 |
+| Item | Scope |
 | --- | --- |
-| セクション | `.text.init`（0番地）、`.tohost`・`.text`・`.data`（4 KiB境界）、`.bss`。この順に置く |
-| 再配置 | `R_RISCV_PCREL_HI20`・`PCREL_LO12_I`・`PCREL_LO12_S`、`HI20`・`LO12_I`・`LO12_S`、`BRANCH`、`JAL`、`R_RISCV_32` |
-| シンボル | 未定義の弱いシンボルは0番地。未定義のシンボルはエラー |
-| 大きさ | 64 KiBを超えるイメージはエラー |
+| Sections | `.text.init` (address 0), `.tohost`, `.text`, `.data` (4 KiB boundary), `.bss`. Place them in this order. |
+| Relocation | `R_RISCV_PCREL_HI20`, `PCREL_LO12_I`, `PCREL_LO12_S`, `HI20`, `LO12_I`, `LO12_S`, `BRANCH`, `JAL`, `R_RISCV_32` |
+| Symbol | Undefined weak symbols are at address 0. Undefined symbols are an error |
+| Magnitude | Images exceeding 64 KiB are an error |
 
-40本で実際に現れる再配置は、`PCREL_HI20`と`PCREL_LO12_I`の2種類（各347件）です。ほかの種類はセルフテストで確かめています。
+Of the 40 tests, the actual relocations present are two types: `PCREL_HI20` and `PCREL_LO12_I` (347 each). Other types are verified in self-tests.
 
-上流のリンクスクリプトは0x80000000からイメージを置きます。このコアはリセット後に0番地から実行するので、この例では0番地から置きます。試験のコードは番地を相対で扱うので、絶対番地の再配置は現れません（現れればエラーになります）。
+The upstream linker script places the image starting at 0x80000000. Since this core starts execution at address 0 after reset, this example places the image at address 0. Test code handles addresses relatively, so absolute address relocation does not occur (if it does, it is an error).
 
-## 環境ヘッダーの選択
+<a id="環境ヘッダーの選択"></a>
 
-riscv-testsは、起動・終了・合否の報告を`riscv_test.h`のマクロに任せ、対象ごとに差し替える作りです。上流の標準は`env/p`です。まず上流のものをそのまま試し、次の理由で、この例の最小版[`env/riscv_test.h`](env/riscv_test.h)を使うことにしました。試験の本体（`rv64ui/*.S`と`test_macros.h`）は上流のままです。
+## Selection of environment headers
 
-| 理由 | 確かめたこと |
+riscv-tests is designed to delegate startup, termination, and pass/fail reporting to the `riscv_test.h` macro, with replacements for each target. The upstream standard is `env/p`. First, we tried the upstream version as-is, and decided to use the minimal [`env/riscv_test.h`](env/riscv_test.h) of this example for the following reasons. The test bodies (`rv64ui/*.S` and `test_macros.h`) remain unchanged from upstream.
+
+| Reason | Things verified |
 | --- | --- |
-| コアに`mhartid`がない | 上流の初期化は、最初に`mhartid`を読みます。このコアでは不正な命令の例外になり、まだ`mtvec`が0なので0番地へ戻って、同じことを繰り返します。`PRIV=1`のコアで`add`を上流の環境のままビルドして実行し、最初の例外がこの命令（原因2）で、次の退出が0番地であること、時間切れになることを確かめました |
-| ISSがFENCEを実行できない | 上流の合格・不合格のマクロは、最初にFENCEを実行します。共有のISSは、この命令を未対応として止まります |
-| ISSの終了条件 | 共有のISSは、EBREAKで実行を終えます。上流の環境は、`tohost`へ書いた後、同じ書込みを繰り返します |
+| The core lacks `mhartid`. | Upstream initialization reads `mhartid` first. This core takes an illegal-instruction exception. Because `mtvec` is still zero, execution returns to address 0 and repeats the sequence. We built and ran `add` on the `PRIV=1` core using the unchanged upstream environment. This instruction triggered the first exception (cause 2), the next retirement was at address 0, and the test timed out. |
+| The ISS cannot execute FENCE. | Upstream pass/fail macros execute FENCE first. The shared ISS stops with this instruction as unsupported. |
+| ISS termination conditions. | The shared ISS terminates execution on EBREAK. The upstream environment repeats the same write after writing to `tohost`. |
 
-1つ目の理由は、ランナーが毎回確かめます（検査`upstream-env-blocked`）。コアに`mhartid`が加わってこの検査が落ちたら、上流の環境へ切り替えられるかを見直す合図です。上流の初期化は、ほかの未実装のCSR（`mnstatus`・`satp`・`medeleg`など）を、直前に`mtvec`を次の命令へ向けることで読み飛ばす作りなので、`PRIV=1`のコアに`mhartid`の読出し（0を返す）があれば、初期化は先へ進む見込みです。そこから先は試していません。
+The first reason is that the runner verifies each time (checking `upstream-env-blocked`). If this check fails due to `mhartid` being added to the core, it is a signal to review whether the upstream environment can be switched to. Upstream initialization handles other unimplemented CSRs (including `mnstatus`, `satp`, and `medeleg`) by first pointing `mtvec` at the following instruction so the trap skips the access. Initialization is therefore expected to proceed if the `PRIV=1` core implements a `mhartid` read that returns 0. I have not tested beyond that point.
 
-最小版の環境は、次のように動きます。
+The minimal environment operates as follows.
 
-| マクロ | 動作 |
+| Macro | Behavior |
 | --- | --- |
-| `RVTEST_CODE_BEGIN` | 全レジスタを0にし、`mtvec`を例外ハンドラーへ向ける。機械モードのまま試験を始める |
-| `RVTEST_PASS` | `gp`（試験番号）を1にしてECALL |
-| `RVTEST_FAIL` | `gp`を「失敗した試験番号×2＋1」にしてECALL |
-| 例外ハンドラー | `mcause`がECALL（11）でなければ、`gp`に0x400を足す。`gp`を`tohost`へ書き、EBREAKで止まる |
+| `RVTEST_CODE_BEGIN` | Set all registers to 0 and point `mtvec` to the exception handler. Start the test in machine mode. |
+| `RVTEST_PASS` | Set `gp` (test number) to 1 and issue ECALL. |
+| `RVTEST_FAIL` | Set `gp` to (failed test number × 2 + 1) and issue ECALL. |
+| Exception handler. | If `mcause` is not ECALL (11), add 0x400 to `gp`. Write `gp` to `tohost` and stop with EBREAK. |
 
-上流と違う点は、機械モードだけで動くこと、触るCSRが`mtvec`と`mcause`だけであること、FENCEを使わないこと、EBREAKで止まることです。
+Compared with upstream, this environment runs only in machine mode, accesses only the `mtvec` and `mcause` CSRs, omits FENCE, and stops at EBREAK.
 
-## 判定
+## Verdict
 
-同じイメージを、コアの3構成と、ISSの2モードで実行します。
+Run the same image with the three core configurations and the two ISS modes.
 
-| 構成 | コア | 比べるISS |
+| Configuration | Core | ISS to compare |
 | --- | --- | --- |
-| `traps` | `TRAPS=1` | 例外つきのモード |
-| `predict-wait` | `TRAPS=1`、動的な分岐予測、データ側の全アクセスに待ち1サイクル | 同上 |
-| `priv` | `TRAPS=1`・`PRIV=1`（M／Uモードとメモリ保護つき）、待ち1サイクル | 特権つきのモード |
+| `traps` | `TRAPS=1` | Mode with exceptions |
+| `predict-wait` | `TRAPS=1`, dynamic branch prediction, and one wait cycle on every data access | As above |
+| `priv` | `TRAPS=1` and `PRIV=1` (M/U mode with memory protection), one-cycle wait | Privileged mode |
 
-[テストベンチ](tb/official_tb.sv)は、命令とデータで1つのメモリ（64 KiB）を持ちます。ある試験が、ある構成で合格する条件は次のすべてです。
+[Testbench](tb/official_tb.sv) has a single memory (64 KiB) for instructions and data. The conditions for a test to pass with a given configuration are all of the following.
 
-- コアが、`tohost`へちょうど1回書いてから停止する。
-- `tohost`の値が1である。
-- 退出した全命令（PC、命令語、書いたレジスタと値、メモリアクセス）が、ISSの記録と一致する。
-- 上限のサイクル数（20,000）以内に終わり、退出の信号とメモリの要求にXがない。
+- The core writes to `tohost` exactly once and then stops.
+- The value of `tohost` is 1.
+- All retired instructions (PC, instruction word, written registers and values, memory accesses) match the ISS record.
+- The test finishes within 20,000 cycles, with no X values on the retirement signals or memory requests.
 
-ISSの側も、`tohost`が1で、そこへの書込みがちょうど1回であることを確かめます。ISSは共有のファイルを変えずに取り込み、データメモリの大きさだけを、この例の中で64 KiBへ広げています。
+On the ISS side, it also verifies that `tohost` is 1 and that there is exactly one write to it. The ISS imports the shared file without modification, expanding only the data memory size to 64 KiB in this example.
 
-## 検出を確かめる
+## Verify the detection.
 
-| 検査 | 内容 | 期待 |
+| Checks | Description | Expectation |
 | --- | --- | --- |
-| `detect-wrong-data` | `lw`のイメージのデータ1語を書き換える | コアもISSも`tohost`＝5（試験2の失敗）で、退出の列は一致 |
-| `detect-bad-relocation` | 簡易リンクの下位12ビットの計算を4だけずらす | `lw`が合格しない |
-| `mutation-<番号>` | コアの既存の変異を入れて40本を実行 | 気付く試験の集合が、固定した表と一致 |
+| `detect-wrong-data` | Rewrite one word of data in the `lw` image. | Both the core and the ISS set `tohost` to 5 (test 2 failed), and their retirement traces match. |
+| `detect-bad-relocation` | Offset the simplified link's low-12-bit calculation by 4 | `lw` does not pass |
+| `mutation-<number>` | Execute 40 tests with the core's existing mutations | The set of noticed tests matches the fixed table |
 
-変異は、構成`predict-wait`で実行します。smokeは6種類（1・3・5・10・12・13）、nightlyは17種類すべてです。結果は次のとおりで、[`riscv_tests.json`](riscv_tests.json)に固定しています。
+Mutations are executed with configuration `predict-wait` smoke has 6 types (1, 3, 5, 10, 12, 13), nightly has all 17 types The results are as follows, fixed in [`riscv_tests.json`](riscv_tests.json)
 
-| 変異 | 内容 | 公開の試験で | 気付く試験 |
+| Mutation | Description | In public tests | Tests that detect |
 | --- | --- | --- | --- |
-| 1 | x0に宛てた結果も転送する | 見つかる | 自己判定で2本。ISSとの退出の比較では40本すべて |
-| 2 | ロードの直後の使用で、1サイクル空けない | 見つかる | `lb` `lbu` `lh` `lhu` `lw` `ld_st` |
-| 3 | JALRの飛び先を、転送前の値で計算する | 見つかる | `jalr`（時間切れ） |
-| 4 | メモリの待ちの間、転送された値を保持し直さない | 見つかる | `sb` `sh` `sw` `ld_st` `st_ld` |
-| 5 | 予測外れの分岐を、飛び先から再開する | 見つかる | 34本（多くは時間切れ） |
-| 6 | 成立の予測が当たっても、後続を取り消す | **見つからない** | なし（結果を変えない性能の誤り） |
-| 7 | 静的予測の向きが逆 | **見つからない** | なし（この構成では使われない） |
-| 8 | EXの取り込み直しより、IFの予測を優先する | 見つかる | 分岐の6本 |
-| 9 | LB・LHをゼロ拡張する | 見つかる | `lb` `lh` `sb` `sh` `ld_st` `st_ld` |
-| 10 | SB・SHを、最下位のレーンに書く | 見つかる | `sb` `sh` `ld_st` `st_ld` |
-| 11 | ロードのバイトを、番地のビット1だけで選ぶ | 見つかる | `lb` `lbu` `sb` `ld_st` `st_ld` |
-| 12 | WBからの転送路だけ、拡張前のワードを渡す | 見つかる | ロード・ストアの8本 |
-| 13 | 例外のmepcに、次の命令の番地を保存する | **見つからない** | なし（この環境はmepcを読まず、MRETもしない） |
-| 14 | 割り込みの受付で、mstatus.MIEを見ない | **見つからない** | なし（割り込みを使わない） |
-| 15 | 境界に合わないロードでも、rdに書く | **見つからない** | なし（境界に合わないアクセスをしない） |
-| 16 | CSRを読んだ直後の命令を待たせない | **見つからない** | なし |
-| 17 | メモリの待ちの間に割り込みを受ける | **見つからない** | なし（割り込みを使わない） |
+| 1 | Also transfer results destined for x0. | Detected | 2 tests with self-checking. All 40 tests in the comparison of retirement with the ISS |
+| 2 | In use immediately after a load, do not leave a cycle empty. | Detected | `lb` `lbu` `lh` `lhu` `lw` `ld_st` |
+| 3 | Calculate the JALR target using the value before forwarding | Detected | `jalr` (timeout) |
+| 4 | Do not re-hold the forwarded value during memory wait states | Detected | `sb` `sh` `sw` `ld_st` `st_ld` |
+| 5 | Resume from the target on a mispredicted branch | Detected | 34 tests (mostly timed out) |
+| 6 | Cancel subsequent instructions even if the taken prediction was correct. | **Not detected** | None (performance errors that do not change results) |
+| 7 | Static prediction direction is reversed | **Not detected** | None (not used in this configuration) |
+| 8 | Prioritize IF prediction over EX refetch. | Detected | 6 branch tests |
+| 9 | Zero-extend LB and LH | Detected | `lb` `lh` `sb` `sh` `ld_st` `st_ld` |
+| 10 | Write SB/SH to the least significant lane | Detected | `sb` `sh` `ld_st` `st_ld` |
+| 11 | Select load bytes using only bit 1 of the address | Detected | `lb` `lbu` `sb` `ld_st` `st_ld` |
+| 12 | Pass the pre-extension word only on the forwarding path from WB | Detected | 8 load/store tests |
+| 13 | Save the address of the next instruction to the exception mepc | **Not detected** | None (this environment does not read mepc and does not execute MRET) |
+| 14 | Do not check mstatus.MIE when accepting interrupts | **Not detected** | None (do not use interrupts) |
+| 15 | Write to rd even for misaligned loads | **Not detected** | None (do not perform misaligned accesses) |
+| 16 | Do not stall the instruction immediately after reading a CSR | **Not detected** | None |
+| 17 | Receive interrupts during memory wait states | **Not detected** | None (do not use interrupts) |
 
-読み取れることは2つです。
+There are two things that can be read.
 
-- `rv32ui`は、1命令ずつの意味と、基本的な転送・ロード直後の使用を確かめます。例外・割り込み・性能の誤り（変異6・7・13〜17）は見つけません。これらは、[例外・割り込みの例](../local-riscv-traps/README.md)や[分岐予測器の例](../local-branch-predictor/README.md)のように、ISSとの比較や性能カウンターで確かめる範囲です。
-- 変異1は、自己判定では2本しか気付きませんが、退出の列をISSと比べると40本すべてで食い違います。公開の試験は、結果のレジスタを最後に比べるので、途中の値の誤りが結果に出ない場合は合格します。
+- `rv32ui` verifies the meaning one instruction at a time and basic forwarding/usage immediately after a load. No errors in exceptions, interrupts, or performance (mutations 6, 7, 13–17) are found. These are within the scope of verification by comparison with the ISS or performance counters, such as [Exception and interrupt example](../local-riscv-traps/README.md) and [Branch predictor example](../local-branch-predictor/README.md).
+- Mutation 1 is detected in only 2 tests via self-checking, but all 40 tests show discrepancies when the retirement trace is compared with the ISS. Public tests compare the result register at the end, so they pass if intermediate value errors do not affect the final result.
 
-変異18以降（特権とメモリ保護）は、この環境が機械モードだけで動くので、対象にしていません。
+Mutations 18 and later (privilege and memory protection) are not targeted because this environment runs only in machine mode.
 
-## 実行
+## Run the example
 
-Icarus Verilog、`llvm-mc`、Cのプリプロセッサー（clangまたは`cc`）が要ります。最初に、取得物を準備します。ネットワークへ接続するのは、この準備だけです。
+Icarus Verilog, `llvm-mc`, and a C preprocessor (clang or `cc`) are required. First, prepare the artifacts. Connecting to the network is the only step in this preparation.
 
 ```sh
 python3 examples/local-riscv-official-tests/setup_riscv_tests.py --out artifacts/toolchains/riscv-tests
@@ -162,57 +166,57 @@ python3 examples/local-riscv-official-tests/run.py --profile nightly --out artif
 python3 -m unittest discover -s examples/local-riscv-official-tests/tests -v
 ```
 
-- `--riscv-tests-home`：準備した場所。既定は`artifacts/toolchains/riscv-tests`です。取得物がなければ、準備のコマンドを案内して終了コード1で終わります。取得物なしで合格にはなりません。
-- `setup_riscv_tests.py --archives <ディレクトリ>`：先に取得しておいたアーカイブ（ファイル名は`<コミット>.tar.gz`）を使います。ハッシュの照合は同じです。
-- `--clang`、`--llvm-mc`、`--iverilog`、`--vvp`：ツールの場所。`llvm-mc`がPATHになければ、Homebrewの既定の場所も探します。LLVMの版は固定せず、実行時の版を記録します。
-- `--profile nightly`：変異を17種類すべて実行します。40本の試験と3構成は、smokeでも同じです。
-- `--timeout`：1回のツール実行の上限（秒）。既定は30です。
+- `--riscv-tests-home`: Prepared location. The default is `artifacts/toolchains/riscv-tests`. If no artifacts are present, it guides the setup command and exits with exit code 1. It does not pass without artifacts.
+- `setup_riscv_tests.py --archives <directory>`: Uses an archive obtained in advance (filename is `<commit>.tar.gz`). Hash matching is the same.
+- `--clang`, `--llvm-mc`, `--iverilog`, `--vvp`: Tool locations. If `llvm-mc` is not in PATH, it also searches the default Homebrew location. The runner records the LLVM version used for each run and accepts multiple versions.
+- `--profile nightly`: Execute all 17 types of mutations. The 40 tests and 3 configurations are the same for smoke.
+- `--timeout`: Time limit in seconds for one tool invocation. The default is 30.
 
-セルフテスト17件は、取得物がなくても動きます。簡易リンクは、テストの中で書いた小さなアセンブリで確かめ、準備スクリプトは、テストの中で作ったアーカイブで確かめます。
+The 17 self-tests run even without artifacts. The simple link is verified with small assembly written in the test, and the preparation script is verified with the archive created in the test.
 
-## 証跡
+## Evidence
 
-`artifacts/`はGit管理の対象外です。出力先には次を保存します。
+Git does not track `artifacts/`. Save the following to the output destination.
 
-- `manifest.json`：計画（試験、構成、変異、固定したコミット）、検査IDの一覧、この例と共有コア・ISSのソースのSHA-256。
-- `tools.json`：clang、llvm-mc、iverilog、vvpの版。
-- `sources.json`：取得物の場所、固定値、ビルドが読む87ファイルのSHA-256。
-- `build/`：試験ごとの前処理後のアセンブリ、オブジェクト、イメージ（16進）。`images.json`に、イメージのSHA-256・大きさ・`tohost`の番地・再配置の件数。
-- `traps/`・`predict-wait/`・`priv/`：試験ごとのログと、退出した命令の列。`results.json`に、判定・退出数・サイクル数。
-- `upstream-env/`：上流の環境のままビルドした`add`と、その実行の記録。
-- `negative/`、`mutation<番号>/`、`mutations.json`：負例と変異の結果。
-- `requirements.json`、`summary.json`、`junit.xml`。
+- `manifest.json` records the plan (tests, configurations, mutations, and pinned commit), the list of check IDs, and SHA-256 hashes of the example sources and shared core and ISS sources.
+- `tools.json`: versions of clang, llvm-mc, iverilog, and vvp.
+- `sources.json`: locations of artifacts, fixed values, and SHA-256 hashes of the 87 files read during build.
+- `build/`: Preprocessed assembly, object file, and hexadecimal image for each test. `images.json`: SHA-256 hash, size, address of `tohost`, and number of relocations for the image.
+- `traps/`, `predict-wait/`, `priv/`: logs for each test and the sequence of retired instructions. `results.json`: verdict, number of retired instructions, and cycle count.
+- `upstream-env/`: `add` built with the upstream environment as-is, and the record of its execution.
+- `negative/`, `mutation<number>/`, `mutations.json`: results of negative tests and mutations.
+- `requirements.json`, `summary.json`, `junit.xml`.
 
-JUnitは、smokeが214件、nightlyが225件です。内訳は、ツールと取得物の検査3、ビルド40、ISS 40、コア120、上流の環境1、負例2、変異6または17、要求と入力の照合2です。[要求カタログ](requirements.json)は6要求です。
+JUnit reports 214 smoke cases and 225 nightly cases. The breakdown is: tool and artifact inspection 3, build 40, ISS 40, core 120, upstream environment 1, negative cases 2, mutations 6 or 17, requirement and input cross-checking 2. [Requirements catalog](requirements.json) has 6 requirements.
 
-## 確認範囲
+## Verification scope
 
-2026-11-21に、macOS arm64のPython 3.14、Icarus Verilog 14.0開発版、Homebrew版LLVM 23.1.4の`llvm-mc`、Apple clang 21（前処理だけ）で、smoke 214件、nightly 225件、セルフテスト17件が成功しました。40本の試験は、コアの3構成とISSの2モードのすべてで`tohost`＝1になり、退出の列も一致しました。最も長い試験で、967命令・1,512サイクルです。準備は約2秒（取得を含む）、smokeは約1分、nightlyは約1分20秒でした（ほかの作業と並行した手元の値）。
+On 2026-11-21, 214 smoke cases, 225 nightly cases, and 17 self-tests passed on macOS arm64 with Python 3.14, an Icarus Verilog 14.0 development build, `llvm-mc` from Homebrew LLVM 23.1.4, and Apple clang 21 for preprocessing only. For all 40 tests, `tohost` was 1 across all 3 core configurations and 2 ISS modes, and the retirement columns also matched. The longest test had 967 instructions and 1,512 cycles. Preparation took about 2 seconds (including artifact acquisition), smoke about 1 minute, and nightly about 1 minute 20 seconds (local values run in parallel with other work).
 
-この教材で確かめていないことは次のとおりです。
+The following items are outside the scope of this exercise.
 
-- **互換性の認定ではありません。** [riscv-arch-test](https://github.com/riscv/riscv-arch-test)（RISC-V Architectural Test Suite）は実行していません。
-- **外部のISSとは比べていません。** SpikeやSailモデルの実行記録との比較は、未実施です。自作ISSは、同じ40本を通ることを確かめただけです。
-- **上流の環境`env/p`は使っていません。** 試験の本体は上流のままですが、起動と終了はこの例のものです。上流の環境が行うUモードでの実行とCSRの初期化は、確かめていません。
-- **イメージは0番地から置いています。** 上流の0x80000000ではありません。
-- **`rv32ui`だけです。** `rv32mi`（機械モードの例外とCSR）、`rv32si`、圧縮命令、乗除算、浮動小数点の試験は対象外です。
-- **試験の範囲は、1命令ずつの意味が中心です。** 上の表のとおり、例外・割り込み・性能の誤りは見つけません。
-- LinuxとGCCの前処理（`cc -E`）では実行していません。kirimasimでも実行していません。
+- **This is not a compatibility certification.** [riscv-arch-test](https://github.com/riscv/riscv-arch-test) (RISC-V Architectural Test Suite) has not been executed.
+- **It has not been compared with external ISSs.** Comparisons with Spike or Sail model execution records have not been performed. The custom ISS has only been verified to pass the same 40 tests.
+- **The upstream environment `env/p` has not been used.** The main body of the tests remains upstream, but the startup and shutdown are from this example. Execution in U-mode and CSR initialization performed by the upstream environment have not been verified.
+- **The image is placed starting from address 0.** The upstream address is 0x80000000.
+- **Only `rv32ui`.** Tests for `rv32mi` (machine-mode exceptions and CSRs), `rv32si`, compressed instructions, multiplication and division, and floating-point instructions are outside the scope of this example.
+- **The test scope focuses on the semantics of one instruction at a time.** As the table above shows, the tests miss errors in exception handling, interrupts, and performance.
+- The tests have not been run on Linux or with the GCC preprocessor (`cc -E`). Not executed in kirimasim either.
 
-## arch-test・Spike・Sailについて
+## Regarding arch-test, Spike, and Sail
 
-この教材は、次の3つを読むだけに留めています。どれも実行していません。
+This material is limited to reading only the following three items. None of them have been executed.
 
-- **riscv-arch-test**：RISC-V Internationalの互換性の試験です。READMEによると、現在は`act4`という枠組みで、対象の構成に合わせて自己判定の試験を生成します。生成にはSailモデルと新しいコンパイラーが要り、リポジトリは約600 MBあります。以前の枠組み（RISCOF）は、試験が署名（メモリの決まった範囲の内容）を出し、参照モデルの署名と比べる方式でした。README以外は読んでいません。
-- **Spike**（[riscv-isa-sim](https://github.com/riscv-software-src/riscv-isa-sim)）：広く使われている命令セットシミュレーターです。riscv-testsの`tohost`は、Spikeがホストと通信するための仕組みに由来します。
-- **Sailモデル**（[sail-riscv](https://github.com/riscv/sail-riscv)）：仕様を実行できる形で書いたモデルで、arch-testの参照に使われます。
+- **riscv-arch-test**: A compatibility test from RISC-V International. According to the README, the current framework `act4` generates self-verifying tests tailored to the target configuration. Generation requires a Sail model and a new compiler, and the repository is approximately 600 MB. The previous framework (RISCOF) was a method where tests produced signatures (contents of fixed memory ranges) and compared them with the reference model's signatures. Only the README was reviewed.
+- **Spike** ([riscv-isa-sim](https://github.com/riscv-software-src/riscv-isa-sim)): A widely used instruction set simulator. The `tohost` mechanism of riscv-tests originates from the mechanism Spike uses to communicate with the host.
+- **Sail model** ([sail-riscv](https://github.com/riscv/sail-riscv)) expresses the specification as executable code and serves as the arch-test reference.
 
-次の段階としては、同じイメージをSpikeかSailで実行し、命令ごとの記録を自作ISSと比べる方法があります。自作ISSの誤解を、試験の自己判定より細かく見つけられます。
+The next step is to execute the same image on Spike or Sail and compare the per-instruction records with those of a custom ISS. Errors in the custom ISS can be detected more finely than by self-judgment of the tests.
 
-## 参考にした一次資料
+## Primary sources
 
-- [riscv-tests](https://github.com/riscv-software-src/riscv-tests)のREADME：試験の構成、対象ごとの環境（TVM）の考え方、`riscv_test.h`が用意するマクロ。本文とソースは転載していません。
-- [riscv-test-env](https://github.com/riscv/riscv-test-env)の`p/riscv_test.h`と`p/link.ld`：上流の標準の環境と配置。
-- [The RISC-V Instruction Set Manual](https://docs.riscv.org/reference/isa/) Volume I（RV32I、Zifencei、境界に合わないアクセスの扱い）とVolume II（`mhartid`、`mtvec`、`mcause`）。
-- RISC-V ELF psABIの再配置の定義（[riscv-elf-psabi-doc](https://github.com/riscv-non-isa/riscv-elf-psabi-doc)）：`link.py`が扱う再配置の種類と計算。
-- [riscv-arch-test](https://github.com/riscv/riscv-arch-test)のREADME。
+- README of [riscv-tests](https://github.com/riscv-software-src/riscv-tests): Test configuration, the concept of the environment (TVM) for each target, and macros provided by `riscv_test.h`. The main text and source code are not reproduced.
+- [riscv-test-env](https://github.com/riscv/riscv-test-env): `p/riscv_test.h` and `p/link.ld`: The upstream standard environment and layout.
+- [The RISC-V Instruction Set Manual](https://docs.riscv.org/reference/isa/), Volume I (RV32I, Zifencei, and handling of misaligned accesses) and Volume II (`mhartid`, `mtvec`, and `mcause`).
+- RISC-V ELF psABI relocation definitions ([riscv-elf-psabi-doc](https://github.com/riscv-non-isa/riscv-elf-psabi-doc)): relocation types and calculations handled by `link.py`.
+- README of [riscv-arch-test](https://github.com/riscv/riscv-arch-test).

@@ -1,174 +1,176 @@
-# ΔΣ変調器とCICを、ビット一致とSNRの下限の2段で判定する
+# Evaluating a delta-sigma modulator and CIC with bit-exact checks and an SNR floor
 
-1次と2次のΔΣ変調器（1ビットの量子化）を実数モデルで書き、[CICデシメーターの例](../local-cic-decimator/README.md)のRTLで間引いて、信号対雑音比（SNR）を判定する教材です。値がビット列として決まる部分はビット一致で、性能として決まるSNRは、式から導いた予測と記録した幅による上下限で判定します。
+[日本語](README.ja.md)
 
-変調器は、SystemVerilogの`real`で書いた動作モデルです（[`tb/sd_modulator_rnm.sv`](tb/sd_modulator_rnm.sv)）。トランジスタの回路やSPICEは使っていません。動作モデルをSPICEの回路と比べて適用範囲を決める手順は、[SAR型ADCの例](../local-rnm-sar-adc/README.md)で扱っています。この例は、そのモデルの出力をデジタルの回路で処理したときの性能の判定に絞っています。数値はすべてこの教材の条件での値で、実際の製品のADCの特性ではありません。
+Write first- and second-order Delta-sigma modulators (1-bit quantization) in a Real-number model (RNM), downsample them with the [CIC decimator example](../local-cic-decimator/README.md) RTL, and evaluate the signal-to-noise ratio (SNR). Check all bit-defined outputs for exact agreement. Judge SNR against the upper and lower bounds derived from the formula's prediction and the recorded spread.
 
-判定の方法の使い分けは、[演算データパスの検証手順](../../docs/method/arithmetic-datapath-verification.md)にあります。ビット一致と許容誤差を分ける書き方は[IIRフィルターの例](../local-iir-biquad/README.md)、統計の判定の書き方は[誤り訂正の例](../local-fec-ber/README.md)に合わせています。
+The modulator is an operational model written in `real` in SystemVerilog ([`tb/sd_modulator_rnm.sv`](tb/sd_modulator_rnm.sv)). Transistor circuits and SPICE are not used. The procedure for determining the applicable range by comparing the operational model with SPICE circuits is handled in [SAR ADC example](../local-rnm-sar-adc/README.md). This example focuses on evaluating performance when the output of that model is processed by a digital circuit. All numerical values are for the conditions of this handbook and do not represent the characteristics of actual product ADCs.
 
-## 仕様
+Details on how to distinguish between verification methods are in [Arithmetic datapath verification guide](../../docs/method/arithmetic-datapath-verification.md). The writing style that separates bit matching from allowable error follows [IIR filter example](../local-iir-biquad/README.md), and the writing style for statistical evaluation follows [Example of error correction](../local-fec-ber/README.md).
 
-### 変調器
+## Specification
 
-入力は16ビットの符号を2^15で割った値（−1以上1未満）です。毎クロック、最後の積分器の符号を1ビットの出力`y`（+1か−1）として決め、それから状態を進めます。状態がちょうど0のときは+1です。
+### Modulator
 
-| 次数 | 状態の更新 | 雑音の伝達関数 |
+The input is a 16-bit signed value divided by 2^15 (−1 or greater and less than 1). Each clock, the sign of the final integrator is determined as a 1-bit output `y` (+1 or −1), and then the state is advanced. When the state is exactly 0, it is +1.
+
+| Order | State update | Noise transfer function |
 | --- | --- | --- |
-| 1次 | `s1 ← s1 + x − y` | `1 − z⁻¹` |
-| 2次 | `s1 ← s1 + x − y`、`s2 ← s2 + s1 − 2y`（右辺の`s1`は更新前） | `(1 − z⁻¹)²` |
+| First order | `s1 ← s1 + x − y` | `1 − z⁻¹` |
+| Second-order | `s1 ← s1 + x − y`, `s2 ← s2 + s1 − 2y` (`s1` on the right-hand side is pre-update) | `(1 − z⁻¹)²` |
 
-係数は1と2だけで、入力の符号は2^15で割るので、状態はどれも分母が2^15の分数になります。値の大きさは数十に収まるので、倍精度の浮動小数点で丸めは起きません。そのため、テストベンチの`real`とPythonの`float`は、どの計算機でも同じビット列を出します。セルフテストがこの性質を確かめています。
+The only coefficients are 1 and 2, and the input code is divided by 2^15. Every state can therefore be represented as a fraction with denominator 2^15. Since the magnitude of the values stays within tens, rounding does not occur in double-precision floating-point. Therefore, the testbench's `real` and Python's `float` produce the same bit sequence on any computer. The self-test verifies this property.
 
-リセットは非同期で、状態を0に戻します。
+The reset is asynchronous and returns the state to 0.
 
 ### CIC
 
-変調器の出力を2ビットの符号付きの値（+1と−1）として、[CICデシメーターのRTL](../local-cic-decimator/rtl/cic_decimator.sv)へ毎クロック渡します。RTLは編集せずに、パラメーターだけを変えて使います。間引きの比は32（オーバーサンプリング比32）、遅延は1です。段数は、次数＋1にします。
+Pass the modulator output as a 2-bit signed value (+1 and −1) to [CIC decimator RTL](../local-cic-decimator/rtl/cic_decimator.sv) every clock. Use the RTL without modification, changing only parameters. The decimation ratio is 32 (oversampling ratio 32), and the delay is 1. Set the number of stages to order + 1.
 
-| 構成 | 次数 | CICの段数 | CICの出力の幅 |
+| Configuration | Order | Number of CIC stages | Width of the CIC output |
 | --- | --- | --- | --- |
-| `order1` | 1 | 2 | 12ビット |
-| `order2` | 2 | 3 | 17ビット |
+| `order1` | 1 | 2 | 12 bits |
+| `order2` | 2 | 3 | 17 bits |
 
-CICの積分器は、入力が+1か−1でも、直流や長い入力で折り返します。最終段の幅が足りていれば結果は正しい、というCICの性質は、元の例のREADMEにあります。
+Even with inputs restricted to +1 and −1, the CIC integrator wraps on DC inputs or sufficiently long sequences. The CIC property that the result is correct if the final stage width is sufficient is documented in the original example's README.
 
-## 判定は3つに分ける
+## The judgment is divided into three.
 
-1. **変調器のビット列**：テストベンチが毎クロック、実数モデルの出力を、[`model.py`](model.py)のPythonのモデルと比べます（`SD_BITS`）。
-2. **CICの出力**：`out_valid`の時刻（`SD_VALID`）と値（`SD_CIC`）を、移動和を縦続した整数のモデルと比べます。積分器も櫛形も語長も持たないモデルで、回路とは別の書き方です。
-3. **SNR・アイドルトーン・過負荷**：共通ランナーの実行の後に、[`run.py`](run.py)がシミュレーションのログに残った出力から計算し、`junit.xml`と`summary.json`へ判定を足します。ログの窓がモデルの窓と一致することも、そのときに確かめます。
+1. **Modulator bit sequence**: The testbench compares the real-number model output every clock cycle with the Python model in [`model.py`](model.py) (`SD_BITS`).
+2. **CIC output**: Compare the timing of `out_valid` (`SD_VALID`) and the output value (`SD_CIC`) against an integer model built from cascaded moving sums. A model with no integrator, comb, or word length, written differently from the circuit.
+3. **SNR, idle tone, overload**: After the common runner finishes, [`run.py`](run.py) calculates these metrics from outputs recorded in the simulation log and adds the verdicts to `junit.xml` and `summary.json`. Also verify that the log window matches the model window at that time.
 
-1と2はビット一致なので、少しでも違えば不合格です。3は性能の判定で、上下限の根拠を次の節に書きます。
+Items 1 and 2 are bit-matching, so any difference results in failure. Item 3 is a performance judgment; the basis for the upper and lower limits is described in the next section.
 
-## SNRの上下限とその根拠
+## Upper and lower limits of SNR and their basis
 
-### 測り方
+### Measurement method
 
-公称の入力は、振幅0.5の正弦波です。間引いた後の256個の出力（測定の窓）に、ちょうど5周期が入る周波数にしています。窓の前の、CICの移動和が埋まるまでの出力（段数＋2個）は捨てます。周期が窓にちょうど合うので、窓関数は使いません。
+The nominal input is a sine wave with an amplitude of 0.5. The frequency is set so that exactly 5 cycles fit into the 256 outputs after decimation (measurement window). Discard the outputs (stage count + 2) before the CIC moving sum is filled. The period matches the window exactly, so no window function is used.
 
-窓の離散フーリエ変換（標準ライブラリだけで書いたもの）から、信号のビンの電力と、直流と信号のビン以外のすべてのビンの電力の和を比べます。高調波も雑音に数えます。
+Compare the signal bin power from the window's discrete Fourier transform (written using only the standard library) with the sum of the power of all bins other than the DC and signal bins. Harmonics are counted as noise.
 
-### 理論式
+### Theoretical formula
 
-量子化の誤差を電力Δ²/12の白色雑音とみなします。1ビットで出力が+1か−1なので、Δ＝2です。理想の低域通過フィルターで帯域の外を切ると、帯域内の雑音の電力は、L次の変調器でオーバーサンプリング比Mのとき次の値です。
+Quantization error is treated as white noise with power Δ²/12. Since the output is +1 or −1 with 1 bit, Δ = 2. When the out-of-band is cut by an ideal low-pass filter, the in-band noise power is the following value for an Lth-order modulator with oversampling ratio M.
 
 `N = (Δ²/12) · π^(2L) / ((2L + 1) · M^(2L+1))`
 
-信号の電力は`A²/2`です。振幅0.5、M＝32では、1次で35.72 dB、2次で58.10 dBになります。
+The signal power is `A²/2`. With an amplitude of 0.5 and M=32, the first order is 35.72 dB and the second order is 58.10 dB.
 
-### CICを含む線形の予測
+### Linear prediction including CIC
 
-実際のフィルターはCICで、理想の低域通過フィルターではありません。帯域の端で信号と雑音を少し削り、帯域の外の雑音を一部残します。残った雑音は、間引きで帯域内へ折り返します。
+The actual filter is a CIC, not an ideal low-pass filter. It slightly attenuates the signal and noise at the band edge, leaving some out-of-band noise. The remaining noise aliases into the band during decimation.
 
-そこで、同じ白色雑音を、雑音の伝達関数とCICの応答`|sin(πfM) / (M sin(πf))|^S`で整形し、−1/2から1/2までを数値で積分します。間引いた後の雑音の電力は、この積分の値です。信号は、CICの応答の分だけ小さくなります。この予測は、1次で37.87 dB、2次で63.20 dBです。
+Shape the same white noise with the noise transfer function and the CIC response `|sin(πfM) / (M sin(πf))|^S`, then numerically integrate from −1/2 to 1/2. The noise power after decimation is the value of this integral. The signal is smaller by the amount of the CIC response. This prediction is 37.87 dB for first order and 63.20 dB for second order.
 
-### 記録した包絡と余裕
+### Recorded envelope and margin
 
-白色雑音の仮定は、特に1次では成り立ちません。1次の量子化の誤差は入力と強く相関し、周期的な形になります。そこで、モデルだけで、測定と予測の差を150条件ずつ調べました（`model.recorded_envelope`）。条件は、振幅0.1〜0.6（1次は0.7まで）、信号のビン3〜31、位相は乱数です。
+The white noise assumption does not hold, especially for first order. First-order quantization error is strongly correlated with the input and takes a periodic shape. Therefore, using only the model, the difference between measurement and prediction was examined for 150 conditions each (`model.recorded_envelope`). Conditions: amplitude 0.1 to 0.6 (up to 0.7 for first order), signal bins 3 to 31, phase is random.
 
-| 次数 | 測定−予測の最小 | 最大 |
+| Order | Minimum of measurement minus prediction | Maximum |
 | --- | --- | --- |
-| 1次 | −0.36 dB | +8.54 dB |
-| 2次 | −5.56 dB | +0.89 dB |
+| First order | −0.36 dB | +8.54 dB |
+| Second-order | −5.56 dB | +0.89 dB |
 
-上下限は、予測にこの幅を足し、さらに両側へ1 dBの余裕を足したものです。
+The upper and lower limits are obtained by adding this width to the prediction and further adding a 1 dB margin on both sides.
 
-| 構成 | 理論式 | 予測 | 下限 | 上限 | 測定 |
+| Configuration | Theoretical formula | Prediction | Lower limit | Upper limit | Measurement |
 | --- | --- | --- | --- | --- | --- |
 | `order1` | 35.72 dB | 37.87 dB | 36.51 dB | 47.41 dB | 41.44 dB |
 | `order2` | 58.10 dB | 63.20 dB | 56.64 dB | 65.09 dB | 60.03 dB |
 
-この判定に確率はありません。変調器には雑音源がないので、同じ入力のSNRは毎回同じ値です。ばらつくのは入力の条件によってで、包絡はそのばらつきの記録です。セルフテストが包絡を求め直し、記録した値と一致することを確かめます。モデルを変えて包絡が変わると、セルフテストが不合格になります。
+This judgment does not involve probability. Since the modulator has no noise source, the SNR for the same input is the same value each time. Variation depends on input conditions, and the envelope records this variation. The self-test recalculates the envelope and verifies that it matches the recorded value. Changing the model changes the envelope, causing the self-test to fail.
 
-上限も判定します。SNRの計算を誤って信号を大きく見せるような誤りは、下限だけでは見つからないからです。
+The upper limit is also checked. Errors that miscalculate the SNR to make the signal appear larger cannot be found by the lower limit alone.
 
-### SNRだけでは見えない誤り
+### Errors invisible to SNR alone
 
-変調器の誤りの多くは、SNRを上下限の中に残します。同じ入力でモデルに誤りを入れて計算した値は次のとおりです。
+Many modulator errors leave the SNR within the upper and lower limits. The values calculated by introducing errors into the model with the same input are as follows.
 
-| 誤り | 1次 | 2次 |
+| Fault | First order | Second-order |
 | --- | --- | --- |
-| なし | 41.44 dB | 60.03 dB |
-| 帰還の係数（1次は0.5y、2次は2番目の積分器へ1.5y） | 39.96 dB | 56.53 dB（下限を0.1 dB下回る） |
-| 状態がちょうど0のとき−1と決める | 41.46 dB | 60.03 dB |
-| 積分器の漏れ（0.99倍） | 42.26 dB | 60.67 dB |
-| 入力の利得（0.98倍） | 42.30 dB | 60.01 dB |
+| None | 41.44 dB | 60.03 dB |
+| Feedback coefficients (first-order: 0.5y; second-order: 1.5y to the second integrator) | 39.96 dB | 56.53 dB (0.1 dB below the lower limit) |
+| When the state is exactly 0, decide -1 | 41.46 dB | 60.03 dB |
+| Integrator leakage (0.99x) | 42.26 dB | 60.67 dB |
+| Input gain (0.98x) | 42.30 dB | 60.01 dB |
 
-どれも、ビット列の比較が見つけます。変異のケースの短い列では、変異2は最初のクロックで、ほかはゼロの入力から最大の符号へ変わった後の131〜276クロック目で不一致になります。SNRは性能の判定で、回路の正しさの判定の代わりにはなりません。
+All of them find bit sequence comparisons. In the short mutation sequences, mutation 2 first disagrees on the first clock. The other mutations first disagree 131 to 276 clocks after the input changes from zero to the maximum code. SNR is a performance metric and does not replace a correctness check of the circuit.
 
-### 回路とモデルが同じ誤りを持つとき
+### When the circuit and the model have the same error
 
-逆に、ビット一致では見えず、SNRだけが見つける誤りもあります。CICの段数を、回路とモデルの両方で1つ減らすと、すべてのビットが一致したまま、SNRは1次で24.08 dB、2次で47.15 dBに下がります。どちらも下限を大きく割ります。CICの段数は次数＋1以上にする、という設計の規則を破った例です。計画の`shared-fewer-stages`がこの場面で、シミュレーションは合格し、SNRの判定だけが不合格を報告することを確かめます。
+Conversely, there are errors that are not visible in bit matching but are found by SNR alone. Reducing the number of CIC stages by one in both the circuit and the model keeps all bits matching, but the SNR drops to 24.08 dB for first-order and 47.15 dB for second-order. Both significantly violate the lower bound. This is an example that violates the design rule that the number of CIC stages must be at least order + 1. The plan's `shared-fewer-stages` applies in this scenario; verify that the simulation passes and only the SNR check reports a failure.
 
-## アイドルトーンと過負荷
+## Idle tone and overload
 
-### アイドルトーン
+### Idle tone
 
-直流の入力（符号683、満振幅の約1/48）を与え、窓の直流以外で最も大きいビンを、満振幅の正弦波のビンに対するdB（dBFS）で測ります。
+Apply a DC input (code 683, approximately 1/48 of full scale) and measure the largest non-DC bin of the window in dB relative to the full-scale sine wave bin (dBFS).
 
-| 構成 | 測定 | 判定 |
+| Configuration | Measurement | Verdict |
 | --- | --- | --- |
-| `order1` | −41.5 dBFS | −50 dBFS以上（帯域内にトーンが出ることを確かめる） |
-| `order2` | −77.5 dBFS | −65 dBFS以下（トーンが小さいことを確かめる） |
+| `order1` | −41.5 dBFS | −50 dBFS or higher (verify that a tone appears within the band) |
+| `order2` | −77.5 dBFS | ≤ −65 dBFS (verify that the tone is small) |
 
-1次の変調器では、直流の入力に対して出力が周期的なパターンになり、その周期が長いと、トーンが帯域内に入ります。2次では、同じ入力でもトーンはずっと小さくなります。判定の値は、測定に8 dBと12 dBの余裕を持たせたものです。直流の値によってトーンの位置と大きさは変わり、この判定はこの1つの値についての記録です。
+In a first-order modulator, the output becomes a periodic pattern for a DC input, and if the period is long, the tone falls within the band. In a second-order modulator, the tone becomes much smaller for the same input. The judgment values provide 8 dB and 12 dB margins for the measurement. The tone's position and magnitude vary depending on the DC value, and this judgment is a record for this single value.
 
-### 過負荷
+### Overload
 
-満振幅に近い振幅0.99の正弦波を与えます。窓の中の、最後の積分器の状態の絶対値の最大も記録します。
+Apply a sine wave with an amplitude of 0.99, close to full scale. Also record the maximum absolute value of the last integrator's state within the window.
 
-| 構成 | SNR | 状態の最大 | 判定 |
+| Configuration | SNR | Maximum state | Verdict |
 | --- | --- | --- | --- |
-| `order1` | 38.64 dB | 1.984 | 状態が2未満、SNRが公称の下限（36.51 dB）以上 |
-| `order2` | 36.95 dB | 66.717 | 状態が10を超え、SNRが公称の下限（56.64 dB）を割る |
+| `order1` | 38.64 dB | 1.984 | The peak state magnitude stays below 2, and SNR meets or exceeds the nominal floor of 36.51 dB. |
+| `order2` | 36.95 dB | 66.717 | The peak state magnitude exceeds 10, and SNR falls below the nominal floor of 56.64 dB. |
 
-1次の状態は、入力の絶対値が1未満なら2未満に留まります。2次の状態は、試作で振幅を変えて測ると、0.9までは8.43以下で、0.95で14.96、0.99で66.72へ育ちました。判定の10は、0.9までの最大に余裕を持たせた値です。2次の変調器が「発散する」と言えるかどうかは、この教材では確かめていません。言えるのは、この入力で状態が大きく育ち、SNRが公称の下限を大きく割ることです。
+The magnitude of the first-order state stays below 2 whenever the input magnitude is below 1. When the second-order state was measured by varying the amplitude in the prototype, it grew to 8.43 or less up to 0.9, 14.96 at 0.95, and 66.72 at 0.99 The decision threshold of 10 leaves a margin above the largest state magnitude measured at input amplitudes up to 0.9. This material does not verify whether the second-order modulator can be said to "diverge" What can be stated is that the state grows significantly with this input, and the SNR falls well below the nominal lower limit
 
-## 構成と計画
+## Architecture and plan
 
-| ケース | 種類 | 内容 |
+| Case | Type | Description |
 | --- | --- | --- |
-| `boundaries` | 通常 | ゼロからの開始（状態がちょうど0の判定）、最大と最小の符号、CICが折り返す直流、負の直流、小さな交番、周期の途中のリセット、短い正弦波 |
-| `sine-nominal` | 通常 | 公称の正弦波。SNRの判定に使う |
-| `dc-idle` | 通常 | 直流。アイドルトーンの判定に使う |
-| `overload` | 通常 | 振幅0.99の正弦波。過負荷の判定に使う |
-| `random-seed*` | 通常 | 保持・乱数・短い正弦波・リセットを混ぜた列。smokeは2,000行×1 seed、nightlyは6,000行×3 seed |
-| `detect-mutation1`〜`8` | 変異 | 次節の8種類。ゼロからの開始・最大と最小・CICが折り返す直流だけを持つ短い列で実行する |
-| `shared-fewer-stages` | 診断 | CICの段数を回路とモデルの両方で1つ減らした場合。シミュレーションは合格する |
+| `boundaries` | Normal | Start at zero (decision with the state exactly zero), maximum and minimum input codes, DC input that causes CIC wraparound, negative DC, a small alternating signal, reset mid-period, and a short sine wave |
+| `sine-nominal` | Normal | Nominal sine wave. Used for SNR decision |
+| `dc-idle` | Normal | DC. Used for idle tone decision |
+| `overload` | Normal | Sine wave with amplitude 0.99. Used for overload decision |
+| `random-seed*` | Normal | Sequence mixing hold, random, short sine wave, and reset. smoke: 2,000 lines × 1 seed; nightly: 6,000 lines × 3 seeds |
+| `detect-mutation1`〜`8` | Mutation | The eight types in the next section. Execute with a short sequence starting from zero, containing only maximum and minimum values and a DC component where the CIC wraps around. |
+| `shared-fewer-stages` | Diagnosis | When the number of CIC stages is reduced by one in both the circuit and the model. The simulation passes. |
 
-入力の行は、クロックごとに、リセット・入力の符号・期待する1ビット・期待する`out_valid`と`out_data`・測定の窓の印を持ちます。測定の窓の印は、窓の最初の出力を出す行から最後の出力を出す行までに付けます。
+Each input row specifies reset, the input code, the expected output bit, the expected `out_valid` and `out_data`, and the measurement-window marker for one clock cycle. The measurement window marker is applied from the line producing the first output of the window to the line producing the last output.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 場所 | 誤り | ラベル |
+| ID | Location | Fault | Label |
 | --- | --- | --- | --- |
-| 1 | 変調器 | 帰還の係数（1次は0.5y、2次は2番目の積分器へ1.5y） | `SD_BITS` |
-| 2 | 変調器 | 状態がちょうど0のとき−1と決める | `SD_BITS` |
-| 3 | 変調器 | 積分器の漏れ（0.99倍） | `SD_BITS` |
-| 4 | 変調器 | 入力の利得の誤り（0.98倍） | `SD_BITS` |
-| 5 | CIC | 折り返す代わりに飽和する（CICの例の変異2） | `SD_CIC` |
-| 6 | CIC | 櫛形の遅延を失う（同じく変異3） | `SD_CIC` |
-| 7 | CIC | 間引きの位相が1サンプル遅れる（同じく変異4） | `SD_VALID` |
-| 8 | CIC | 段数が1つ少ない | `SD_CIC` |
+| 1 | Modulator | Feedback coefficients (first-order: 0.5y; second-order: 1.5y to the second integrator) | `SD_BITS` |
+| 2 | Modulator | When the state is exactly 0, decide -1 | `SD_BITS` |
+| 3 | Modulator | Integrator leakage (0.99x) | `SD_BITS` |
+| 4 | Modulator | Input gain error (0.98x) | `SD_BITS` |
+| 5 | CIC | Saturates instead of wrapping (mutation 2 of the CIC example) | `SD_CIC` |
+| 6 | CIC | Loses the comb delay (mutation 3 as well) | `SD_CIC` |
+| 7 | CIC | The decimation phase is delayed by one sample (mutation 4 as well) | `SD_VALID` |
+| 8 | CIC | Has one fewer stage | `SD_CIC` |
 
-5〜7は、CICの例のRTLが持つ`MUTATION`を使います。テストベンチが番号を読み替えます。
+Items 5 through 7 use the `MUTATION` of the CIC example's RTL. The testbench misinterprets the numbers.
 
-## 要求と目標
+## Requirements and goals
 
-要求は6つ、目標は14個です（[`requirements.json`](requirements.json)）。どちらの構成も、通常のケースだけで全目標に届きます。
+There are 6 requests and 14 targets ([`requirements.json`](requirements.json)). Both configurations reach all targets with only normal cases.
 
-| 要求 | 内容 | 目標 |
+| Requirement | Description | Goals |
 | --- | --- | --- |
-| SD-MOD | 変調器のビット列がモデルと一致する | `mod/plus`、`mod/minus`、`mod/zero-decision`、`input/max`、`input/min` |
-| SD-CIC | CICの出力が、積分器の折返しの後も一致する | `cic/output`、`cic/positive`、`cic/negative`、`cic/wrap`、`cic/output-after-wrap` |
-| SD-RESET | リセットが途中でも状態と履歴を戻す | `reset/midstream` |
-| SD-SNR | 公称の正弦波のSNRが上下限の間に入る | `snr/window` |
-| SD-IDLE | 直流の入力のトーンが次数ごとの判定に合う | `idle/dc` |
-| SD-OVERLOAD | 振幅0.99で、2次は状態が育ちSNRが崩れ、1次は状態が2未満に留まる | `overload/window` |
+| SD-MOD | The modulator bitstream matches the model | `mod/plus`, `mod/minus`, `mod/zero-decision`, `input/max`, `input/min` |
+| SD-CIC | The CIC output matches even after integrator wrapping | `cic/output`, `cic/positive`, `cic/negative`, `cic/wrap`, `cic/output-after-wrap` |
+| SD-RESET | Reset restores state and history even mid-operation | `reset/midstream` |
+| SD-SNR | The SNR of the nominal sine wave falls within the upper and lower limits | `snr/window` |
+| SD-IDLE | The DC input tone matches the per-order criteria | `idle/dc` |
+| SD-OVERLOAD | At amplitude 0.99, the second-order state grows and SNR degrades, while the first-order state remains below 2 | `overload/window` |
 
-`cic/wrap`は、テストベンチが64ビットで持つ折り返さない積分器の値が、出力の幅を超えたときに出ます。回路の内部は読みません。`snr/window`・`idle/dc`・`overload/window`は、テストベンチが測定の窓を見届けたことを示します。窓の値そのものの判定は、実行の後にランナーが行います。
+`cic/wrap` occurs when the testbench's 64-bit nonwrapping integrator value exceeds the range representable in the output word. The checker does not inspect the circuit's internal state. `snr/window`, `idle/dc`, and `overload/window` indicate that the testbench has witnessed the measurement window. The runner performs the judgment of the window values themselves after execution.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-sigma-delta/run.py --out artifacts/sigma-delta-smoke
@@ -176,31 +178,31 @@ python3 examples/local-sigma-delta/run.py --profile nightly --out artifacts/sigm
 python3 -m unittest discover -s examples/local-sigma-delta/tests -v
 ```
 
-Icarus Verilogが必要です。ngspiceは使いません。`--timeout`の既定は30秒です（測定のケースは約8,400クロックの実数の計算です）。結果は、共通ランナーの証跡に加えて、`snr.json`（SNR・トーン・過負荷・段数の診断の値と上下限）に残ります。
+Icarus Verilog is required. ngspice is not used. The default for `--timeout` is 30 seconds (the measurement case involves approximately 8,400 clock cycles of real-number calculations). The results remain in `snr.json` (SNR, tone, overload, and stage-count diagnostic values and upper/lower limits), in addition to the common runner's evidence.
 
-JUnitは、smokeが38件、nightlyが42件です。構成ごとに、ケース14件（nightlyは16件）と要求・目標の判定1件、それに実行の後の判定4件（`snr-nominal`、`idle-tone`、`overload`、`shared-fewer-stages`）があります。判定のJUnitの名前は`<構成>-check-<判定>`で、シミュレーションのケースの名前（たとえば`order1-overload`）と重ならないようにしています。最初の版は名前が重なり、統合ランナーがsummaryの項目をJUnitのどのケースに当てるかを決められず、不合格にしました。
+JUnit reports 38 smoke cases and 42 nightly cases. For each configuration, there are 14 cases (16 for nightly), 1 requirement/goal judgment, and 4 post-execution judgments (`snr-nominal`, `idle-tone`, `overload`, `shared-fewer-stages`). The JUnit name for the check is `<configuration>-check-<check>`, designed not to overlap with the simulation case name (e.g., `order1-overload`). In the first version, names overlapped, preventing the integrated runner from determining which JUnit case to assign to the summary item, resulting in a failure.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 変調器は、1ビットの量子化の1次と2次だけです。多ビットの量子化、高次の構成、連続時間の変調器は扱いません。
-- 実数モデルには、熱雑音・クロックのジッター・積分器の有限の利得・比較器のオフセットがありません。SNRは量子化の雑音だけの値です。
-- 上下限の包絡は、モデルでの150条件の記録です。その範囲の外（振幅0.7を超える1次、0.6を超える2次、窓の外の周波数）では確かめていません。
-- 理論式と線形の予測は、この教材で書いたもので、文献の式とは照合していません。
-- アイドルトーンは、1つの直流の値での記録です。
-- CICは、`in_valid`がリセットの間を除いて常に1の使い方だけです。受け付けないサイクルのある入力は、CICの例が扱っています。
-- Linux、kirimasim、統合ランナー経由では実行していません。
+- The modulator handles only first-order and second-order 1-bit quantization. It does not handle multi-bit quantization, higher-order configurations, or continuous-time modulators.
+- The real-number model (RNM) does not include thermal noise, clock jitter, finite integrator gain, or comparator offset. The SNR value includes only quantization noise.
+- The upper and lower envelopes are records of 150 conditions in the model. The checks do not extend to amplitudes above 0.7 for the first-order modulator, amplitudes above 0.6 for the second-order modulator, or frequencies outside the tested window.
+- The theoretical formula and linear prediction are those written in this material and have not been cross-checked against the formulas in the literature.
+- The idle tone is recorded at a single DC value.
+- The CIC uses `in_valid` in only one way, always as 1, except during reset. Inputs with cycles that are not accepted are handled by the CIC example.
+- It has not been executed via Linux, kirimasim, or the integrated runner.
 
-kirimasimでの事前の確認で、テストベンチの`wire real`が「`real`はネットの型にできない」として拒否されました。IEEE 1800では、ネットの型は4値の整数型（とその配列・構造体）に限られ、`real`のネットはユーザー定義の`nettype`なしには書けません（6.7.1。節番号は本文と照合していません）。Icarusが拡張として受け付けていたので気づきませんでした。`real`の変数を1つの連続代入で駆動する形に直し、Icarusとkirimasimの両方で合格することを確かめました。kirimasimの不具合ではないので、報告はしていません。
+In the pre-check with kirimasim, the testbench's `wire real` was rejected as "`real` cannot be a net type". IEEE 1800 limits built-in net data types to four-state integral types and their arrays and structures. A `real` net requires a user-defined `nettype` (6.7.1). Section numbers have not been cross-checked against the main text). I did not notice because Icarus accepted it as an extension. We changed the `real` variable to use one continuous assignment and verified that the example passed on both Icarus and kirimasim. Not a bug in kirimasim, so no report was filed.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、Python 3.13、Icarus Verilog 14.0開発版で次を確かめました。
+On 2026-11-21, verified the following with Python 3.13 and the Icarus Verilog 14.0 development version.
 
-- smoke（seed 17・3・100）とnightly（seed 17、`--timeout 60`）が合格しました。JUnitは38件／42件、両構成で14／14目標、変異は8種類を2構成で16件とも予定のラベルで検出しました。SNR・トーン・過負荷・段数の診断の判定は、上の表の値で合格しました。smokeは約4秒、nightlyは約6秒です。`manifest.json`は、smokeで8.9 MB、nightlyで12 MBです。変異のケースを短い列に分ける前は、smokeで12 MBでした。
-- セルフテスト17件が合格しました（約23秒、smokeの実行を1回含む）。包絡の求め直し、状態が分母2^15の分数であること、雑音の伝達関数、2通りのCICのモデルの一致、SNRとトーンの計算、測定の窓の印、判定の負例（窓がモデルと違う、雑音が多い、過負荷で育たない、1次の状態が大きい、窓が短い、段数の誤りでSNRが保たれる）を確かめます。
-- この例が使うCICの構成（`IN_W=2`、`RATE=32`、`STAGES=1`・`2`・`3`）は、Verilator 5.052の`--lint-only --Wall`で警告0件でした。`check_tb_races.py`の候補は0件でした。
-- 既存の変異とは別に、作業用の写しへ小さな誤りを12個入れてsmokeにかけました。対象は、CICのRTL5個、変調器のモデル4個、テストベンチ2個、判定の式1個です。
-  - 9個は、通常のケースが`SD_CIC`・`SD_VALID`・`SD_BITS`で不合格になりました（櫛形で足す、間引きの比を31にする、1段手前の出力を出す、リセットで櫛形の遅延を消さない、2次の2番目の積分器へ更新後の`s1`を足す、2次で`s1`の符号で決める、リセットで`s2`を消さない、入力の符号を反転する、−1をCICへ−2として渡す）。
-  - 1個（窓の出力数を1つ少なく数える）は、目標`snr/window`が届かず、要求・目標の判定で不合格になりました。
-  - 1個（CICが`in_valid`の0のサイクルも積分する）は、合格のまま残りました。この例では`in_valid`がリセットの間を除いて常に1で、リセットの間は積分器が0に保たれるので、動作に差が出ません。
-  - 1個（SNRの計算で直流のビンも雑音に数える）は、smokeでは合格のまま残りました。測定の窓はどれも平均がほぼ0で、差が無視できるほど小さいためです。判定の式の誤りなので、直流を含む合成の信号でSNRを確かめる検査をセルフテストへ足し、この誤りでは−2.5 dB（正しくは40 dB）になって不合格になることを確かめました。
+- smoke (seeds 17, 3, 100) and nightly (seed 17, `--timeout 60`) passed. JUnit: 38/42 cases; both configurations met the target of 14/14; mutations: 8 types detected with the expected labels in both configurations, totaling 16 cases. The SNR, tone, overload, and stage-count diagnostics passed at the values in the table above. smoke takes about 4 seconds; nightly takes about 6 seconds. `manifest.json` is 8.9 MB for smoke and 12 MB for nightly. Before the mutation cases were split into shorter sequences, the smoke manifest occupied 12 MB.
+- All 17 self-tests passed (about 23 seconds, including one smoke run). The self-tests recompute the envelope and verify the state denominator of 2^15, the noise transfer function, agreement between the two CIC models, SNR and tone calculations, and the measurement-window markers. Negative cases include a window that differs from the model, excessive noise, failure of the state to grow under overload, excessive first-order state, a short window, and SNR that stays high despite the wrong stage count.
+- The CIC configuration used in this example (`IN_W=2`, `RATE=32`, `STAGES=1`, `2`, `3`) produced zero warnings with Verilator 5.052's `--lint-only --Wall`. There were zero candidates for `check_tb_races.py`.
+- Separate from existing mutations, 12 small errors were introduced into a working copy and subjected to smoke testing. The injected errors affect the CIC RTL in five cases, the modulator model in four, the testbench in two, and a verdict formula in one.
+  - The normal cases failed on nine mutations, with labels `SD_CIC`, `SD_VALID`, or `SD_BITS`: adding in the comb stage, changing the decimation ratio to 31, outputting the preceding stage, retaining the comb delay on reset, adding the updated `s1` to the second integrator in second-order mode, deciding from the sign of `s1` in second-order mode, retaining `s2` on reset, inverting the input sign, and passing −1 to the CIC as −2.
+  - One case (counting the window output count as one less) failed to reach the target `snr/window` and failed the requirement/target judgment.
+  - One mutation survived: the CIC integrates even on cycles when `in_valid` is 0. In this example, `in_valid` is always 1 except during reset, and the integrator is held at 0 during reset, so there is no difference in behavior.
+  - One (counting the DC bin as noise in the SNR calculation) remained passing in smoke tests. This is because all measurement windows have means close to 0, and the differences are negligibly small. Since this was an error in the judgment formula, a test verifying SNR with a composite signal including DC was added to the self-test, and it was confirmed that this error results in -2.5 dB (correctly 40 dB), causing a failure.

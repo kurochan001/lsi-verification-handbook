@@ -1,69 +1,71 @@
-# 優先順位つき割り込みコントローラの請求と完了を検証する
+# Verifying claim and completion in a priority interrupt controller
 
-4系統または6系統の割り込みを受け取り、優先順位・しきい値・請求（claim）・完了（complete）で1系統ずつ処理するPLIC風のコントローラを扱う教材です。割込線の点灯だけでなく、請求したID、サービス中の保持、取りこぼしを別々のラベルで判定します。
+[日本語](README.ja.md)
 
-## 回路の契約
+This PLIC-style controller accepts four or six interrupt sources and services them one at a time using priorities, a threshold, and claim and complete operations. Separate diagnostic labels check the interrupt line, claimed ID, in-service state, and lost events.
+
+## Circuit contract
 
 ```mermaid
 flowchart LR
-  accTitle: PLIC風の優先順位つき割り込みコントローラ
-  accDescr: 系統ごとの優先順位としきい値で候補を選び、請求でサービス中へ移し、完了で解放する。
-  F["系統パルス set"] --> PD["ペンディング"]
-  PR["優先順位レジスタ<br/>0は常時マスク"] --> C["候補選定"]
-  TH["しきい値"] --> C
+  accTitle: PLIC-style priority interrupt controller
+  accDescr: Per-source priorities and the threshold select a candidate. A claim moves it into service, and completion releases it.
+  F["Source pulse sets bit"] --> PD["Pending"]
+  PR["Priority register<br/>Zero always masks the source"] --> C["Select candidate"]
+  TH["Threshold"] --> C
   PD --> C
-  C -->|請求| IS["サービス中"]
-  IS -->|完了ID| REL["解放"]
+  C -->|Claim| IS["In service"]
+  IS -->|Completion ID| REL["Release"]
   C --> IRQ["irq"]
 ```
 
-| 条件 | 要求する動作 |
+| Condition | Required behavior |
 | --- | --- |
-| 候補 | ペンディングで、サービス中でなく、優先順位がしきい値より**大きく**、優先順位が0でない |
-| 請求（読み出し） | 最も優先順位の高い候補のID（1始まり）を返し、ペンディングを消してサービス中へ移す。同順位なら小さいID |
-| 候補なしの請求 | ID 0を返し、状態を変えない |
-| 完了（書込み） | サービス中のIDだけを解放する。0・範囲外・サービス中でないIDは無視 |
-| 請求と同じサイクルの再発火 | 新しい発火は消さない。完了後は再び請求できる |
-| `irq` | 候補が1つ以上ある間だけ立つ |
+| Candidate | Pending, not in service, with a nonzero priority **strictly greater than** the threshold |
+| Claim (read) | Return the 1-based ID of the highest-priority candidate, clear its pending bit, and mark it in service. The lower ID wins a tie |
+| Claim with no eligible candidate | Return ID 0 and leave state unchanged |
+| Complete (write) | Release the specified ID only if it is in service. Ignore zero, out-of-range IDs, and IDs that are not in service |
+| A source retriggers in the claim cycle | Preserve the new event. It can be claimed again after completion |
+| `irq` | Assert only while at least one candidate is eligible |
 
-リセットは優先順位・しきい値・ペンディング・サービス中をすべて0に戻します。
+Reset clears all priorities, the threshold, pending bits, and in-service bits to zero.
 
-## 請求と完了の状態
+## Claim and completion states
 
 ```mermaid
 stateDiagram-v2
-  待機 --> ペンディング: 系統パルス
-  ペンディング --> サービス中: 請求（候補のとき）
-  ペンディング --> ペンディング: 請求と同じサイクルに再発火
-  サービス中 --> 待機: 完了
-  サービス中 --> ペンディング: サービス中に再発火
+  Idle --> Pending: Source pulse
+  Pending --> InService: Claim while eligible
+  Pending --> Pending: Retrigger in the claim cycle
+  InService --> Idle: Complete
+  InService --> Pending: Retrigger while in service
 ```
 
-請求読み出しのIDは更新前の状態から決まります。同じサイクルにその系統の発火があっても、返すIDは変わらず、発火は消えません。サービス中に同じ系統が再発火すると、ペンディングだけが立ち、次回の請求まで待ちます。
+A claim read returns the ID selected from the state before the update. If that source pulses in the same cycle, the returned ID stays the same and the new event is retained. A new pulse from a source already in service sets its pending bit and waits for the next claim.
 
-## 独立した期待値と構成
+## Independent expected results and testbench structure
 
-Pythonは優先順位・しきい値・ペンディング・サービス中を保持し、毎サイクルの読み出し値・`irq`・2本の状態ピンをRTLと別に求めます。固定シナリオは請求と解放、同順位の請求、しきい値と等しい優先順位の拒否、優先順位0の常時拒否、請求中の再発火、無効な完了（0・範囲外・サービス中でない）、NS数の外の系統パルス、リセット復帰を含みます。
+The Python model maintains the priorities, threshold, pending bits, and in-service bits. It independently computes the read value, `irq`, and both state pins every cycle. Directed scenarios cover claim and release, priority ties, priority equal to the threshold, unconditional rejection at priority zero, retriggering during a claim, invalid completions (zero, out of range, or not in service), pulses outside NS sources, and reset recovery.
 
-| 構成 | 系統数 |
+| Configuration | Number of sources |
 | --- | --- |
-| `n4` | 4系統（5・6系統目のパルスは無視） |
-| `n6` | 6系統 |
+| `n4` | Four sources (pulses on sources 5 and 6 are ignored) |
+| `n6` | Six sources |
 
-[要求カタログ](requirements.json)は4要求・12目標です。ペンディングとサービス中はピンとして毎サイクル比較するため、読み出しの検査漏れがあっても状態のずれを先に捕まえます。
+[Requirements catalog](requirements.json) contains four requirements and 12 goals. Checking pending and in-service pins every cycle catches state divergence even before any later read of that state.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | `irq`がしきい値以上で立つ（候補は正しくても余計に点灯） | PLIC_IRQ |
-| 2 | 完了がサービス中ではなくペンディングを消す | PLIC_STATE |
-| 3 | 同順位の請求で大きいIDを返す | PLIC_CLAIM |
-| 4 | 請求と同じサイクルの再発火を消す | PLIC_STATE |
+| 1 | `irq` asserts for a priority equal to the threshold, spuriously signaling an interrupt even though the candidate logic is correct | PLIC_IRQ |
+| 2 | Completion clears pending instead of in-service state | PLIC_STATE |
+| 3 | A claim returns the higher ID for equal priorities | PLIC_CLAIM |
+| 4 | A claim discards a retrigger in the same cycle | PLIC_STATE |
 
-変異2と4はペンディングまたはサービス中のピン比較で先に検出するため、どちらも`PLIC_STATE`です。判定は状態ピン→`irq`→読み出し値の順で行い、検出ラベルを決定的にしています。
+The pending or in-service pin comparison catches mutants 2 and 4 first, so both report `PLIC_STATE`. Checks run in a fixed order: state pins, `irq`, then read data. This makes the diagnostic label deterministic.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-plic/run.py --out artifacts/plic
@@ -71,10 +73,10 @@ python3 examples/local-plic/run.py --profile nightly --out artifacts/plic-nightl
 python3 -m unittest discover -s examples/local-plic/tests -v
 ```
 
-smokeは200操作×1 seed、nightlyは1000操作×3 seedを固定シナリオへ加えます。各構成6／8件、全体12／16件の回帰に構成別の目標ゲート2件を足したJUnitです。
+In addition to directed scenarios, smoke runs 200 operations with one seed and nightly runs 1,000 operations for each of three seeds. Each configuration has six smoke or eight nightly cases. The JUnit totals include all 12 or 16 regression cases plus two per-configuration coverage verdicts.
 
-## 確認範囲
+## Verification scope
 
-2026-11-22にPython 3.14.7、Icarus Verilog 14.0開発版で両構成のsmoke（回帰12件・JUnit 14・目標12/12・変異4/4検出）とnightly（回帰16件・JUnit 18）が成功し、セルフテスト9件も成功しました。
+On 2026-11-22, both configurations passed smoke (12 regression cases, 14 JUnit cases, 12/12 goals, 4/4 mutants detected) and nightly (16 regression cases, 18 JUnit cases) using Python 3.14.7 and Icarus Verilog 14.0 development. All nine self-tests also passed.
 
-この教材は実際のPLICやAIAの仕様には対応しません。コンテキストは1つだけ、優先順位の書込みは1回で全系統、ベクトル割り込みのレベル／エッジ設定、UARTのような個別ソース周辺機能、マルチコンテキストの仲裁、割り込み遅延の実測は対象外です。
+The teaching controller implements a subset of interrupt-controller behavior. Its interface is separate from the PLIC and AIA specifications. There is one context, and one priority write updates all sources. Vectored interrupt level/edge configuration, individual peripherals such as UARTs, multi-context arbitration, and measured interrupt latency are out of scope.

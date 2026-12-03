@@ -1,207 +1,209 @@
-# 1つのシナリオから、ブロック単体の刺激とSoC上のプログラムを作って結果を照合する
+# Deriving block stimulus and an SoC program from one scenario and comparing their results
 
-テストの意図を、回路の外側の形に依らずに書いて再利用する教材です。DMAの転送・完了の待ち・メモリの照合を、資源（DMAのチャネル、メモリの領域）と制約とともに「シナリオ」としてPythonで書きます。同じシナリオから、次の2つを作ります。
+[日本語](README.ja.md)
 
-- **ブロック単体の実現**：検証環境がDMAのレジスタを直接書き、メモリの役も担う行の列。
-- **SoCの実現**：CPU（[コアとISSの比較の例](../local-riscv-iss/README.md)のRV32Iのコア）が実行する命令列。
+This material is written to be reusable regardless of the external shape of the circuit, describing the intent of the test. Write DMA transfer, completion wait, and memory cross-checking as a "scenario" in Python, along with resources (DMA channels, memory regions) and constraints. From the same scenario, create the following two:
 
-2つの実行は、同じシナリオIDで、同じ期待値（結果の記録とメモリ）と照合します。
+- **Block-level implementation**: A row sequence where the verification environment directly writes to DMA registers and also serves as memory.
+- **SoC implementation**: Instruction sequence executed by the CPU ([Example of core and ISS comparison](../local-riscv-iss/README.md)'s RV32I core).
 
-これは、Portable Stimulus（1つの意図から、ブロック・SoC・ソフトウェアの複数の実現を作る考え方）を数百行のPythonへ小さく写したものです。写したのは、アクション・資源・制約でシナリオを書くこと、制約を満たすシナリオだけを生成すること、1つの意図を複数の実現へ展開すること、シナリオ空間のカバレッジを測ることの4つです。AccelleraのPortable Test and Stimulus Standard（PSS）の言語は読まず、実行もしていません。PSSのツールの機能（制約ソルバー、スケジューリング、型の継承など）とは比べていません。規格の版と節番号とも照合していません。
+The two runs use the same scenario ID and are checked against the same expected results, including the result trace and memory contents.
 
-## 構成
+This is a small translation of Portable Stimulus (the concept of creating multiple implementations for blocks, SoCs, and software from a single intent) into a few hundred lines of Python. This example models four concepts: describing scenarios through actions, resources, and constraints, generating only scenarios that satisfy those constraints, mapping one intent to multiple realizations, and measuring coverage of the scenario space. The example does not parse or execute the language defined by Accellera’s Portable Test and Stimulus Standard (PSS). We have not compared it with PSS tool features (constraint solver, scheduling, type inheritance, etc.). We have not cross-checked against the standard's version and clause numbers.
+
+## Configuration
 
 ```mermaid
 flowchart LR
-  accTitle: 1つのシナリオから2つの実現を作る流れ
-  accDescr: Pythonのシナリオのモデルが、制約の検査を通ったシナリオから、ブロック単体の行の列とSoCの命令列を作る。どちらの実行も、同じ期待値と照合する。
-  G["生成器と固定のシナリオ"] --> C["制約の検査（別に書いたもの）"]
-  C --> E["期待値：記録とメモリ"]
-  C --> B["ブロック単体の行の列"]
-  C --> P["SoCの命令列（RV32I）"]
-  B --> TB1["検証環境がDMAを直接操作"]
-  P --> TB2["CPUがDMAを操作"]
-  TB1 --> J["同じ期待値と照合"]
+  accTitle: Flow of creating two implementations from one scenario
+  accDescr: The Python scenario model creates a block-level row sequence and an SoC instruction sequence from scenarios that have passed constraint checking. Both executions are cross-checked against the same expected values.
+  G["Generator and fixed scenario"] --> C["Constraint checking (written separately)"]
+  C --> E["Expected values: records and memory"]
+  C --> B["Block-level line sequences"]
+  C --> P["SoC instruction sequence (RV32I)"]
+  B --> TB1["Verification environment directly operates DMA"]
+  P --> TB2["CPU operates DMA"]
+  TB1 --> J["Cross-check with the same expected value"]
   TB2 --> J
   E --> J
 ```
 
-| ファイル | 内容 |
+| File | Description |
 | --- | --- |
-| [`scenario.py`](scenario.py) | シナリオのモデル：アクション、制約の検査、期待値、生成器、固定のシナリオ、2つの実現への展開、シナリオ空間のカバレッジ |
-| [`rtl/scn_dma.sv`](rtl/scn_dma.sv) | 2チャネルの語単位のコピー回路（ブロック単体の対象で、SoCの中でも同じものを使う） |
-| [`rtl/scn_soc.sv`](rtl/scn_soc.sv) | コア、256語のRAM、DMAをつないだSoC。RAMはコアとDMAが1つのポートを共有する |
-| [`tb/portable_tb.sv`](tb/portable_tb.sv) | 最初の行で実現を選び、どちらでも同じ期待値の行と照合する検証環境 |
-| [`run.py`](run.py) | [共通シミュレーションランナー](../local-common/README.md)のプラグイン |
-| [`requirements.json`](requirements.json) | 6要求・25目標 |
-| [`tests/`](tests/) | セルフテスト19件 |
+| [`scenario.py`](scenario.py) | Scenario model: action, constraint check, expected value, generator, fixed scenario, expansion to two realizations, scenario space coverage |
+| [`rtl/scn_dma.sv`](rtl/scn_dma.sv) | 2-channel word-unit copy circuit (block-level target, reused within the SoC) |
+| [`rtl/scn_soc.sv`](rtl/scn_soc.sv) | SoC with a core, 256-word RAM, and DMA connected. The RAM shares a single port between the core and DMA. |
+| [`tb/portable_tb.sv`](tb/portable_tb.sv) | Verification environment that selects a realization in the first row and cross-checks with rows having the same expected value regardless of the choice |
+| [`run.py`](run.py) | [Shared simulation runner](../local-common/README.md) plugin |
+| [`requirements.json`](requirements.json) | 6 requirements and 25 targets |
+| [`tests/`](tests/) | 19 self-test cases |
 
-## シナリオのモデル
+## Scenario model
 
-### アクション
+### Action
 
-| アクション | 意味 | 結果の記録 |
+| Action | Meaning | Record results |
 | --- | --- | --- |
-| `fill(region, values)` | 領域の16語へ値を書く | なし |
-| `copy(ch, src, dst, len)` | チャネル`ch`で、語の番号`src`から`dst`へ`len`語のコピーを始める。終わるのを待たない | なし |
-| `wait(ch)` | そのチャネルの完了を待ち、完了の印を消し、チャネルの状態を読む | 状態の語（エラー、動かした語数） |
-| `check(region, len)` | 領域の先頭から`len`語を読み、署名（1ビット回してXOR）を作る | 署名 |
+| `fill(region, values)` | Write values to 16 words of the region | None |
+| `copy(ch, src, dst, len)` | In channel `ch`, start copying `len` words from word number `src` to `dst`. Do not wait for completion | None |
+| `wait(ch)` | Wait for the channel to complete, clear the completion flag, and read the channel status | Status word containing the error flag and number of words transferred |
+| `check(region, len)` | Read `len` words from the beginning of the region and compute the signature (1-bit rotated XOR) | Signature |
 
-メモリは256語で、語64から16語ずつの領域が8つあります。語0〜29が結果の記録、語31が終わりの印です。
+The memory has 256 words, with 8 regions of 16 words each starting from word 64. Words 0 to 29 record results, and word 31 is the end marker.
 
-### 資源と制約
+### Resources and constraints
 
-制約の検査（`check`）は生成器とは別に書き、シナリオを初めから再生して、最初に破った規則を理由つきで拒否します。
+Constraint checking (`check`) is written separately from the generator, replays the scenario from the beginning, and rejects the first violated rule with a reason.
 
-| 理由 | 規則 |
+| Reason | Rules |
 | --- | --- |
-| `channel-busy` | チャネルは、開始からその`wait`までの間、ほかのコピーに使えない |
-| `wait-idle`、`unwaited` | 待つのは動いているチャネルだけで、すべてのコピーは最後までに待つ |
-| `conflict` | 動いているコピーの書き先は、ほかのどのアクションも読み書きしない。読み元は、ほかのアクションが書かない（同時に読むのはよい） |
-| `undefined-read` | 書いたことのない語は読まない |
-| `same-region`、`out-of-range` | 成功させるコピーは、別々の2つの領域の間で1〜16語を動かす |
-| `mailbox-full` | 記録は30語まで |
+| `channel-busy` | The channel is unavailable for other copies from the start until `wait`. |
+| `wait-idle`, `unwaited` | Only active channels wait, and all copies wait until the end. |
+| `conflict` | The write destination of an active copy is not read or written by any other action. The source is not written by other actions (concurrent reads are acceptable). |
+| `undefined-read` | Words that have not been written are not read. |
+| `same-region`, `out-of-range` | Successful copies move 1 to 16 words between two distinct regions. |
+| `mailbox-full` | The record holds up to 30 words. |
 
-DMAが拒否するコピー（長さ0、長さ17以上、終わりが語255を越えるもの）は、エラーとして完了するアクションとして扱い、チャネルの規則だけを当てます。
+Copies rejected by the DMA (length 0, length 17 or more, or ending beyond word 255) are treated as completed actions with errors, applying only the channel rules.
 
-### 結果は順序に依らない
+### The results are order-independent.
 
-制約のおかげで、同時に動くコピーどうし、コピーとほかのアクションは、同じ語を取り合いません。そのため期待値は、各コピーを開始の時点で一度に行ったとして計算でき、実際の進み方（どちらのチャネルが先に終わるか、CPUがいつ書くか）に依りません。2つの実現は、時間の進み方がまったく違っても、同じ期待値と比べられます。
+Thanks to the constraints, concurrent copies and copies versus other actions do not contend for the same word. Therefore, the expected value can be calculated as if each copy were performed once at its start time, independent of the actual progression (which channel finishes first, or when the CPU writes). Two implementations can be compared against the same expected value, even if time progresses completely differently.
 
-### 生成器
+### Generator
 
-生成器（`generate`）は、資源の状態を持ちながら、その時点で許されるアクションだけを選びます。固定のシナリオ4つ（`basic`、`errors`、`both-pending`、`contention`）は、構造の目標18個のすべてに届きます。ランダムなシナリオは、smokeで2個、nightlyで3つのseedの4個ずつです。
+The generator (`generate`) maintains resource state and selects only actions permitted at that moment. The four fixed scenarios (`basic`, `errors`, `both-pending`, `contention`) reach all 18 structural goals. Random scenarios consist of 2 smoke tests and 4 tests each from 3 nightly seeds.
 
-生成器が規則を破るシナリオを作らないことは、2つの方法で確かめます。ランナーは、計画を作るときに全シナリオを制約の検査に通し、1つでも拒否されれば計画を作りません。セルフテストは、資源の確保を忘れる誤りを生成器に入れ（`ignore_locks`）、制約の検査がそのシナリオを`conflict`で拒否し、計画が止まることを確かめます。
+It is verified in two ways that the generator does not create scenarios that violate rules. When creating a plan, the runner subjects all scenarios to constraint checking and does not create a plan if any are rejected. The self-test injects an error into the generator that forgets to acquire a resource (`ignore_locks`), verifies that constraint checking rejects the scenario with `conflict`, and confirms that the plan stops.
 
-## 2つの実現
+## Two implementations
 
-| アクション | ブロック単体（検証環境が実行） | SoC（CPUが実行） |
+| Action | Block-level (verification environment executes) | SoC (CPU executes) |
 | --- | --- | --- |
-| `fill` | 検証環境のメモリへ直接書く（時間を使わない） | 16語の`sw` |
-| `copy` | レジスタ4つの書込み。間に空きのクロックを入れる | `addi`と`sw`の組を4つ |
-| `wait` | `IRQ_PEND`を1クロックごとに読む。1500クロックで諦めて、時間切れの印を記録する | `IRQ_PEND`を読む繰返し。400回で諦めて、同じ時間切れの印を記録する |
-| `check` | 検証環境のメモリを読んで署名を作る | `lw`と回転・XORで署名を作り、記録の語へ書く |
+| `fill` | Write directly to the verification environment's memory (no time consumed) | 16-word `sw` |
+| `copy` | Write to four registers. Insert idle clocks in between | Four pairs of `addi` and `sw` |
+| `wait` | Read `IRQ_PEND` on every clock. Give up after 1500 clocks and record a timeout mark | Read `IRQ_PEND` repeatedly Give up after 400 iterations and record the same timeout mark |
+| `check` | Read the verification environment's memory and create a signature | Create a signature with `lw` and rotation/XOR, and write it to the record word |
 
-SoCの実現をCのプログラムにしなかったのは、このリポジトリの固定版の環境に、RV32IのCのコンパイラーとリンカーがないためです（`llvm-mc`はアセンブルだけで、[Cドライバーの例](../local-c-driver/README.md)のCはホスト向けにコンパイルします）。命令列は、[ISSの例](../local-riscv-iss/README.md)の`iss.py`のアセンブラーで作ります。Cで書いたテストと同じ役割を、生成した命令列が担います。
+The SoC implementation was not made into a C program because this repository's fixed version environment lacks an RV32I C compiler and linker (`llvm-mc` is assembled only, and [C driver example](../local-c-driver/README.md)'s C is compiled for the host) The instruction sequence is created using the assembler of [ISS example](../local-riscv-iss/README.md), specifically `iss.py`. The generated instruction sequence serves the same role as the test written in C.
 
-ブロック単体のメモリは、`WAIT`クロック後に応答します。固定のシナリオ`contention`とランダムな半数では、3クロックに1回、応答を止めます。SoCでは、コアがRAMのポートを使う間、DMAの要求が待たされます。
+The memory of the individual block responds after `WAIT` clocks. In the fixed scenario `contention` and the random half, responses are halted once every 3 clocks. In the SoC, while the core uses the RAM port, DMA requests are held.
 
-## 回路
+## Circuit
 
-### DMA（`scn_dma`）
+### DMA (`scn_dma`)
 
-| オフセット | レジスタ |
+| Offset | Register |
 | --- | --- |
-| `0x10*c + 0x0`／`0x4`／`0x8` | チャネル`c`のSRC、DST（語の番号）、LEN |
-| `0x10*c + 0xC` | CTRL（1を書くと、止まっているときに開始）／STATUS（ビット0 busy、ビット1 エラー、ビット12〜8 動かした語数） |
-| `0x20` | IRQ_PEND（完了したチャネルのビット。1を書いたビットを消す） |
+| `0x10*c + 0x0` / `0x4` / `0x8` | SRC, DST (word number), and LEN of channel `c` |
+| `0x10*c + 0xC` | CTRL (starts when halted when writing 1) / STATUS (bit 0 busy, bit 1 error, bits 12-8 number of words moved) |
+| `0x20` | IRQ_PEND (bits of completed channels. Clear the bits written with 1) |
 
-1語ずつ「読む・書く」を行い、動いているチャネルを交互に受け持ちます。メモリのポートは、`mem_ready`が来るまで要求を保ちます。
+Perform read/write operations one word at a time, alternating control of active channels. The memory port holds requests until `mem_ready` arrives.
 
-### SoC（`scn_soc`）
+### SoC (`scn_soc`)
 
-データの番地は、RAMが`0x2000`〜`0x23ff`、DMAのレジスタが`0x40000000`からです。データのアクセスは、すべて`WAIT`クロック待ちます。RAMのポートは1つで、コアのアクセスが優先します。命令は、検証環境が持つROMから取り込みます。
+RAM occupies data addresses `0x2000` through `0x23ff`. The DMA register range starts at `0x40000000`. All data accesses wait for `WAIT` clock cycles. There is one RAM port, and core access takes priority. Instructions are fetched from the ROM provided by the verification environment.
 
-## 実行と判定
+## Running the example and interpreting results
 
 ```sh
 python3 examples/local-portable-scenario/run.py --out artifacts/portable-smoke
 python3 examples/local-portable-scenario/run.py --profile nightly --out artifacts/portable-nightly
 ```
 
-構成は`wait0`と`wait2`（データのアクセスの待ちのクロック数）の2つです。
+There are two configurations: `wait0` and `wait2` (number of wait clock cycles for data access).
 
-| 区分 | smoke | nightly |
+| Category | smoke | nightly |
 | --- | --- | --- |
-| 通常のケース（シナリオ×2つの実現） | 12 | 32 |
-| 変異の検出 | 10 | 10 |
-| 診断（SoCだけの誤りを、ブロック単体が見逃すことの確認） | 2 | 2 |
-| 合否判定 | 1 | 1 |
-| 構成あたりの合計 | 25 | 45 |
-| JUnit（2構成） | 50 | 90 |
+| Normal case (scenario × 2 implementations) | 12 | 32 |
+| Detection of mutations | 10 | 10 |
+| Diagnosis (confirmation that block-level testing misses errors specific to the SoC) | 2 | 2 |
+| Pass/fail determination | 1 | 1 |
+| Total per configuration | 25 | 45 |
+| JUnit (2 configurations) | 50 | 90 |
 
-検証環境のラベルは次のとおりです。
+The verification environment labels are as follows:
 
-| ラベル | 検査 |
+| Label | Checks |
 | --- | --- |
-| `SCN_RESULT` | 結果の記録が期待値と違う。ブロック単体では記録の語数も、SoCでは終わりの印も照合する |
-| `SCN_MEMORY` | 終わった後のメモリが期待値と違う（記録の照合の後に調べる） |
-| `SCN_PORT` | ブロック単体で、待たされたメモリの要求が、受け取られる前に変わった |
-| `SCN_X` | 出力に不定の値がある |
-| `SCN_TIMEOUT` | 検証環境の時間の上限。検査とは別のラベル |
+| `SCN_RESULT` | The recorded result differs from the expected value. Block-level testing matches the word count of the record, and SoC-level testing matches the end marker. |
+| `SCN_MEMORY` | Memory after completion differs from expected values (checked after trace matching) |
+| `SCN_PORT` | In block-level tests, a stalled memory request changed before being accepted |
+| `SCN_X` | Outputs contain undefined values |
+| `SCN_TIMEOUT` | Time limit of the verification environment A label distinct from the check |
 
-`COUNT`で、記録の語数（ブロック単体は検証環境が作った数、SoCはCPUが記録の語へ書いた回数）と、コピーの開始の回数を照合します。
+`COUNT` checks both the trace word count and the number of copy starts. At block level the test environment produces the trace words. At SoC level the count is the number of CPU writes to the trace-word address.
 
-## 要求と目標
+## Requirements and goals
 
-[要求カタログ](requirements.json)は6要求・25目標です。目標は2種類あります。
+[Requirements catalog](requirements.json) lists 6 requirements and 25 targets. There are two types of goals
 
-- **構造の目標（18個）**：シナリオの形を表す札です（アクション、同時に動くこと、資源の再使用、待ちの順序、エラー、境界）。そのシナリオの実行が合格したときだけ数えます。どのシナリオがどの札を持つかは、モデルが計算し、行で検証環境へ渡します。
-- **観測の目標（7個）**：回路から観測するものです（両チャネルが同時に動いた、後から始めたチャネル1が先に終わった、待ちに2回以上の確認が要った、ブロック単体でメモリが待たせた、SoCでCPUとDMAがRAMを取り合った、2つの実現）。
+- **Structural goals (18 items)**: Cards representing scenario shapes (actions, concurrent operations, resource reuse, wait ordering, errors, boundaries) Count only when the scenario execution passes. The model determines which coverage labels apply to each scenario and passes those labels to the testbench in the stimulus rows.
+- **Observation objectives (7 items)** records circuit observations: both channels active together, channel 1 finishing first despite starting later, a wait requiring at least two polls, memory stalling the standalone block, CPU and DMA contending for RAM in the SoC, and both implementations being exercised.
 
-2構成とも、固定のシナリオだけで25目標のすべてに届きます。
+Both configurations reach all 25 objectives using only fixed scenarios.
 
-シナリオ空間のカバレッジは、`scenario.coverage`で別に数えます。構造の目標18個に届いた割合と、続けて現れたアクションの種類の組（`fill`・`copy`・エラーになる`copy`・`wait`・`check`の5種類の、25通りの順序つきの組）に届いた割合です。
+Scenario space coverage is counted separately in `scenario.coverage`. The ratio of reaching 18 structural objectives, and the ratio of reaching combinations of action types that appeared consecutively (`fill`, `copy`, `copy` that results in an error, `wait`, `check`: 5 types, 25 ordered combinations).
 
-| シナリオの集合 | 構造の目標 | アクションの組 |
+| Set of scenarios | Structural goals | Action sets |
 | --- | --- | --- |
-| smoke（固定4＋ランダム2） | 18／18 | 20／25 |
-| smokeのランダムな2個だけ | 16／18（エラーの2種類が欠ける） | 13／25 |
-| nightly（固定4＋ランダム12） | 18／18 | 24／25 |
+| smoke (fixed 4 + random 2) | 18 / 18 | 20 / 25 |
+| Only the 2 random ones in smoke | 16/18 (missing 2 types of errors) | 13 / 25 |
+| nightly (fixed 4 + random 12) | 18 / 18 | 24 / 25 |
 
-nightlyで欠ける組は「エラーになるコピーの直後に、エラーになるコピー」です。
+The set missing in nightly is "an error copy immediately followed by an error copy".
 
-## 変異
+## Mutation
 
-| 番号 | 場所 | 誤り | 検出する実現 | ラベル |
+| ID | Location | Fault | Detection implementation | Label |
 | --- | --- | --- | --- | --- |
-| 1 | DMA | 1語早く終わる | 両方 | `SCN_RESULT` |
-| 2 | DMA | 書き先の終わりを調べない | 両方 | `SCN_RESULT` |
-| 3 | DMA | 完了の印を消すと、ほかのチャネルの印も消える | 両方 | `SCN_RESULT` |
-| 4 | DMA | チャネル1が書き先から読む | 両方 | `SCN_RESULT` |
-| 5 | SoC | コアがRAMを使っている間もDMAを通し、DMAの書込みが失われる | SoCだけ | `SCN_RESULT` |
-| 6 | SoC | DMAの番地の窓を、番地のビット4なしで解く（チャネル1への操作がチャネル0へ行く） | SoCだけ | `SCN_RESULT` |
+| 1 | DMA | Finishes one word early | Both | `SCN_RESULT` |
+| 2 | DMA | Does not check the end of the write destination | Both | `SCN_RESULT` |
+| 3 | DMA | Removing the completion flag also removes the flags of other channels | Both | `SCN_RESULT` |
+| 4 | DMA | Channel 1 reads from the write destination | Both | `SCN_RESULT` |
+| 5 | SoC | Passes DMA while the core is using RAM, causing DMA writes to be lost | SoC only | `SCN_RESULT` |
+| 6 | SoC | Decode the DMA address window without address bit 4, causing accesses intended for channel 1 to reach channel 0. | SoC only | `SCN_RESULT` |
 
-変異3では、ブロック単体でもSoCでも、2つ目の待ちが諦めて時間切れの印を記録し、その記録の照合で見つかります。
+In mutation 3, both the block alone and the SoC give up on the second wait, record a timeout flag, and this record is found via matching.
 
-変異5と6は、ブロック単体の実現では見えない結合の誤りです。同じシナリオのブロック単体の実行が、変異を入れても合格することを、診断のケース（`survive-mutation5-contention`、`survive-mutation6-basic`）として毎回確かめます。同じ意図をブロックとSoCの両方で実行する理由の例です。
+Mutations 5 and 6 are errors in coupling that are not visible in block-level implementation. Each time, we verify as diagnostic cases (`survive-mutation5-contention`, `survive-mutation6-basic`) that block-level execution of the same scenario passes even with mutations injected. This is an example of reasons for executing the same intent at both the block and SoC levels.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- **シナリオの言語**：PSSの言語は使っていません。制約は、生成器が守る形（構成による生成）と、別に書いた検査で表し、制約ソルバーは使っていません。
-- **制約が禁じる使い方は試されない**：動いているチャネルへの開始は、制約が禁じるので、生成するどのシナリオにも現れません。その扱いの誤りは、このやり方では見つかりません（下の「追加で入れた誤り」の6）。誤った使い方への耐性は、シナリオの外の負例で別に確かめる必要があります。
-- **時刻に依る値は比べない**：期待値は順序に依らない値だけです。コピーの途中のSTATUS（busy）や、どちらのチャネルが先に終わるかは、観測の目標にするだけで、期待値にはしていません。
-- **RAMの読出し**：このRAMは、コアの読出しとDMAの読出しを別の経路で返すので、読出しどうしは実際には衝突しません。ポートを取り合うのは書込みと、DMAの読出しの番地です。
-- **規模**：チャネル2本、語単位のコピー、256語のRAMです。割り込みは使わず、待ちは状態の読出しの繰返しです。
-- **未実行**：Linux、kirimasimでは実行していません。
+- **Scenario language**: The PSS language is not used. Constraints are expressed in a form that the generator must adhere to (configuration-based generation) and in separately written checks; the constraint solver is not used.
+- **Usage prohibited by constraints is not tested**: Starting on a busy channel is prohibited by constraints, so it does not appear in any generated scenario. Errors in that handling are not found with this method (see item 6 in 'Additional Errors Introduced' below). Robustness against incorrect usage must be verified separately with negative examples outside the scenario.
+- **Values that depend on time are not compared**: Only values that do not depend on order are used as expected values. The STATUS (busy) during copying, and which channel finishes first, are only targets for observation and are not set as expected values.
+- **RAM read access**: This RAM returns core reads and DMA reads via separate paths, so reads do not actually collide with each other. The port is contended for by write accesses and DMA read addresses.
+- **Scale**: Two channels, word-level copies, and a 256-word RAM. The example polls the status register instead of using interrupts.
+- **Unexecuted**: This example has not been run on Linux or with kirimasim.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS（arm64）、Python 3.13、Icarus Verilog 14.0開発版、Verilator 5.052（lint）で次を確かめました。
+On 2026-11-21, verified the following on macOS (arm64), Python 3.13, Icarus Verilog 14.0 development version, and Verilator 5.052 (lint).
 
-- smoke（seed 17・3・100）と、nightly（`--timeout 60`）が合格しました。JUnitは50件／90件です。`--demo-bug 1`は終了コード1で終わります。
-- セルフテスト19件が合格しました。Icarusがなければ、skipせずに失敗します。
-- lint：`scn_dma`（変異0〜4）と`scn_soc`（既定、`WAIT=2`、変異5・6）で、`--lint-only --Wall`の警告は0件です。
-- `check_tb_races.py`：この例の検証環境の候補は0件です。
+- smoke (seeds 17, 3, 100) and nightly (`--timeout 60`) passed. JUnit has 50/90 items. `--demo-bug 1` exits with exit code 1.
+- 19 self-tests passed. If Icarus is absent, it fails without skipping.
+- Lint: With `scn_dma` (mutations 0–4) and `scn_soc` (default, `WAIT=2`, mutations 5 and 6), there are 0 warnings for `--lint-only --Wall`.
+- `check_tb_races.py`: There are 0 candidate verification environments for this example.
 
-### 追加で入れた誤り
+### Additional injected faults
 
-既存の変異とは別に、作業用の写しのRTLへ小さな誤りを12個入れ、smokeにかけました。最初の固定のシナリオでは5個が合格のまま残り、そのうち2個（チャネル0がエラーを持ち越す、チャネル1が語数を数え直さない）は試験の抜けでした。エラーの後や2回目の使用で、同じチャネルが成功のコピーをする場面がなかったためで、`errors`と`both-pending`にその場面を足しました。足した後の結果です。
+Separate from existing mutations, 12 small errors were injected into a working copy of the RTL, and a smoke test was run. Five mutants survived the first directed scenario. Two exposed gaps in the tests: channel 0 carried an error forward and channel 1 failed to restart its word count. The same channel had no successful copy after an error or on reuse. That scenario was added to `errors` and `both-pending`. Results after the additions.
 
-| 誤り | 結果 |
+| Fault | Result |
 | --- | --- |
-| 動いているチャネルの交互の受け持ちを壊す（チャネル1が止まったままになる） | 検出 |
-| 拒否したコピーが完了の印を立てない | 検出 |
-| チャネル0が前のエラーを持ち越す | 検出（場面を足した後） |
-| チャネル1が開始で語数を0に戻さない | 検出（場面を足した後） |
-| チャネル0のLENを4ビットで受ける | 検出 |
-| 書込みを読み元へ行う | 検出 |
-| 完了の印を消すとき、書いた値のビット0だけを見る | 検出 |
-| コアが語の最上位バイトを書かない | 検出（SoCだけ） |
-| 受け持ちの順番が回らない | 通常のケースは合格。観測の目標`observed/ch1-first`が欠け、変異3の検出も失われるので、実行は不合格になる |
-| 動いているチャネル0への開始で、やり直す | 合格のまま。制約が禁じる使い方で、どのシナリオにも現れない |
-| コアの読出しではRAMのポートを取らない | 合格のまま。このRAMでは読出しどうしが衝突しないので、動作に差が出ない |
-| チャネル1のSTATUSがbusyを示さない | 合格のまま。待ちの後にだけSTATUSを読むので、busyが1の時刻に読むシナリオがない |
+| Breaking the alternating responsibility of active channels (channel 1 remains stopped) | Detected |
+| The rejected copy does not set the completion flag | Detected |
+| Channel 0 carries over the previous error | Detection (after adding the scenario) |
+| Channel 1 does not reset the word count to 0 on start | Detection (after adding the scenario) |
+| Receives the LEN of Channel 0 as 4 bits | Detected |
+| Performs a write-back to the source | Detected |
+| When clearing the completion flag, only examines bit 0 of the written value | Detected |
+| The core does not write the most significant byte of the word | Detection (SoC only) |
+| The turn order is not reached | Normal cases pass. The run fails because observation target `observed/ch1-first` is missing and mutation 3 is no longer detected |
+| Restart with channel 0 active | Remains passing. A usage prohibited by constraints, not appearing in any scenario |
+| Core reads do not take the RAM port | Remains passing. Since reads do not collide in this RAM, there is no difference in behavior. |
+| The STATUS of channel 1 does not indicate busy. | Remains passing. STATUS is read only after waiting, so there is no scenario where it is read when busy is 1. |
 
-合格のまま残った3個のうち、動作に差が出ないのは1個です。残る2個は、このやり方の限界として上の「確認範囲と残る制限」に書きました。
+Among the 3 that remained passing, only 1 shows no difference in behavior. For the remaining 2, I wrote about them as limitations of this approach in the above 'Confirmation scope and remaining restrictions'.

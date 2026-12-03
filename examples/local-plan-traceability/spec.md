@@ -1,15 +1,17 @@
-# 割り込みコアの教材仕様 r1
+# Interrupt core teaching specification, revision r1
 
-S01：入力は立下りで安定させ、立上りで受理する。リセット解除中、イベントとクリアの同時受理ではセットを優先し、PENDを1にする。
+[日本語](spec.ja.md)
 
-S02：リセット解除中、イベントだけを受理するとPENDを1にする。IRQ_ENは保持状態の更新を抑止しない。
+S01: Drive the inputs so they are stable at the falling edge and accept them on the rising edge. When reset is inactive and an event and a clear are accepted together, set takes priority and PEND becomes 1.
 
-S03：リセット解除中、クリアだけを受理するとPENDを0にする。
+S02: When reset is inactive and only an event is accepted, set PEND to 1. IRQ_EN does not inhibit updates to the pending state.
 
-S04：リセット解除中、両操作がなければPENDを保持する。
+S03: When reset is inactive and only a clear is accepted, set PEND to 0.
 
-S05：Low有効の同期リセットを取り込むとPENDを0にする。他の操作より優先する。
+S04: When reset is inactive and neither operation occurs, retain the value of PEND.
 
-S06：IRQはPENDとIRQ_ENの論理積とする。状態更新のSVAは次の立上りのサンプルで結果を確認する。
+S05: Sampling the active-low synchronous reset clears PEND to 0. Reset takes priority over all other operations.
 
-この仕様は既存の割り込みSVA例へ合わせた教材です。バス受理パルスの生成、X/Z、グリッチ、物理タイミングは対象外です。
+S06: IRQ is the logical AND of PEND and IRQ_EN. The SVA properties check each state update using the sample taken at the next rising edge.
+
+This teaching specification follows the interrupt SVA example. Its scope excludes bus acceptance pulse generation, X/Z behavior, glitches and physical timing.

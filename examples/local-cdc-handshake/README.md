@@ -1,95 +1,97 @@
-# 複数ビットのreq/ack・パルス・リセットをCDCで検証する
+# Checking multi-bit req/ack transfers, pulses, and reset across clock domains
 
-送信側と受信側のクロックが異なる回路で、4相のreq/ackによる複数ビット転送、toggleを使うパルス同期、非同期アサート・同期デアサートのリセット同期を確認します。データの保持、受理の重複・欠落、バックプレッシャ、リセット中の要求破棄を分けて判定します。
+[日本語](README.ja.md)
 
-## 転送と同期の関係
+In circuits with different transmit and receive clocks, verify multi-bit transfer using a four-phase req/ack, pulse synchronization using toggle, and reset synchronization with asynchronous assertion and synchronous deassertion. Separately determine data retention, duplicate or missed acceptance, backpressure, and request discard during reset.
+
+## Relationship between transfer and synchronization
 
 ```mermaid
 flowchart LR
-  accTitle: 4相ハンドシェイクとパルス同期
-  accDescr: 送信要求とデータを保持し、受信側で受理してackを返す。パルスはtoggleを同期して復元する。
-  S["送信側<br/>src_valid・data"] --> H["req保持<br/>データ保持"]
-  H --> RS["req同期<br/>2／3段"]
-  RS --> D["受信側<br/>dst_valid・dst_ready"]
+  accTitle: Four-phase handshake and pulse synchronization
+  accDescr: The transmitter holds the request and data, and the receiver accepts them and returns an ack. The pulse restores the toggle by synchronizing it.
+  S["Transmitter <br/>src_valid and data"] --> H["req hold <br/>data hold"]
+  H --> RS["req synchronization<br/>2 or 3 stages"]
+  RS --> D["Receiving side<br/>dst_valid and dst_ready"]
   D --> ACK["ack"]
-  ACK --> AS["ack同期<br/>2／3段"]
+  ACK --> AS["ack synchronization<br/>2 or 3 stages"]
   AS --> S
-  P["src_pulse"] --> T["toggle"] --> PS["toggle同期"] --> DP["dst_pulse"]
-  R["rst_n"] --> RST["非同期アサート<br/>同期デアサート"] --> D
+  P["src_pulse"] --> T["toggle"] --> PS["toggle synchronous"] --> DP["dst_pulse"]
+  R["rst_n"] --> RST["Asynchronous assertion<br/>Synchronous deassertion"] --> D
 ```
 
-図は論理的なCDC経路です。メタスタビリティの物理特性や、任意のCDC方式への適用を示すものではありません。
+The figure shows a logical CDC path. The example does not establish the physical behavior of metastability or demonstrate that the technique applies to arbitrary CDC schemes.
 
-## 仕様
+## Specification
 
-- 送信クロックの立上りで`src_valid && src_ready`ならデータを`data_reg`へ取り込み、`req=1`にします。`src_ready`は要求中とack同期中は0です。
-- `req`は受信クロックの`SYNC_STAGES`段を通過し、`dst_valid=req_sync_last && !ack`になります。受信クロックの立上りで`dst_valid && dst_ready`なら`ack=1`です。
-- 送信側がack同期を観測すると`req=0`にし、受信側はreqの下降を観測して`ack=0`に戻します。データはackが戻るまで保持します。
-- 同時に両方のクロックが立ち上がる場合、両ドメインは更新前の相手側信号をサンプルします。
-- `src_pulse`は送信側でtoggleへ変換し、受信側の同期後の変化を1サイクルの`dst_pulse`にします。`src_pulse`は送信側の1立上りだけ1にする入力です。各toggleを受信側が観測できる間隔が必要で、無制限な連発を保証しません。
-- `rst_n`は両ドメインへ非同期にアサートし、受信側のデアサートは`SYNC_STAGES`段で同期します。受信側の状態は同期リセットが外れるまでリセット値に保持します。送信側のデアサート同期は本例に含みません。
-- データバスはreq/ackで保持されるbundled dataです。各ビットを独立に同期する方式ではありません。
+- On the rising edge of the transmit clock, if `src_valid && src_ready`, capture data into `data_reg` and set `req=1`. `src_ready` is 0 during requests and during ack synchronization.
+- `req` passes through `SYNC_STAGES` stages of the receive clock and becomes `dst_valid=req_sync_last && !ack`. If `dst_valid && dst_ready` at the rising edge of the receive clock, then `ack=1`.
+- When the sender sees the synchronized acknowledgment, it sets `req=0`. When the receiver sees req fall, it sets `ack=0`. Data is held until ack returns.
+- If both clocks rise simultaneously, both domains sample the other side's signal before the update.
+- `src_pulse` is converted to toggle on the transmit side, making the post-synchronization change on the receive side a one-cycle `dst_pulse`. `src_pulse` is an input that is asserted high for only one rising edge on the transmit side. An interval is required for the receive side to observe each toggle, and unlimited bursts are not guaranteed.
+- `rst_n` asserts asynchronously in both domains. In the receiving domain, deassertion passes through `SYNC_STAGES` synchronizer stages. The receiver's state holds the reset value until the synchronous reset is removed. This example excludes synchronization of reset deassertion on the transmit side.
+- The data bus is bundled data held by req/ack. This is not a method that synchronizes each bit independently.
 
-## 独立した期待値とクロック刺激
+## Independent expected values and clock stimuli
 
-Pythonは2つのクロックをtick単位で生成し、立ち上がりごとに両ドメインの状態を更新します。同期段数の遅延も表現するサイクルモデルに加え、SV側の独立した送受信データ・件数の照合を使います。
+Python generates both clocks in ticks and advances each domain on its own rising edges. Alongside a cycle model that represents synchronizer latency, an independent SystemVerilog checker compares transmitted and received data and their respective counts.
 
-| profile | 送信クロック | 受信クロック | 確認すること |
+| profile | Transmit clock | Receive clock | What it checks |
 | --- | --- | --- | --- |
-| 0 | 速い | 遅い | 送信側の先行とバックプレッシャ |
-| 1 | 遅い | 速い | 受信側の先行 |
-| 2 | 同じ | 同じ（位相違い） | 同時立上り付近 |
-| 3 | 2±1 tick | 4±1 tick | 半周期のジッターを含むランダム |
+| 0 | Fast | Slow | Transmit-side lead and backpressure |
+| 1 | Slow | Fast | Receive-side lead |
+| 2 | Same | Same (phase difference) | Near simultaneous rising edge |
+| 3 | 2±1 tick | 4±1 tick | Random including half-cycle jitter |
 
-[要求カタログ](requirements.json)は4要求・15目標です。固定シナリオは0x00・0xFF・0x55・0xAAの転送、待ち、連続転送、要求中のリセット、パルスの連続とリセット、3つのクロックprofileを含みます。
+[Requirements catalog](requirements.json) lists 4 requirements and 15 targets. The fixed scenario includes transfers of 0x00, 0xFF, 0x55, and 0xAA, waiting, continuous transfers, reset during a request, continuous pulses and reset, and three clock profiles.
 
-## 4相の完了と観測するクロック
+## Four-phase completion and the clock for observation
 
-次の要求を受理するには、ackが送信側へ返るだけでなく、reqとackがともに0へ戻る必要があります。図の同期には各構成の2／3段の遅延があります。
+To accept the next request, ack must return to the sender, and both req and ack must return to 0. Depending on the configuration, synchronization in the diagram has a two- or three-stage delay.
 
 ```mermaid
 sequenceDiagram
-  accTitle: reqとackが戻るまでを含む4相ハンドシェイク
-  accDescr: 送信側がデータを保持し、受信・ack上昇・req下降・ack下降を経て次の要求を受理する。
-  participant S as 送信ドメイン
-  participant D as 受信ドメイン
-  S->>D: データ保持・req=1を同期
-  Note over D: dst_validを提示<br/>dst_readyまで待つ
-  D->>S: 受理後のack=1を同期
-  S->>D: ackを観測しreq=0を同期
-  D->>S: req下降を観測しack=0を同期
-  Note over S: src_ready=1<br/>次の要求へ
+  accTitle: Four-phase handshake including the return of req and ack
+  accDescr: The sender holds the data. Before it accepts another request, the receiver captures the data, ack rises, req falls, and ack falls.
+  participant S as Transmitting domain
+  participant D as Receiving domain
+  S->>D: Synchronize data hold and req=1
+  Note over D: Assert dst_valid<br/>Wait for dst_ready
+  D->>S: Synchronize ack=1 after acceptance
+  S->>D: Observe ack and synchronize req=0
+  D->>S: Observe req falling edge and synchronize ack=0
+  Note over S: src_ready=1<br/>Proceed to the next request
 ```
 
-| 観測対象 | 数える時点 | 確認すること |
+| Observation target | Counting point | What it checks |
 | --- | --- | --- |
-| 送信の受理 | src_clk立上りでvalidかつready | 期待データを保存し、受理数を加算 |
-| 受信の受理 | dst_clk立上りでvalidかつready | 保存データとの一致と受信数 |
-| バックプレッシャ | dst_clk立上りでvalidかつready=0 | 実際の受信待ちを確認 |
-| パルス | dst_clk立上りで同期パルスが1 | 1パルスを1回だけ計数 |
-| リセット・終了 | リセットで保留分を破棄、終了前に排出 | 送信数＝受信数＋リセット破棄数、保留なし |
+| Transmission acceptance | valid and ready on src_clk rising edge | Save expected data and increment acceptance count |
+| Reception acceptance | valid and ready on dst_clk rising edge | Match with saved data and reception count |
+| Backpressure | valid is asserted and ready is 0 on the rising edge of dst_clk | Confirm actual reception wait |
+| Pulse | Synchronization pulse is 1 on dst_clk rising edge | Count one pulse exactly once |
+| Reset and termination | Discard pending items on reset, drain before termination | Transmitted count = Received count + Reset-discarded count, no pending items |
 
-待ち指定は受信クロックの立上り数で扱います。受信を待つ間も送信側は次の別データでvalidを保持し、要求中のデータが変わらないことを確認します。パルス刺激は送信後に40tick待ち、終了時も同期の残りを排出します。単一パルスで連続パルス目標へ到達しないことも確認します。4相の「連続転送」は戻りを待った次の要求であり、毎クロックの受理ではありません。
+Wait specifications are handled by the number of rising edges of the receive clock. While the transfer waits for reception, the transmitter presents a different next item with valid held high. Check that the data belonging to the pending request stays unchanged. Pulse stimulus waits for 40 ticks after transmission, and flushes the remaining synchronization at the end. It is also confirmed that a single pulse does not reach the continuous pulse target. In the four-phase protocol, consecutive transfers issue the next request after the return handshake. The interface does not accept a transfer on every clock.
 
-間隔を設ける必要性は[AMDのパルスCDCの説明](https://docs.amd.com/r/en-US/pg382-xpm-cdc-generator/XPM_CDC_PULSE)も参照できます。製品マクロの最小間隔やリセット条件を、本教材へそのまま適用するものではありません。
+The necessity of spacing can also be referenced in [AMD's pulse CDC description](https://docs.amd.com/r/en-US/pg382-xpm-cdc-generator/XPM_CDC_PULSE). The minimum interval and reset conditions of the product macro are not directly applied to this course material.
 
-## 構成と意図的な誤実装
+## Configuration and Intentional Misimplementation
 
-| 構成 | 同期段数 |
+| Configuration | Number of Synchronization Stages |
 | --- | --- |
 | `sync2` | 2 |
 | `sync3` | 3 |
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | 受信データのLSBを反転 | CDC_DATA |
-| 2 | req下降後もackを戻さない | CDC_READY |
-| 3 | パルス出力を常に1にする | CDC_PULSE |
-| 4 | リセットデアサートを同期しない | CDC_RESET |
+| 1 | Invert the LSB of Received Data | CDC_DATA |
+| 2 | Do Not Deassert ack After req Falling Edge | CDC_READY |
+| 3 | Always Output a Constant High Pulse | CDC_PULSE |
+| 4 | Do Not Synchronize Reset Deassertion | CDC_RESET |
 
-変異3はパルスのレベル化を、変異4は受信側リセットの同期段数を比較して検出します。ネガティブテストの観測は通常の15目標へ加算しません。
+Detect mutation 3 by checking for a level in place of a pulse, and mutation 4 by checking the number of receive-side reset synchronizer stages. Negative-test observations do not count toward the 15 normal targets.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-cdc-handshake/run.py --out artifacts/cdc-handshake
@@ -97,12 +99,12 @@ python3 examples/local-cdc-handshake/run.py --profile nightly --out artifacts/cd
 python3 -m unittest discover -s examples/local-cdc-handshake/tests -v
 ```
 
-smokeは30回の送信×1 seed、nightlyは120回×3 seedを固定シナリオへ加えます。各構成7／9件、全体14／18件のJUnitで、セルフテストは8件です。
+In addition to the directed scenarios, smoke sends 30 transmissions with one seed and nightly sends 120 transmissions for each of three seeds. With 7/9 cases per configuration and 14/18 cases overall in JUnit, the self-test consists of 8 cases
 
-## 確認範囲
+## Verification scope
 
-2026-10-28にPython 3.14.7、Icarus Verilog 14.0開発版で両構成のsmoke／nightly、14目標、4種類の変異、確認6件が成功しました。
+On 2026-10-28, both smoke/nightly configurations, 14 targets, 4 types of mutations, and 6 confirmations succeeded with Python 3.14.7 and Icarus Verilog 14.0 development version.
 
-2026-10-29のレビュー修正後も両構成のsmoke／nightlyが成功し、要求カタログはrevision 2の15目標、セルフテストは8件です。再発防止ケースと図表を追加し、実行したソースハッシュを現行ファイルと照合しています。
+Even after the review fix on 2026-10-29, both smoke/nightly configurations succeeded; the requirement catalog has 15 targets in revision 2, and the self-test has 8 items. Added recurrence-prevention cases and figures, and cross-checked the executed source hash against the current file.
 
-この教材はデジタルな遅延・位相・リセット順序の確認です。メタスタビリティの確率、MTBF、同期器の物理配置、タイミング制約、CDC/RDCの構造解析、任意の複数ビット方式や非同期FIFOの代替を保証しません。位相・ジッターはテストベンチの刺激であり、シリコンのばらつき分布ではありません。
+This material confirms digital delay, phase, and reset sequence. The exercise leaves metastability probability, MTBF, physical synchronizer placement, timing constraints, and structural CDC/RDC analysis to separate checks. It cannot establish correctness for arbitrary multibit schemes or substitute for an asynchronous FIFO. Phase and jitter are testbench stimuli, not silicon variation distributions.

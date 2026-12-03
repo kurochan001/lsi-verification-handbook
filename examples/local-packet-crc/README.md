@@ -1,60 +1,62 @@
-# CRCの生成・受信値の検査とパケット境界を検証する
+# CRC generation, receive checks, and packet boundaries
 
-32ビット入力の有効バイトをCRCへ取り込み、パケット末尾で8ビットのCRCフィールドと検査結果を返す教材です。CRC値は別出力で通知し、ペイロードを再送してCRCバイトを直列に挿入する回路ではありません。送信側のCRC生成と、受信CRC値との比較を同じエンジンで確認します。
+[日本語](README.ja.md)
 
-## 計算とハンドシェイク
+This is a teaching material that incorporates valid bytes of a 32-bit input into the CRC and returns an 8-bit CRC field and check result at the end of the packet. The CRC value is notified via a separate output; it is not a circuit that retransmits the payload and serially inserts the CRC byte. The example checks that the same engine can generate the transmit CRC and compare its result with the received CRC.
+
+## Calculation and handshake
 
 ```mermaid
 flowchart LR
-  accTitle: 有効バイトを取り込むCRCエンジン
-  accDescr: VALIDとREADYが成立したビートの有効バイトだけを計算し、LASTでCRCと比較結果を保持する。
-  I["受理したdata・keep"] --> B["低位レーンから有効バイトを抽出"] --> C["CRCを更新"]
-  C --> L["LASTでCRCフィールドを確定"] --> O["結果をREADYまで保持"]
-  E["受信CRC・検査enable"] --> O
+  accTitle: CRC engine that incorporates valid bytes
+  accDescr: Compute the CRC over the valid bytes of accepted beats (VALID and READY). Latch the CRC and comparison result on LAST.
+  I["Accepted data and keep"] --> B["Extract valid bytes from the lower lanes"] --> C["Update CRC"]
+  C --> L["Finalize CRC field with LAST"] --> O["Hold result until READY"]
+  E["Received CRC and check enable"] --> O
 ```
 
-幅8、多項式0x07、入力・出力の反転なし、最終XORなしで、初期値0／0xFFを別構成にします。ビート内は低位バイトレーンから取り込み、各バイト内はMSBから計算します。空パケットとTKEEP=0も扱います。
+Use an 8-bit CRC with polynomial 0x07, no input or output reflection, and no final XOR. Test initial values 0 and 0xFF in separate configurations. Within a beat, capture from the least significant byte lane; within each byte, compute from the MSB. Handle empty packets and TKEEP=0.
 
-| 条件 | 動作 | 独立した照合 |
+| Condition | Behavior | Independent cross-checking |
 | --- | --- | --- |
-| 部分・疎なTKEEP | 有効レーンだけ計算 | 抽出したバイト列の多項式除算 |
-| 検査enable=1 | 算出値と受信CRCを比較 | 正常CRCと1ビット破損CRC |
-| 出力待ち | CRC・error・VALIDを保持 | 毎クロックの比較 |
-| パケット終了・リセット | 次の計算を初期値から開始 | 連続パケット・途中破棄・復帰 |
+| Partial and sparse TKEEP | Calculate only for valid lanes | Polynomial division of the extracted byte sequence |
+| Check enable = 1 | Compare the calculated value with the received CRC | Normal CRC and 1-bit corrupted CRC |
+| Waiting for output | Hold CRC, error, and VALID | Comparison every clock cycle |
+| Packet end and reset | Start the next calculation from the initial value | Continuous packets, mid-packet discard, and recovery |
 
-Pythonはメッセージ全体の整数を多項式除算し、RTLの逐次バイト・ビット更新を写しません。初期値0では`123456789`のCRC=0xF4も確認します（[CRC RevEngのCRC-8/SMBUS定義](https://reveng.sourceforge.io/crc-catalogue/all.htm#crc.cat.crc-8-smbus)）。初期値0xFFは本教材の比較用設定で、SMBus全体を検証した結果ではありません。
+Python treats the entire message as one integer and uses polynomial division. It implements the calculation independently of the RTL's sequential byte and bit updates. Also verify that the CRC for `123456789` is 0xF4 with an initial value of 0 ([CRC RevEng CRC-8/SMBUS definition](https://reveng.sourceforge.io/crc-catalogue/all.htm#crc.cat.crc-8-smbus)). An initial value of 0xFF is a comparison setting for this textbook and does not represent the result of verifying the entire SMBus.
 
-## バイトレーンの並びと結果の保持
+## Byte lane ordering and retention of results
 
-固定ケースの`123456789`は、次の3ビートで入力します。16進数の表示順と処理順を取り違えないよう、下位バイトレーンから文字列へ戻して考えます。
+The fixed case of `123456789` is input over the following 3 beats. Reconstruct the string starting at the lowest byte lane to distinguish the processing order from the printed hexadecimal order.
 
-| ビート | s_data | s_keep | CRCへ取り込むバイト順 | s_last |
+| Beat | s_data | s_keep | Byte order to be absorbed into the CRC | s_last |
 | --- | --- | --- | --- | --- |
-| 0 | `0x34333231` | `1111` | `31 32 33 34`（1234） | 0 |
-| 1 | `0x38373635` | `1111` | `35 36 37 38`（5678） | 0 |
-| 2 | `0xEEEEEE39` | `0001` | `39`（9）。上位3バイトは除外 | 1 |
+| 0 | `0x34333231` | `1111` | `31 32 33 34` (1234) | 0 |
+| 1 | `0x38373635` | `1111` | `35 36 37 38` (5678) | 0 |
+| 2 | `0xEEEEEE39` | `0001` | `39` (9). The upper 3 bytes are excluded | 1 |
 
-INIT=0では、最後のビートを受理するとCRCフィールドは`0xF4`になります。INIT=0xFFの構成には、その初期値から計算した別の期待値を使います。
+With INIT=0, accepting the last beat results in the CRC field being `0xF4`. For the configuration with INIT=0xFF, use a different expected value calculated from that initial value.
 
 ```mermaid
 sequenceDiagram
-  accTitle: CRCのパケット計算と出力保持
-  accDescr: LAST受理で結果を確定し、結果が受理されるまで入力を止めてCRCとerrorを保持する。
-  participant S as 入力側
-  participant C as CRCエンジン
-  participant R as 結果受信側
-  S->>C: LAST=0を受理<br/>CRC更新
-  S->>C: LAST=1を受理<br/>CRC確定
-  C-->>R: m_valid=1、CRCとerrorを提示
-  Note over C,R: m_ready=0の間、結果を保持<br/>入力はs_ready=0で停止
-  R->>C: m_ready=1で結果を受理
-  Note over C: 次クロックから<br/>入力再開
-  S->>C: 次パケットをINITから計算
+  accTitle: CRC packet calculation and output retention
+  accDescr: Upon accepting LAST, finalize the result and hold the CRC and error while stopping input until the result is accepted.
+  participant S as Input side
+  participant C as CRC engine
+  participant R as Result receiver side
+  S->>C: Accept LAST=0<br/>Update CRC
+  S->>C: Accept LAST=1<br/>Finalize CRC
+  C-->>R: m_valid=1, present CRC and error
+  Note over C,R: Hold the result while m_ready=0<br/>Stop input with s_ready=0
+  R->>C: Accept the result when m_ready=1
+  Note over C: From the next clock<br/>Resume accepting input
+  S->>C: Calculate the next packet from INIT
 ```
 
-計算中は`s_ready=1`で入力を受け付け、結果保持中は`m_valid=1`・`s_ready=0`でCRCとerrorを保持します。結果を受理するクロックでも入力側は停止し、次のクロック区間から再開できます。リセットは計算途中のデータと未受理の結果を破棄します。ここで示したready／validの値はリセット解除中の値です。
+During computation, `s_ready=1` allows the circuit to accept input. While holding the result, the circuit maintains the CRC and error with `m_valid=1` and `s_ready=0`. The input side stops even on the clock when the result is accepted, and can resume from the next clock interval. Reset discards data in the middle of calculation and unaccepted results. The ready/valid values shown here apply while reset is inactive.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-packet-crc/run.py --out artifacts/packet-crc
@@ -62,4 +64,4 @@ python3 examples/local-packet-crc/run.py --profile nightly
 python3 -m unittest discover -s examples/local-packet-crc/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。各構成8目標、多項式・TKEEP無視・パケット間初期化・検査結果の4種類の変異です。smoke30パケット、nightly200パケット×3 seedへ固定ケースを加えます。JUnit14／18件、確認5件。CRCによる誤りの見逃し確率や任意の誤りパターンの検出能力の評価、Ethernetのフレーム全体の検証は含みません。
+Use [Shared procedure](../local-common/README.md). Each configuration has eight coverage goals. Four mutations affect the polynomial, handling of TKEEP, initialization between packets, and the reported check result. Alongside the fixed cases, smoke runs 30 packets and nightly runs 200 packets per seed for three seeds. 14/18 JUnit cases, five checks. The example does not estimate the probability of an undetected error, assess CRC detection for arbitrary error patterns, or verify a complete Ethernet frame.

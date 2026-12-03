@@ -1,36 +1,38 @@
-# AHB／AXIの検証を組み合わせる
+# Combined AHB and AXI verification
 
-ランダム検証・フォーマル検証に加え、独立したプロトコルチェック、明示的なクロス目標、APBとの結合、X・リセット、性能・長時間待ち、lint・コードカバレッジを実行するローカル教材です。バーストとIDを扱う[AXI4の別例](../local-axi4/README.md)もまとめて実行できます。
+[日本語](README.ja.md)
 
-## 検査方式ごとの役割
+Alongside random and formal verification, this local tutorial runs independent protocol checks, explicit coverage crosses, integration with APB, X and reset checks, performance and extended-stall tests, lint, and code coverage. [Another AXI4 example](../local-axi4/README.md) handling bursts and IDs can also be run together.
 
-同じバスへ異なる検査を組み合わせ、合否、到達、性能、コード計測を別の結果として保存します。
+## Roles by inspection method
+
+Combine different inspections for the same bus, and save pass/fail, reachability, performance, and code metrics as separate results.
 
 ```mermaid
 flowchart TD
-  accTitle: 検査方式ごとの役割
-  accDescr: 同じバスへ異なる検査を組み合わせ、合否、到達、性能、コード計測を別の結果として保存します。
-  B["AHB-Lite・AXI4-Lite"] --> P["プロトコルチェッカー・ネイティブSVA"]
-  B --> X["Icarus：X・短パルスリセット"]
-  B --> C["クロス・性能・line／toggle"]
-  S["子リグレッション：APBブリッジ・AXI4"] --> G["子の終了とsummaryを確認"]
-  P --> E["親JUnitと詳細レポート"]
+  accTitle: Roles by inspection method
+  accDescr: Combine different inspections for the same bus, and save pass/fail, reachability, performance, and code metrics as separate results.
+  B["AHB-Lite and AXI4-Lite"] --> P["Protocol checker and native SVA"]
+  B --> X["Icarus: X and short-pulse reset"]
+  B --> C["Cross, performance, line/toggle"]
+  S["Child regression: APB bridge, AXI4"] --> G["Check child completion and summary"]
+  P --> E["Parent JUnit and detailed report"]
   X --> E
   C --> E
   G --> E
 ```
 
-構成別の機能クロスとコードカバレッジは別指標です。親の子リグレッション合否判定を子のテストへ重複加算しません。
+Functional cross and code coverage by configuration are separate metrics. Report the parent runner's verdict on each child regression separately from the child's own tests to avoid double counting.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| Icarusの4値検査 | 有効なXを検出し、未使用Xを許容 | Verilator実行と分担 |
-| ネイティブSVA | 保持・応答等の違反とカバーを計測 | 予定違反で感度確認 |
-| コード計測・性能 | 未到達も含む計数と規定の性能を保存 | コード100%を合格条件にしない |
+| Icarus 4-value check | Detect valid X, allow unused X | Verilator execution and division of labor |
+| Native SVA | Measure violations and coverage for hold, response, etc. | Confirm sensitivity with scheduled violations |
+| Code measurement and performance | Retain all counts, including zeros, and the specified performance results | Do not make 100% code coverage a pass condition |
 
-## 準備と実行
+## Setup and execution
 
-POSIX、Python 3.10以上、Icarus Verilog、Verilator、C++コンパイラ、makeを使います。追加Pythonパッケージは不要です。リポジトリのルートから実行します。
+Use POSIX, Python 3.10 or later, Icarus Verilog, Verilator, C++ compiler, and make. No additional Python packages are required. Run from the repository root.
 
 ```sh
 python3 examples/local-bus-validation/run.py --out artifacts/bus-validation-smoke
@@ -38,66 +40,66 @@ python3 examples/local-bus-validation/run.py --profile nightly --out artifacts/b
 python3 -m unittest discover -s examples/local-bus-validation/tests -v
 ```
 
-`--stage bus|fixtures|bridges|axi4`で一部だけ実行でき、既定の`all`は全項目を実行します。`bus`は既存の[AHB-Lite](../local-ahb/README.md)3構成と[AXI4-Lite](../local-axi/README.md)2構成、`fixtures`はチェッカーと短パルスリセット、残る2段階は各例のランナーを起動します。元のシミュレーション・フォーマルリグレッションを置き換えるものではありません。
+`--stage bus|fixtures|bridges|axi4` allows running only a subset, while the default `all` runs all items. `bus` runs the three existing [AHB-Lite](../local-ahb/README.md) configurations and two [AXI4-Lite](../local-axi/README.md) configurations. `fixtures` covers the checker and short reset pulses. The remaining two stages launch each example's runner. This does not replace the original simulation and formal regression.
 
-`--seed`は既定17、`--transfers`は性能ケースの**書込み数と読出し数それぞれ**です。既定はsmoke 512、nightly 4096で、2〜50000を指定できます。`--timeout`は各シミュレーション・版取得の秒数（既定30）、`--build-timeout`は各ビルド・lintの秒数（既定180）です。子リグレッションの全体にはbuild-timeoutの4倍を適用します。`--iverilog`、`--vvp`、`--verilator`でツールを指定でき、既存の出力先は上書きしません。
+`--seed` defaults to 17; `--transfers` is the performance case **Number of writes and number of reads, respectively**. Defaults are smoke 512 and nightly 4096; values from 2 to 50000 can be specified. `--timeout` is the number of seconds per simulation/version acquisition (default 30); `--build-timeout` is the number of seconds per build/lint (default 180). Apply four times the build-timeout to the entire child regression. Specify the tool with `--iverilog`, `--vvp`, and `--verilator`, and do not overwrite existing output destinations.
 
-## 1. 独立したチェックとSVA
+## 1. Independent checks and SVA
 
-`checkers/`はDUTの内部状態を参照せず、インターフェースだけを検査します。
+`checkers/` does not reference the DUT's internal state and checks only the interface.
 
-- AHB：待ち中の次アドレス・制御、書込みデータの保持、2サイクルのERROR応答、必要な区間のX。
-- AXI-Lite：5チャネルのVALID・ペイロードの保持、受付に対応したB／R応答、各方向のアウトスタンディング数の上限、VALID区間のX。
+- AHB: pending next address/control, retention of write data, two-cycle ERROR response, and X in required intervals.
+- AXI-Lite: retention of VALID and payload for five channels, B/R responses corresponding to acceptance, upper limits on the outstanding transaction count in each direction, and X in VALID intervals.
 
-Icarusでは手続き的チェック、Verilatorでは`NATIVE_SVA`を定義して**実際のassert property／cover property**を使います。ネイティブ側でもクレジット管理は手続き処理です。全AMBA規則を網羅するVIPではなく、整列・サイズ・保護属性などの完全なプロトコル適合性は判定しません。意図的な不正要求と、正しい転送を区別して扱います。
+In Icarus, use procedural checks; in Verilator, define `NATIVE_SVA` and use **Actual assert property/cover property**. Credit management on the native side is also procedural. It does not verify full protocol compliance such as alignment, size, and protection attributes, as the VIP does not cover all AMBA rules. It handles intentional illegal requests and correct transfers separately.
 
-固定刺激でチェッカーの各違反を作り、予定ラベルと非ゼロ終了を確認します。AHBの単サイクルERRORも検出します。Xを無効ペイロードだけへ入れた場合と、リセットで保持義務を取り消す場合は正常終了が必要です。これらの診断の観測で通常リグレッションのカバーを補いません。
+It generates each checker violation with fixed stimulus and verifies the expected label and non-zero exit code. It also detects single-cycle AHB ERRORs. When X is placed only into invalid payloads, or when the hold obligation is canceled by reset, normal termination is required. Observations from these diagnostics do not contribute to normal regression coverage.
 
-SVAのリセット取消しには`disable iff`に加え、非同期リセットで更新する世代カウンターを使います。今回のVerilatorでは、クロック間で完結する短パルスでも以前の保持義務が残らないことを、この方法で確認しています。汎用SVAエンジンの挙動を表すための仮定ではなく、本シミュレーション用の実装です。
+In addition to `disable iff`, the SVA reset cancellation uses a generation counter updated with an asynchronous reset. With the version of Verilator used here, this test shows that even a short reset pulse entirely between clock edges cancels the previous hold obligation. This is an implementation for this simulation, not an assumption to describe the behavior of a generic SVA engine.
 
-## 2. クロス目標
+## 2. Cross targets
 
-完了した転送の観測から次を収集し、**構成ごと**に全目標を要求します。
+Collect the following from observations of completed transfers and require all targets in **Per configuration**.
 
-- AHB：方向2通り × サイズ3通り × OKAY／ERROR＝12目標。ERRORには未定義領域を使います。
-- AXI-Lite：AW先行／W先行／同時 × WSTRBのゼロ／部分／全バイト × B待ちの有無＝18目標。読出しのOKAY／SLVERR × R待ちの有無＝4目標。合計22目標。
+- AHB: 2 directions × 3 sizes × OKAY/ERROR = 12 targets. Use undefined regions for ERROR.
+- AXI-Lite: AW-first/W-first/concurrent × WSTRB zero/partial/all bytes × presence/absence of B-wait = 18 targets. Four targets: read OKAY/SLVERR × presence or absence of R-wait. Total of 22 targets.
 
-機能クロスは`CROSS`ログを使う簡易実装で、covergroupのDBではありません。一方、AHBの待ち・ERROR・パイプライン、AXI-Liteの5チャネルの待ちは、Verilatorのネイティブcover記録を照合します。AHB待ち0では通常の待ちカバー1個を構造上の対象外とし、理由も保存します。
+Functional cross uses a simple implementation using the `CROSS` log, not the covergroup database. In contrast, AHB wait/ERROR/pipeline and AXI-Lite five-channel waits are cross-checked against Verilator's native cover records. At AHB wait 0, one normal wait cover is excluded structurally, and the reason is also saved.
 
-## 3. APBとの結合
+## 3. Coupling with APB
 
-[AHB-Lite→APB3／AXI4-Lite→APB3](../local-bus-bridge/README.md)では、既存のAPBレジスタとタイマー・ウォッチドッグを実際に接続します。アドレス変換、待ち、エラーの返却、読書きの重なり、割り込み、転送中リセットを4構成で確認します。部分書込みを扱わない方針など、ブリッジ固有の仕様はリンク先に記載しています。
+[AHB-Lite → APB3 / AXI4-Lite → APB3](../local-bus-bridge/README.md) connects the existing APB registers to the timer and watchdog. Address translation, waits, error returns, read/write overlaps, interrupts, and resets during transfer are verified in four configurations. Bridge-specific specifications, such as the policy of not handling partial writes, are documented in the linked page.
 
-## 4. Xと非同期リセット
+## 4. X values and asynchronous reset
 
-Icarusの4値シミュレーションで、使用中のペイロードのXを検出し、未使用のXを誤検出しないことを確認します。Verilatorの2値実行をX検証の代替にはしません。
+Use four-state simulation in Icarus to check that X in an active payload is detected and X in an unused payload produces no false positive. Two-state simulation in Verilator does not establish X behavior.
 
-`reset_tb.sv`では元のAHB／AXI-Lite DUTに非ゼロ値を書き、未完了のAHB書込みと保留AXI読出し応答を用意します。クロックの立下りから1／2／6ns後に、幅1nsのリセットを入れます。各パルスはクロック立上りをまたぎません。直後の初期化、取消した転送の再出現防止、再開を検査します。デジタルRTLでの確認であり、リセット解除のrecovery／removal、メタスタビリティ、RDCの静的解析は別途必要です。APB結合例のリセットはクロックで観測する試験です。
+In `reset_tb.sv`, write a non-zero value to the original AHB/AXI-Lite DUT, and prepare an incomplete AHB write and a pending AXI read response. In separate cases, apply a 1 ns reset pulse 1, 2, or 6 ns after a falling clock edge. Each pulse does not cross a clock rising edge. Verify the subsequent initialization, prevention of re-appearance of canceled transfers, and resumption. This example checks digital RTL behavior. Reset-release recovery and removal, metastability, and static RDC analysis require separate verification. The reset in the APB binding example is a test observed with the clock.
 
-## 5. 性能と待ちからの復帰
+## 5. Performance and recovery from stalls
 
-各構成でN書込み＋N読出しを流し、受付と完了クロック、レイテンシ分布、最大値、観測期間内の完了数／クロック、定常時の完了間隔を記録します。記録数も応答件数と照合します。
+For each configuration, run N writes plus N reads, and record the acceptance and completion clocks, latency distribution, maximum value, number of completions within the observation period per clock, and completion intervals during steady state. The recorded count is also cross-checked against the number of responses.
 
-AHBのレイテンシ・完了間隔はどちらも`WAIT_CYCLES+1`、AXI-Liteは最後のAW／W受付またはAR受付から`RESP_DELAY+2`、連続完了の間隔は`RESP_DELAY+3`です。バックプレッシャーのない性能ケースで、この教材の実装に対する値を検査します。AXI規格が要求する固定性能ではありません。AXIでは読書きを順に発行しており、読書き同時実行時の最大帯域を測るケースでもありません。
+For AHB, both latency and the interval between completions are `WAIT_CYCLES+1`. For AXI-Lite, latency is `RESP_DELAY+2` from the last AW/W handshake or the AR handshake, and consecutive completions are `RESP_DELAY+3` apart. In the performance case without backpressure, verify the values for this material's implementation. This is not the fixed performance required by the AXI standard. This AXI example issues reads and writes sequentially. It does not measure peak bandwidth with both active concurrently.
 
-AXI-LiteではB／Rをそれぞれ64クロック止めてから通常転送へ戻すケースも実行します。nightlyは性能転送を8倍に増やし、ランダム操作もAHB 500／AXI-Lite 300に増やします。子リグレッションは各例のnightly（3 seed）に従います。有限のストレス試験であり、任意時間の停止や公平性の証明とは区別します。
+AXI-Lite also executes cases where B/R are stalled for 64 clocks each before returning to normal transfers. Nightly increases performance transfers by 8x and random operations to AHB 500 / AXI-Lite 300. Sub-regressions follow each example's nightly (3 seeds). This is a finite stress test, distinct from arbitrary-duration halts or fairness proofs.
 
-## 6. lint・コードカバレッジと証跡
+## 6. Lint, code coverage, and evidence
 
-元の2つのレジスタRTLへVerilatorの`--lint-only --Wall`を適用します。既知の幅変換・未使用信号／パラメータ・ファイル名の警告は、`lint-*.json`に理由と全メッセージを残します。未知の警告分類、ツール異常、エラーは失敗です。警告を0件にしたという結果ではありません。新規ブリッジ・AXI4 RTLのlintをこの合否判定へ含めたとは扱いません。
+Apply Verilator `--lint-only --Wall` to the original two register RTLs. Known width conversion, unused signal/parameter, and filename warnings are retained with reasons and all messages in `lint-*.json`. Unknown warning categories, tool anomalies, and errors are failures. This does not mean the result has zero warnings. The verdict does not include lint results for the new bridge or the AXI4 RTL.
 
-`--coverage-user --coverage-line --coverage-toggle`で生成した各ケースの`coverage.dat`を解析し、元RTLのline／toggleとチェッカーのuserカバーが存在することを要求します。合格した通常実行だけを構成内で合算し、**未到達カウンターも含めて**`bus-report.json`へ保存します。コードカバレッジ100%を合格条件にはせず、branch／condition／FSM／商用ツールのカバレッジを取得したとも扱いません。
+Analyze the `coverage.dat` for each case generated by `--coverage-user --coverage-line --coverage-toggle` and require that the original RTL's line/toggle and the checker's user coverage exist. Sum only the passed normal runs within the configuration and save to **Including counters with zero hits**`bus-report.json`. A pass does not require 100% code coverage. The example reports no branch, condition, FSM or commercial-tool coverage measurements.
 
-親の`manifest.json`、`tools.json`、ビルド／lint／実行ログ、VCD、ケース別結果、`bus-report.json`、`summary.json`、`junit.xml`を保存します。子の`bridges/`、`axi4/`にも[共通形式の証跡](../local-common/README.md)を保存します。子ランナーの終了0とsummary成功の両方が必要です。ソースを変えた後は新規出力先で再実行してください。
+Save the parent `manifest.json`, `tools.json`, build/lint/execution logs, VCD, per-case results, `bus-report.json`, `summary.json`, and `junit.xml`. The child directories `bridges/` and `axi4/` also contain [Common-format evidence](../local-common/README.md). Both child runner exit code 0 and summary success are required. After changing the source, re-run in a new output directory.
 
-全段階の親JUnitは64件（bus 29、fixtures 33、子リグレッション判定2）です。子JUnitは別ファイルで、ブリッジ28／36件、AXI4 7／9件（smoke／nightly）です。親の子リグレッション判定と子の個別テストを混同しないでください。フォーマルリグレッション45件と初期の11例のリグレッションは別集計です。
+The parent JUnit for all stages contains 64 items (bus 29, fixtures 33, child regression determination 2). Child JUnit is in separate files: bridges 28/36 items, AXI4 7/9 items (smoke/nightly). Do not confuse the parent's child regression determination with the child's individual tests. Formal regression (45 items) and initial regression (11 examples) are aggregated separately.
 
-2026-10-27にPython 3.14.7、Icarus Verilog 14.0開発版、Verilator 5.052でsmoke／nightlyの全段階を確認しました。ランナーとチェッカーのセルフテストは8件です。
+On 2026-10-27, all stages of smoke/nightly were verified with Python 3.14.7, Icarus Verilog 14.0 development version, and Verilator 5.052. There are 8 self-tests for the runner and checker.
 
-## 参照先
+## Reference
 
-- [Arm AHB-Lite IHI 0033A](https://documentation-service.arm.com/static/5f914801f86e16515cdc2a27)：アドレス・データフェーズ、待ち、ERROR応答。
-- [Arm AXI IHI 0022E](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c)：チャネルの独立性、保持、応答と順序。
-- [Verilatorのオプション](https://verilator.org/guide/latest/exe_verilator.html)と[カバレッジの説明](https://verilator.org/guide/latest/simulating.html#coverage-analysis)：assertとuser／line／toggleの計測。
+- [Arm AHB-Lite IHI 0033A](https://documentation-service.arm.com/static/5f914801f86e16515cdc2a27): Address/data phase, wait, ERROR response.
+- [Arm AXI IHI 0022E](https://documentation-service.arm.com/static/5f915b62f86e16515cdc3b1c): Channel independence, hold, response and ordering.
+- [Verilator options](https://verilator.org/guide/latest/exe_verilator.html) and [Coverage documentation](https://verilator.org/guide/latest/simulating.html#coverage-analysis): Measurement of assert and user/line/toggle.
 
-チェック項目、クロスの分母、固定性能値、警告の扱いは教材独自の計画です。
+Check items, cross denominators, fixed performance values, and handling of warnings are part of the course's own plan.

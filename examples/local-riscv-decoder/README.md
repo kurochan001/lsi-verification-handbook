@@ -1,76 +1,78 @@
-# RISC-Vの命令デコーダを、全命令語についてフォーマルに証明する
+# Formally verifying a RISC-V instruction decoder across all instruction words
 
-命令デコーダは、32ビットの命令語から命令の種類、即値、使うレジスタを決める回路です。誤りは、めったに現れない命令語に潜みます。例えば、RV32では予約のシフト量、M拡張の乗算、予約フィールドを持つFENCE、遠い分岐の即値です。32ビットの命令語は2^32通りあります。この例では、RISC-Vの公式な機械可読の命令表から期待値の回路を生成し、手で書いたデコーダと照合します。合法／不正の判定は全命令語で、命令の種類・即値・レジスタの使用有無は合法な命令語で一致することを証明します。
+[日本語](README.ja.md)
 
-## 公式の命令表から期待値を作る
+The instruction decoder is a circuit that determines the instruction type, immediate value, and registers used from a 32-bit instruction word. Errors lurk in instruction words that rarely appear. Examples include a reserved shift amount in RV32, an M-extension multiply, FENCE with reserved fields, and the immediate of a long-distance branch. There are 2^32 possible 32-bit instruction words. The example generates an expected-value circuit from the official machine-readable RISC-V instruction tables and compares it against a handwritten decoder. Prove agreement on legality for every instruction word. For every legal encoding, also prove agreement on instruction type, immediate value, and which registers the instruction uses.
+
+## Generate expected values from the official instruction table
 
 ```mermaid
 flowchart LR
-  accTitle: 命令表からの期待値の生成と証明
-  accDescr: riscv-opcodesの命令表を取り込み、各命令をマスクと一致値に変換して仕様側の回路を生成する。手で書いたデコーダと仕様側の回路に同じ自由な命令語を与え、正しい命令かどうか、命令の番号、即値、レジスタの使い方が一致することを証明する。
-  T["riscv-opcodesの表<br/>rv_i・rv32_i"] --> G["generate.py<br/>マスクと一致値に変換"]
-  G --> S["仕様側の回路<br/>spec_decode.sv"]
-  W["自由な32ビットの命令語"] --> D["手で書いたデコーダ<br/>rv32i_decoder.sv"]
+  accTitle: Generation of expected values from the instruction table and proof
+  accDescr: Import the instruction table from riscv-opcodes, convert each instruction into a mask and match value, and generate the specification-side circuit. Give the handwritten decoder and the specification-derived circuit the same unconstrained instruction word. Prove agreement on legality, instruction ID, immediate, and register use.
+  T["riscv-opcodes tables<br/>rv_i and rv32_i"] --> G["generate.py<br/>Convert to masks and match values"]
+  G --> S["Specification-side circuit<br/>spec_decode.sv"]
+  W["Arbitrary 32-bit instruction words"] --> D["Handwritten decoder<br/>rv32i_decoder.sv"]
   W --> S
-  D --> A["5つのassertで照合"]
+  D --> A["Cross-checking with five assertions"]
   S --> A
 ```
 
-期待値の元は、RISC-V Internationalの[riscv-opcodes](https://github.com/riscv/riscv-opcodes)の表です。コミット`f24ac23`の`extensions/rv_i`と`extensions/rv32_i`を、ライセンス（BSD-3-Clause）とともに[`upstream/`](upstream/)へそのまま取り込み、取り込み元とSHA-256を[`upstream.json`](upstream.json)に記録しています。
+The source of the expected values is the table from RISC-V International's [riscv-opcodes](https://github.com/riscv/riscv-opcodes). `extensions/rv_i` and `extensions/rv32_i` from commit `f24ac23` were copied unchanged into [`upstream/`](upstream/) with their BSD-3-Clause license. [`upstream.json`](upstream.json) records their origin and SHA-256 hashes.
 
-RV32Iは、`rv_i`の疑似命令以外の37行と、`rv32_i`がRV32の形で定義するシフト命令3つの、計40命令です。表の各行は、固定されたビットの値と、オペランドのフィールドを並べたものです。
+The RV32I set used here comprises 40 instructions: 37 non-pseudo-instruction entries in `rv_i` and three shifts in the RV32 encodings defined by `rv32_i`. Each row of the table arranges fixed bit values and operand fields.
 
 ```text
 add     rd rs1 rs2 31..25=0  14..12=0 6..2=0x0C 1..0=3
 ```
 
-[`generate.py`](generate.py)は、各行をマスクと一致値に変換し、[`spec_decode.sv`](spec_decode.sv)を生成します。生成時には、命令語の全ビットが、固定値かオペランドのどちらか一方で覆われていること、2つの命令が同じ命令語に当たらないことを確かめます。即値は、命令の形式（I・S・B・U・J、シフト量）ごとに、ISAマニュアルの即値の図のとおりに組み立てます。
+[`generate.py`](generate.py) converts each row into a mask and match value, generating [`spec_decode.sv`](spec_decode.sv). During generation, it is verified that all bits of the instruction word are covered by either a fixed value or an operand, and that no two instructions map to the same instruction word. Immediate values are assembled according to the immediate diagrams in the ISA manual for each instruction format (I, S, B, U, J, and shift amount).
 
-FENCEの`rs1`・`rd`は、[ISAマニュアル](https://github.com/riscv/riscv-isa-manual/blob/main/src/unpriv/rv32.adoc)の規定により、実装が無視するフィールドです。予約された`fm`・pred・succの組合せも、通常のFENCEとして扱います。そのため、FENCEはレジスタを読み書きしない命令とし、これらのフィールドが何であっても正しい命令とします。
+Under [ISA manual](https://github.com/riscv/riscv-isa-manual/blob/main/src/unpriv/rv32.adoc), implementations ignore the `rs1` and `rd` fields of FENCE. Reserved combinations of `fm`, pred, and succ are also treated as normal FENCE instructions. Therefore, FENCE is treated as an instruction that does not read or write registers, and is considered a valid instruction regardless of the values of these fields.
 
-## 予約された命令語の扱い
+## Handling of reserved instruction words
 
-ISAマニュアルは、予約された命令語を読んだときの動作を規定していません。ただし、プラットフォームによっては不正命令例外を要求します。この例のデコーダは、表にない命令語をすべて不正（`legal=0`）とします。16ビットの圧縮命令、M拡張・CSR命令、RV64だけの命令も、すべて不正です。
+The ISA manual does not specify the behavior when a reserved instruction word is read. However, some platforms require an illegal instruction exception. The decoder in this example treats all instruction words not in the table as illegal (`legal=0`). This decoder also rejects 16-bit compressed instructions, M-extension and CSR instructions, and instructions defined only for RV64.
 
-## 証明する性質
+## Properties to prove
 
-ハーネス[`decoder_formal.sv`](decoder_formal.sv)は、命令語を自由な入力とし、デコーダと仕様側の回路に同じ値を与えます。デコーダは状態を持たないので、1回の問題で2^32通りすべてを扱えます。
+The harness [`decoder_formal.sv`](decoder_formal.sv) treats the instruction word as a free input and provides the same value to both the decoder and the specification-side circuit. Since the decoder has no state, all 2^32 combinations can be handled in a single problem.
 
-不正な命令語では、`legal=0`となることを確認します。そのときの命令番号・即値・レジスタ使用信号の値は、この例の証明対象に含めません。
+For invalid instruction words, confirm that `legal=0`. The instruction number, immediate value, and register usage signal values at that time are not included in the proof target of this example.
 
-| assert | 内容 |
+| assert | Description |
 | --- | --- |
-| `ap_unique` | 2つ以上の命令に当たる命令語がない（表の性質） |
-| `ap_legal` | デコーダが正しい命令とする命令語は、表のどれかに当たる命令語と完全に一致する |
-| `ap_op` | 正しい命令では、命令の番号が表の順序と一致する |
-| `ap_imm` | 正しい命令では、即値が命令の形式どおりに一致する |
-| `ap_regs` | 正しい命令では、`rd`への書込みと`rs1`・`rs2`の読出しの有無が一致する |
+| `ap_unique` | There is no instruction word that corresponds to two or more instructions (property in the table). |
+| `ap_legal` | An instruction word that the decoder considers a valid instruction must completely match an instruction word corresponding to one in the table. |
+| `ap_op` | For valid instructions, the instruction number must match the order in the table. |
+| `ap_imm` | For valid instructions, the immediate value must match according to the instruction format. |
+| `ap_regs` | For valid instructions, the presence or absence of writes to `rd` matches the presence or absence of reads from `rs1` and `rs2`. |
 
-coverは、圧縮命令、予約フィールドを持つFENCE、RV64の形のシフト、M拡張の乗算、CSR命令、即値のビット11と符号が異なる分岐の6つです。比べる命令語の種類が、実際に作れることを確かめます。
+Six cover targets exercise a compressed instruction, FENCE with reserved fields, an RV64 shift encoding, an M-extension multiply, a CSR instruction, and a branch whose immediate bit 11 differs from its sign bit. Verify that the compared instruction types can actually be generated.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 誤る命令語の数 | 反例の命令語 | フォーマルの反例 |
+| ID | Faulty implementation | Number of erroneous instructions. | Counterexample instructions. | Formal counterexamples |
 | --- | --- | --- | --- | --- |
-| 1 | シフト量をRV64の形で判定し、RV32では予約のビット25を見ない | 98,304（2.3×10^-5） | `0x02405013`（シフト量36のSRLI） | `ap_legal` |
-| 2 | FENCEの`rd`・`rs1`が0でなければ不正にする | 4,190,208（9.8×10^-4） | `0x4135000f` | `ap_legal` |
-| 3 | 演算命令のfunct7をビット30だけで見分け、M拡張などの命令語を受け付ける | 20,643,840（4.8×10^-3） | `0x20044033`（funct7=`0010000`をXORとする） | `ap_legal` |
-| 4 | 分岐の即値のビット11を、`insn[7]`ではなく符号ビットから取る | 12,582,912（2.9×10^-3） | `0x80006063` | `ap_imm` |
+| 1 | Determine the shift amount in RV64 form, and do not check bit 25 as reserved in RV32. | 98,304 (2.3×10^-5) | `0x02405013` (SRLI with shift amount 36). | `ap_legal` |
+| 2 | Make `rd` and `rs1` of FENCE invalid if they are not zero. | 4,190,208 (9.8×10^-4) | `0x4135000f` | `ap_legal` |
+| 3 | Examine only bit 30 of funct7 for arithmetic operations, incorrectly accepting instruction encodings such as those from the M extension. | 20,643,840 (4.8×10^-3) | `0x20044033` (with funct7=`0010000` as XOR) | `ap_legal` |
+| 4 | Take bit 11 of the branch immediate from the sign bit, not `insn[7]` | 12,582,912 (2.9×10^-3) | `0x80006063` | `ap_imm` |
 
-かっこ内は、命令語全体に占める割合です。変異1〜3は、不正な命令語を正しいとするか、正しい命令語を不正とする誤りです。変異4は、正しい命令の即値の誤りです。
+The values in parentheses represent the proportion of the total instruction word. Mutations 1 through 3 are errors that either treat invalid instruction words as valid or valid instruction words as invalid. Mutation 4 is an error in the immediate field of a valid instruction.
 
-フォーマルの証明は、4つの誤りをどれも数秒で反例として示します。シミュレーションでは、命令語の作り方で結果が大きく変わります。
+The formal proof identifies counterexamples for all four errors within seconds. In simulation, the results vary significantly depending on how the instruction word is constructed.
 
-| 刺激 | 変異1 | 変異2 | 変異3 | 変異4 |
+| Stimulus | Mutation 1 | Mutation 2 | Mutation 3 | Mutation 4 |
 | --- | --- | --- | --- | --- |
-| [ISSとの比較の例](../local-riscv-iss/README.md)の命令列（固定と、seed 17〜19の2000命令、計6098語） | 0 | 0 | 0 | 0 |
-| 一様な乱数の命令語10万語（seed 17／18／19） | 1／2／0 | 109／90／84 | 485／506／484 | 272／301／289 |
+| Instruction sequence [Example of comparison with an ISS](../local-riscv-iss/README.md) (fixed, 2000 instructions with seeds 17–19, totaling 6098 words) | 0 | 0 | 0 | 0 |
+| 100,000 uniformly random instruction words (seeds 17, 18, and 19) | 1 / 2 / 0 | 109 / 90 / 84 | 485 / 506 / 484 | 272 / 301 / 289 |
 
-表の数は、デコーダの出力が期待値と食い違った命令語の数です。ISSとの比較の例は正しいRV32Iの命令だけを作り、分岐の飛び先も近いので、4つとも見つかりません。命令を実行して比べる検証では、不正な命令語の判定の誤りは見えないということです。一様な乱数では、誤る命令語の割合が小さい変異1を、seed 19では1つも見つけられませんでした。
+The table values are the counts of instruction words where the decoder output deviated from the expected value. The ISS comparison example generates only legal RV32I instructions and uses nearby branch targets, so it misses all four mutations. In verification that executes and compares instructions, errors in determining illegal instruction words are not visible. With uniformly random instruction words, mutation 1, which has a small proportion of erroneous instruction words, was not found at all with seed 19.
 
-## 実行
+## Run the example
 
-[共通フォーマル手順](../local-formal-common/README.md)の固定版ツールを使います。
+Use the fixed version of [Shared formal verification procedure](../local-formal-common/README.md).
 
 ```sh
 . artifacts/toolchains/formal-venv/bin/activate
@@ -79,15 +81,15 @@ python3 examples/local-riscv-decoder/generate.py --check
 python3 -m unittest discover -s examples/local-riscv-decoder/tests -v
 ```
 
-タスクは、証明（深さ1のk-induction）、coverの到達、4種類の変異の反例（深さ8のBMC）の6件で、JUnitも6件です。`run.py`は、生成した`spec_decode.sv`が取り込んだ表と一致しなければ、証明を始めずに止まります。`--demo-bug 1..4`は証明のタスクにも変異を入れ、証明がFAILになることを確かめます。
+The tasks consist of 6 items: proof (k-induction with depth 1), cover reachability, and counterexamples for 4 types of mutations (BMC with depth 8); JUnit also has 6 items. `run.py` stops without starting the proof if the generated `spec_decode.sv` does not match the imported table. `--demo-bug 1..4` introduces mutations into proof tasks and verifies that proofs fail.
 
-セルフテストは9件です。
-- 取り込んだ表のSHA-256、40命令とデコーダの番号の対応、生成物が最新であること、生成器が重複・覆い漏れ・未知のオペランドを拒否すること
-- LLVMの`llvm-mc`が作った命令語（40命令と`fence.tso`・`pause`）を、表が同じ命令と解釈すること
-- Icarus Verilogで、表の各命令の命令語と乱数2万語について、デコーダが期待値と一致すること。各変異が反例の命令語で食い違うこと。ISSとの比較の例の命令列では、どの変異も見えないこと
+There are nine self-tests.
+- SHA-256 of the imported table, mapping of 40 instructions to decoder numbers, ensuring the artifact is up-to-date, and the generator rejecting duplicate, uncovered, or unknown operands.
+- Check that the table decodes the machine words emitted by LLVM's `llvm-mc` for the 40 instructions and for `fence.tso` and `pause` as intended.
+- In Icarus Verilog, check that the decoder matches the expected values for an encoding of every instruction in the table and for 20,000 random words. Each mutation differs in the counterexample instruction word. In the example instruction sequence compared with the ISS, no mutations are visible.
 
-## 確認範囲
+## Verification scope
 
-2026-10-31に、Python 3.14.7の専用環境`artifacts/toolchains/formal-venv`へYoWASP版Yosys・SBY・Z3（[共通フォーマル手順](../local-formal-common/README.md)の固定版）を導入し、6タスクが成功しました（各SBYタスクの実行時間の合計は約18秒）。証明のタスクに4種類の変異を入れると、どれもFAILになりました。セルフテスト9件も成功しています（Icarus Verilog 14.0開発版、LLVM 23.1.4の`llvm-mc`）。Verilator 5.052の`--lint-only -Wall`では、変異0〜4のどれでも警告はありません。
+On 2026-10-31, the YoWASP Yosys, SBY, and Z3 versions pinned in [Shared formal verification procedure](../local-formal-common/README.md) were installed in the dedicated Python 3.14.7 environment `artifacts/toolchains/formal-venv`. All six tasks passed, taking about 18 seconds of SBY time in total. Introducing four types of mutations into proof tasks caused all of them to fail. The 9 self-tests also succeeded (Icarus Verilog 14.0 development version, LLVM 23.1.4's `llvm-mc`). In Verilator 5.052 with `--lint-only -Wall`, there are no warnings for any of the mutations 0 through 4.
 
-対象はRV32Iの基本命令の判定です。圧縮命令（C）、乗算・除算（M）、CSR（Zicsr）、FENCE.I（Zifencei）、特権命令、RV64は、すべて不正として扱います。命令の実行や、パイプラインでの使われ方は、[ISSとの比較の例](../local-riscv-iss/README.md)で扱います。この例のデコーダは、その例のコアのデコード部分とは別に書いたものです。コアは、[例外・割り込みの例](../local-riscv-traps/README.md)で使う`TRAPS=1`のとき、このデコーダの`legal`出力で不正な命令を判定します。
+The target is the classification of RV32I base instructions. Compressed instructions (C), multiply/divide (M), CSR (Zicsr), FENCE.I (Zifencei), privileged instructions, and RV64 are all treated as invalid. For instruction execution and use in a pipeline, see [Example of comparison with an ISS](../local-riscv-iss/README.md). The decoder in this example was written separately from the decode portion of the core in that example. In the `TRAPS=1` configuration used by [Exception and interrupt example](../local-riscv-traps/README.md), the core uses the decoder's `legal` output to identify illegal instructions.

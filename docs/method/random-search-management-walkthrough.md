@@ -1,27 +1,31 @@
-# 演習：ランダム入力の重複を調べ、失敗ケースを固定して再生する
+# Exercise: find duplicate random inputs and replay a failing case
 
-[探索管理の解説](random-search-management.md)を、既存のFIFO生成器とAXI4-Streamの縮小例で試します。新しい探索サービスやCI登録を実装する演習ではありません。生成条件と実入力の分類、失敗の保存、固定入力からの新しいRTL実行を確認します。
+[日本語](random-search-management-walkthrough.ja.md)
 
-リポジトリのルートから同じシェルで順に実行します。Python 3.10以上を使い、演習2にはIcarusの`iverilog`と`vvp`をPATHへ用意します。Pythonの追加パッケージは不要です。掲載手順はPython 3.13.15・macOS arm64・Icarus Verilog 14系で確認しています。
+Try [Explanation of exploration management](random-search-management.md) with an existing FIFO generator and a reduced AXI4-Stream example. This is not an exercise to implement a new search service or CI registration. Verify classification of generation conditions and actual inputs, saving of failures, and new RTL execution from fixed inputs.
+
+Execute sequentially in the same shell from the repository root. Use Python 3.10 or later, and prepare `iverilog` and `vvp` for Icarus in PATH for Exercise 2. No additional Python packages are required. The documented steps have been verified with Python 3.13.15, macOS arm64, and Icarus Verilog 14 series.
 
 ```mermaid
 flowchart TD
-  accTitle: ランダム探索演習の2つの経路と保存物
-  accDescr: 演習1はFIFOの入力生成だけを行い、重複を分類してJSONへ保存する。演習2はAXI4-StreamをRTL実行して失敗を縮小し、固定入力を保存して新規ビルドへ再生する。
-  S["手動演習"] --> F["演習1：FIFOの<br/>入力を5回生成"]
-  F --> J["input-records.json等<br/>生成条件・入力の<br/>重複を分類"]
-  S --> A["演習2：AXI4-Stream<br/>RTLで再現・縮小<br/>discoveryに全試行を保持"]
-  A --> C["25操作を1操作へ縮小<br/>corpusへ入力と由来を保存"]
-  C --> R["fixed-replayで新規ビルド<br/>正常RTLと変異ID 3を照合"]
+  accTitle: Two paths and artifacts of the random search exercise
+  accDescr: Exercise 1 generates only FIFO inputs, classifies duplicates, and saves them to JSON. Exercise 2 runs AXI4-Stream RTL to reduce failures, saves fixed inputs, and replays them for new builds.
+  S["Manual exercise"] --> F["Exercise 1: Generate FIFO<br/>inputs five times"]
+  F --> J["input-records.json and related files<br/>Classify duplicates in generation conditions<br/>and inputs"]
+  S --> A["Exercise 2: AXI4-Stream<br/>Reproduce and minimize on RTL<br/>Keep all trials in discovery"]
+  A --> C["Reduce 25 operations to one<br/>Store the input and its provenance in the corpus"]
+  C --> R["Build from scratch with fixed-replay<br/>Check the original RTL and mutation ID 3"]
 ```
 
-2本の枝は別々の題材です。FIFOは入力生成の分類、AXI4-StreamはRTL実行と固定入力の再生を確認します。変異ID 3は1種類の誤実装で、正常RTLとの2判定を行います。下の手順と、末尾の保存物一覧を対応付けてください。
+The two branches are separate topics. FIFO classifies input generation, and AXI4-Stream verifies RTL execution and replay of fixed inputs. Mutation ID 3 is a single faulty implementation. The exercise checks two results, one for the correct RTL and one for that mutation. Map the steps below to the list of artifacts at the end.
 
-## 1. FIFOの入力生成で重複を分類する
+<a id="1-fifoの入力生成で重複を分類する"></a>
 
-既存の[`random_vectors()`](../../examples/local-fifo/run.py)から入力を生成します。この節は入力の分類だけで、RTLシミュレーションやカバレッジ計測は行いません。
+## 1. Classify duplicates in FIFO input generation
 
-`RANDOM_TOUR_PYTHON`でPython、`RANDOM_TOUR_DIR`で新しい出力先を指定できます。出力先は既存ディレクトリを指定せず、初回と再試行も別に保持します。
+Generate inputs from existing [`random_vectors()`](../../examples/local-fifo/run.py). This section only classifies inputs; it does not perform RTL simulation or coverage measurement.
+
+Specify Python with `RANDOM_TOUR_PYTHON` and a new output destination with `RANDOM_TOUR_DIR`. Do not specify an existing directory as the output destination; keep the first attempt and retries separate.
 
 ```sh
 set -e
@@ -88,34 +92,36 @@ print(json.dumps(summary))
 PY
 ```
 
-A1とA2は生成条件・入力が一致し、他の3件は異なります。seedの数値だけで数えると2種類ですが、構成・長さを含む生成条件と入力は4種類です。A2の試行記録も残し、意図した再生成を削除しません。ハッシュの表示は先頭12桁ですが、照合と保存には全桁を使います。
+A1 and A2 have matching generation conditions and inputs; the other three differ. There are two types when counting only by seed value, but four types when including generation conditions and inputs that encompass configuration and length. Retain the A2 attempt record and do not delete the intended regeneration. Hash display shows the first 12 digits, but all digits are used for matching and storage.
 
-この`generation_key`は、本例の生成器を分類するためのものです。DUT・チェッカー・シミュレーターの実行条件を含まないため、過去のRTL合格結果の再利用には使えません。入力のJSONには全サイクルを保存し、resetや末尾の排出を除いて同一視しません。
+This `generation_key` is for classifying the generator in this example. The record omits the DUT, checker and simulator run conditions, so it cannot justify reusing a prior RTL pass. Retain every cycle in the input JSON. Include reset and the final drain when deciding whether inputs are identical.
 
-別プロセスでの再現を確認する場合は、別の`RANDOM_TOUR_DIR`で掲載手順を実行し、両方の`input-records.json`の生成条件・入力・全桁ハッシュを比較します。Pythonや生成器の版が変われば、一致しない場合があります。ハッシュを新しい値へ書き換えて一致したことにはしません。
+To verify reproducibility in a separate process, run the published procedure in a different `RANDOM_TOUR_DIR` and compare the generation conditions, inputs, and full-digit hashes of both `input-records.json` files. If the Python version or generator version changes, they may not match. Do not claim a match by rewriting the hash to a new value.
 
-## 2. AXI4-Streamの失敗を保存し固定入力として再生する
+<a id="2-axi4-streamの失敗を保存し固定入力として再生する"></a>
 
-### 失敗を縮小する
+## 2. Save the AXI4-Stream failure and replay it as a fixed input
 
-既存の[縮小例](../../examples/local-failure-reduction/README.md)を起動します。正常なRTLと、出力データのbit 0を反転する変異3を使います。未知のバグ探索の性能を測る例ではなく、不具合を確実に再現する操作を含む教材です。
+### Reduce the failure
+
+Run the existing [Reduced example](../../examples/local-failure-reduction/README.md). Use the normal RTL and mutation 3, which inverts bit 0 of the output data. This is a tutorial that includes operations to reliably reproduce defects, rather than an example for measuring the performance of unknown bug exploration.
 
 ```sh
 "$search_py" examples/local-failure-reduction/run.py --seed 17 \
   --out "$search_out/discovery"
 ```
 
-元の25操作、縮小後の`reproducer.json`、全試行のベクトル・ログ・VCD・ソースハッシュを保存します。seed 17での確認では9回のRTL実行を行い、次の1操作へ縮小しました。これはこの版・構成での結果で、全候補中の最短性を保証しません。
+Save the original 25 operations, the minimized `reproducer.json`, and the vectors, logs, VCDs, and source hashes for all trials. With seed 17, nine RTL runs reduced the failing input to the following single operation. This is the result for this version and configuration and does not guarantee the shortestness among all candidates.
 
 ```json
 [{"op": "beat", "data": 0, "keep": 1, "last": 0}]
 ```
 
-TKEEPのbit 0が1なので、反転したbitは有効なバイトに属し、`AXIS_DATA`の比較対象です。`rows()`はこの操作に加えて初期resetと排出を作ります。保存した1操作だけを、初期化なしでDUTへ投入する再現条件ではありません。
+Since TKEEP bit 0 is 1, the inverted bit belongs to a valid byte and is a comparison target of `AXIS_DATA`. `rows()` creates an initial reset and drain in addition to this operation. This is not a reproduction condition that feeds only the saved single operation into the DUT without initialization.
 
-### 入力をケース集へ保存し、新しいビルドで再生する
+### Save the input in the corpus and replay it in a fresh build
 
-縮小結果を`corpus/AXIS-DATA-001.json`へコピーし、元の証跡との対応を`case.json`へ残します。ランダム列の生成を呼ばず、保存した操作を[`rows()`](../../examples/local-failure-reduction/run.py)でベクトルへ変換します。[共通の実行・判定処理](../../examples/local-exploration-common/evidence.py)で、現在のソースを新しくビルドします。
+Copy the reduced results to `corpus/AXIS-DATA-001.json`, and leave the correspondence with the original evidence in `case.json`. Do not call random sequence generation; convert the saved operations into vectors using [`rows()`](../../examples/local-failure-reduction/run.py). Use [Common execution and judgment processing](../../examples/local-exploration-common/evidence.py) to build the current sources from scratch.
 
 ```sh
 "$search_py" - "$search_out" <<'PY'
@@ -175,30 +181,30 @@ raise SystemExit(evidence.finish())
 PY
 ```
 
-既存パーサーのseed欄は0で記録しますが、この再生は乱数を使いません。通常RTLでは独立比較・予定件数・正常完了・波形が必要です。変異では、非0終了・予定した唯一の`AXIS_DATA`・正常完了記録なしを確認します。ビルド不能、時間切れ、別ラベル、波形の欠落を検出成功にしません。
+The seed field of the existing parser is recorded as 0, but this replay does not use random numbers. Normal RTL requires independent comparison, scheduled count, normal completion, and waveforms. For mutations, verify non-zero exit, the sole expected `AXIS_DATA`, and no normal completion record. Do not treat build failure, timeout, different label, or missing waveform as detection success.
 
-この比較は、既存の意図した変異と元の正常RTLに対するものです。製品のバグ修正では、不具合のある実コミットと修正コミットをそれぞれ指定し、同じ固定入力に加えて元の長い列・周辺構成も再確認します。
+This comparison is against the existing intended mutations and the original normal RTL. For product bug fixes, specify the defective commit and the fix commit, and re-confirm the original long sequence and surrounding configuration in addition to the same fixed input.
 
-### 恒久的な回帰テストへ移すとき
+### When moving to permanent regression tests
 
-ここで作った`corpus/`はGit管理外の演習出力です。自動的に統合CIへ登録した結果ではありません。恒久化するときは次を行います。
+The `corpus/` created here is exercise output outside Git management. This is not the result of automatic registration into the integrated CI. When making permanent, perform the following.
 
-1. 入力とメタデータを、プロジェクトの版管理するテスト資産へ移す。大きな証跡は保持期間のある保存先へ結び付ける。
-2. 固定ケースID `AXIS-DATA-001`をランナーの予定一覧へ登録し、正常RTLでの比較・完了を通常の合格条件にする。
-3. 元の要求・不具合票・修正前後の実行IDと対応付け、CIで未起動・結果欠落を検出する。
-4. 必須回帰ケースをbin重複だけで選択対象から外さず、関連構成と新しいseedの探索も維持する。
-5. PASS後も固定入力と判定処理を保持する。短い回帰で一時的に選ばない場合も、定期計画・最終実行・最大未実行期間を追跡し、過去のPASSだけで恒久除外しない。
+1. Move the input and metadata to the project's version-controlled test assets. Link large evidence to a storage location with a retention period.
+2. Register the fixed case ID `AXIS-DATA-001` in the runner schedule and set normal RTL comparison and completion as the standard pass condition.
+3. Map to the original requirement, bug report, and execution IDs before and after the fix, and detect untriggered cases and missing results in CI.
+4. Do not exclude mandatory regression cases from the selection target solely based on bin overlap, and maintain the exploration of related configurations and new seeds.
+5. Retain fixed inputs and judgment processing even after PASS. When a short regression temporarily skips a test, track its regular schedule, last run, and maximum permitted interval between runs. A previous PASS does not justify permanent exclusion.
 
-| 保存物 | 読む内容 |
+| Saved items | Content to read |
 | --- | --- |
-| `input-records.json` | 5試行の生成条件、完全な入力、ハッシュ、重複先 |
-| `input-summary.json` | 生成条件4種類・入力4種類の照合。RTLの合格数ではない |
-| `discovery/` | 元の25操作、縮小後の列、探索の採否、全実行・ソース・ツールの記録 |
-| `corpus/` | 固定入力、元の版・入力への対応、期待結果とハッシュ |
-| `fixed-replay/` | 新規ビルド、正常RTLと変異の2判定、各入力・ログ・波形・JUnit |
+| `input-records.json` | Generation conditions for 5 trials, complete inputs, hashes, and duplicate targets |
+| `input-summary.json` | Cross-checking of 4 generation conditions and 4 inputs. Not the number of RTL passes. |
+| `discovery/` | The original 25 operations, reduced sequence, accepted and rejected search attempts, and records of every run, source, and tool |
+| `corpus/` | Fixed inputs, mapping to the original version and inputs, expected results, and hashes. |
+| `fixed-replay/` | Fresh build, separate verdicts for correct RTL and mutant, and the inputs, logs, waveforms, and JUnit results for each |
 
-`discovery/`のログ・入力に加え、対応するソース・ツール・外部依存も保持してください。`case.json`やハッシュ一覧だけで、元の実行を復元できるわけではありません。[管理上の集計と保持方針](random-search-management.md#6-集計とケース集を維持する)へ戻り、探索の試行数、原因の分かった不具合数、実際にCI登録した固定ケース数を分けて報告します。
+In addition to the logs and inputs of `discovery/`, also retain the corresponding source, tools, and external dependencies. It is not possible to restore the original execution using only `case.json` or the hash list. Return to [Management-level aggregation and retention policy](random-search-management.md#6-maintain-aggregation-and-case-collections) and report separately the number of search attempts, the number of identified bugs, and the number of fixed cases actually registered in CI.
 
-掲載手順の別プロセスでの再現、入力ハッシュ、新規RTL実行と文書・ツール検査の結果は、[2026-11-03の実行記録](../../PROVENANCE.md#random-search-20261103)を参照してください。
+For reproduction in a different process of the published procedure, input hash, new RTL execution, and results of document and tool inspection, refer to [Execution record for 2026-11-03](../../PROVENANCE.md#random-search-20261103).
 
-記録の合否は、最適化で無効になるPythonの`assert`文に依存させず、明示的な条件分岐で不一致を拒否します。
+The checker rejects mismatches explicitly. Its verdict does not depend on Python `assert` statements, which optimization can remove.

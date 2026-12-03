@@ -1,88 +1,90 @@
-# SVAのアサーションとカバーを実行する
+# Running SVA assertions and cover properties
 
-既存の[割り込み回路](../local-irq-cdc/rtl/irq_pending.sv)へ並行アサーションを接続し、Verilatorで実行する例です。`assert property`の違反検出と`cover property`の到達を分け、ログとネイティブの`coverage.dat`を照合します。商用ライセンスは不要です。
+[日本語](README.ja.md)
 
-## 目視確認を自動判定へ移す例として使う
+This example connects concurrent assertions to the existing [Interrupt circuit](../local-irq-cdc/rtl/irq_pending.sv) and runs them with Verilator. Check `assert property` violations separately from `cover property` hits, and cross-check the logs against the native `coverage.dat`. No commercial license is required.
 
-波形上の「同時イベントならセット優先」「操作がなければ保持」「リセットでクリア」といった確認を、要求に対応する6個のアサーションで毎回判定します。移行の進め方は[手順書](../../docs/method/assertion-based-regression.md)、元の目視条件からの対応付けは[記録の雛形](../../docs/templates/assertion-migration.md)を参照してください。
+## Used as an example of shifting manual verification to automated judgment
 
-| 確認したいこと | この例の操作・期待結果 |
+Six assertions tied to requirements check the waveform on every run. They check, among other things, that set wins over a simultaneous clear, that idle state holds, and that reset clears the state. Refer to [Procedure](../../docs/method/assertion-based-regression.md) for the migration procedure, and [Record template](../../docs/templates/assertion-migration.md) for the mapping from the original manual conditions.
+
+| Items to verify | Operations and expected results of this example |
 | --- | --- |
-| 正常な入力列を人手で見ずに合否判定する | 通常実行で全比較・予定サイクルを完了し、12目標へ到達する |
-| 誤動作したら自動的に回帰を失敗させる | `--demo-bug 1`で通常ケースが`IRQ_SET_WINS`を検出し、ランナーも終了コード1になる |
-| チェッカーを外しても緑になることを防ぐ | `--checker-off`で検出・到達不足を識別し、ランナーが終了コード1になる |
-| 刺激が足りない状態を検査済みにしない | 前件のない診断列の未達を識別し、通常ケースのカバレッジへ加えない |
+| Automate pass/fail judgment of normal input sequences without manual inspection | Complete all comparisons and planned cycles in a normal run and reach all 12 goals. |
+| Automatically fail regression upon malfunction | `--demo-bug 1` detects `IRQ_SET_WINS` in the normal case, and the runner also exits with code 1 |
+| Prevent passing even when the checker is removed | `--checker-off` identifies detection and coverage shortfalls, and the runner exits with code 1 |
+| Do not mark insufficient stimulus as checked | Identify targets not hit in a diagnostic sequence where the antecedent never occurs, and exclude them from normal-case coverage |
 
-違反時の波形・入力・失敗ラベルを保存するので、通常実行の合否は自動判定し、問題が見つかった箇所を波形で調べる運用にできます。以下の各節で、サンプリングと最終観測クロック、ネイティブカバーと終了判定まで説明します。
+Waveforms, inputs, and failure labels are saved at violations, enabling automatic pass/fail determination for normal runs and waveform-based investigation of issues. The following sections explain sampling, the final observation clock, native coverage, and termination criteria.
 
-## 1. 要求とプロパティ
+## 1. Requests and properties
 
-仕様の一段落から、曖昧さの確認・要求抽出・条件の展開・検証項目表の作成へ進む手順は、[割り込み回路での完成例](../../docs/method/spec-to-test-items-walkthrough.md)で説明しています。作成した項目表と、本例の6アサーション・12カバーが確認する範囲の対応も示しています。
+[Worked interrupt controller example](../../docs/method/spec-to-test-items-walkthrough.md) explains the procedure for proceeding from a specification paragraph to ambiguity checks, requirement extraction, condition expansion, and creation of a verification item table. It also shows the mapping between the created item table and the scope covered by the six assertions and twelve coverage points in this example.
 
-対象は、イベントを保持し、W1Cでクリアし、許可中に割り込みを出力する説明用の同期回路です。同一エッジのイベントとクリアはイベントを優先します。許可は保持状態の更新に影響しません。
+The example uses a synchronous circuit that latches events, clears them on W1C writes, and asserts an interrupt when enabled. Events and clears on the same edge prioritize events. Enable does not affect updates to the held state.
 
-| 要求 | アサーション | 必須カバー |
+| Requirement | Assertion | Mandatory coverage |
 | --- | --- | --- |
-| 同時イベントとクリアでセット | `ap_set_wins` | `cp_set_wins_seen`／`done` |
-| イベントのみでセット | `ap_set_only` | `cp_set_only_seen`／`done` |
-| クリアのみで解除 | `ap_clear_only` | `cp_clear_only_seen`／`done` |
-| 操作がなければ保持 | `ap_hold` | `cp_hold_seen`／`done` |
-| 保持中の同期リセットで解除 | `ap_reset` | `cp_reset_pending_seen`、`cp_reset_done` |
-| 保持状態と許可の論理積を出力 | `ap_irq` | `cp_masked_pending`、`cp_unmasked_pending` |
+| Set with simultaneous events and clear | `ap_set_wins` | `cp_set_wins_seen` / `done` |
+| Set with events only | `ap_set_only` | `cp_set_only_seen` / `done` |
+| Clear alone deasserts the pending bit | `ap_clear_only` | `cp_clear_only_seen` / `done` |
+| Hold if no operation | `ap_hold` | `cp_hold_seen` / `done` |
+| Reset with synchronous reset while holding | `ap_reset` | `cp_reset_pending_seen`, `cp_reset_done` |
+| Output the logical AND of the hold state and enable | `ap_irq` | `cp_masked_pending`, `cp_unmasked_pending` |
 
-`requirements.json`で要求6件・アサーション6個・カバー12目標を対応付けます。前件への到達と次サンプルでの結果を別に観測します。IRQは同一サンプルで確認し、マスク中／許可中の保持状態をカバーします。
+Map 6 requirements, 6 assertions, and 12 coverage goals using `requirements.json`. Observe antecedent reachability and the result at the next sample separately. Verify IRQs within the same sample, covering hold states during masking and enabling.
 
-## 2. サンプリングと終了の扱い
+## 2. Handling of Sampling and Termination
 
-状態更新には`|=>`を使います。エッジkで入力をサンプルし、kのNBAで更新したPENDをk+1のサンプルで確認します。カバーの完了条件は、履歴の有効性を確認した上で`$past`と現在のサンプルを組み合わせます。使用する記法は[Verilatorの対応範囲](https://verilator.org/guide/latest/languages.html#assertions)で動作確認した部分に限定しています。
+Use `|=>` for state updates. Sample the input at edge k, and verify the updated PEND in the non-blocking assignment (NBA) at k in the sample at k+1. The coverage completion condition combines `$past` with the current sample after verifying the validity of the history. The notation used is limited to the portion verified with [Verilator assertion support](https://verilator.org/guide/latest/languages.html#assertions).
 
 ```mermaid
 sequenceDiagram
-  participant T as 入力列
-  participant D as 割り込み回路
-  participant C as SVAチェッカー
-  T->>D: エッジkの前にイベント・クリアを設定
-  D->>C: kで入力と更新前状態をサンプル
-  Note over D: kのNBAで状態を更新
-  D->>C: k+1で更新結果をサンプル
-  Note over C: assertの後件を検査し、完了coverを計数
+  participant T as Input sequence
+  participant D as Interrupt circuit
+  participant C as SVA checker
+  T->>D: Set event clear before edge k
+  D->>C: Sample input and pre-update state at k
+  Note over D: Update state in NBA at k
+  D->>C: Sample update result at k+1
+  Note over C: Check assert consequent and count completion cover
 ```
 
-リセットは状態更新のassertを`disable iff`で中断します。一方、リセット自身の検査はリセットで無効化せず、リセットを取り込んだ次のサンプルのPENDを確認します。開始後にリセットで中断された状態更新は、通常の完了カバーへ数えません。
+Reset aborts active attempts of the state-update assertions through `disable iff`. The reset check itself remains enabled during reset. It checks PEND at the sample immediately following the edge that sampled reset asserted. State updates aborted by reset after start are not counted toward normal completion cover.
 
-各入力列の最後に1クロックの観測期間を置きます。最後のサンプルは新しい1サイクル後件を開始せず、それまでに開始した後件を確認します。これは`launch`で前件だけを抑止する構成で、最後の後件までチェッカーを有効に保ちます。ランナーは予定したチェック数と完了記録も要求します。
+Place a one-clock observation period at the end of each input sequence. The last sample does not start a new one-cycle consequent, but verifies consequents started up to that point. `launch` suppresses only new antecedent attempts, leaving the checker active through the final consequent. The runner also requires the scheduled check count and completion records.
 
-この例は2値シミュレーションです。X/Z、サンプル間のグリッチ、物理タイミング、SVA全構文の対応を確認した結果ではありません。4値の検査は[IRQ例のX注入](../local-irq-cdc/README.md)などと分けて扱います。フォーマル証明は実行しません。
+This example uses two-state simulation. This is not a result of confirming correspondence for X/Z, glitches between samples, physical timing, or all SVA syntax. Four-value checks are handled separately from [IRQ example X injection](../local-irq-cdc/README.md), etc. Do not perform formal proofs.
 
-## 3. チェッカーが働くことも検証する
+## 3. Also verify that the checker works.
 
-| ケース | 目的と判定 |
+| Case | Objective and verdict |
 | --- | --- |
-| 正常な境界・ランダム列 | 全assertに違反がなく、正常ケースだけで12カバーを達成 |
-| RTLの3種類の変異 | クリア優先、許可で保持を抑止、リセット漏れを`ap_set_wins`・`ap_set_only`・`ap_reset`で検出 |
-| チェッカー入力の3違反 | 観測値だけを故意に壊し、`ap_clear_only`・`ap_hold`・`ap_irq`の失敗経路を確認 |
-| 前件のない診断列 | イベント・クリアを発生させず、hold以外のカバーが0であることを確認 |
+| Normal boundary and random sequence | No violations in all assertions, and 12 covers achieved with only normal cases |
+| Three types of mutations in the RTL | `ap_set_wins`, `ap_set_only`, and `ap_reset` detect clear winning over set, enable incorrectly suppressing event retention, and a missing reset, respectively |
+| Three violations in the checker input | Deliberately corrupt only the observed values to exercise the failure paths for `ap_clear_only`, `ap_hold`, and `ap_irq` |
+| Diagnosis sequences without antecedents | Generate neither an event nor a clear, and verify that all cover counts except hold are zero |
 
-チェッカー入力の違反は回路の不具合とは区別します。6種類の検出ケースを通じ、すべてのassertの失敗ラベルと、プロセスの非0終了を確認します。無関係な異常やタイムアウトは検出成功にしません。
+Distinguish checker input violations from circuit defects. Across the six detection cases, check every assertion's failure label and verify that the process exits with a nonzero status. Irrelevant errors or timeouts do not constitute detection success.
 
-前件のない診断列ではassertの失敗が0でも、set・clearの前件と結果には到達していません。この診断の成功は「刺激不足を識別できた」という意味で、通常機能のカバー達成には使いません。変異やチェッカー自己確認の観測も通常の集計へ混ぜません。
+In the diagnostic stream with no antecedent hits, there are no assertion failures, but neither the set and clear antecedents nor their corresponding outcomes have been exercised. The success of this diagnosis means that "insufficient stimulus was identified" and is not used to achieve coverage of normal functionality. Do not mix observations of mutations or checker self-checks into the normal aggregation.
 
-## 4. ネイティブのカバーを照合する
+## 4. Cross-check native coverage
 
-ビルド時に`--assert --coverage-user --trace`を指定します。SVAの失敗actionが立てたフラグをC++ハーネスが終了コード1へ変換し、終了時に波形とカバレッジを保存します。単なる手続き的な期待値比較をSVAと呼んでいる例ではありません。
+Specify `--assert --coverage-user --trace` at build time. The C++ harness converts the flag set by the SVA failure action to exit code 1, and saves the waveform and coverage at exit. This is not an example of calling mere procedural expected-value comparisons SVA.
 
-`coverage.dat`から、次を照合します。
+From `coverage.dat`, cross-check the following.
 
-- 12個すべてのユーザーカウンターが存在し、重複や想定外のラベルがない。
-- 接続先が`TOP.sva_tb.checker_inst`で、チェッカーのソースも一致する。
-- `cover property`のactionによるログ件数と、ネイティブカウンターの値が一致する。
-- 正常完了した機能ケースから、要求する12目標を達成している。
+- All 12 user counters exist, with no duplicates or unexpected labels.
+- The destination is `TOP.sva_tb.checker_inst`, and the checker source also matches.
+- The log count by the action of `cover property` matches the native counter value.
+- The 12 required targets are achieved from the functionally completed test cases.
 
-カウンターの欠落は計測異常、カウンターは存在するが0なら未到達として扱います。`coverage.dat`を出すだけでは合格にしません。DBの全行の比率や、assertのpass回数を網羅率として使う構成でもありません。[Verilatorのカバレッジ設定](https://verilator.org/guide/latest/exe_verilator.html)が参照先です。
+Missing counters are treated as measurement anomalies; if a counter exists but is 0, it is treated as uncovered. Simply outputting `coverage.dat` does not constitute passing. This is not a configuration that uses the ratio of all database rows or the number of assertion passes as coverage. [Verilator coverage settings](https://verilator.org/guide/latest/exe_verilator.html) is the reference.
 
-## 5. ローカルで実行する
+## 5. Run locally
 
-Python 3.10以上、Verilator、C++20に対応するコンパイラ、makeを用意し、リポジトリのルートから実行します。ランナーのセルフテスト12件は、EDAツールを使わずに実行できます。
+Prepare Python 3.10 or later, Verilator, a compiler supporting C++20, and make, and execute from the repository root. The runner's 12 self-tests can be executed without using an EDA tool.
 
 ```sh
 python3 examples/local-sva/run.py
@@ -90,35 +92,35 @@ python3 -m unittest discover -s examples/local-sva/tests -v
 python3 examples/local-sva/run.py --profile nightly --seed 73
 ```
 
-smokeは正常2ケース（境界＋ランダム1 seed×200サイクル）、感度確認6ケース、刺激不足の診断1ケース、必須カバー判定1件で**JUnit 10件**です。nightlyはランダムを3 seed×2,000サイクルへ拡張して**JUnit 12件**になります。初期リセットと最後の観測クロックはランダムサイクル数に含めません。
+Smoke reports **10 JUnit cases**: two positive cases (one boundary case and one random seed of 200 cycles), six checker-sensitivity cases, one diagnostic for insufficient stimulus, and one check of the required cover goals. The nightly profile expands random testing to 3 seeds with 2,000 cycles each, giving **12 JUnit cases**. The random cycle count excludes the initial reset and the final observation clock.
 
-`--seed`、`--cycles`で入力を選べます。全入力、ソースハッシュ、ツール版を保存し、厳密な再現に使います。`--out`は既存ディレクトリを上書きしません。既存IRQ RTLとプロセス実行処理へ依存するため、`examples`一式を保持してください。
+Inputs can be selected with `--seed` and `--cycles`. Save all inputs, source hashes, and tool versions for strict reproducibility. `--out` does not overwrite existing directories. Because it depends on existing IRQ RTL and process execution handling, please retain the `examples` set.
 
-正常モデルへ不具合を入れるデモと、チェッカーを無効化して失敗させるデモは次です。
+The following are demos: injecting faults into the normal model, and disabling the checker to cause failures.
 
 ```sh
-# 1:クリア優先、2:マスク中の保持を抑止、3:リセット漏れ
+# 1: clear wins, 2: a mask incorrectly prevents the event from being latched, 3: missing reset
 python3 examples/local-sva/run.py --demo-bug 1
-# assertとcoverを無効化。未検出・未到達により回帰は失敗する
+# Disable assert and cover. The regression fails because a fault was not detected and a target was not reached
 python3 examples/local-sva/run.py --checker-off
 ```
 
-どちらも終了コード1が期待値です。`--checker-off`ではツールのカウンター自体は残りますが、観測は0となり、予定した違反も検出できなくなります。失敗ラベル、予定件数、必須カバー、ネイティブ証跡を合わせて判定します。
+Both are expected to exit with code 1. With `--checker-off` the tool's counters remain present, but record zero observations, and the checker misses the intended violations. Judgment is made by combining the failure label, expected count, required coverage, and native evidence.
 
-要求カタログは、この教材の固定した6アサーションと12カバーの対応表に照合します。アサーション名の誤記・重複・欠落、別アサーションのカバーへの取り違えは実行前にエラーにします。教材を拡張する場合は、要求・固定対応表・チェッカー・感度確認ケースを併せて改訂してください。
+The requirement catalog is cross-checked against the fixed mapping of 6 assertions and 12 covers in this material. Typos, duplicates, or omissions in assertion names, and confusion between another assertion's coverage, are treated as errors before execution. When extending the material, revise the requirements, fixed mapping table, checker, and sensitivity verification cases together.
 
-## 6. 保存する証跡
+## 6. Evidence to retain
 
-出力先（既定は`artifacts/sva-local-日時/`）へ、全入力と予定ケース、ソースハッシュ、ツール版、ビルド設定・ログ、ケース別のログ・VCD・ネイティブカバー・照合結果、要求判定・集計・JUnitを保存します。
+Save to the output destination (default is `artifacts/sva-local-timestamp/`): all inputs and planned cases, source hash, tool version, build settings and logs, per-case logs, VCD, native coverage, matching results, requirement judgments, aggregation, and JUnit.
 
-## 7. 実行確認
+## 7. Run results
 
-2026-10-26にPython 3.14.7・Verilator 5.052で、ランナー11テストとsmoke／nightlyを確認しました。要求6件・12目標を達成し、6種類の意図した違反をすべて検出しました。前件のない診断ではholdの2カバーだけが非0でした。`--checker-off`と3種類の`--demo-bug`はすべて終了コード1を確認しています。
+On 2026-10-26, with Python 3.14.7 and Verilator 5.052, the runner confirmed 11 tests and smoke/nightly. Achieved 6 requirements and 12 goals, and detected all 6 types of intended violations. In diagnoses without antecedents, only hold coverage 2 was non-zero. `--checker-off` and the three types of `--demo-bug` all confirmed exit code 1.
 
-同日に、Verilator 5.006の環境でもsmokeを実行し、保存した証跡で要求6件・12/12カバー、感度確認6件、診断1件、予定9ケースの完了を確認しました。
+On the same day, smoke was also executed in the Verilator 5.006 environment, and the saved evidence confirmed completion of 6 requirements, 12/12 coverage, 6 sensitivity verifications, 1 diagnosis, and 9 planned cases.
 
-5.006のネイティブDBは`page=v_user/irq_checker`でユーザーカウンターを示し、5.052では`t=user`の項目も付きます。実際の両形式で、ラベル・ソース・階層・ログ件数の照合を確認しています。nightlyはseed 17〜19を各2,000サイクル実行しました。
+The native DB for 5.006 shows `page=v_user/irq_checker` as the user counter, and for 5.052, `t=user` items are also included. In both actual formats, we verified matching of labels, sources, hierarchies, and log counts. nightly ran seeds 17 through 19, each for 2,000 cycles.
 
-2026-10-27の全体レビューでは、要求カタログの`assertion`を未実装の名前に変えてもリグレッションが成功する問題を再現し、固定対応表との照合を追加しました。ランナー12テストで誤記・重複・カバーの取り違え・欠落の拒否を確認し、正常なカタログで実際のSVAリグレッションも成功しました。
+In the overall review on 2026-10-27, we reproduced the issue where regression succeeded even when `assertion` in the requirement catalog was changed to an unimplemented name, and added matching with the fixed correspondence table. Twelve runner tests verified rejection of misspellings, duplicates, swapped cover assignments, and omissions. An actual SVA regression then passed with the correct catalog.
 
-一般的な記述・運用上の注意は[手順書のSVAによる検証](../../docs/method/sva-verification.md)を参照してください。
+For general descriptions and operational notes, refer to [SVA-based verification in the procedure manual](../../docs/method/sva-verification.md).

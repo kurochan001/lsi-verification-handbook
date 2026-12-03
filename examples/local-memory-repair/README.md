@@ -1,174 +1,176 @@
-# メモリの修復：予備の行・列の割当、ヒューズ、修復後の再試験
+# Memory repair with spare rows and columns, fuses, and post-repair retest
 
-[MBISTの例](../local-mbist/README.md)は、マーチ試験でメモリの故障を見つけるところまでを扱います。この教材はその続きです。見つけた故障を予備の行と列で置き換えられるかを判定し、割当をヒューズへ書き、再起動の後にヒューズを読んで番地を振り替え、もう一度試験して合格することまでを確かめます。
+[日本語](README.ja.md)
 
-割当の期待値は、RTLの手順を写しません。Pythonが行と列の選び方をすべて試して「修復できるか」だけを判定し、RTLが出した割当は、ヒューズの内容が全故障を覆っているかで判定します。割当そのものの一致は求めません。
+[MBIST example](../local-mbist/README.md) covers up to finding memory faults with a March test. This material continues from there. Determine whether spare rows and columns can cover the faults found. Write the assignments to fuses, reload them after restart to remap the addresses, and verify that the repaired memory passes a retest.
 
-分野全体の観点は[メモリの検証手順](../../docs/method/memory-verification.md)、故障モデルと検出率の分け方は[DFTの検証手順](../../docs/method/dft-verification.md)にあります。
+The expected mapping does not replicate the RTL procedure. Python tries all row and column selections to determine only whether repair is possible, and the mapping output by the RTL is judged by whether the fuse contents cover all faults. Exact match of the mapping itself is not required.
 
-## 試験から再試験までの流れ
+The perspective for the entire field is in [Memory verification procedure](../../docs/method/memory-verification.md), and the division of fault models and detection rates is in [DFT verification procedure](../../docs/method/dft-verification.md).
+
+## Flow from test to retest
 
 ```mermaid
 flowchart TD
-  accTitle: メモリの試験、修復の割当、ヒューズ、再起動後の再試験
-  accDescr: ヒューズが未書込みなら、予備を含む物理配列の全セルをマーチ試験し、故障の位置を記録する。本体に故障がなければ合格で終わる。故障があれば、故障のない予備の行と列で全故障を覆えるかを調べる。覆えなければ修復不能と報告し、ヒューズは書かない。覆えれば割当をヒューズへ1回だけ書く。リセットの後にヒューズを読み、故障のある行と列へのアクセスを予備へ振り替えて、論理配列をもう一度試験する。
-  A["リセット：ヒューズを読む"] --> B{"ロックのヒューズ"}
-  B -->|未書込み| C["物理配列の全セルを試験<br/>予備の行・列を含む"]
-  C --> D{"本体に故障があるか"}
-  D -->|ない| P["PASS"]
-  D -->|ある| E{"故障のない予備で<br/>全故障を覆えるか"}
-  E -->|覆えない| U["UNREPAIRABLE<br/>ヒューズは書かない"]
-  E -->|覆える| F["割当をヒューズへ書く<br/>REPAIRED：リセットが必要"]
+  accTitle: Memory test, repair allocation, fuses, and retest after reboot
+  accDescr: If the fuses are unprogrammed, march-test all cells in the physical array including spares, and record the fault locations. If there are no faults in the main array, the test ends with a pass. If there are faults, check whether all faults can be covered by fault-free spare rows and columns. If they cannot be covered, report as unrepairable and do not program the fuses. If they can be covered, program the allocation to the fuses only once. After reset, read the fuses, remap accesses to faulty rows and columns to spares, and retest the logical array.
+  A["Reset: Read fuses"] --> B{"Lock fuses"}
+  B -->|Unwritten| C["Test every cell in the physical array<br/>Include spare rows and columns"]
+  C --> D{"Whether the main array has faults"}
+  D -->|No| P["PASS"]
+  D -->|Yes| E{"Can fault-free spares<br/>cover all faults?"}
+  E -->|Cannot be covered| U["UNREPAIRABLE<br/>Do not program the fuses"]
+  E -->|Coverable| F["Write allocation to fuse<br/>REPAIRED: Reset required"]
   F --> A
-  B -->|書込み済み| G["振替えを通して論理配列を試験"]
-  G --> H{"故障を読んだか"}
-  H -->|読まない| P
-  H -->|読んだ| X["FAILED<br/>2回目の修復はしない"]
+  B -->|Written| G["Test the logic array via swapping"]
+  G --> H{"Fault read?"}
+  H -->|Do not read| P
+  H -->|Read| X["FAILED<br/>Do not perform a second repair"]
 ```
 
-| 見るところ | 期待する動作 | 主な照合対象 |
+| Points to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 判定 | 修復できる故障は修復し、できない故障は修復不能と報告する | `status`と、全探索による判定 |
-| 割当 | ヒューズの示す行と列が本体の全故障を覆い、故障のある予備を使わない | ヒューズの内容と、テストベンチが持つ故障の位置 |
-| ヒューズ | 1回だけ書く。書いたビットは消えない。修復しないときは書かない | `fuse_prog`の回数、`fuse_q`の変化 |
-| 再起動 | リセットの後にヒューズを読み、振替えを有効にする | `repair_active`、再試験中にアクセスした物理セル |
-| 再試験 | 修復後は合格する。後から増えた故障では不合格になり、書き直さない | `status`、`fuse_prog`の回数 |
+| Verdict | Repair repairable faults and report unrepairable faults as unrepairable | `status` and exhaustive determination |
+| Assignment | The rows and columns indicated by fuses cover all faults in the main body, and no faulty spares are used | Fuse contents and fault locations held by the testbench |
+| Fuses | Write only once. Written bits are not cleared. Do not write when not repairing. | `fuse_prog` times, `fuse_q` transitions |
+| Reboot | Read the fuse after reset and enable remapping | `repair_active`, physical cells accessed during retest |
+| Retest | Passes after repair. Failures occur due to newly added faults, and no rewrite is performed. | Number of `status` and `fuse_prog` |
 
-## 対象回路の仕様
+## Specifications of the target circuit
 
-### メモリと予備
+### Memory and spares
 
-メモリは1ビットのセルを行と列に並べた配列で、番地は行と列の組です。本体は`ROWS`×`COLS`、その外側に予備の行`SR`本と予備の列`SC`本があります。物理配列は(`ROWS`+`SR`)×(`COLS`+`SC`)です。
+The memory is an array of 1-bit cells arranged in rows and columns, where addresses are pairs of row and column. The main body consists of `ROWS` × `COLS`, with `SR` spare rows and `SC` spare columns on the outside. The physical array is (`ROWS`+`SR`) × (`COLS`+`SC`).
 
-| 構成 | 本体 | 予備の行・列 | 物理配列 |
+| Configuration | Main body | Spare rows and columns | Physical array |
 | --- | --- | --- | --- |
-| `s1x1` | 4×4 | 1・1 | 5×5 |
-| `s2x2` | 8×8 | 2・2 | 10×10 |
+| `s1x1` | 4×4 | 1:1 | 5×5 |
+| `s2x2` | 8×8 | 2:2 | 10×10 |
 
-物理配列と故障は[テストベンチ](tb/repair_tb.sv)が持ちます。[`mem_repair.sv`](rtl/mem_repair.sv)は、物理の行と列を指定して1セルずつ読み書きします（`req_valid`・`req_ready`・`req_write`・`req_row`・`req_col`・`req_data`・`read_data`）。`req_ready`が0の間、要求は変わりません。
+[Testbench](tb/repair_tb.sv) contains the physical array and its faults. The [`mem_repair.sv`](rtl/mem_repair.sv) module reads and writes one cell at a time by specifying physical rows and columns (`req_valid`, `req_ready`, `req_write`, `req_row`, `req_col`, `req_data`, `read_data`). While `req_ready` is 0, the request does not change.
 
-### 試験
+### Tests
 
-試験はMarch C−です。全セルへ0を書き、「0を読んで1を書く」「1を読んで0を書く」を番地の昇順で1回ずつ、降順で1回ずつ行い、最後に全セルの0を読みます。操作の数はセル数の10倍です。
+The test is March C−. Write 0 to all cells, then read 0 and write 1, and read 1 and write 0, once each in ascending address order and once each in descending address order, and finally read 0 from all cells. The number of operations is 10 times the number of cells.
 
-- ヒューズが未書込みのときは、**予備を含む物理配列の全セル**を試験します（`s1x1`で250操作、`s2x2`で1,000操作）。故障を読んだ物理セルを、故障ビットマップに記録します。
-- ヒューズが書込み済みのときは、**論理配列**（本体と同じ大きさ）を、振替えを通して試験します（160操作、640操作）。
+- When fuses are unprogrammed, test **All cells in the physical array including spares** (250 operations with `s1x1`, 1,000 operations with `s2x2`). Record the physical cells where faults are read in the fault bitmap.
+- When fuses are programmed, test **Logical array** (same size as the main array) through remapping (160 operations, 640 operations).
 
-### 修復の判定と割当
+### Repair determination and allocation
 
-故障ビットマップから、次の順で判定します。
+From the fault bitmap, determine in the following order.
 
-1. **使える予備**：予備の行は、その物理の行のどこかに故障があれば使いません。予備の列も同じです。予備の行と予備の列が交わるセルの故障は、その行と列の両方を使えなくします。
-2. **本体に故障がない**：`PASS`です。予備だけに故障があっても、修復は要りません。
-3. **must-repair**：本体の1行の故障数が、使える予備の列の本数より多ければ、その行は予備の行でしか直せません。そういう行が、使える予備の行より多ければ、`UNREPAIRABLE`です。
-4. **割当の探索**：予備の行で置き換える行の組を、行のビットマスクを0から順に数え上げて試します。must-repairの行をすべて含み、行の数が使える予備の行以下で、残りの故障がある列の数が使える予備の列以下なら、その組を採用します。どのマスクも当てはまらなければ`UNREPAIRABLE`です。
+1. **Available spares**: If a spare row has a fault anywhere in its physical row, it is not used. The same applies to spare columns. A fault in a cell where a spare row and a spare column intersect disables both that row and that column.
+2. **No faults in the main array**: `PASS`. Even if there are faults only in the spares, repair is not needed.
+3. **must-repair**: If the number of faults in one main row exceeds the number of available spare columns, that row can only be repaired with a spare row. If there are more such rows than available spare rows, it is `UNREPAIRABLE`.
+4. **Allocation search**: Enumerate the row bitmasks starting at 0 to try every set of main-array rows that the spare rows could replace. Select a candidate set of rows if it includes every must-repair row, fits within the available spare rows, and leaves no more faulty columns than there are spare columns. If no mask applies, it is `UNREPAIRABLE`.
 
-行の組を決めると、必要な列は一意に決まります。行の組をすべて試すので、この割当は**完全**です。全探索で修復できる故障は、必ず修復できます。試すマスクは2の`ROWS`乗個（`s2x2`で256個）なので、行数が大きい配列には向きません。この教材は、割当の速さや回路の大きさではなく、判定の正しさを題材にしています。
+Once the row pair is determined, the required columns are uniquely determined. Because it tries every row subset, this allocation method is **Completeness**. Faults that can be repaired by exhaustive search are always repairable. The number of masks to try is 2 to the power of `ROWS` (256 with `s2x2`), so it is not suitable for arrays with a large number of rows. This material focuses on the correctness of the determination rather than the speed of allocation or the circuit size.
 
-### ヒューズ
+### Fuses
 
-[`fuse_bank.sv`](rtl/fuse_bank.sv)は、1回だけ書ける記憶の動作モデルです。`prog`が1のサイクルに、`d`の1のビットを書きます。書いたビットは0に戻りません。機能のリセットはなく、`blank`は「未書込みの素子」を表すためにテストベンチだけが使います。
+[`fuse_bank.sv`](rtl/fuse_bank.sv) is an action model of memory that can be written only once. In the cycle where `prog` is 1, write the bit that is 1 in `d`. The written bit does not return to 0. There is no functional reset, and `blank` is used only by the testbench to represent an "unwritten element."
 
-| ビット | 内容 |
+| Bit | Description |
 | --- | --- |
-| 0 | ロック。修復を書いたことを示す |
-| 予備の行ごとに`$clog2(ROWS)`+1ビット | 下位1ビットが有効、残りが置き換える本体の行 |
-| 予備の列ごとに`$clog2(COLS)`+1ビット | 下位1ビットが有効、残りが置き換える本体の列 |
+| 0 | Lock. Indicates that a repair has been written. |
+| `$clog2(ROWS)`+1 bits per spare row | The low bit is the enable. The remaining bits identify the main-array row to replace. |
+| `$clog2(COLS)`+1 bits per spare column | The low bit is the enable. The remaining bits identify the main-array column to replace. |
 
-`s1x1`は7ビット、`s2x2`は17ビットです。ヒューズへの書込みは、修復できると判定したときの1回だけです。`PASS`と`UNREPAIRABLE`では書きません。
+`s1x1` is 7 bits, `s2x2` is 17 bits. Writing to the fuse occurs only once when a repair is determined to be possible. Do not program the fuses for `PASS` or `UNREPAIRABLE`.
 
-### 再起動と振替え
+### Restart and remapping
 
-回路は、リセットの直後の1サイクルでヒューズを読み、`ready`を1にします。**ヒューズを読むのはこのときだけ**です。ヒューズを書いた後は、リセットされるまで`start`を受け付けません。書いた割当を、読み込まないまま使うことはありません。
+The circuit reads the fuse in the cycle immediately after reset and sets `ready` to 1. **Fuse reading occurs only at this time**. After writing the fuse, `start` is not accepted until reset. The circuit reads back a newly written fuse assignment before using it.
 
-ロックのビットが1なら`repair_active`が1になり、アクセスを振り替えます。論理の行が有効な行のエントリーと一致すれば、物理の行は対応する予備の行です。列も同じです。行と列の両方が一致するセルは、予備の行と予備の列が交わるセルになります。
+If the lock bit is 1, `repair_active` becomes 1 and access is remapped. If a logic row matches an entry of a valid row, the physical row is the corresponding spare row. The same applies to columns. Cells where both row and column match are cells where a spare row and a spare column intersect.
 
-### 結果
+### Result
 
-| `status` | 名前 | 意味 |
+| `status` | Name | Meaning |
 | --- | --- | --- |
-| 0 | `PASS` | 故障を読まなかった（未書込みのときは、本体に故障がない） |
-| 1 | `REPAIRED` | 割当をヒューズへ書いた。リセットが必要 |
-| 2 | `UNREPAIRABLE` | 使える予備では全故障を覆えない |
-| 3 | `FAILED` | 修復後の試験で故障を読んだ。2回目の修復はしない |
+| 0 | `PASS` | Did not read the fault (no fault in the main array when unwritten). |
+| 1 | `REPAIRED` | Wrote the mapping to the fuse. Reset is required. |
+| 2 | `UNREPAIRABLE` | Available spares cannot cover all faults. |
+| 3 | `FAILED` | Read a fault in the post-repair test. Do not perform a second repair. |
 
-## 機能検証と、製造故障の検査を分ける
+## Separate functional verification from manufacturing fault inspection
 
-この教材が確かめるのは、**修復の論理の機能**です。割当の判定、ヒューズの書込みと読込み、番地の振替えが仕様どおりかを見ます。
+This material verifies **Function of the repair logic**. Check repair allocation, programming and reading back the fuses, and address remapping against the specification.
 
-**マーチ試験が製造故障をどれだけ検出できるか**は、別の問いです。この教材で注入する故障は、値が0または1に固定されたセル（縮退故障）だけで、March C−はこれを必ず検出します。遷移故障、結合故障、番地の取り違えの検出は、[MBISTの例](../local-mbist/README.md)が扱います。この教材の合格を、故障モデルに対する検出率として読み替えません。
+**How many manufacturing faults the March test can detect** is a different question. The faults injected in this material are only stuck-at faults (cells fixed to 0 or 1), and March C- always detects them. Detection of transition faults, coupling faults, and address aliasing is handled by [MBIST example](../local-mbist/README.md). Do not interpret this course's pass/fail as the detection rate for the fault model.
 
-## 期待値と判定
+## Expected results and pass criteria
 
-[`model.py`](model.py)は、使える予備の本数以内で、本体の行の組と列の組をすべて試します。全故障がどれかの行か列に入る組が1つでもあれば「修復できる」です。RTLのmust-repairの規則や、マスクの数え上げは使いません。セルフテストでは、もう1つの求め方（行を選び、残りの列を数える）とも、800個のランダムな故障パターンで一致することを確かめています。
+[`model.py`](model.py) tries all combinations of the main body's row and column sets within the available number of spares. If there is at least one combination where all faults fall into a row or column, it is "repairable". Do not use the RTL must-repair rules or mask counting. The self-test also compares the result with an alternative method (select rows, then count the remaining columns) on 800 random fault patterns.
 
-テストベンチは、RTLの割当を次のように判定します。
+The testbench judges the RTL assignment as follows:
 
-| 検査ラベル | 内容 |
+| Check label | Description |
 | --- | --- |
-| `REPAIR_VERDICT` | 修復できる故障を`REPAIRED`にしない。故障のない本体を`PASS`にしない |
-| `REPAIR_UNREPAIRABLE` | 修復できない故障を`UNREPAIRABLE`にしない |
-| `REPAIR_FUSE` | 書込みの回数が違う、ロックがない、同じ行を2つの予備に割り当てた、書いたビットが消えた、修復しないのに書いた |
-| `REPAIR_SPARE` | 故障のある予備を使った |
-| `REPAIR_COVER` | ヒューズの示す行にも列にも入らない本体の故障がある |
-| `REPAIR_REBOOT` | ヒューズを書いた後、リセットなしで`start`を受け付けた |
-| `REPAIR_LOAD` | リセット後の`repair_active`が、ヒューズと合わない |
-| `REPAIR_REMAP` | 再試験が、修復した本体の行または列のセルへアクセスした |
-| `REPAIR_RETEST` | 再試験の結果が違う |
-| `REPAIR_COUNT` | 操作の数がセル数の10倍でない |
-| `REPAIR_X` | 出力にXがある。Xのセルを読んだ |
-| `REPAIR_RANGE`・`REPAIR_START`・`REPAIR_READY`・`REPAIR_DONE`・`REPAIR_RESET`・`REPAIR_TIMEOUT` | 範囲外の番地、開始・準備・完了・リセットの状態、時間切れ |
+| `REPAIR_VERDICT` | Do not assign `REPAIRED` to repairable faults. Do not assign `PASS` to the main body without faults. |
+| `REPAIR_UNREPAIRABLE` | Do not make unreparable faults `UNREPAIRABLE` |
+| `REPAIR_FUSE` | The number of writes differs, there is no lock, the same row was assigned to two spares, the written bits were erased, or writes were performed without repairing |
+| `REPAIR_SPARE` | A spare with a fault was used |
+| `REPAIR_COVER` | There is a core fault that does not fall into any row or column indicated by the fuses |
+| `REPAIR_REBOOT` | After writing the fuses, `start` was accepted without reset |
+| `REPAIR_LOAD` | The `repair_active` after reset does not match the fuses |
+| `REPAIR_REMAP` | The retest accessed cells in the repaired core's row or column |
+| `REPAIR_RETEST` | The retest results differ |
+| `REPAIR_COUNT` | The number of operations is not 10 times the number of cells |
+| `REPAIR_X` | X is present in the output Read an X cell |
+| `REPAIR_RANGE`, `REPAIR_START`, `REPAIR_READY`, `REPAIR_DONE`, `REPAIR_RESET`, `REPAIR_TIMEOUT` | Out-of-range addresses, start/ready/done/reset states, and timeout |
 
-メモリのセルは、試験のたびにXへ戻します。マーチ試験は最初に全セルへ書くので、正しい回路はXを読みません。振替えが書込みと読出しで食い違うと、書いていない予備のセルを読むことになり、Xとして見つかります。
+The memory cells are reset to X for each test Since March tests write to all cells first, a correct circuit does not read X If the swap differs between write and read, it reads an unwritten spare cell and is found as X
 
-再試験の合格は、MBISTの結果だけでなく、アクセスした物理セルでも確かめます。修復した行や列へのアクセスが1回でもあれば、結果が合格でも`REPAIR_REMAP`です。
+Passing retests is verified not only by MBIST results but also by accessed physical cells. If there is at least one access to a repaired row or column, the result is `REPAIR_REMAP` even if it passes.
 
-「後から増えた故障」は、テストベンチが置きます。ヒューズを読み、修復していない行と列の最初のセルを1に固定します。RTLの割当に合わせて場所を選ぶので、期待値は割当に依存しません。
+"Faults added later" are placed by the testbench. Read the fuses and force the first cell whose row and column are both unrepaired to 1. Locations are selected to match RTL assignments, so expectations do not depend on assignments.
 
-## 固定パターンと目標
+## Fixed patterns and goals
 
-固定シナリオは13個のパターンです。`SR`と`SC`から作るので、2つの構成で同じ意味になります。
+The fixed scenario consists of 13 patterns. Since it is created from `SR` and `SC`, it has the same meaning in both configurations.
 
-| 名前 | 故障 | 期待 |
+| Name | Fault | Expectation |
 | --- | --- | --- |
-| `clean` | なし | `PASS` |
-| `single` | (1, 2)の1個 | 修復（行と列を取り違えると覆えない位置） |
-| `must-row` | 1行に`SC`+1個。待ちあり | 修復（予備の行が必要） |
-| `shared-columns` | `SR`+1行が同じ`SC`列で故障 | 修復（列で直す。行では足りない） |
-| `row-and-column` | 1行に`SC`+1個と、別の1列に`SR`個 | 修復（行と列の両方） |
-| `diagonal` | 対角に`SR`+`SC`+1個 | 修復不能 |
-| `must-overflow` | `SR`+1行にそれぞれ`SC`+1個 | 修復不能（must-repairの行が多すぎる） |
-| `bad-spare-row` | 予備の行に故障。`SR`行にそれぞれ`SC`+1個 | 修復不能（予備の行が1本足りない） |
-| `bad-spare-row-column` | 予備の行に故障。本体に1個 | 修復 |
-| `bad-spare-column` | 予備の列に故障。本体に1個 | 修復 |
-| `spares-only` | 予備の行と列だけに故障 | `PASS` |
-| 後からの故障 | 1個を修復した後に、もう1個 | 修復の後、再試験は`FAILED` |
-| 途中のリセット | 3操作の後にリセットし、やり直す。待ちあり | 修復 |
+| `clean` | None | `PASS` |
+| `single` | One item at (1, 2) | Repair (positions that cannot be covered if rows and columns are swapped) |
+| `must-row` | `SC`+1 items per row With wait | Repair (requires a spare row) |
+| `shared-columns` | `SR`+1 rows fail in the same `SC` column | Repair (fix by column. Rows are insufficient) |
+| `row-and-column` | `SC`+1 in one row and `SR` in another column | Repair (both row and column) |
+| `diagonal` | `SR`+`SC`+1 diagonally | Unrepairable |
+| `must-overflow` | `SR`+1 rows, each with `SC`+1 | Unrepairable (too many must-repair rows) |
+| `bad-spare-row` | Fault in a spare row. `SR` rows, each with `SC`+1 | Unrepairable (one spare row short) |
+| `bad-spare-row-column` | Fault in a spare row. One in the main array | Repair |
+| `bad-spare-column` | Fault in a spare column. One in the main array | Repair |
+| `spares-only` | Faults only in spare rows and columns | `PASS` |
+| Subsequent fault | After repairing one, another one | After repair, retest is `FAILED` |
+| Mid-process reset | Reset after 3 operations and retry. With wait | Repair |
 
-ランダム刺激は、故障の数（0個から、予備の本数＋3個まで）、位置（1行に集める、1列に集める、ばらまく、予備を含める）、固定値、待ち、途中のリセット、後からの故障を変えます。
+Random stimuli vary the number of faults (0 to spare count + 3), location (clustered in one row, clustered in one column, scattered, including spares), fixed values, waits, mid-test resets, and faults introduced later.
 
-[要求カタログ](requirements.json)は6要求・19目標です。どちらの構成も、固定シナリオだけで19目標に達します。目標は合格した通常ケースだけから数えます。
+[Requirements catalog](requirements.json) lists 6 requirements and 19 targets. Both configurations reach 19 targets with fixed scenarios alone. Targets are counted only from passed normal cases.
 
-セルフテストでは、`s1x1`の本体に故障が3個以下のパターン697個をすべて実行します。601個が`PASS`か修復、96個（3個の故障がどの2個も同じ行・列にない）が修復不能で、RTLの判定は全探索と一致します。
+In self-test, all 697 patterns with 3 or fewer faults in the `s1x1` body are executed. In 601 cases, the result was `PASS` or a successful repair. The remaining 96 cases, with three faults and no pair sharing a row or column, were unrepairable. The RTL verdicts matched exhaustive search.
 
-## 検出する誤実装
+## Detected misimplementations
 
-| 番号 | 誤り | 検査ラベル | 見つかるパターン |
+| ID | Fault | Check label | Patterns found |
 | --- | --- | --- | --- |
-| 1 | must-repairの条件を「以上」にした（予備の列でちょうど足りる行まで、予備の行を要求する） | `REPAIR_VERDICT` | `shared-columns` |
-| 2 | 修復不能を報告せず、何も書かずに`REPAIRED`を返す | `REPAIR_UNREPAIRABLE` | `diagonal` |
-| 3 | 列の振替えを読出しにだけ適用し、書込みに適用しない | `REPAIR_REMAP` | `single`の再試験 |
-| 4 | ヒューズへ書くとき、行と列を取り違える | `REPAIR_COVER` | `single` |
-| 5 | リセットの後にヒューズを読まない | `REPAIR_LOAD` | `single`の再起動 |
-| 6 | 予備の故障を見ない | `REPAIR_UNREPAIRABLE` | `bad-spare-row` |
+| 1 | The mutant changes the must-repair test to “greater than or equal to,” requiring a spare row even when the available spare columns would cover its faults exactly. | `REPAIR_VERDICT` | `shared-columns` |
+| 2 | Returns `REPAIRED` without reporting unrepairable status and without writing anything | `REPAIR_UNREPAIRABLE` | `diagonal` |
+| 3 | Applies column swapping only to reads, not to writes | `REPAIR_REMAP` | Retesting `single` |
+| 4 | Swaps rows and columns when writing to fuses | `REPAIR_COVER` | `single` |
+| 5 | Does not read fuses after reset | `REPAIR_LOAD` | Restarting `single` |
+| 6 | Does not detect spare faults | `REPAIR_UNREPAIRABLE` | `bad-spare-row` |
 
-変異1は、構成`s1x1`の`single`では正しい回路と違う割当（列ではなく行）を出しますが、全故障を覆うので合格します。割当の一致ではなく有効性で判定していることが、ここで分かります。変異1が不合格になるのは、修復できる故障を修復不能と報告したときです。
+For `single` in configuration `s1x1`, mutation 1 chooses a different repair allocation from the original circuit, using a spare row in place of a column. The allocation covers every fault, so it passes. This shows that the judgment is based on validity rather than assignment matching. Mutation 1 fails when it reports a repairable fault as unrepairable.
 
-`REPAIR_SPARE`・`REPAIR_FUSE`・`REPAIR_REBOOT`・`REPAIR_COUNT`・`REPAIR_RETEST`は、上の6種類では働きません。セルフテストが、RTLやベクトルを書き換えて、それぞれが働くことを確かめています。
+`REPAIR_SPARE`, `REPAIR_FUSE`, `REPAIR_REBOOT`, `REPAIR_COUNT`, and `REPAIR_RETEST` do not work with the six types above. The self-test verifies that each works by rewriting the RTL and vectors.
 
-## 実行
+## Run the example
 
-Icarus Verilogだけで動きます。リポジトリのルートから実行します。
+It runs only with Icarus Verilog. Run from the repository root.
 
 ```sh
 python3 examples/local-memory-repair/run.py --out artifacts/memory-repair
@@ -176,35 +178,35 @@ python3 examples/local-memory-repair/run.py --profile nightly --out artifacts/me
 python3 -m unittest discover -s examples/local-memory-repair/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。構成は`s1x1`と`s2x2`、smokeは16パターン×1 seed、nightlyは80パターン×3 seedに固定の13パターンを加えます。`--demo-bug 1..6`は、通常の検証へ変異を入れます。JUnitはsmoke 18件／nightly 22件、セルフテストは12件です。
+Use [Shared procedure](../local-common/README.md). The configurations are `s1x1` and `s2x2`. Alongside the 13 fixed patterns, smoke runs 16 random patterns with one seed and nightly runs 80 patterns for each of three seeds. `--demo-bug 1..6` injects mutations into normal verification. JUnit reports 18 smoke cases and 22 nightly cases. There are 12 self-tests.
 
-## 証跡
+## Evidence
 
-出力先には、共通手順と同じものが残ります。
+The output directory retains the same items as the common procedure.
 
-- `manifest.json`：全ケースのベクトル、構成、seed、RTL・テストベンチ・`model.py`・要求カタログのSHA-256。
-- ケースごとの`vectors.txt`、`simulation.log`、`wave.vcd`、`result.json`。ベクトルの1行は、故障のマスク、固定値、後からの故障、待ち、途中のリセット、期待する判定、再試験の期待、must-repairの種別です。
-- `coverage.json`：構成ごとの19目標と、達成したケース。
-- `summary.json`と`junit.xml`：予定と完了の件数、通常の合格、変異の検出、構成ごとの判定。
+- `manifest.json`: SHA-256 hashes for all case vectors, configurations, seeds, RTL, testbenches, `model.py`, and requirement catalogs.
+- Per-case `vectors.txt`, `simulation.log`, `wave.vcd`, and `result.json`. A vector row includes the fault mask, stuck value, faults introduced later, wait, mid-run reset, expected verdict, expected retest outcome, and must-repair category.
+- `coverage.json`: 19 targets per configuration and the cases that achieved them.
+- `summary.json` and `junit.xml`: planned and completed counts, normal passes, mutation detections, and judgments per configuration.
 
-完了の件数は6種類（`steps`・`clean`・`repaired`・`unrepairable`・`retests`・`late_faults`）で、テストベンチが`status`から数えた値を、Pythonの予定と照合します。
+The completed count covers six categories (`steps`, `clean`, `repaired`, `unrepairable`, `retests`, `late_faults`); the testbench counts values starting from `status`, which are cross-checked against Python's planned counts.
 
-## 適用範囲と対象外
+## Scope and exclusions
 
-2026-11-20に、macOS arm64のPython 3.14、Icarus Verilog 14.0開発版で、2構成のsmoke／nightly、19目標、6種類の変異の検出、セルフテスト12件が成功しました。RTLの2ファイルは、Verilator 5.052の`--lint-only -Wall`で警告0件（3つのパラメーター構成）、YoWASP版Yosys 0.70の`synth`でラッチなしで読めます。Linuxとkirimasimでは実行していません。
+On 2026-11-20, with Python 3.14 on macOS arm64 and the Icarus Verilog 14.0 development version, 2 configurations of smoke/nightly, 19 targets, detection of 6 types of mutations, and 12 self-tests succeeded. The 2 RTL files can be read with Verilator 5.052 `--lint-only -Wall` with 0 warnings (3 parameter configurations) and with YoWASP version Yosys 0.70 `synth` without latches. This example has not been run on Linux or with kirimasim.
 
-この教材で確かめていないことは次のとおりです。
+The following items are outside the scope of this exercise.
 
-- **実際のメモリ**：SRAMのマクロ、ワード単位の構成、列の多重化、予備の物理的な配置は扱いません。セルは1ビットで、行と列をそのまま番地にしています。
-- **実際のヒューズ**：eFuseやアンチヒューズの電気的な書込み、書込みの検証と再試行、読出しのセンス回路、書込み中の電源断は扱いません。ヒューズは「ビットが増えるだけ」の動作モデルで、全ビットを同時に読み書きします。
-- **修復の運用**：電源投入のたびに試験して揮発性のレジスタへ割り当てる方式（ソフトリペア）、複数回に分けた修復、出荷後の追加の修復は扱いません。修復は1回で、修復後の故障は不合格にするだけです。
-- **割当の一般解**：行の組をすべて試す方法は、この大きさだから使えます。大きな配列で使われる、分枝限定法や貪欲法などの割当と、その取りこぼしの評価は扱いません。予備の使用本数を最小にすることも保証しません。
-- **故障モデルと検出率**：注入するのは縮退故障だけです。マーチ試験の検出力、実速度の試験、温度や電圧の条件は扱いません。
-- **ECCとの併用、歩留まりの解析、試験時間、試験装置との接続**は扱いません。
-- **配列の大きさ**：テストベンチのベクトルは、物理配列が128セル以下であることを前提にしています。数え上げは2の`ROWS`乗サイクルかかります。
+- **Actual memory**: Does not handle SRAM macros, word-unit configuration, column multiplexing, or spare physical placement. Cells are 1 bit, and rows and columns are mapped directly to addresses.
+- **Actual fuses**: Does not handle electrical writing of eFuses or anti-fuses, write verification and retries, read sense circuits, or power loss during writing. The behavioral fuse model allows bits to change only from 0 to 1. It reads and programs all bits in parallel.
+- **Operational scope of repair**: This example does not cover testing at every power-up and storing the allocations in volatile registers (soft repair), repair in multiple passes, or additional repairs after shipment. Repair is performed once; faults occurring after repair are treated only as failures.
+- **General solution for allocation**: Exhaustive enumeration of row subsets is practical for an array of this size. Does not cover allocation methods such as branch-and-bound or greedy algorithms used for large arrays, nor the evaluation of missed allocations. The number of spares used is not guaranteed to be minimal.
+- **Fault model and detection rate**: Only stuck-at faults are injected. This example does not cover the fault detection capability of March tests, at-speed testing, or temperature and voltage conditions.
+- The example does not cover **Coexistence with ECC, yield analysis, test time, and connection to test equipment**.
+- **Array size**: The testbench vectors assume a physical array of at most 128 cells. Counting takes 2 to the `ROWS` power cycles.
 
-## 参考にした一次資料
+## Primary sources
 
-- [Microchip AN1229](https://ww1.microchip.com/downloads/en/AppNotes/01229B.pdf)：マーチ試験（March C−）の記法と手順。[MBISTの例](../local-mbist/README.md)と同じ出典です。
-- S.-Y. Kuo and W. K. Fuchs, "Efficient Spare Allocation for Reconfigurable Arrays," IEEE Design & Test of Computers, vol. 4, no. 1, 1987：予備の行と列の割当の問題の定式化と、must-repairの考え方。論文の本文や図は引用していません。この教材の割当は、その手法の実装ではなく、小さな配列で行の組をすべて試す独自のものです。
-- A. J. van de Goor, *Testing Semiconductor Memories: Theory and Practice*：メモリの故障モデルの体系。書籍のため、内容は引用していません。
+- [Microchip AN1229](https://ww1.microchip.com/downloads/en/AppNotes/01229B.pdf): Notation and procedure for March tests (March C−). The source is the same as for [MBIST example](../local-mbist/README.md).
+- S.-Y. Kuo and W. K. Fuchs, "Efficient Spare Allocation for Reconfigurable Arrays," IEEE Design & Test of Computers, vol. 4, no. 1, 1987: formulation of the spare-row and spare-column allocation problem and the must-repair principle. The paper's prose and figures are not reproduced here. This example uses its own allocator. For a small array, it enumerates every candidate subset of rows.
+- A. J. van de Goor, *Testing Semiconductor Memories: Theory and Practice*, on the classification of memory fault models. Since it is a book, the content is not quoted.

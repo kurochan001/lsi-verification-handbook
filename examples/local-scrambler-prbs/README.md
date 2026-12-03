@@ -1,166 +1,168 @@
-# PRBSの生成器・検査器と自己同期スクランブラーを、ビット単位のモデルと証明で確かめる
+# Checking a PRBS generator, checker, and self-synchronizing scrambler with a bit-level model and proofs
 
-高速の直列リンクは、試験用の疑似ランダム列（PRBS）と、送るデータを攪拌するスクランブラーを使います。どちらも線形帰還シフトレジスタ（LFSR）の応用で、実際の回路は1クロックに複数ビットを処理する並列版です。この例は、次の4つの回路を、1ビット版と並列版の両方で確かめる教材です。
+[日本語](README.ja.md)
 
-- PRBSの生成器と、種を合わせなくても同期する検査器
-- 自己同期（乗算型）のスクランブラーとデスクランブラー
+High-speed serial links use a pseudo-random bit sequence (PRBS) for testing and a scrambler to mix the data being transmitted. Both are applications of linear feedback shift registers (LFSRs); the actual circuit is a parallel version that processes multiple bits per clock cycle. This example is instructional material that verifies the following four circuits in both 1-bit and parallel versions.
 
-確かめ方は3つあります。ビット単位のPythonモデルとの毎クロックの照合、周期の長さの検算、1ビット版と並列版が同じであることのフォーマル証明です。
+- PRBS generator and checker that synchronize without matching the seed
+- Self-synchronizing (multiplicative) scrambler and descrambler
 
-近い題材の[LBISTの例](../local-lbist/README.md)は、LFSRを回路内の試験の刺激に使います。この例は、通信路の誤り・ビットのずれ・0への張付きがあるときの同期の取り方を題材にします。
+There are three verification methods. The example checks against a bit-level Python model on every clock, verifies the period length, and formally proves equivalence between the one-bit and parallel implementations.
 
-## 仕様
+The related topic [LBIST example](../local-lbist/README.md) uses LFSRs as stimulus for in-circuit testing. This example addresses synchronization methods when the channel has errors, bit shifts, or stuck-at-zero faults.
 
-多項式は、どれも `x^N + x^TAP + 1` の形です。ビット列で書くと、新しいビットは「Nビット前」と「TAPビット前」の排他的論理和になります。並列版は1クロックに `W` ビットを扱い、ワードのビット0が時間の順で最初のビットです。
+## Specification
 
-| 名前（公知の呼び名） | N | TAP | 使う回路 |
+All polynomials are of the form `x^N + x^TAP + 1`. In bit sequence notation, the new bit is the exclusive OR of the bit N positions ago and the bit TAP positions ago. The parallel version processes `W` bits per clock, with bit 0 of the word being the first bit in time order.
+
+| Name (common name) | N | TAP | Circuit used |
 | --- | --- | --- | --- |
-| PRBS7 | 7 | 6 | 生成器・検査器 |
-| PRBS15 | 15 | 14 | 生成器・検査器 |
-| PRBS31 | 31 | 28 | 生成器・検査器 |
-| 64b/66b符号化で使われるスクランブラーの多項式 | 58 | 39 | スクランブラー・デスクランブラー |
+| PRBS7 | 7 | 6 | Generator and checker |
+| PRBS15 | 15 | 14 | Generator and checker |
+| PRBS31 | 31 | 28 | Generator and checker |
+| Polynomial of the scrambler used in 64b/66b encoding | 58 | 39 | Scrambler / Descrambler |
 
-出典は名前だけを挙げます。規格の文書（ITU-T O.150、IEEE 802.3）の節番号とは照合していません。
+The source lists only names. Not cross-checked against section numbers in the standard documents (ITU-T O.150, IEEE 802.3).
 
-### PRBSの生成器（[`prbs_gen.sv`](rtl/prbs_gen.sv)）
+### PRBS generator ([`prbs_gen.sv`](rtl/prbs_gen.sv))
 
-- `enable` が1のクロックで、次の `W` ビットを `data` に出して進みます。0のクロックは保持します。
-- リセットで、履歴（直前のNビット）をすべて1にします。
-- `seed_load` で履歴を `seed` に置き換えます。`enable` より優先します。`seed` のビット `k-1` が、kビット前に出したビットです。
-- 履歴がすべて0になると、新しいビットも0で、そこから抜けられません（ロックアップ）。`zero` がこの状態を知らせます。リセットか、0でない値のロードで抜けます。
+- `enable` advances `W` bits to `data` in one clock cycle. Holds on zero clock.
+- On reset, sets all history (the previous N bits) to 1.
+- `seed_load` replaces the history with `seed`. Loading the seed takes priority over `enable`. The `k-1` bit of `seed` is the bit output k bits ago.
+- When the history becomes all zeros, the new bit is also zero, and it cannot escape from this state (lockup). `zero` indicates this state. It can be escaped by reset or loading a non-zero value.
 
-### PRBSの検査器（[`prbs_check.sv`](rtl/prbs_check.sv)）
+### PRBS checker ([`prbs_check.sv`](rtl/prbs_check.sv))
 
-受信したビットを、その直前に受信したNビットから予測して比べます。送信側の種を知らなくてよく、ビットがずれても、Nビット後には自分で合います。
+Predict and compare the received bit from the N bits received immediately before it. It is not necessary to know the transmitter's seed, and even if bits are misaligned, it self-corrects after N bits.
 
-- リセット後の最初のNビットは、履歴を埋めるだけで検査しません。
-- 検査して誤りのないビットが `LOCK`（32）個続くと、`locked` を1にします。
-- 予測と違うビットごとに、`err` の対応するビットを1にします。同期中の誤りフラグだけを `count` に数え、上限で止めます。
-- 同期中に誤りフラグが `LOSS`（8）個たまると、同期を外します。途中で誤りのないビットが `LOCK` 個続けば、たまった数を0に戻します。
-- 履歴がすべて0のときは、予測も0です。0に張り付いた入力を「誤りなし」と数えないように、このときのビットは誤りなしに数えず、同期も外します。`stuck` がこの状態を知らせます。
-- `valid` が0のクロックは保持します。1ワードの中のビットは、1ビット版を `W` 回動かしたのと同じ順に処理します。
+- The first N bits after reset only fill the history and are not checked.
+- When `LOCK` (32) consecutive bits are checked without errors, `locked` is set to 1.
+- For each bit that differs from the prediction, the corresponding bit of `err` is set to 1. Count error flags in `count` only while the checker is in sync. The counter saturates at its maximum value.
+- When `LOSS` (8) error flags accumulate during synchronization, synchronization is lost. If `LOCK` consecutive bits without errors occur midway, the accumulated count is reset to 0.
+- When the history is all zeros, the prediction is also zero. When the input is stuck at zero, the checker drops synchronization and excludes those bits from its error-free count. `stuck` indicates this state.
+- The checker holds its state on cycles when `valid` is 0. Bits within one word are processed in the same order as running the 1-bit version `W` times.
 
-通信路の1ビットの誤りは、3つの誤りフラグになります（誤ったビットそのもの、TAPビット後、Nビット後）。そのため `LOSS` は3より十分大きくしています。
+A 1-bit error on the channel results in three error flags (the erroneous bit itself, after the TAP bit, and after N bits). Therefore, `LOSS` is set sufficiently larger than 3.
 
-### 自己同期スクランブラー（[`ss_scrambler.sv`](rtl/ss_scrambler.sv)）とデスクランブラー（[`ss_descrambler.sv`](rtl/ss_descrambler.sv)）
+### Self-synchronizing scrambler ([`ss_scrambler.sv`](rtl/ss_scrambler.sv)) and descrambler ([`ss_descrambler.sv`](rtl/ss_descrambler.sv))
 
-- スクランブラー：`s[n] = d[n] ^ s[n-TAP] ^ s[n-N]`。履歴は送ったビットで、リセットですべて1にします。
-- デスクランブラー：`d[n] = r[n] ^ r[n-TAP] ^ r[n-N]`。履歴は受信したビットだけで、帰還がありません。
-- どちらも、`valid` が0のクロックは保持します。
+- Scrambler: `s[n] = d[n] ^ s[n-TAP] ^ s[n-N]`. The history consists of sent bits, and all bits are set to 1 on reset.
+- Descrambler: `d[n] = r[n] ^ r[n-TAP] ^ r[n-N]`. The history consists only of received bits, with no feedback.
+- Both hold on clocks where `valid` is 0.
 
-この構造から、次の性質が出ます。どれも試験の対象です。
+The following properties arise from this structure. All are test targets.
 
-- **同期の獲得**：デスクランブラーは、どの状態から始めても、Nビット受信した後は元のデータを出します。
-- **ビットのずれ**：通信路で1ビット落ちても、Nビット後には、同じビットが落ちたデータ列に戻ります。
-- **誤りの拡大**：通信路の1ビットの誤りは、データの3ビットの誤りになります（0、TAP、Nビット後）。
-- **ロックアップ**：データが帰還と一致し続けると、送るビットが0になり、履歴がすべて0になります。そこからは、0のデータが0のまま出ていきます。データに1が1つ入れば抜けます。リセット値を1にしてあるので、リセット直後の0のデータは攪拌されます。
+- **Synchronization acquisition**: Regardless of the starting state, the descrambler outputs the original data after receiving N bits.
+- **Bit shift**: Even if one bit is lost in the communication channel, the data sequence returns to the same bit-shifted state after N bits.
+- **Error propagation**: A 1-bit error in the channel results in a 3-bit error in the data (at bit 0, TAP, and N bits later).
+- **Lockup**: If the data continues to match the feedback, the transmitted bit becomes 0, and the history becomes all zeros. From there, 0 data remains output as 0. A single 1 in the data allows it to escape. Since the reset value is set to 1, the 0 data immediately after reset is scrambled.
 
-## 構成
+## Configuration
 
-| 構成 | PRBS | ビット／クロック | 固定シナリオの行数 |
+| Configuration | PRBS | Bit/clock | Number of rows in the fixed scenario |
 | --- | --- | --- | --- |
 | `p7-w1` | PRBS7 | 1 | 1,055 |
-| `p7-w8` | PRBS7 | 8（履歴より長いワード） | 143 |
+| `p7-w8` | PRBS7 | 8 (word longer than history) | 143 |
 | `p15-w8` | PRBS15 | 8 | 163 |
 | `p31-w16` | PRBS31 | 16 | 114 |
 
-スクランブラーとデスクランブラーの多項式は、全構成で N=58、TAP=39 です。テストベンチは検査器を `LOCK=32`、`LOSS=8`、カウンター6ビット（上限63）で置きます。
+The scrambler and descrambler polynomials are N=58 and TAP=39 for all configurations. The testbench instantiates the checker with `LOCK=32`, `LOSS=8`, and a six-bit counter that saturates at 63.
 
-[`scrambler_prbs_tb.sv`](tb/scrambler_prbs_tb.sv)は4つの回路を並べ、1行が全回路の1クロックです。`data`・`err`・`dout` は組合せ出力なのでクロックの前に、`zero`・`locked`・`count`・`stuck` はクロックの後に、`!==` で期待値と比べます。期待値は[`model.py`](model.py)が作ります。
+[`scrambler_prbs_tb.sv`](tb/scrambler_prbs_tb.sv) arranges four circuits in parallel, with one row representing one clock cycle for all circuits. `data`, `err`, and `dout` are combinatorial outputs, so they are evaluated before the clock; `zero`, `locked`, `count`, and `stuck` are evaluated after the clock; and `!==` compares with the expected value. The expected value is generated by [`model.py`](model.py).
 
-## 独立した期待値
+## Independent expected results
 
-[`model.py`](model.py)は、1ビットずつ処理するモデルです。ビット列を時間順のリストで持ち、「nビット目は、n−TAPビット目とn−Nビット目から決まる」という漸化式をそのまま書いています。RTLは、履歴と新しいビットを並べたベクトルを1クロック分まとめて計算します。書き方が違うので、ビットの順序や履歴の更新の取り違えは食い違いとして現れます。
+[`model.py`](model.py) is a model that processes one bit at a time. It holds the bit sequence as a time-ordered list and directly implements the recurrence relation that the nth bit is determined by the (n−TAP)th bit and the (n−N)th bit. The RTL computes a vector formed by concatenating history and new bits in one clock cycle. Differences in notation cause mismatches in bit order or history updates to appear as discrepancies.
 
-通信路で起きること（誤り、ビットの脱落、0への張付き）は、ビット列の上で作ってから `W` ビットずつに切ります。固定シナリオのビット列は構成によらず同じ作り方で、切り方だけが変わります。
+Events occurring on the channel (errors, bit drops, stuck-at-zero) are generated on the bit stream and then divided into `W`-bit chunks. The bit sequence for a fixed scenario is constructed in the same way regardless of configuration; only the division method changes.
 
-周期の長さは、次の2通りで検算します（セルフテスト）。
+The period length is verified in the following two ways (self-test).
 
-- PRBS7とPRBS15は、状態が元に戻るまで数えます（127と32,767）。PRBS7は、1周期の1が64個・0が63個で、1の連続が最長7、0の連続が最長6であることも確かめます。
-- PRBS31は数えるには長いので、多項式を法とする `x` のべき乗で確かめます。2の31乗−1は素数なので、`x` の（2の31乗−1）乗が1に戻り、`x` 自身が1でなければ、周期はちょうど2の31乗−1です。同じ計算をPRBS7とPRBS15にも当て、数えた結果と一致することを確かめます。
+- For PRBS7 and PRBS15, count until the state returns to the initial state (127 and 32,767). For PRBS7, also check that one period contains 64 ones and 63 zeros, with a maximum run of seven ones and six zeros.
+- PRBS31 is too long to count, so verify it using the power of `x` modulo the polynomial. Because 2^31 − 1 is prime, the period is exactly 2^31 − 1 if `x` raised to that power equals 1 and `x` itself is not 1. Apply the same calculation to PRBS7 and PRBS15, and verify that it matches the counted results.
 
-スクランブラーの多項式（N=58）が最長周期かどうかは、確かめていません。この例の試験は、その性質に依りません。
+We have not checked whether the N=58 scrambler polynomial generates a maximum-length sequence. The tests in this example do not depend on that property.
 
-## 要求と目標
+## Requirements and goals
 
-要求は9件、目標は29個です（[`requirements.json`](requirements.json)）。4構成とも、固定シナリオだけで29個すべてに届きます。ランダム試験の到達には頼りません。
+There are 9 requirements, and the target is 29 ([`requirements.json`](requirements.json)). All four configurations reach all 29 using only the fixed scenario. The tests explicitly exercise these cases without relying on random stimulus to reach them.
 
-| 要求 | 内容 | 目標の数 |
+| Requirement | Description | Number of targets |
 | --- | --- | --- |
-| `SP-GEN` | 生成器の動作、保持、ロードの優先 | 3 |
-| `SP-GEN-ZERO` | 全0の状態と `zero`、ロードでの脱出 | 3 |
-| `SP-CHK-LOCK` | 同期の獲得、`LOSS` 個での同期外れと再同期、`LOSS`−1個では外さないこと、保持 | 6 |
-| `SP-CHK-SLIP` | 1ビットのずれの後の再同期 | 1 |
-| `SP-CHK-COUNT` | 同期中だけ数えること、上限で止まること | 3 |
-| `SP-CHK-ZERO` | 0への張付きで同期しないこと | 1 |
-| `SP-SCR` | スクランブラーの動作、保持、0のデータの攪拌、ロックアップと脱出 | 5 |
-| `SP-DSC` | デスクランブラーの同期の獲得、誤りの拡大、ずれの後の再同期、保持 | 6 |
-| `SP-RESET` | 動作中のリセット | 1 |
+| `SP-GEN` | Priority of generator operation, hold, and load | 3 |
+| `SP-GEN-ZERO` | All-zero state and `zero`, and escape by loading a seed | 3 |
+| `SP-CHK-LOCK` | Acquire synchronization, lose synchronization at `LOSS` and resynchronize, do not lose synchronization at `LOSS`−1, hold | 6 |
+| `SP-CHK-SLIP` | Resynchronize after a 1-bit shift | 1 |
+| `SP-CHK-COUNT` | Count only during synchronization, stop at the upper limit | 3 |
+| `SP-CHK-ZERO` | Do not synchronize with a stuck-at-zero | 1 |
+| `SP-SCR` | Scrambler operation, hold behavior, scrambling zero data, lockup, and recovery | 5 |
+| `SP-DSC` | Descrambler synchronization acquisition, error propagation, resynchronization after a shift, hold | 6 |
+| `SP-RESET` | Reset during operation | 1 |
 
-固定シナリオは、境界を「ちょうど」と「1つ手前」の両方で通します。
+The fixed scenario passes the boundary both at "exactly" and "one before"
 
-- **同期外れ**：誤りフラグがちょうど7個（`LOSS`−1）で同期を保つ場面と、ちょうど8個で、8個目に外れる場面。
-- **同期の獲得の時刻**：同期の外れた状態で誤りを1つ入れ、その最後のフラグから数えて `LOCK` 個目の誤りなしのビットが、ワードの先頭ビットになるように置きます。1ビット早く同期する回路は、並列の構成でも1ワード早く `locked` が上がるので見つかります。
-- **カウンター**：上限63にちょうど届く場面と、その後の誤りで63のまま変わらない場面。
-- **全0の判定**：履歴の両端のどちらか1ビットだけが1の種をロードし、`zero` が0であることを確かめます。
-- **保持**：4つの回路とも、`valid`（`enable`）が0で入力に別の値が載っているクロックを通します。
+- **Loss of synchronization**: Scenarios where the error flag maintains synchronization with exactly 7 (`LOSS`−1) errors, and scenarios where it loses synchronization with exactly 8 errors.
+- **Time to acquire synchronization**: Insert one error while out of synchronization, and place the `LOCK`-th error-free bit counted from the last flag so that it becomes the first bit of the word. A circuit that synchronizes one bit early is detected because `locked` rises one word early even in parallel configuration.
+- **Counter**: Scenarios where the upper limit of 63 is reached exactly, and scenarios where subsequent errors leave it unchanged at 63.
+- **All-zero detection**: Load a seed with only one bit set to 1 at either end of the history, and verify that `zero` is 0.
+- **Hold**: In all four circuits, include cycles where `valid` (`enable`) is 0 and the input carries a different value.
 
-ランダム試験は、4つの回路へ同時に、ランダムな `valid`、誤り（1〜1.5%）、ビットの脱落、0の連続、種のロード（2割は0）を与えます。smokeは400行×1 seed、nightlyは3,000行×3 seedです。
+The random test simultaneously applies random `valid`, errors (1–1.5%), dropped bits, runs of zeros, and seed loads (20% of seeds are zero) to the four circuits. Smoke tests use 400 lines × 1 seed; nightly tests use 3,000 lines × 3 seeds.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-変異は12種類です。固定シナリオで、予定のラベルで不合格になることを確かめます。
+There are 12 types of mutations. In fixed scenarios, verify that they fail with the expected labels.
 
-| 変異 | 内容 | ラベル |
+| Mutation | Description | Label |
 | --- | --- | --- |
-| 1 | 生成器のタップが1つずれる | `GEN_DATA` |
-| 2 | 生成器が `enable` なしで進む | `GEN_DATA` |
-| 3 | `zero` が出ない | `GEN_ZERO` |
-| 4 | 生成器の履歴の更新が1ビット古い（`W` が2以上のときだけ） | `GEN_DATA` |
-| 5 | 検査器が同期していない間の誤りも数える | `CHK_COUNT` |
-| 6 | 検査器が全0の履歴を誤りなしと数える（0への張付きで同期する） | `CHK_LOCK` |
-| 7 | 検査器が誤りで同期を外さない | `CHK_LOCK` |
-| 8 | スクランブラーの履歴が、送ったビットではなくデータを取る | `SCR_DATA` |
-| 9 | デスクランブラーのタップが1つずれる | `DSC_DATA` |
-| 10 | デスクランブラーが `valid` なしで進む | `DSC_DATA` |
-| 11 | スクランブラーの履歴の更新が1ビット古い（`W` が2以上のときだけ） | `SCR_DATA` |
-| 12 | 検査器が誤りフラグ7個で同期を外す（1個早い） | `CHK_LOCK` |
+| 1 | The generator tap is off by one. | `GEN_DATA` |
+| 2 | The generator advances without `enable`. | `GEN_DATA` |
+| 3 | No `zero` is output. | `GEN_ZERO` |
+| 4 | The generator's history update is one bit old (only when `W` is 2 or greater) | `GEN_DATA` |
+| 5 | Count errors that occur while the checker is not synchronized | `CHK_COUNT` |
+| 6 | The checker counts a zero history as error-free (synchronizes to a stuck-at-zero) | `CHK_LOCK` |
+| 7 | The checker does not lose synchronization due to an error | `CHK_LOCK` |
+| 8 | The scrambler's history takes data instead of the transmitted bits | `SCR_DATA` |
+| 9 | The descrambler's tap is off by one | `DSC_DATA` |
+| 10 | The descrambler advances without `valid` | `DSC_DATA` |
+| 11 | The scrambler's history update is one bit old (only when `W` is 2 or greater) | `SCR_DATA` |
+| 12 | The checker loses synchronization after seven error flags, one flag too early. | `CHK_LOCK` |
 
-変異4と11は、並列版の履歴の更新の誤りで、1ビット版（`p7-w1`）では回路が変わりません。この構成では、同じ固定シナリオが29目標すべてに届いたまま合格することを、診断ケース（`survive-mutation4`、`survive-mutation11`）として毎回実行します。1ビット版の試験がどれだけ通っても、並列版の正しさは分からないという対照です。並列の3構成では、どちらも検出します。
+Mutations 4 and 11 are errors in updating the history of the parallel version; the circuit does not change in the 1-bit version (`p7-w1`). Every run includes the diagnostic cases `survive-mutation4` and `survive-mutation11` to show that, in this configuration, the same directed scenario can still pass and hit all 29 goals. This is a contrast: no matter how many 1-bit version tests pass, the correctness of the parallel version remains unknown. In the three parallel configurations, both are detected.
 
-## フォーマル検証
+## Formal verification
 
-[`formal.py`](formal.py)は、4つの回路それぞれについて、1ビット版を `W` クロック動かした結果と、並列版を1クロック動かした結果が同じであることを、k帰納法で証明します。対象は、すべての状態・すべての入力ワード・`valid` の出方・リセットの時刻です。
+[`formal.py`](formal.py) proves by k-induction that, for each of the four circuits, the result of running the 1-bit version `W` clock cycles is the same as the result of running the parallel version one clock cycle. The targets are all states, all input words, `valid` outcomes, and reset timing.
 
-[`scrambler_prbs_formal.sv`](scrambler_prbs_formal.sv)は、同じモジュールを `W=1` と `W=W` で並べます。ワードとその `valid` を `W` クロックのあいだ保持し、1ビット版には各クロックでワードの1ビットを、並列版には最後のクロックでワード全体を渡します。
+[`scrambler_prbs_formal.sv`](scrambler_prbs_formal.sv) arranges the same module with `W=1` and `W=W`. Hold the word and its `valid` for `W` clock cycles; for the 1-bit version, pass 1 bit of the word per clock, and for the parallel version, pass the entire word at the last clock.
 
-- `ap_word`：1ビット版が出した `W` ビットを集めたものが、並列版の出力のワードと等しい。
-- `ai_state`：ワードの境界で、2つの回路の状態（履歴、検査器はカウンター類と `locked` も）が等しい。
+- `ap_word`: The `W` bits collected from the 1-bit version's output equal the parallel version's word output.
+- `ai_state`: At each word boundary, the two circuits must have the same history. For the checker, their counters and `locked` must also agree.
 
-`ai_state` は補助の不変条件ですが、仮定ではなくアサーションとして証明します。帰納法の深さは10（1ワード＋2クロック）です。どの10クロックの区間にもワードの境界が入るので、境界で状態が等しいことから、その先の出力の一致が導けます。
+`ai_state` is an auxiliary invariant condition, but prove it as an assertion rather than an assumption. The induction depth is 10 (1 word + 2 clocks). Since a word boundary falls within any 10-clock interval, equality of states at the boundary leads to matching of subsequent outputs.
 
-状態を比べるために、4つのRTLには証明のときだけ現れる出力 `f_state` があります（`` `ifdef FORMAL `` の中）。シミュレーションとlintでは存在しません。固定版のYosysは階層参照を読めないので、この形にしています。
+To compare states, each of the four RTL modules exposes `f_state` only during proofs (inside `` `ifdef FORMAL ``). It does not exist in simulation and lint. The fixed version of Yosys cannot read hierarchical references, so it is in this form.
 
-| 構成 | 多項式 | W |
+| Configuration | Polynomial | W |
 | --- | --- | --- |
-| `n7-w8` | N=7、TAP=6 | 8 |
-| `n31-w8` | N=31、TAP=28 | 8 |
-| `n58-w8` | N=58、TAP=39 | 8 |
+| `n7-w8` | N=7, TAP=6 | 8 |
+| `n31-w8` | N=31, TAP=28 | 8 |
+| `n58-w8` | N=58, TAP=39 | 8 |
 
-各構成で10タスクを実行します。証明4（生成器、スクランブラー、デスクランブラー、検査器）、到達1、変異の反例5です。変異は並列版にだけ入れ、リセットからの有界検査（深さ48）で反例を求めます。
+Execute 10 tasks for each configuration. Four proofs (generator, scrambler, descrambler, and checker), one reachability task, and five mutation counterexamples. Inject mutations only into the parallel version and search for counterexamples with bounded checks from reset (depth 48).
 
-| 変異 | 対象 | 最短の反例が破る性質 |
+| Mutation | Target | The shortest counterexample that breaks the property |
 | --- | --- | --- |
-| 1 | 生成器 | `ap_word` |
-| 4 | 生成器 | `ai_state`（出力は1ワード目では正しく、状態が先にずれる） |
-| 8、11 | スクランブラー | `ai_state` |
-| 9 | デスクランブラー | `ap_word` |
+| 1 | Generator | `ap_word` |
+| 4 | Generator | `ai_state` (output is correct in the first word, but the state shifts first) |
+| 8, 11 | Scrambler | `ai_state` |
+| 9 | Descrambler | `ap_word` |
 
-反例までの深さは多項式で変わります。N=58では、リセット後の39ビットのあいだ、2つのタップがどちらもリセット値を読むので、タップや履歴の誤りは5ワード目まで外に出ません。検査器の変異は、履歴が埋まる（N=58なら59ビット目）まで差が出ないので、フォーマルの変異には入れず、シミュレーションで確かめます。
+The depth to a counterexample varies polynomially. At N=58, both taps read the reset value for the first 39 bits after reset. A tap or history fault therefore does not become externally visible until the fifth word. The checker's mutations do not produce differences until the history is filled (the 59th bit for N=58), so they are not included in formal mutation testing and are verified via simulation.
 
-この証明が示すのは、同じ漸化式の2つの書き方が一致することだけです。多項式が意図したものであること、同期の規則が仕様どおりであることは、シミュレーションでのモデルとの照合と、周期の検算が受け持ちます。
+This proof only shows that the two formulations of the same recurrence relation are consistent. Verification that the polynomial is the intended one and that the synchronization rules conform to the specification is handled by cross-checking the model in simulation and checking the period.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-scrambler-prbs/run.py --profile smoke --seed 17 --out artifacts/local-scrambler-prbs-smoke
@@ -169,37 +171,37 @@ python3 examples/local-scrambler-prbs/formal.py --out artifacts/local-scrambler-
 python3 -m unittest discover -s examples/local-scrambler-prbs/tests
 ```
 
-`run.py` はIcarus Verilogだけを使います。`--configuration` で1構成だけ、`--demo-bug 1`〜`12` で通常の試験に変異を入れた不合格を確かめられます。`formal.py` は、フォーマル用のPython環境で実行します。`--demo-bug` は共通ランナーの制約で1〜4までで、生成器の証明に入ります。
+`run.py` uses only Icarus Verilog. `--configuration` verifies a single configuration, and `--demo-bug 1` through `12` verify failures with mutations introduced into normal tests. Run `formal.py` in the Python environment for formal verification. `--demo-bug` is constrained to 1–4 by the common runner and proceeds to the generator proof.
 
-JUnitは、シミュレーションがsmoke 60件／nightly 68件です（4構成。通常2／4、変異の検出46、見逃しの診断2、目標の判定4）。フォーマルは30件です（3構成×10タスク）。セルフテストは21件です。
+JUnit: 60 smoke tests and 68 nightly tests (4 configurations). The breakdown is two normal cases in smoke or four in nightly, 46 mutation detections, two diagnostics for missed faults, and four coverage-goal checks. Formal: 30 tests (3 configurations × 10 tasks). There are 21 self-tests.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 教材用の回路です。扱うのは、`x^N + x^TAP + 1` の形の多項式と、ビット0が最初という並べ方だけです。規格ごとのビットの順序、反転したPRBS、3項より多い多項式は扱いません。規格の文書とは照合していません。
-- 検査器の `LOCK` と `LOSS` は、この教材の規則です。誤り率の測定としての統計的な意味（何ビット数えれば、どの誤り率をどの信頼度で言えるか）は扱いません。
-- 0以外への張付き（1への張付きなど）は、通常の誤りとして数えるだけで、特別には扱いません。
-- フォーマルの並列幅は8だけです。16ビット幅は、検査器の証明が手元で5分に収まらなかったので、シミュレーション（`p31-w16`）でモデルと照合するだけです。
-- 証明は単一クロック・同期リセット・2値です。
-- フレーム同期、64b/66bのヘッダー、符号化（8b/10bなど）は対象外です。
-- 追加型（フレーム同期型）のスクランブラーは扱いません。
-- kirimasimとLinuxでは実行していません。
+- This is a circuit for instructional purposes. Only polynomials of the form `x^N + x^TAP + 1` and the ordering where bit 0 comes first are handled. Bit order per standard, inverted PRBS, and polynomials with more than three terms are not handled. Not cross-checked against the standard document.
+- The checker's `LOCK` and `LOSS` are rules of this courseware. Does not address the statistical meaning of error-rate measurement (how many bits to count to state which error rate with which confidence).
+- Stuck-at faults other than to 0 (e.g., stuck-at to 1) are counted as normal errors and not treated specially.
+- The formal parallel width is only 8. The 16-bit width is only cross-checked against the model via simulation (`p31-w16`) because the checker's proof did not complete within 5 minutes locally.
+- The proof uses single-clock, synchronous reset, and two-valued logic.
+- Frame synchronization, 64b/66b headers, and encoding (e.g., 8b/10b) are out of scope.
+- Does not handle additive (frame-synchronization-type) scramblers.
+- Not executed with kirimasim or Linux.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13.15（フォーマルは3.14.7）、Icarus Verilog 14.0開発版、YoWASP版Yosys 0.70とSBY、Z3 4.15.3で、次を実行しました。
+On 2026-11-21, the following were executed using macOS arm64, Python 3.13.15 (formal 3.14.7), Icarus Verilog 14.0 development version, YoWASP version Yosys 0.70 and SBY, and Z3 4.15.3.
 
-- `run.py` のsmoke（60件）とnightly（68件、`--timeout 60` を付けた実行）：合格。4構成とも29目標で、固定シナリオだけで全目標に届きます。smokeは seed 3・5・17・1000 で合格。
-- `formal.py`：3構成・30タスクが予定どおり（証明12、到達3、反例15）。ほかの重い実行と重なった状態で、全体は約7分半、検査器の証明が1つ65〜96秒、ほかの証明は10秒前後でした。
-- セルフテスト21件：合格、skipなし。
-- Verilator 5.052 の `--lint-only --Wall` で、4つのモジュールが、`W` が1・8・16、検査器と生成器はPRBS15・PRBS31の多項式でも警告0件。
+- `run.py` smoke (60 tests) and nightly (68 tests, execution with `--timeout 60`): Passed. All four configurations have 29 targets, and all targets are reached using only fixed scenarios. Smoke passed with seeds 3, 5, 17, and 1000.
+- `formal.py`: 3 configurations and 30 tasks proceeded as planned (12 proofs, 3 reaches, 15 counterexamples). With other heavy jobs running concurrently, the full run took about seven and a half minutes. Each checker proof took 65–96 seconds, and the other proofs took about 10 seconds each.
+- 21 self-tests passed, with no skips.
+- In Verilator 5.052 with `--lint-only --Wall`, the four modules produced zero warnings even when `W` was 1, 8, or 16, and the checker and generator used PRBS15 and PRBS31 polynomials.
 
-計画した変異とは別に、作業用の写しのRTLへ小さな誤りを13個入れ、4構成の固定シナリオにかけました。最初の実行では、2つが一部の構成で合格しました。
+Separate from the planned mutations, 13 small errors were introduced into the working copy of the RTL and subjected to the four-configuration fixed scenarios. In the initial run, two passed in some configurations.
 
-- `zero` の判定が履歴の最新の1ビットを見ない誤り：並列の3構成で合格。種の両端の1ビットだけを1にしたロードを固定シナリオへ足し、全構成で `GEN_ZERO` になることを確かめました。
-- 1ビット早く同期する誤り：`p31-w16` で合格（`locked` はワードの境界でしか見えないため）。同期の時刻がワードの先頭ビットに来る場面を足し、全構成で `CHK_LOCK` になることを確かめました。
+- Fault: the `zero` check ignores the most recent history bit. It passed in all three parallel configurations. Added a load that sets only the 1 bit at both ends of the seed to the fixed scenario and confirmed that `GEN_ZERO` is achieved in all configurations.
+- An error that synchronizes 1 bit early: passed with `p31-w16` (because `locked` is only visible at word boundaries). Added a scenario where the synchronization timing occurs at the first bit of the word and confirmed that `CHK_LOCK` is achieved in all configurations.
 
-足した後は、13個のうち12個が4構成すべての固定シナリオで不合格になります。残る1個は、全0の履歴で同期を外すときに誤りの数を0へ戻さない誤りです。その数は同期中にしか使わず、同期するときに必ず0に戻すので、外から見える動作は変わりません。
+After adding these cases, the directed scenarios detect 12 of the 13 mutants in each of the four configurations. The remaining one is an error that does not reset the error count to zero when desynchronizing with an all-zero history. That count is used only during synchronization and is always reset to zero when synchronizing, so externally visible behavior does not change.
 
-16ビット幅の検査器の証明は、同じ条件で300秒の上限に収まりませんでした（ほかの3つの回路の16ビット幅の証明は5〜7秒で成立）。そのため、フォーマルの構成は8ビット幅にそろえています。補助の不変条件 `ai_state` を外した場合に帰納法が成立しなくなるかは、確かめていません。
+The proof for the 16-bit width checker did not complete within the 300-second upper limit under the same conditions (the proofs for the other three circuits with 16-bit width completed in 5 to 7 seconds). Therefore, the formal configuration is unified to an 8-bit width. It has not been verified whether induction fails when the auxiliary invariant `ai_state` is removed.
 
-Linuxとkirimasimでは実行していません。
+This example has not been run on Linux or with kirimasim.

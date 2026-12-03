@@ -1,84 +1,86 @@
-# FPGAの検証：RTLからビットストリーム・ボードまで
+# FPGA verification from RTL through bitstream and board
 
-FPGAでも、仕様から要求を抽出し、刺激・観測・期待値・カバレッジ・証跡を対応付ける基本はLSIと同じです。ただし、FPGAそのものを製品として出荷する場合は、RTLの合格だけでなく、選んだデバイス、配置配線、制約、コンフィギュレーション、ボードとの接続を含めて完了を判断します。ASICの試作用FPGAでは、試作で置き換えた回路と製品との差も管理します。
+[日本語](fpga-verification.ja.md)
 
-この資料は検証計画の作り方です。[iCEBreakerでの手動演習](../../examples/manual-fpga-icebreaker/README.md)では、既存のALU自己判定回路をFPGA用トップへ接続し、正常系と意図的な誤実装をRTL・FPGA向け合成ネットリスト・LEDで区別する手順を示します。実機を除く工程は専用CIで自動判定し、実行結果はActionsに記録します。実機は未確認です。
+FPGA verification starts in the same way as LSI verification. Extract requirements from the specification and tie each to stimulus, observations, expected results, coverage, and evidence. When the FPGA is the shipping product, the sign-off decision also covers the chosen device, place and route, constraints, configuration, and board connections. When an FPGA prototypes an ASIC, track any circuits substituted in the prototype and how they differ from the product.
 
-## 1. ASICとFPGAで異なる点
+This guide explains how to plan FPGA verification. In [Hands-on iCEBreaker exercise](../../examples/manual-fpga-icebreaker/README.md), connect an existing self-checking ALU circuit to an FPGA top module. Distinguish correct behavior from a deliberate fault in the RTL, the FPGA synthesis netlist, and the board LEDs. Dedicated CI automates the stages before physical board testing. GitHub Actions records the results. The physical board has not been tested.
 
-| 観点 | ASIC | FPGA |
+## 1. Differences between ASIC and FPGA verification
+
+| Aspect | ASIC | FPGA |
 | --- | --- | --- |
-| 論理の実装 | 標準セル、メモリマクロ、専用回路 | LUT、FF、carry chain、BRAM、DSP、クロック資源、ハードIP |
-| 初期化 | リセットや電源シーケンス、マクロ仕様 | デバイスのコンフィギュレーション時の初期値と、起動後のリセットは別の契約 |
-| 実装の制約 | 物理設計・STA・DFT・製造の条件 | デバイス・パッケージ・速度グレード、ピン、I/O規格、クロック、配置配線、資源 |
-| 更新と復旧 | 原則として製造後の論理は固定 | ビットストリームの更新、書込み失敗、起動先の選択、復旧の手順も製品要件になり得る |
-| 観測 | スキャン、JTAG、トレースなど | 埋込みロジックアナライザー、JTAG、状態レジスタ、自己判定など |
-| 製造試験 | 製品としてDFTやATPG等が必要になる | FPGA素子の製造試験と、利用者の構成済み回路・ボードの製品試験を区別する |
+| Logic implementation | Standard cells, memory macros, and custom circuits | LUTs, flip-flops, carry chains, BRAMs, DSPs, clock resources, and hard IP |
+| Initialization | Reset and power sequencing, and macro specifications | Initial values at device configuration and reset behavior after startup are separate contracts |
+| Implementation constraints | Physical design, STA, DFT, and manufacturing requirements | Device, package, speed grade, pins, I/O standards, clocks, place and route, and resource use |
+| Updates and recovery | Logic is generally fixed after manufacturing | Bitstream updates, programming failure, boot image selection, and recovery procedures can be product requirements |
+| Observability | Scan, JTAG, trace, and related facilities | Embedded logic analyzers, JTAG, status registers, and self-checks |
+| Manufacturing test | The product may require DFT, ATPG, or other manufacturing tests | Distinguish manufacturing tests of the FPGA device from product tests of the user's configured logic and board |
 
-FPGAの試作に合格しても、ASICのSTA、DFT、低電力、物理検証などは別に閉じます。逆にFPGAを製品とする場合は、実際に出荷するビットストリームとボードの組合せを検証の対象から外しません。
+A passing FPGA prototype leaves ASIC STA, DFT, low power, physical verification, and other ASIC sign-offs to be completed. For an FPGA product, include the actual shipping bitstream and board combination in the verification scope.
 
-## 2. 要求から検証環境を選ぶ
+## 2. Choose a verification environment for each requirement
 
-| 要求の例 | 主に確かめる環境 | 合格条件の例 |
+| Example requirement | Primary verification environment | Example pass criteria |
 | --- | --- | --- |
-| AXI・FIFO・演算・割り込み | RTLシミュレーション、SVA、フォーマル | 期待値との一致、必要な境界・同時条件の到達 |
-| 電源投入、再構成、途中リセット | RTL＋デバイスの起動仕様＋実機 | 未初期化データを消費せず、初期化完了まで出力が安全、再起動できる |
-| BRAM・DSPの使用と動作 | RTL＋合成レポート＋必要なプリミティブモデル | 指定資源へのマッピングと幅、同期読出し、同一番地の衝突、丸め・パイプラインの契約が一致 |
-| CDC・RDC | 構造解析、SVA、非同期動作の試験、配置配線 | 同期器の構造・制約・リセット解除が適切。物理的なメタスタビリティはRTLだけで証明しない |
-| クロック・タイミング | 制約レビュー＋配置配線後STA | 必要なクロック、生成クロック、I/O遅延、例外が妥当で、必要なsetup・hold等が合格 |
-| ピン・I/O・外部機器 | ボード回路図、制約、実機 | パッケージピン、バンク電圧、I/O規格、極性、実インターフェースの動作が一致 |
-| 更新・復旧 | ビットストリーム生成と実機 | 指定イメージで起動。更新失敗時の復旧や認証は適用する製品要求に従う |
-| 長時間の連続動作 | 実機、外部の独立した比較器・計数器 | 指定時間・負荷で欠落、重複、エラーが許容条件内 |
+| AXI, FIFOs, arithmetic, and interrupts | RTL simulation, SVA, and formal verification | Expected results match and required boundary and simultaneous conditions are reached |
+| Power-up, reconfiguration, and reset during operation | RTL, the device startup specification, and physical hardware | No uninitialized data is consumed, outputs remain safe until initialization completes, and restart succeeds |
+| BRAM and DSP inference and behavior | RTL, synthesis reports, and relevant primitive models | The inferred resources and widths match the specification, including synchronous reads, same-address collisions, rounding, and pipeline behavior |
+| CDC and RDC | Structural analysis, SVA, asynchronous tests, and place and route | Synchronizer structure, constraints, and reset deassertion are appropriate. Physical metastability requires analysis beyond RTL |
+| Clocks and timing | Constraint review and post-route STA | Required clocks, generated clocks, I/O delays, and exceptions are valid, and required timing checks such as setup and hold pass |
+| Pins, I/O, and external equipment | Board schematic, constraints, and physical hardware | Package pins, bank voltages, I/O standards, polarity, and actual interface behavior agree |
+| Updates and recovery | Bitstream generation and physical hardware | The board boots the specified image. Recovery after failed updates and image authentication meet applicable product requirements |
+| Long-duration continuous operation | Physical hardware with an independent external comparator or counter | Loss, duplication, and errors remain within allowed limits over the specified duration and load |
 
-RAMをリセットするRTLにすると、想定したBRAMでなくFFに実装される場合があります。逆にBRAMへ実装されたことだけでは、読書き衝突時の動作が正しいとは言えません。[RAMのポート構成](../../examples/local-ram-ports/README.md)のように、初期化、読出しレイテンシ、衝突時の契約を定め、ターゲットのプリミティブで保証されない動作を前提にしないようにします。
+Resetting the entire RAM in RTL can cause synthesis to use flip-flops instead of the intended BRAM. Successful BRAM inference alone leaves behavior on read/write collisions to be verified. As in [RAM port configurations](../../examples/local-ram-ports/README.md), define initialization, read latency, and collision behavior. Check that the target primitive guarantees every behavior the RTL relies on.
 
-## 3. 工程ごとに合否と証跡を分ける
+## 3. Record verdicts and evidence for each stage
 
-| 工程 | 確認するもの | 保存する証跡 |
+| Stage | What to check | Evidence to retain |
 | --- | --- | --- |
-| 仕様・RTL | 要求、lint、機能・フォーマル・CDC/RDC | 要求とケースの対応、seed、ログ、波形、カバレッジ |
-| FPGA向け合成 | LUT・FF・BRAM・DSP・クロック資源、警告、意図しない最適化 | デバイス・ツール版、合成スクリプト、レポート、ネットリスト |
-| 配置配線 | 全ピン・クロック制約、制約漏れ、資源使用、タイミング、DRC | XDC・SDC・PCF等、配置配線seed、タイミング・使用資源・DRCレポート |
-| ビットストリーム | 実装版の一致、生成の成功 | 元のコミット、制約、成果物のSHA-256、ツール版 |
-| ボード評価 | 起動、リセット、外部接続、性能、連続運転、必要な異常・復旧 | ボードの版・個体、電源・クロック・温度、相手機器、入力、実測値と判定 |
+| Specification and RTL | Requirements, lint, functional and formal verification, and CDC/RDC | Requirement-to-case mappings, seeds, logs, waveforms, and coverage |
+| FPGA synthesis | LUTs, flip-flops, BRAMs, DSPs, clock resources, warnings, and unintended optimization | Device and tool versions, synthesis scripts, reports, and netlist |
+| Place and route | All pin and clock constraints, missing constraints, resource use, timing, and DRC | XDC, SDC, PCF, or equivalent constraints, place-and-route seed, and timing, resource usage, and DRC reports |
+| Bitstream | Match to the intended implementation revision and successful generation | Source commit, constraints, artifact SHA-256, and tool versions |
+| Board validation | Startup, reset, external connections, performance, continuous operation, and required fault and recovery behavior | Board revision and unit, power, clocks, temperature, connected equipment, inputs, measured values, and verdict |
 
-配置配線後のタイミングが合格しても、制約されていない経路や不適切なfalse path、multicycle pathがあれば完了とは言えません。タイミングに失敗した経路を、合格させるためだけに例外指定しません。対象ツールが扱う解析範囲も確認します。[ゲートレベルとタイミングの検証](gate-level-and-timing-verification.md)と[非同期検証](asynchronous-verification.md)を併用します。
+Post-route timing can pass while paths remain unconstrained or have incorrect false-path or multicycle exceptions. An exception on a failing timing path requires a design justification. Confirm which analyses the tool actually supports. Use [Gate-level and timing verification](gate-level-and-timing-verification.md) together with [Asynchronous verification](asynchronous-verification.md).
 
-### ツールの対応
+### Tools by role
 
-| 工程 | AMD FPGAの例 | Altera FPGAの例 | オープンソースの例 |
+| Stage | AMD FPGA example | Altera FPGA example | Open-source example |
 | --- | --- | --- | --- |
-| 合成・実装 | Vivado | Quartus Prime | Yosys＋nextpnr（対応デバイスのみ） |
-| タイミング | Vivado Timing | Timing Analyzer | nextpnrのタイミング解析等 |
-| 制約 | XDC | SDC＋QSF等 | PCF（iCE40）、デバイスに応じた制約 |
-| 実機観測 | ILA、VIO | Signal Tap | 合成可能な自己判定・トレース回路等 |
+| Synthesis and implementation | Vivado | Quartus Prime | Yosys and nextpnr on supported devices |
+| Timing | Vivado Timing | Timing Analyzer | nextpnr timing analysis, where applicable |
+| Constraints | XDC | SDC and QSF, among others | PCF for iCE40, or device-specific constraints |
+| Hardware observation | ILA, VIO | Signal Tap | Synthesizable self-checking and trace logic |
 
-この表は役割の対応であり、各ツールの機能が等価という意味ではありません。対象デバイス、ハードIP、ライセンス、サポートする解析を個別に確認します。
+The table groups tools by role. Their feature sets differ. Check device support, hard IP, licenses, and available analyses individually.
 
-## 4. 実機で失敗したとき
+## 4. Investigating a board failure
 
-1. ビットストリームのハッシュ、ボードの版、再現条件を保存します。
-2. LED・UART・ILA・トレースなどで観測します。テスト開始、完了、異常の区別ができない観測だけを合格に使いません。
-3. 同じ入力を既知の状態からRTLで再生し、論理の問題と、制約・実装・ボードの問題を分けます。
-4. RTLの問題なら旧版で失敗、新版で合格する固定回帰へ追加します。実装・ボードの問題なら、その工程で再現する負例と再確認条件を記録します。
-5. 修正版のビットストリームを生成し、修正した工程から実機までを再確認します。観測回路を加えた版と出荷版の差も管理します。
+1. Save the bitstream hash, board revision, and reproduction conditions.
+2. Observe the design using LEDs, UART, an ILA, trace, or other available instrumentation. A pass requires enough observability to distinguish test start, completion, and failure.
+3. Replay the same inputs in RTL from a known state to separate logic issues from constraint, implementation, or board problems.
+4. For an RTL issue, add a fixed regression case that fails on the original revision and passes after the fix. For an implementation or board issue, record a negative case that reproduces it at that stage and specify the recheck conditions.
+5. Generate the corrected bitstream and recheck every stage from the fix through physical hardware. Track differences between instrumented and shipping builds.
 
-[試作と実機評価](prototyping-and-post-silicon.md)、[トレースバッファ](../../examples/local-trace-buffer/README.md)、[サインオフ記録](../templates/signoff-record.md)を参照してください。
+See [Prototyping and post-silicon validation](prototyping-and-post-silicon.md), [Trace buffer](../../examples/local-trace-buffer/README.md), and [Sign-off record](../templates/signoff-record.md).
 
-## 5. 関連する教材
+## 5. Related examples
 
-| 教材 | FPGAへの対応 |
+| Example | Relevance to FPGA verification |
 | --- | --- |
-| [iCEBreakerの実装・実機演習](../../examples/manual-fpga-icebreaker/README.md) | 12 MHzのボード、リセット同期化、自己判定、ピン制約、FPGA向け合成・配置配線、LEDでの負例確認 |
-| [合成できる自己判定テストベンチ](../../examples/local-synth-testbench/README.md) | LFSR・MISR、期待署名、変異検出と観測の限界 |
-| [RAMのポート構成](../../examples/local-ram-ports/README.md) | BRAM推論の前提となる同期アクセス・衝突の仕様 |
-| [非同期画像パイプライン](../../examples/local-video-async/README.md) | 異なるクロックの映像データと非同期FIFO |
-| [Corundumの参照例](../../examples/reference-corundum/README.md) | FPGAベースのNICの公開DV環境。上流の実機評価を済ませたものではない |
+| [iCEBreaker implementation and hardware exercise](../../examples/manual-fpga-icebreaker/README.md) | 12 MHz board clock, reset synchronization, self-checks, pin constraints, FPGA synthesis and place and route, and observing a negative case on the LEDs |
+| [Synthesizable self-checking testbench](../../examples/local-synth-testbench/README.md) | LFSR and MISR, expected signatures, mutation detection, and observability limits |
+| [RAM port configurations](../../examples/local-ram-ports/README.md) | Synchronous access and collision behavior required for BRAM inference |
+| [Asynchronous image pipeline](../../examples/local-video-async/README.md) | Video data in different clock domains connected by an asynchronous FIFO |
+| [Corundum reference project](../../examples/reference-corundum/README.md) | Public DV environment for an FPGA-based NIC. This reading exercise does not include upstream board validation |
 
-## 参考資料
+## References
 
-- [iCEBreaker FPGAの公式ハードウェア資料](https://docs.icebreaker-fpga.org/hardware/icebreaker/)
-- [YosysHQ nextpnrの公式リポジトリ](https://github.com/YosysHQ/nextpnr)
-- [nextpnr iCE40の制約形式](https://github.com/YosysHQ/nextpnr/blob/main/docs/ice40.md)
+- [Official iCEBreaker FPGA hardware documentation](https://docs.icebreaker-fpga.org/hardware/icebreaker/)
+- [Official YosysHQ nextpnr repository](https://github.com/YosysHQ/nextpnr)
+- [nextpnr iCE40 constraint format](https://github.com/YosysHQ/nextpnr/blob/main/docs/ice40.md)
 
-本文は一般的な設計・検証の進め方と本リポジトリの教材を対応付けたものです。特定のツールによる製品のサインオフや実機での適合を示すものではありません。
+This guide connects general design and verification practices to this repository's examples. Product sign-off and conformity on physical hardware require evidence for the specific design and tools.

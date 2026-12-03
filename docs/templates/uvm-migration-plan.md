@@ -1,75 +1,77 @@
-# UVMへの移行計画と確認記録
+# UVM migration plan and verification record
 
-[既存環境からの移行ガイド](../method/uvm-migration-guide.md)で使う雛形です。対象IP・環境ごとにコピーして記入します。以下は未記入・未判定で、移行完了や承認済みの計画を示しません。自動比較ツールへの入力形式でもありません。
+[日本語](uvm-migration-plan.ja.md)
 
-[同じ保存入力を使うpassive移行例](../../examples/local-uvm-migration/README.md)では、二つのシミュレーションの観測・目標・検出力を照合しています。手元の環境へ適用するときも、同一シミュレーションでの併走と別実行の比較を区別して記録します。
+Use this template with the [guide to migrating an existing environment](../method/uvm-migration-guide.md). Copy it for each IP and environment. The blank fields await a plan, results and approval. Use the comparison tool's own input format when running it.
 
-同例の[activeモード](../../examples/local-uvm-migration/README.md#active-replay-and-ral)では、sequence・driverへの駆動置換と追加RAL検査を実行できます。複数agentの協調は[GAINの例](../../examples/local-uvm-coordination/README.md)を参照し、手元の旧要求・構成の移行完了と混同しないように記録します。
+The [passive migration example using saved input](../../examples/local-uvm-migration/README.md) compares observations, goals and detection capability from two simulations. Record whether the environments run side by side in one simulation or are compared across separate runs.
 
-## 1. 目的・範囲・基準版
+The same example provides an [active replay mode](../../examples/local-uvm-migration/README.md#active-replay-and-ral) that hands signal driving to a sequence and driver and adds RAL checks. See the [GAIN example](../../examples/local-uvm-coordination/README.md) for multi-agent coordination. Record which legacy requirements and configurations you have actually migrated in your environment.
 
-- 移行の目的、改善する運用、今回移す範囲・保持する資産：
-- 仕様・RTL・旧環境・要求台帳の版とハッシュ：
-- 旧新のシミュレータ、UVMライブラリ、VIP、コンパイル設定・版：
-- 必須構成・モード・インスタンス、クロック・リセット・電源条件：
-- 参照モデルの再利用／移植、言語境界・状態同期の方式：
-- 作成・レビュー・実行・切替え判断の担当、期限：
+## 1. Purpose, scope and baseline
 
-## 2. 要求と検証資産の対応
+- Purpose of the migration, operational improvements sought, scope of this migration and assets to retain
+- Revisions and hashes of the specification, RTL, legacy environment and requirements register
+- Simulators, UVM libraries, VIP, compilation settings and versions for both environments
+- Required configurations, modes and instances, and clock, reset and power conditions
+- Reuse or porting of the reference model, language boundaries and state synchronization
+- Owners and deadlines for authoring, review, execution and the changeover decision
 
-| 要求・旧目標ID | 旧ケース・刺激・観測・判定 | 新sequence・monitor・scoreboard・SVA | 新目標IDと同じ意味を保つ根拠 | 未移植・意味の差・対応 |
+## 2. Mapping requirements and verification assets
+
+| Requirement and legacy target IDs | Legacy case, stimulus, observations and checks | New sequence, monitor, scoreboard and SVA | New target ID and why its meaning is preserved | Unported assets, semantic differences and actions |
 | --- | --- | --- | --- | --- |
-| 未記入 | 未記入 | 未実装 | 未判定 | 未確認 |
+| To complete | To complete | Unimplemented | Unevaluated | Unchecked |
 
-- 旧必須集合と新集合の差、構成・インスタンス別の不足：
-- 単体・境界・異常・高次クロス・時間関係・ストレスの保持：
-- 旧binと新binの成立条件、観測時点、必要ヒット数の対応：
-- 4値・型・符号・幅・比較マスク・許容遅延の差：
-- RALのアクセス・予測・比較と、raw操作を残す範囲：
+- Differences between old and new mandatory sets, and gaps by configuration and instance
+- Preservation of individual, boundary, error, higher-order cross, temporal and stress cases
+- Correspondence of bin conditions, sample points and required hit counts
+- Differences in four-state handling, type, signedness, width, comparison masks and allowed latency
+- RAL access, prediction and comparison, and where to retain raw operations
 
-## 3. 段階と駆動担当
+## 3. Stages and ownership of signal driving
 
-| 段階 | バス・データの駆動 | クロック・リセット・外部応答の駆動 | 観測・判定と旧資産の保持 | 次へ進む条件・証跡 |
+| Stage | Bus and data driver | Driver for clocks, reset and external responses | Observation, checking and retained legacy assets | Evidence and criteria for advancing |
 | --- | --- | --- | --- | --- |
-| M0：基準保存 | 未記入 | 未記入 | 未記入 | 未判定 |
-| M1：passive観測 | 未記入 | 未記入 | 未記入 | 未判定 |
-| M2：判定併走 | 未記入 | 未記入 | 未記入 | 未判定 |
-| M3：刺激置換 | 未記入 | 未記入 | 未記入 | 未判定 |
-| M4：RAL・カバレッジ等 | 未記入 | 未記入 | 未記入 | 未判定 |
-| M5：回帰・切替え | 未記入 | 未記入 | 未記入 | 未判定 |
+| M0. Save the baseline | To complete | To complete | To complete | Unevaluated |
+| M1. Passive observation | To complete | To complete | To complete | Unevaluated |
+| M2. Run checks side by side | To complete | To complete | To complete | Unevaluated |
+| M3. Replace stimulus generation | To complete | To complete | To complete | Unevaluated |
+| M4. Add RAL, coverage and related functions | To complete | To complete | To complete | Unevaluated |
+| M5. Run regressions and switch over | To complete | To complete | To complete | Unevaluated |
 
-各信号の駆動担当を一つに定めます。passive設定に応じた生成・接続、旧タスクの停止、リセット中の切替えも確認します。
+Assign one driver to each signal. Check component construction and connections for passive operation, stopping legacy tasks, and switching ownership during reset.
 
-## 4. 比較契約と実行結果
+## 4. Comparison contract and run results
 
-- 比較粒度（信号・サイクル／トランザクション／要求・シナリオ）：
-- 入力の記録・再生方式、同時イベント、待ち・外部応答、リセットの再現条件：
-- ケース・操作ID、clock domain・リセット区間、受理・更新前後の観測時点：
-- 許容する順序・遅延・アイドル等の差と仕様根拠、比較しない範囲：
-- 期待値の出典と独立性、旧新が共通で持つモデル・チェッカーの範囲：
-- 受理・完了・取消・比較の件数とID、未応答・未照合、終了条件：
+- Comparison granularity (signal and cycle, transaction, or requirement and scenario)
+- Input capture and replay, simultaneous events, stalls and external responses, and reproducible reset conditions
+- Case and operation IDs, clock domains and reset intervals, acceptance and observations before and after state updates
+- Allowed differences in ordering, latency and idle cycles, their justification in the specification, and what is excluded from comparison
+- Source and independence of expected values, and models or checkers shared by both environments
+- Counts and IDs of accepted, completed, canceled and compared items, outstanding responses or comparisons, and exit criteria
 
-| ケース・構成・比較契約ID | 旧実行ID・入力・観測 | 新実行ID・入力・観測 | 差分・判定・証跡 | 不足・原因・対応担当 |
+| Case, configuration and comparison contract ID | Legacy run ID, inputs and observations | New run ID, inputs and observations | Differences, verdict and evidence | Gaps, causes and assigned owner |
 | --- | --- | --- | --- | --- |
-| 未記入 | 未実行 | 未実行 | 未判定 | 未確認 |
+| To complete | Not run | Not run | Unevaluated | Unchecked |
 
-seedの一致だけで同じ刺激と判断しません。観測の欠落・重複や0比較、予期しない時間のずれも差分へ含めます。
+Identical seeds alone do not establish that the stimuli match. Include missing or duplicate observations, zero comparisons and unexpected timing shifts among the differences.
 
-## 5. 検出力と回帰
+## 5. Detection capability and regression
 
-| 既知不具合・意図した違反 | 関連要求・旧検出ケース | 新検出ケース・期待ラベル | 実行・判定・証跡 | 未検出・未実行の対応 |
+| Known defect or intentional violation | Related requirement and legacy detection case | New detection case and expected label | Run, verdict and evidence | Action for undetected or unexecuted cases |
 | --- | --- | --- | --- | --- |
-| 未記入 | 未記入 | 未実装 | 未判定 | 未確認 |
+| To complete | To complete | Unimplemented | Unevaluated | Unchecked |
 
-- チェッカー無効・観測欠落・誤った期待値・終了不足の検出：
-- コンパイル・実行異常と予定した違反を区別する判定：
-- 変更時・nightly・切替え前の必須ケース、実行時間・ビルド・資源・解析負担：
-- ランナーの終了コード、UVM report、SVA、件数・残件・カバレッジの確認：
+- Detection of disabled checkers, missing observations, incorrect expected values and premature termination
+- Criteria that distinguish compilation or execution failures from the expected violation
+- Required change-triggered, nightly and pre-changeover cases, with runtime, build, resource and analysis costs
+- Runner exit status, UVM reports, SVA, counts, outstanding items and coverage
 
-## 6. 切替え判断と旧資産の保存
+## 6. Changeover decision and retention of legacy assets
 
-- 必須要求・構成・目標の不足、未実行・失敗・判定不能・仕様課題：
-- 保持する旧ケース・4値検査・別解析、担当と起動条件：
-- 移行が完了した範囲、例外・残リスク、判断担当・日付：
-- 旧版・再現入力・ツール情報の保存先、切戻し・再評価条件：
-- [サインオフ記録](signoff-record.md)への参照：
+- Missing mandatory requirements, configurations and goals, unexecuted or failed cases, inconclusive results and specification issues
+- Legacy cases, four-state checks and separate analyses to retain, with owners and triggers
+- Completed migration scope, exceptions and residual risks, decision owner and date
+- Where legacy revisions, reproducible inputs and tool details are retained, and when to roll back or reevaluate
+- Link to the [sign-off record](signoff-record.md)

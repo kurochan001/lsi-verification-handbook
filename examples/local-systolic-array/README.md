@@ -1,90 +1,92 @@
-# INT8シストリックアレイの時間合わせと停止を検証する
+# Verifying timing alignment and stalls in an INT8 systolic array
 
-推論アクセラレータで行列演算の中心になる、重み固定（weight-stationary）方式のシストリックアレイの教材です。N×N個の積和要素（PE）に重みを置き、入力ベクトルを1サイクルずつずらして流し込みます。ずらし（スキュー）とそろえ直し（デスキュー）、出力停止の伝わり方、重み更新と処理中データの競合、累算幅を分けて確認します。
+[日本語](README.ja.md)
 
-## 斜めに流してそろえて出す
+This is a tutorial on the weight-stationary systolic array, which is central to matrix operations in inference accelerators. Place weights in the N×N multiply-accumulate elements (PEs) and shift the input vector by one cycle at a time. Verify the skew and deskew, the propagation of output stop, the conflict between weight updates and in-flight data, and the accumulation width separately.
+
+## Shift diagonally, align, and output
 
 ```mermaid
 flowchart LR
-  accTitle: 重み固定シストリックアレイのデータの流れ
-  accDescr: 入力ベクトルの各要素を行番号の分だけ遅らせてPE配列へ入れ、部分和を下へ流し、列ごとの遅れをそろえて1つの結果ベクトルとして出す。
-  A["受理した入力 a[0..N-1]"] --> S["行rをrサイクル遅らせる"]
-  S --> P["PE(r,c)：a×W[r][c]を部分和へ加算<br/>aは右へ、部分和は下へ"]
-  W["重みW（パイプラインが空のときだけ書込み）"] --> P
-  P --> D["列cをN-1-cサイクル遅らせる"]
-  D --> O["c[0..N-1]を同時に出力・停止中は保持"]
+  accTitle: Data flow of the weight-stationary systolic array
+  accDescr: Delay each input-vector element by its row number before feeding it into the PE array. Pass the partial sums down the array, align the column outputs, and emit a single result vector.
+  A["Accepted input a[0..N-1]"] --> S["Delay row r by r cycles"]
+  S --> P["PE(r,c): add a×W[r][c] to the partial sum<br/>a moves right and the partial sum moves down"]
+  W["Weights W (written only when the pipeline is empty)"] --> P
+  P --> D["Delay column c by N-1-c cycles"]
+  D --> O["Output c[0..N-1] simultaneously, hold during idle periods"]
 ```
 
-各PEは毎サイクル、左から来た入力を右へ渡し、上から来た部分和に積を足して下へ渡します。行rの要素がr個、列cの結果がN-1-c個のレジスタを通るので、どの列も受理から同じ`2N-2`エッジ後にそろいます。図はデータの流れで、PEの物理配置ではありません。
+Each PE passes the input from the left to the right each cycle, adds the product to the partial sum from above, and passes it down. Since elements of row r pass through r registers and results of column c pass through N-1-c registers, all columns align after the same `2N-2` edges from acceptance. The figure shows data flow, not the physical placement of PEs.
 
-エッジtで受理した1つのベクトルは、N=2では次の順に処理されます。一般に、PE(r,c)はエッジ`t+r+c`で計算します。
+A single vector accepted at edge t is processed in the following order when N=2. Generally, PE(r,c) computes using the edge `t+r+c`.
 
-| 要素 | 処理するエッジ | その時点でそろうもの |
+| Elements | Edges to process | Items aligned at that point |
 | --- | --- | --- |
-| PE(0,0) | t | 行0はずらしなしで入力が届く |
-| PE(1,0) | t+1 | 行1は1段ずらして入力が届く |
-| PE(0,1) | t+1 | PE(0,0)から右へ渡った入力 |
-| PE(1,1) | t+2 | PE(1,0)から右へ渡った入力と、PE(0,1)から下へ渡った部分和 |
-| 列0の出力 | t+2 | PE(1,0)の和を1段遅らせたもの |
-| 列1の出力 | t+2 | PE(1,1)の和そのもの |
+| PE(0,0) | t | Input arrives at row 0 without shifting |
+| PE(1,0) | t+1 | Input arrives at row 1 shifted by one stage |
+| PE(0,1) | t+1 | Input passed right from PE(0,0) |
+| PE(1,1) | t+2 | Input passed right from PE(1,0) and the partial sum passed down from PE(0,1) |
+| Output of column 0 | t+2 | The sum of PE(1,0) delayed by one stage |
+| The output of column 1 | t+2 | The sum of PE(1,1) itself |
 
-次のベクトルは1エッジ後に同じ順で続くので、斜めの並びが1つずつずれて流れます。ずらしが1段でも足りないと、あるPEで入力と部分和が別のベクトルのものになります。変異2は、このずれを入れたものです。
+Since the next vector continues in the same order after one edge, the diagonal arrangement flows with a shift of one each time. If the shift is insufficient by even one stage, the input and partial sum at a certain PE will belong to different vectors. Mutation 2 introduces this shift.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 連続投入 | 毎サイクル1ベクトルを受理し、全スロットが埋まる | 受理数・結果の順序・値 |
-| 出力停止 | 配列全体が止まり、出力値と全列を保持 | `c_valid`・`c_data`・`a_ready` |
-| 処理中の重み書込み | 処理中の結果が出きるまで待たせる | `w_ready`と旧重みでの結果 |
-| 累算の極値 | 16ビットを超える和も32ビットで正しく保持 | 列ごとの和 |
+| Continuous injection | Accepts one vector per cycle, filling all slots | Accepted count, result order, and values |
+| Output stop | The entire array stops, holding output values and all columns | `c_valid`, `c_data`, and `a_ready` |
+| Weight write during processing | Wait until the result being processed is ready | Results with `w_ready` and old weights |
+| Accumulation extreme values | Sums exceeding 16 bits are also correctly held in 32 bits | Column-wise sums |
 
-## 仕様
+## Specification
 
-`N`は2または4で、入力と重みは符号付き8ビット、結果は各列32ビットの符号付き整数です。
+`N` is 2 or 4; inputs and weights are signed 8-bit; results are signed 32-bit integers per column.
 
 ```text
 c[col] = Σ_row a[row] × W[row][col]
 ```
 
-- **重み**：`w_valid`・`w_row`・`w_data`で1行ずつ書きます。`w_ready`は処理中・出力待ちのベクトルが1つもないときだけ1です。処理中の結果へ新しい重みが混ざらないよう、書込みを待たせます。
-- **入力**：`a_valid && a_ready`で受理します。`a_ready`は出力停止中と`w_valid`の提示中に0です。重み書込みと入力が同時に提示されたら重みを優先します。
-- **出力**：受理を行ったエッジから`2N-2`エッジ後に`c_valid`が立ちます。`c_valid && !c_ready`の間は配列全体を止め、出力を保持します。停止していない間は、空きスロットも含めて毎サイクル進みます。
-- **リセット**：非同期リセットで処理中のベクトルを捨て、重みを0にします。
+- **Weights**: Write one row at a time using `w_valid`, `w_row`, and `w_data`. `w_ready` is 1 only when there are no vectors in processing or waiting for output. Wait for writes to prevent new weights from mixing into results currently being processed.
+- **Input**: Accepted by `a_valid && a_ready`. `a_ready` is 0 during output pause and while `w_valid` is asserted. If weight writes and inputs are asserted simultaneously, prioritize weights.
+- **Output**: `c_valid` asserts `2N-2` edges after the acceptance edge. During `c_valid && !c_ready`, stop the entire array and hold the output. While not stopped, advance every cycle, including empty slots.
+- **Reset**: Asynchronous reset discards the vector in progress and clears the weights to 0.
 
-`a_ready`は同じサイクルの`c_ready`から組み合わせで決まります。スキッドバッファを置かない単純な全体停止で、タイミング設計の推奨形ではありません。
+`a_ready` is determined combinatorially from `c_ready` in the same cycle. A simple global stop without a skid buffer is not a recommended timing design.
 
-## 独立した期待値
+## Independent expected results
 
-Pythonは、受理時の重みで行列とベクトルの積を直接計算し、`2N-1`個のスロットを持つ待ち行列として出力時点だけを表します。スキューやデスキュー、PEの並びは写しません。テストベンチは毎サイクル、`w_ready`・`a_ready`・`c_valid`、停止中の出力保持、有効な結果の全列を照合します。受付・完了・重み書込みの件数も一致を求めます。
+Python directly computes the matrix-vector product with the weights at acceptance and represents only the output time as a queue with `2N-1` slots. The Python model does not reproduce input skew, output deskew, or the arrangement of processing elements. The testbench cross-checks `w_ready`, `a_ready`, and `c_valid`, output hold during stall, and all columns of valid results every cycle. It also requires matching the counts of reception, completion, and weight writes.
 
-テストベンチは受理した入力と自分で記録した重みから、極値の積や16ビットを超える和が含まれるかを受理時に調べます。ただし目標への加算は、そのベクトルの結果を照合した時点で行います。リセットで捨てたベクトルは加算しません。
+The testbench checks at acceptance whether the accepted input and its recorded weights include extreme products or sums exceeding 16 bits. A vector counts toward its coverage goal only after its result has been checked. Vectors discarded by reset are not added.
 
-## 固定シナリオとランダム刺激
+## Directed scenarios and randomized stimulus
 
-固定シナリオは次の順に実行します。
+The fixed scenario executes in the following order.
 
-1. リセット直後の重み0での計算
-2. 単独ベクトルの遅延
-3. `2N+2`個の連続投入と、全スロットが埋まった状態での3サイクル停止
-4. 空きを挟んだ投入、処理中の重み書込み、重み書込みと入力の同時提示
-5. 全要素-128・127の重みと入力による極値
-6. 処理中のリセットと、その直後の重み0での計算
+1. Calculation with weight 0 immediately after reset
+2. Latency of a single vector
+3. Continuous injection of `2N+2` items and 3-cycle stall when all slots are filled
+4. Insertion with gaps, weight writing during processing, and simultaneous presentation of weight and input
+5. Extreme values using weights and inputs of all elements -128 and 127
+6. Reset during processing, and calculation with weight 0 immediately after
 
-ランダム刺激は、重みと入力の極値を混ぜた値、出力停止、重みの再書込み、まれなリセットを使います。受理されなかった入力は同じ値で提示し続け、提示していないデータ線には無関係な値を出します。
+Random stimulus uses values mixing extreme values of weights and inputs, output stop, weight rewriting, and rare resets. Keep an offered input unchanged until it is accepted. Drive unrelated values on data lines when no input is being offered.
 
-[要求カタログ](requirements.json)は4要求・18目標です。両構成とも、固定シナリオだけで18目標に達します。
+[Requirements catalog](requirements.json) lists 4 requirements and 18 targets. Both configurations reach 18 targets with fixed scenarios alone.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | 積を符号なしで計算する | SA_DATA |
-| 2 | 最後の行のスキューを1段減らす | SA_DATA |
-| 3 | 出力停止中もデスキューのレジスタを進める | SA_HOLD |
-| 4 | 部分和を16ビットに切り詰める | SA_DATA |
+| 1 | Calculate the product as unsigned | SA_DATA |
+| 2 | Reduce the skew of the last row by one stage | SA_DATA |
+| 3 | Advance the deskew registers even during output stop | SA_HOLD |
+| 4 | Truncate the partial sum to 16 bits | SA_DATA |
 
-変異4の見つけ方は構成で異なります。N=4では乱数でも和が16ビットを超えます。N=2で16ビットを超えるのは、全要素が-128の`(-128×-128)×2=32768`だけです。そのため、seed 17〜19の96ベクトルのランダム刺激はどれも変異4を見逃し、固定シナリオでしか検出できません。セルフテストでこの前提を確認しています。
+The method for finding mutation 4 varies by configuration. At N=4, even random inputs can produce a sum outside the signed 16-bit range. At N=2, the only result outside the signed 16-bit range is `(-128×-128)×2=32768`, with every element equal to -128. All 96-vector random runs for seeds 17 through 19 miss mutation 4. Only the directed scenario detects it. This assumption is verified in the self-test.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-systolic-array/run.py --out artifacts/systolic-array
@@ -92,10 +94,10 @@ python3 examples/local-systolic-array/run.py --profile nightly --out artifacts/s
 python3 -m unittest discover -s examples/local-systolic-array/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。smokeは96ベクトル×1 seed、nightlyは600ベクトル×3 seedを固定シナリオとは別に実行します。構成は`n2`と`n4`です。JUnitは各構成7／9件、全体14／18件で、セルフテストは7件です。
+Use [Shared procedure](../local-common/README.md). In addition to the directed scenario, smoke runs 96 vectors with one seed and nightly runs 600 vectors per seed with three seeds. The configurations are `n2` and `n4`. JUnit has 7/9 cases per configuration, 14/18 cases overall, and 7 cases for self-tests.
 
-## 確認範囲
+## Verification scope
 
-2026-10-30にPython 3.14.7、Icarus Verilog 14.0開発版で、両構成のsmoke／nightly、18目標、4種類の変異、セルフテスト7件が成功しました。Verilator 5.052の`--lint-only -Wall`では、順序回路内の一時変数への代入に関する`BLKSEQ`以外の警告はありません。
+On 2026-10-30, with Python 3.14.7 and Icarus Verilog 14.0 development version, smoke/nightly for both configurations, 18 targets, 4 types of mutations, and 7 self-tests succeeded. In Verilator 5.052 with `--lint-only -Wall`, there are no warnings other than `BLKSEQ` regarding assignments to temporary variables in sequential circuits.
 
-INT8の整数演算とサイクル単位の動作に限った教材です。量子化の誤差、出力側の再量子化、タイル分割、メモリ帯域、動作周波数、面積・電力は扱いません。再量子化は[次の例](../local-requantize/README.md)で扱います。
+This is instructional material limited to INT8 integer arithmetic and cycle-accurate behavior. It does not cover quantization error, output-side requantization, tiling, memory bandwidth, operating frequency, area, or power. See [The following example](../local-requantize/README.md) for requantization.

@@ -1,127 +1,133 @@
-# TMR制御レジスタ：多数決・不一致検出・修復
+# A TMR control register with majority voting, mismatch detection, and repair
 
-3個のレジスタへ同じ値を保持し、ビットごとの多数決で出力するTMR（Triple Modular Redundancy）の教材です。単一系統の故障をマスクする動作、不一致の検出、修復、保証できない故障を分けて確認します。[航空宇宙・高信頼システムの検証手順](../../docs/method/aerospace-verification.md)と、[ECC・ウォッチドッグ付きFDIRサブシステム](../local-fdir/README.md)へつながります。
+[日本語](README.ja.md)
 
-初めて読む場合は、[通常レジスタとの比較](#通常レジスタとの比較)から始めてください。3構成を同じ入力で動かし、SEUと持続するstuck-at故障の違いも確認できます。
+This is a TMR (Triple Modular Redundancy) example that holds the same value in three registers and outputs the bitwise majority vote. Check masking of a fault in a single redundant channel, mismatch detection, and repair separately from cases outside the fault-tolerance guarantee. Connects to [Verification procedures for aerospace and high-reliability systems](../../docs/method/aerospace-verification.md) and [FDIR subsystem with ECC and watchdog](../local-fdir/README.md).
 
-## 構成と更新規則
+If reading for the first time, start with [Comparison with normal registers](#comparison-with-normal-registers). Running the three configurations with the same input also allows verification of the difference between SEU and persistent stuck-at faults.
+
+## Configuration and update rules
 
 ```mermaid
 flowchart LR
-  accTitle: 三重化レジスタと多数決による出力と修復
-  accDescr: 書込み値を3系統へ保持する。各系統の更新後に独立の故障マスクを反転注入する。多数決を出力し、不一致を通知する。修復時は多数決値を3系統へ戻す。
-  W["write_data"] --> A["レジスタ0 + fault0"]
-  W --> B["レジスタ1 + fault1"]
-  W --> C["レジスタ2 + fault2"]
-  A --> V["ビットごとの多数決"]
+  accTitle: Tripled registers and majority-voted output with repair
+  accDescr: Hold the written value in all three systems. After updating each system, inject an independent fault mask inversion. Output the majority vote and notify mismatches. During repair, write the majority value back to all three systems.
+  W["write_data"] --> A["Register 0 + fault0"]
+  W --> B["Register 1 + fault1"]
+  W --> C["Register 2 + fault2"]
+  A --> V["Bitwise majority vote"]
   B --> V
   C --> V
   V --> O["voted"]
-  A --> D["系統間の不一致"]
+  A --> D["Inconsistencies among the three systems"]
   B --> D
   C --> D
-  V -. "repair_enで戻す" .-> W
+  V -. "Restore via repair_en" .-> W
 ```
 
-| 項目 | 契約 |
+| Item | Contract |
 | --- | --- |
-| 構成 | 3系統、単一クロック。従来のベクトル試験はWIDTH 8／16ビット、比較試験は1／8／32ビットです |
-| リセット | 同期・active low。書込み・修復・故障注入より優先し、3系統と修復パルスを0にする |
-| 通常書込み | `write_en`で同じ`write_data`を3系統へ保持。修復と競合した場合も書込みを優先 |
-| 出力 | 各ビットの0／1の多数決。単一系統の任意のビット反転なら、残る2系統の値を出力 |
-| 不一致 | 3系統の値がそろっていなければ`disagreement=1`。誤った系統を絶対に特定できるという意味ではない |
-| 修復 | 不一致かつ`repair_en`かつ書込みなしのエッジで、多数決値を3系統へ戻す |
-| `repair_attempt` | そのサイクルの修復試行を示す。連続試行なら連続して1になり、同じエッジの再故障で不一致が残る場合も1になる |
-| 故障注入 | 各エッジの機能更新後の各系統へ`fault0/1/2`をXORする。書込み・修復と同時なら新しい値を反転 |
+| Configuration | Three systems, single clock. The original vector tests use WIDTH values of 8 and 16 bits. The comparison tests use 1, 8, and 32 bits. |
+| Reset | Synchronous, active low. Reset takes priority over writes, repair, and fault injection. It clears all three replicas and the repair pulse. |
+| Normal write | Retain the same `write_en` in the three systems via `write_data`. Prioritize writes even if they conflict with repair. |
+| Output | Majority vote of 0/1 for each bit. If a single system has any bit flip, output the values of the remaining two systems. |
+| Mismatch | Output `disagreement=1` if the values of the three systems do not match. This does not mean that the erroneous system can always be identified. |
+| Repair | On an edge with disagreement and `repair_en` and no write, return the majority value to all three systems. |
+| `repair_attempt` | Indicates a repair attempt in that cycle. For consecutive attempts, it becomes 1 consecutively, and remains 1 even if a re-failure on the same edge leaves a disagreement. |
+| Fault injection | XOR `fault0/1/2` to each system after the functional update of each edge. If writing and repairing occur simultaneously, invert the new value. |
 
-故障マスクは検証用のモデル入力です。シリコン上の放射線や、飛行用の故障注入端子をモデル化したものではありません。`repair_en=0`なら不一致を保持し、1にすると次のエッジで修復を試みます。繰り返し注入中は修復後にも反転し、不一致が続きます。
+The fault mask is a model input for verification. It does not model radiation on silicon or fault-injection pins for flight. If `repair_en=0`, retain the mismatch; if set to 1, attempt repair at the next edge. During repeated injection, the value is inverted even after repair, and the mismatch persists.
 
-各ビットの多数決は`(q0 & q1) | (q1 & q2) | (q2 & q0)`です。たとえば同じビットの値が`0, 1, 1`なら1になります。既存RTLの`q0/q1/q2`がA/B/C系統、`voted`が多数決出力、`disagreement`が現在状態の`mismatch`に相当します。`disagreement`は組み合わせ出力で、訂正可能かどうかを断定する信号ではありません。
+The majority vote for each bit is `(q0 & q1) | (q1 & q2) | (q2 & q0)`. For example, if the values of the same bit are `0, 1, 1`, the result is 1. The existing RTL's `q0/q1/q2` corresponds to the A/B/C systems, `voted` to the majority-voted output, and `disagreement` to the current state's `mismatch`. `disagreement` is a combinational output and is not a signal that determines whether correction is possible.
 
-## 保証範囲と限界
+<a id="保証範囲と限界"></a>
 
-| 故障条件 | この回路で確認する結果 |
+## Scope and limitations
+
+| Fault conditions | Results verified by this circuit |
 | --- | --- |
-| 1系統だけの反転 | 多数決出力は正しい。不一致を通知し、故障が続かなければ修復できる |
-| 異なる系統の異なるビットが反転 | 各ビットで誤った系統が1つまでなら、多数決出力は正しい |
-| 2系統の同じビットが反転 | 多数決が誤る場合がある。不一致は検出しても、正しい少数側を識別できない |
-| 誤った多数決値での修復 | 誤値を3系統へそろえてしまい、不一致が消える場合がある |
-| 3系統が同じように反転 | 誤値で一致するため、不一致検出も働かない |
-| 多数決回路・クロック・リセット等の故障 | このレジスタ三重化の保証範囲外 |
+| Inversion of only one system | The majority-voted output is correct. Notifies of a mismatch and can be repaired if the fault does not persist. |
+| Different bits in different systems are inverted | If at most one system is incorrect for each bit, the majority output is correct |
+| The same bit in two systems is inverted | The majority vote may be incorrect Even if a mismatch is detected, the correct minority side cannot be identified |
+| Repair using an incorrect majority value | The incorrect value may be aligned across all three systems, causing the mismatch to disappear |
+| All three systems are inverted in the same way | Because they agree on erroneous values, inconsistency detection also fails to operate. |
+| Faults in the majority voter, clock, reset, etc. | Outside the scope of guarantee for this register triplication. |
 
-限界ケースでは、**誤値や未検出が実際に生じること**を期待結果として確認します。ケースの合格を「複数系統故障にも耐えた」と解釈しません。故障モデルを定めない一律の故障検出率・信頼度も算出しません。
+In the limiting case, **Erroneous values or undetected faults actually occurring** is confirmed as the expected result. A passing case does not establish tolerance of faults affecting multiple redundant channels. A uniform fault detection rate or reliability is not calculated without defining a fault model.
 
-## 通常レジスタとの比較
+<a id="通常レジスタとの比較"></a>
 
-[比較テストベンチ](tb/tmr_compare_tb.sv)は、次の3構成を同時に動かします。比較試験の標準幅と[通常レジスタ](rtl/plain_register.sv)の標準幅は32ビットです。FDIRでも再利用する[既存TMR RTL](rtl/tmr_register.sv)は変更せず、`WIDTH`と`repair_en`を指定して使います。既存RTL自体の標準幅は8ビットです。
+## Comparison with normal registers
 
-| 構成・インスタンス名 | 書き込みなしの動作 | 単一SEUの後 |
+[Comparison testbench](tb/tmr_compare_tb.sv) runs the following three configurations simultaneously. The standard width of the comparison test and the standard width of [Normal register](rtl/plain_register.sv) are 32 bits. [Existing TMR RTL](rtl/tmr_register.sv), which is reused in FDIR, is not modified; `WIDTH` and `repair_en` are specified and used. The standard width of the existing RTL itself is 8 bits.
+
+| Configuration / Instance name | Operation without write | After a single SEU |
 | --- | --- | --- |
-| 通常レジスタ `plain` | 自分の保持値を維持します | 誤った値が出力へ現れ、正常な再書き込みまで残ります |
-| 多数決のみ `vote_only` | `repair_en=0`で各系統の値を維持します | 出力は正しくても、内部の誤りと不一致が残ります |
-| 自動修復付き `auto_repair` | `repair_en=1`で不一致時に多数決値を書き戻します | 出力を維持し、次の修復可能なクロックで内部状態も回復します |
+| Ordinary register `plain` | Maintains its held value | An incorrect value appears at the output and remains until a normal rewrite |
+| Majority voting only `vote_only` | Maintains the value of each path with `repair_en=0` | Even if the output is correct, a mismatch with the internal error remains |
+| With automatic repair `auto_repair` | When `repair_en=1` detects a mismatch, it writes back the majority value. | It maintains the output and recovers the internal state at the next repairable clock edge. |
 
-3構成ともクロック立ち上がりで更新し、同期・アクティブLowリセットで全ビット0にします。通常動作は「リセット → 正常な書き込み → 修復 → 保持」の優先順位です。正常時は3系統が一致しているため、既存RTLが修復を不一致時だけに限定していても保持値は変わりません。
+All three configurations update on the clock rising edge and reset all bits to 0 with a synchronous active-low reset. Normal operation follows the priority order: reset → normal write → repair → hold. In normal operation all three replicas agree. Limiting repair in the existing RTL to cycles with a mismatch therefore leaves the stored value unchanged.
 
-**正しい出力を維持することと、内部状態を修復することは別です。** 多数決だけでは、壊れた系統に誤りが残ります。次の故障と同じビット位置で重なると、保護の前提を失う可能性があります。
+**Maintaining the correct output and repairing the internal state are distinct.** Majority voting alone leaves the error in the faulty replica. If it overlaps with the same bit position as the next fault, the protection premise may be lost.
 
-### SEUとstuck-atの注入
+### Injection of SEU and stuck-at faults
 
-SEUは、保持中の立ち上がり1回だけ、指定した`fault0/1/2`または`plain_fault`を有効にします。RTLが機能更新後の**内部保持値そのもの**をXORするため、マスクを0へ戻しても誤りは残ります。出力だけを一時的に反転させるモデルではありません。リセット中はXORを無視し、それ以外では書き込み・修復・保持の結果へ反転を適用します。
+SEU enables the specified `fault0/1/2` or `plain_fault` only once for a rising edge while held. Because the RTL XORs the **Internal held values themselves** after a functional update, errors remain even when the mask is returned to 0. This is not a model that temporarily inverts only the output. During reset, XOR is ignored; otherwise, inversion is applied to the results of write, repair, and hold.
 
-stuck-atは比較TB内の`force/release`で、`vote_only.q0`と`auto_repair.q0`のbit 0を0または1へ持続的に固定します。IEEE 1800-2023の10.6.2は変数のビット選択への`force`を認めていないので、系統0の変数全体へ`force`をかけます。与える値は、bit 0が固定値、上位ビットが故障のない系統1の値です。両系統は同じ書き込みと修復を受けるので、上位ビットは固定しない場合と同じ値になります。固定値と反対のデータを保持させ、修復と正常な書き込みを試みても、そのビットだけが固定値に残ることを確認します。上位ビットと他の系統の更新は妨げません。XORの繰り返し注入はstuck-atとして扱いません。
+Stuck-at faults persistently fix bit 0 of `force/release`, `vote_only.q0`, and `auto_repair.q0` in the comparison testbench to 0 or 1. Clause 10.6.2 of IEEE 1800-2023 does not permit `force` on a variable bit-select, so the example applies `force` to the entire variable in replica 0. The injected value fixes bit 0 and takes its upper bits from the fault-free replica 1. Since both systems undergo the same write and repair operations, the upper bits will have the same values as when they are not fixed. Verify that the bit remains fixed at the fixed value even when attempting repair and normal writes while holding data opposite to the fixed value. Updates to the upper bits and other systems are not hindered. Repeated XOR injection is not treated as a stuck-at fault.
 
-この`force`は、有効な間はリセットを含む通常の手続き代入より強く働く検証操作です。stuck-at試験中にはリセットを掛けず、各試験の終了時に必ず解除します。変数のビットを`release`しても直ちに正常値へ戻るとは扱わず、解除直後には固定されていた値が残ることを確認します。その次の立ち上がりで、自動修復付きは正しい多数決値へ戻り、修復なしは誤値を保持します。修復なしは、その後の正常な再書き込みで回復します。
+This `force` is a verification operation that takes precedence over normal procedural assignments, including resets, while active. Do not assert reset during a stuck-at test. Always release the forced fault at the end of each test. After `release` on a variable bit, verify that it initially retains its forced value. Releasing the bit does not immediately restore its normal value. On the next rising edge, the version with automatic repair returns to the correct majority value, while the version without repair holds the incorrect value. The version without repair recovers on subsequent normal rewritings.
 
-固定するのは定数のbit 0です。変数全体への`force`にしているのは、ビット選択への`force`を受け付けないシミュレータ（kirimasimなど）でも実行できるようにするためです。保持値の解除後の挙動まで検査します。この階層参照と`force/release`が比較TBのシミュレータ依存箇所です。SEUとstuck-atはいずれも0/1の物理的な故障を抽象化します。X注入は別のチェッカー負例だけで使います。
+The fixed value is constant bit 0. Applying `force` to the entire variable allows execution even on simulators (such as kirimasim) that do not accept `force` on bit selections. It also checks behavior after releasing the held value. This hierarchical reference and `force/release` are simulator-dependent parts of the comparison testbench. Both SEU and stuck-at abstract physical 0/1 faults. X injection is used only with a separate checker negative example.
 
-### 注入から判定までのタイミング
+### Timing from injection to judgment
 
-1. クロック立ち下がりで、書き込み・リセット・故障マスクを設定します。stuck-atの開始・解除も立ち下がりで行います。
-2. 次の立ち上がりでRTLと独立参照モデルを更新します。`#1`（1 ns）待ち、NBA更新と組み合わせ回路の安定後に判定します。
-3. SEU注入直後の不一致と、指定系統の実際の保持値の反転を確認します。この観測前に修復を成功扱いしません。
-4. 次の立ち下がりで故障マスクを0にし、`write_en=0`のまま、直後の立ち上がりで修復を判定します。正常な書き込みで値が揃ったことを修復の証拠にはしません。
-5. 修復なしの系統は複数サイクルの保持も確認したうえで再書き込みします。独立した試験へ移る前に、前の誤りを取り除きます。
+1. At the clock falling edge, set write, reset, and fault mask. Stuck-at start and release also occur at the falling edge.
+2. At the next rising edge, update the RTL and the independent reference model. Wait `#1` (1 ns), then judge after NBA update and combinatorial circuit stabilization.
+3. Confirm the mismatch immediately after SEU injection and the inversion of the actual held value of the specified system. Do not treat repair as successful before this observation.
+4. At the next falling edge, set the fault mask to 0, keep `write_en=0`, and judge repair at the immediately following rising edge. A normal write can make the copies agree again. That agreement does not demonstrate that repair worked.
+5. The system without repair also confirms hold over multiple cycles before rewriting. Remove the previous error before moving to an independent test.
 
-独立参照モデル`golden`は、リセットと正常な書き込み履歴だけで更新します。通常レジスタのDUTも故障注入対象なので、正解として使いません。内部状態の期待値は`golden`とTBが指定した故障マスクから作り、DUTの多数決結果を正解へコピーしません。比較は`===`・`!==`と既知値検査を使い、X/Zを合格扱いしません。
+The independent reference model `golden` updates only with reset and normal write history. The DUT for normal registers is also a fault injection target, so it is not used as the correct answer. Build the expected internal state from `golden` and the fault mask specified by the testbench. The DUT's majority-vote output is never used as the expected value. Comparisons use `===`, `!==`, and known-value checks; X/Z are not treated as pass.
 
-### 比較試験の内容
+### Content of the comparison test
 
-| 試験 | 期待結果 |
+| Tests | Expected result |
 | --- | --- |
-| 故障なし | 全0・全1・交互ビット・その反転で、リセット・書き込み・保持が3構成とも参照値と一致します |
-| 通常レジスタの単一SEU | 出力が参照値と異なり、3回の保持クロックでも残り、次の正常な書き込みで回復します |
-| 全3系統・全ビット位置の単一SEU | 修復なしは正しい出力と内部不一致を維持し、修復付きは書き込みなしの次のクロックで全系統が回復します |
-| 1系統の複数ビット | 他の2系統が正しければ出力は正しくなります。WIDTH=1では1ビットの試験になります |
-| 系統0のbit 0と系統1のbit 1 | 異なるビットなので多数決出力は正しくなります。WIDTH=1では`NOT_APPLICABLE`と表示します |
-| 同じビットの2系統故障 | 誤った多数決値と不一致を観測し、`EXPECTED_LIMITATION same_bit_two_lanes`として合格にします |
-| 誤多数決で自動修復 | 誤値が3系統へ広がり、参照値と異なるまま不一致が0になることを`EXPECTED_LIMITATION wrong_repair`で確認します |
-| 3系統の同じ誤り | 誤出力でも不一致が0になることを`EXPECTED_LIMITATION three_lanes_same_error`で確認します |
-| stuck-at-0／1 | 反対値の保持、修復中・書き込み中の固定、解除直後の保持、構成ごとの回復方法を確認します |
-| seed付きランダム | 正常書き込み・保持・単一SEUを組み合わせます。独立したSEUの前後で正常値を書き込み、保護範囲を超えて故障を蓄積させません |
+| No faults | Reset, write, and hold match the reference value for all-0, all-1, alternating bits, and their inverses across all three configurations |
+| Single SEU in a normal register | The output differs from the reference value, persists for three hold clocks, and recovers on the next normal write |
+| Single SEU across all three systems and all bit positions | Without repair, correct output and internal inconsistency are maintained; with repair, all three systems recover on the clock following the write without a new write |
+| Multiple bits in one system | If the other two systems are correct, the output is correct With WIDTH=1, the test becomes a 1-bit test |
+| Bit 0 of System 0 and bit 1 of System 1 | Since the bits differ, the majority output is correct. Display `NOT_APPLICABLE` when WIDTH=1 |
+| Two-system fault on the same bit | Observe a mismatch with the incorrect majority value and pass as `EXPECTED_LIMITATION same_bit_two_lanes` |
+| Automatic repair with an incorrect majority value | Confirm with `EXPECTED_LIMITATION wrong_repair` that the error value spreads to all three systems and the mismatch count becomes 0 while remaining different from the reference value |
+| Same error across all three systems | Confirm that mismatches become zero even with erroneous outputs using `EXPECTED_LIMITATION three_lanes_same_error`. |
+| stuck-at-0 / 1 | Verify holding opposite values, fixing during repair and write, holding immediately after release, and recovery methods per configuration. |
+| Random with seed. | Combine normal write, hold, and single SEU. Write normal values before and after independent SEUs to prevent fault accumulation beyond the protection scope. |
 
-ランダム列はTB内の32ビットxorshiftで生成します。同一シミュレータ・構成・seed・ステップ数で再現できます。`--seed`は既存ランナーでは非負整数を受け取り、比較TBへは下位32ビットを渡します。seed=0は内部初期値`0x6d2b79f5`へ対応させます。変換後のseedも`manifest.json`に記録します。
+Random sequences are generated by a 32-bit xorshift in the testbench. Reproducible with the same simulator, configuration, seed, and step count. `--seed` accepts non-negative integers from existing runners and passes the lower 32 bits to the comparison testbench. Map seed=0 to internal initial value `0x6d2b79f5`. Record the converted seed in `manifest.json`.
 
-想定外の挙動では`CHECK_FAIL TMR_COMPARE`とともに、seed・サイクル・幅・構成・故障種別・対象・マスク・参照値・内部3系統・多数決値・不一致・修復試行を英語ログへ出し、非ゼロ終了します。ランナーも終了コード、完了マーカー、試験件数、3種類の限界マーカー、VCDの存在を照合します。
+On unexpected behavior, the test logs `CHECK_FAIL TMR_COMPARE` in English and exits with a nonzero status. The log gives the seed, cycle, width, configuration, fault type, target, mask, reference value, values from all three replicas, majority-voted value, disagreement, and repair attempt. Cross-check the runner for exit code, completion marker, test count, three types of limit markers, and the presence of VCD.
 
-## 自動チェッカーと要求
+## Automated checker and requirement
 
-Pythonモデルは、各ビットの1の個数を数えて多数決を決めます。RTLのAND／OR式をそのまま複写していません。全系統・全ビット位置の単一反転、書込みと修復、共通原因を模した同時反転、処理中リセット、seed付きのマスク列を使い、出力・不一致・修復パルス・3系統の全状態を毎サイクル比較します。
+The Python model determines the majority at each bit position by counting the ones. The RTL AND/OR expressions are not copied as-is. Compare output, mismatch, repair pulse, and all states of the three systems every cycle using single inversions of all systems and all bit positions, writes and repairs, simultaneous inversions simulating common cause, reset during processing, and a mask sequence with seed.
 
-[要求カタログ](requirements.json)は4要求・11観測目標です。通常成功ケースの`COVER`ログだけを構成別に集計します。`limit/*`は保護成功の指標ではなく、保証外の挙動を観測した目標です。ネイティブcovergroup DB・コードカバレッジ・フォーマル証明の結果とは区別します。
+[Requirements catalog](requirements.json) lists 4 requirements and 11 observation targets. Aggregate `COVER` logs for normal success cases by configuration. `limit/*` is not an indicator of protection success, but a target for observing out-of-specification behavior. Distinguish from native covergroup DB, code coverage, and formal proof results.
 
-| 変異 | 誤実装 | 期待する検出 |
+| Mutation | Faulty implementation | Expected detection |
 | --- | --- | --- |
-| 1 | 多数決をORへ変更 | `TMR_VOTE` |
-| 2 | 修復の状態更新を省略 | `TMR_STATUS` |
-| 3 | 修復が新しい書込みを上書き | `TMR_VOTE` |
-| 4 | 不一致を通知しない | `TMR_STATUS` |
+| 1 | Change majority voting to OR. | `TMR_VOTE` |
+| 2 | Omit state updates for repair. | `TMR_STATUS` |
+| 3 | Repair overwrites new writes. | `TMR_VOTE` |
+| 4 | Do not notify mismatches. | `TMR_STATUS` |
 
-故障注入は保護機構の反応を調べる刺激で、変異はチェッカーの検出力を調べる誤実装です。変異ケースを通常カバレッジへ加えず、コンパイル失敗・時間切れ・別の失敗ラベルを検出に数えません。
+Fault injection is stimulus to examine the protection mechanism's response, and mutation is a misimplementation to examine the checker's detection capability. Mutation cases are not added to normal coverage, and compilation failures, timeouts, and different failure labels are not counted as detections.
 
-## 実行と証跡
+## Run instructions and evidence
 
-Python 3・Icarus Verilog・vvpを使い、リポジトリのルートから実行します。
+Use Python 3, Icarus Verilog, and vvp, and run from the repository root.
 
 ```sh
 python3 examples/local-tmr/run.py --profile smoke --out artifacts/tmr-smoke
@@ -129,15 +135,15 @@ python3 examples/local-tmr/run.py --profile nightly --out artifacts/tmr-nightly
 python3 examples/local-tmr/run.py --profile smoke --seed 123 --out artifacts/tmr-seed123
 ```
 
-従来の8／16ビットのベクトル試験に、1／8／32ビットの比較試験を加えています。JUnitはsmoke 17件／nightly 27件です。nightlyはseedを1→3、各seedの追加ベクトル行を32→128、比較TBのランダムステップを64→128へ増やします。固定の故障位置・優先順位・限界ケースは両プロファイルで省略しません。
+In addition to conventional 8/16-bit vector tests, 1/8/32-bit comparison tests are added. JUnit has 17 smoke tests and 27 nightly tests. Nightly increases the seed from 1 to 3, the additional vector rows per seed from 32 to 128, and the random steps of the comparison TB from 64 to 128. Fixed fault locations, priorities, and corner cases are not omitted in either profile.
 
-ソースと生成入力のハッシュ、`vectors.txt`、全サイクルの`expected.hex`、`trace.vcd`、ログ、完了件数、構成別カバレッジを保存します。全予定行数、注入サイクル数、実行中reset数も照合し、未完了や比較0件を合格にしません。[全体ランナー](../../tools/REGRESSION.md)と[追加記録](../../PROVENANCE.md#aerospace-20261101)も参照してください。
+Save the hash of the source and generated inputs, `vectors.txt`, `expected.hex` for all cycles, `trace.vcd`, logs, the number of completed items, and coverage by configuration. Cross-check the total scheduled line count, injected cycle count, and number of resets during execution; do not treat incomplete results or zero comparison items as passing. Also refer to [Regression runner](../../tools/REGRESSION.md) and [Additional records](../../PROVENANCE.md#aerospace-20261101).
 
-比較試験は`comparison-bits32/seed17/`などへ`simulation.log`・`manifest.json`・`result.json`・`trace.vcd`を保存します。TB自身が期待値を判定するため、この試験には`vectors.txt`や`expected.hex`はありません。比較対象の幅は1〜32ビットです。
+The comparison test saves `simulation.log`, `manifest.json`, `result.json`, and `trace.vcd` to `comparison-bits32/seed17/`. Because the testbench itself determines the expected values, this test has no `vectors.txt` or `expected.hex`. The width of the comparison target is 1 to 32 bits.
 
-波形ビューアで`trace.vcd`を開き、`golden`、`plain.q`、`vote_only.q0/q1/q2`、`auto_repair.q0/q1/q2`、`vote_q/repair_q`、`vote_bad/repair_bad`、`write_en`、`plain_fault`、`fault0/1/2`、`phase_id`を追います。単一SEUでは、注入エッジ後に内部1系統だけが変化し、その次の立ち上がりで`auto_repair`だけが一致へ戻ります。`phase_id`は1が正常動作、2が通常レジスタSEU、3が全系統・全ビットSEU、4が1系統の複数ビット、5が異なるビット位置、6〜8が3種類の限界、9／10がstuck-at-0／1、11がランダム、12が最終リセットです。stuck-atでは、`stuck_active`・`stuck_fixed`とbit 0を見て、修復試行が続いても直らない区間と、解除後の回復を比較してください。文字列の`phase`はログ用で、VCDでは数値の`phase_id`を使います。
+Open `trace.vcd` in the waveform viewer and trace `golden`, `plain.q`, `vote_only.q0/q1/q2`, `auto_repair.q0/q1/q2`, `vote_q/repair_q`, `vote_bad/repair_bad`, `write_en`, `plain_fault`, `fault0/1/2`, and `phase_id`. With a single SEU, only one internal system changes after the injection edge, and only `auto_repair` returns to agreement on the next rising edge. `phase_id` indicates 1 for normal operation, 2 for a typical register SEU, 3 for an SEU affecting all systems and all bits, 4 for multiple bits in one system, 5 for different bit positions, 6 through 8 for three types of boundary conditions, 9/10 for stuck-at-0/1, 11 for random, and 12 for the final reset. For stuck-at faults, examine `stuck_active`, `stuck_fixed`, and bit 0, and compare the interval that does not recover despite repair attempts with the recovery after deassertion. The `phase` string is for logging; the VCD uses the `phase_id` number.
 
-比較TBだけを実行してWIDTH・seed・波形を指定する場合は、次を使います。
+To run only the comparison TB and specify WIDTH, seed, and waveform, use the following.
 
 ```sh
 mkdir -p artifacts/tmr-compare
@@ -147,10 +153,10 @@ iverilog -g2012 -s tmr_compare_tb -Ptmr_compare_tb.WIDTH=32 \
 vvp artifacts/tmr-compare/tmr.vvp +SEED=17 +STEPS=64 +WAVE=artifacts/tmr-compare/trace.vcd
 ```
 
-### 実行確認と対象外
+### Execution confirmation and exclusions
 
-2026-11-18に、Icarus Verilog／vvp 14.0 (devel、`s20260301-411-gca6b8d376`)で比較試験と既存試験を実行しました。WIDTH=1／8／32のSEU・stuck-at・限界ケースとseed付きランダム試験を確認しています。セルフテストでは同じseedの再現、別seedの列の変化、誤多数決・修復欠落・不一致通知欠落の検出、Xが内部状態に入った場合の非ゼロ終了も確認します。他のシミュレータで比較TBを実行したという意味ではありません。
+On 2026-11-18, comparison tests and existing tests were executed with Icarus Verilog/vvp 14.0 (devel, `s20260301-411-gca6b8d376`). We checked SEUs, stuck-at faults, protection-limit cases, and seeded random tests at WIDTH=1, 8, and 32. Self-tests also verify reproducibility with the same seed, sequence changes with a different seed, detection of incorrect majority decisions, missing repairs, missing mismatch notifications, and non-zero exit when X enters the internal state. This does not mean that the comparison TB was executed on other simulators.
 
-対象はレジスタ保持値の0/1反転と、系統0のbit 0の持続固定です。共通入力、クロック、リセット、多数決回路自体の故障、配線遅延、メタステーブル、放射線の物理特性はモデル化していません。`disagreement=0`は3系統の一致を示すだけで、正しいデータの保証ではありません。
+The targets are inversion of 0/1 in register hold values and persistent fixation of bit 0 in system 0. Faults in common inputs, clocks, resets, the majority voter itself, wiring delays, metastability, and physical characteristics of radiation are not modeled. `disagreement=0` reports agreement among the three replicas. All three can still hold the same incorrect data.
 
-実チップでは、RTLが3系統でも合成で統合されない制約と合成後ネットリストの確認、共通原因の影響を抑える物理配置の分離、配線・タイミング・多数決回路の保護を別途検討します。この教材のRTL機能試験だけでは確認できません。製品固有の実装上の前提は、たとえば[AMD TMR Subsystemの設計規則](https://docs.amd.com/r/en-US/pg268-tmr/TMR-Design-Rules)のような対象デバイスの一次資料でも確認してください。
+On a physical chip, constrain synthesis to preserve all three RTL replicas and check the synthesized netlist. Also assess physical separation against common-cause faults, routing and timing, and protection of the majority voter. This cannot be verified solely by the RTL functional tests in this material. For product-specific implementation assumptions, also verify primary sources for devices such as [AMD TMR Subsystem design rules](https://docs.amd.com/r/en-US/pg268-tmr/TMR-Design-Rules).

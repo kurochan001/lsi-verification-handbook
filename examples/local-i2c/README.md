@@ -1,67 +1,69 @@
-# I²CのACK・Repeated START・クロックストレッチを検証する
+# I²C ACK, repeated START, and clock stretching
 
-7ビットアドレス`0x42`のI²Cターゲットと、独立したコントローラーBFMを使うローカル教材です。1バイトの書込み・読出し、アドレス不一致、データNACK、Repeated START、クロックストレッチ、転送中リセットを実際のSCL／SDAで検査します。
+[日本語](README.ja.md)
 
-## 線の駆動とデータの照合
+Local exercise using an I²C target with a 7-bit address `0x42` and an independent controller BFM. Checks 1-byte write/read, address mismatch, data NACK, repeated start, clock stretching, and reset during transfer on actual SCL/SDA lines.
 
-BFMがSCL・SDAを生成し、ターゲットのACK・ストレッチと実際の読出しデータを観測します。
+## Line driving and data cross-checking
+
+The BFM generates SCL/SDA and observes the target's ACK/stretching and actual read data.
 
 ```mermaid
 flowchart LR
-  accTitle: 線の駆動とデータの照合
-  accDescr: BFMがSCL・SDAを生成し、ターゲットのACK・ストレッチと実際の読出しデータを観測します。
-  B["コントローラーBFM"] --> L["オープンドレインのSCL・SDA"]
-  T["1バイトI2Cターゲット"] --> L
-  L --> O["ACK・待ち・データを観測"] --> C["独立期待値と比較"]
-  M["成功書込みでだけ更新する1バイトモデル"] --> C
+  accTitle: Line driving and data cross-checking
+  accDescr: The BFM generates SCL/SDA and observes the target's ACK/stretching and actual read data.
+  B["Controller BFM"] --> L["Open-drain SCL/SDA"]
+  T["1-byte I2C target"] --> L
+  L --> O["Observes ACK, wait, and data"] --> C["Comparison with independent expectations"]
+  M["One-byte model that updates only on successful writes"] --> C
 ```
 
-矢印は線への駆動と観測です。SCL解放後も線がLowなら待つため、ストレッチを無視して先へ進みません。アナログ波形は対象外です。
+Arrows indicate driving and observing the lines. After releasing SCL, the controller waits while the line remains low, honoring clock stretching before advancing. Analog waveforms are out of scope.
 
-## 1. この回路の仕様
+## 1. Circuit specification
 
-SCLとSDAは、RTLとBFMが0またはZだけを駆動するオープンドレイン信号です。テストベンチの`tri1`でプルアップを表現します。RTLは別の`clk`でSCL／SDAを2段同期してエッジ・START・STOPを検出します。同期アクティブLowリセットで内部バイトを0にし、両信号を解放します。
+SCL and SDA are open-drain signals driven by the RTL and BFM with only 0 or Z. The testbench uses `tri1` to represent pull-ups. The RTL uses a separate clock, `clk`, to synchronize SCL and SDA through two stages and detect edges, START and STOP. Synchronously reset the internal byte to 0 with active-low reset, and release both signals.
 
-| 操作 | バス上の手順とこの教材の動作 |
+| Operation | Procedures on the bus and the operation of this tutorial |
 | --- | --- |
-| 書込み | START、アドレス＋W、ACK、データ1バイト、ACK、STOP。データACKのSCL立上りを同期検出したときに値を保持 |
-| 読出し | START、アドレス＋R、ACK、保持値1バイト、コントローラーNACK、STOP |
-| 書込み後の読出し | 書込みのデータACK後、STOPを挟まずRepeated STARTを発行し、同じアドレスへRを送って読み返す |
-| アドレス不一致 | NACKし、内部値を変更しない |
-| データ受付拒否 | 教材用の`reject_data=1`でデータにNACKし、前の値を保持 |
-| ストレッチ | ACKを返す直前のSCL立下りの同期検出後、指定した`stretch_cycles`だけSCLをLowに保持 |
-| 転送中リセット | アドレスACK後、データ上位4ビットまで送ってリセット。途中のデータは保持せず0へ戻す |
+| Write | START, address + W, ACK, 1 byte of data, ACK, STOP. Hold the value when the rising edge of SCL is synchronously detected for the data ACK |
+| Read | START, address + R, ACK, 1 byte of held value, controller NACK, STOP |
+| Read after write | After the data ACK of the write, issue a Repeated START without a STOP, and send R to the same address to read again |
+| Address mismatch | NACK and do not modify internal values |
+| Reject data reception | NACK data in the `reject_data=1` for educational purposes and retain the previous value |
+| Stretch | After synchronous detection of the SCL falling edge immediately before returning ACK, hold SCL low for the specified `stretch_cycles` |
+| Reset during transfer | After address ACK, send up to the upper 4 bits of data and then reset Do not retain intermediate data; reset to 0 |
 
-レジスタアドレスの転送はなく、内部値は1バイトだけです。MSBから送り、1回の読出しは必ずコントローラーNACKで終了します。連続複数バイト、10ビットアドレス、複数コントローラーの仲裁、General Call、バスクリア、ノイズフィルターは対象外です。
+No register address transfer occurs, and the internal value is only one byte. Data is sent from the MSB, and each read operation always ends with a controller NACK. Continuous multi-byte transfers, 10-bit addresses, arbitration among multiple controllers, General Call, bus clear, and noise filters are out of scope.
 
-バスのSTART／STOP、ACK／NACK、Repeated START、ストレッチの考え方は[NXP UM10204 Rev.7.0](https://www.nxp.com/docs/en/user-guide/UM10204.pdf)の3.1.4〜3.1.10を参照しています。内部値の更新、拒否入力、リセット、同期段数は教材独自の仕様です。
+The concepts of bus START/STOP, ACK/NACK, Repeated START, and stretching refer to [NXP UM10204 Rev.7.0](https://www.nxp.com/docs/en/user-guide/UM10204.pdf) sections 3.1.4 through 3.1.10. Internal value updates, rejection inputs, reset, and synchronization stages follow specifications unique to this educational material.
 
-## 2. 期待値と検査
+## 2. Expected values and checks
 
-Pythonの参照モデルは、バス状態機械を再実装せず、**成功した書込みだけで更新する1バイトの期待値**を保持します。アドレス不一致・データNACKでは保持、途中リセットでは0とします。
+The Python reference model does not reimplement the bus state machine and retains **One-byte expected value updated only by successful writes**. Hold on address mismatch and data NACK; output 0 on mid-transfer reset.
 
-BFMは、DUT内部の状態を期待値に使わず、8ビットと9番目の応答クロックを自ら生成します。SCLを解放しても線がLowならHighを待ち、許容時間を超えたら失敗させます。SDAのACK値を照合した後、ストレッチの有無と許容待ち時間を比較します。線の解放直後はデルタサイクルで値が確定するのを待ち、それをストレッチとして数えません。
+The BFM does not use the DUT internal state for expected values, but generates the 8-bit data and the 9th response clock itself. If the line remains Low after SCL is released, wait for High; fail if the tolerance time is exceeded. After cross-checking the SDA ACK value, compare the presence of stretching and the tolerance wait time. Wait for the value to stabilize in the delta cycle immediately after line release, and do not count that as stretching.
 
-読出しデータはSDAから実際に組み立て、Pythonの期待値と比較します。内部保持値も操作前後に比較し、START／STOPやリセット後の信号解放も検査します。SCL／SDAのアナログ立上り、容量やsetup／holdの実測はモデル化しません。
+Read data is actually assembled from SDA and compared with Python expected values. Internal held values are also compared before and after operations, and signal release after START/STOP or reset is checked. Analog rise of SCL/SDA, capacitance, and measured setup/hold times are not modeled.
 
-固定11操作で、0／全1／交互／LSB／MSBの読戻し、STOPを挟む書込みと読出し、アドレス不一致、データ拒否、途中リセット、復帰を実行します。正常時の件数は書込み7、読出し7、ターゲットNACK 2、リセット1、ストレッチ12です。1操作に複数のアドレス・データ応答があるため、ストレッチ数と操作数は一致しません。
+With 11 fixed operations, perform read-back of 0, all 1s, alternating, LSB, and MSB; write and read with STOP in between; address mismatch; data rejection; mid-operation reset; and recovery. The counts for normal cases are: 7 writes, 7 reads, 2 target NACKs, 1 reset, and 12 stretches. Since one operation has multiple address/data responses, the stretch count and operation count do not match.
 
-追加ランダム操作では、書込み、書込み＋Repeated START読出し、読出し、不一致、拒否、途中リセットを選び、データとストレッチ0／20／28クロックを変えます。末尾に正常な書込み・読戻しを追加します。[要求カタログ](requirements.json)は4要求・18目標で、操作数と種別別の完了件数も照合します。
+For additional random operations, select write, write + repeated-start read, read, mismatch, rejection, and mid-operation reset, varying data and stretch by 0/20/28 clocks. Append a normal write and read-back at the end. [Requirements catalog](requirements.json) has 4 requirements and 18 targets, and also cross-checks the completion counts by operation and type.
 
-## 3. 意図的な誤実装
+## 3. Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | 読出し時、SDAへ送るデータのLSB反転 | I2C_DATA |
-| 2 | 指定されたストレッチを行わない | I2C_STRETCH |
-| 3 | 異なるアドレスにもACKする | I2C_ACK |
-| 4 | 転送途中のRepeated STARTを無視する | I2C_ACK |
+| 1 | Invert the LSB of the data sent to SDA during read. | I2C_DATA |
+| 2 | Do not perform the specified stretch. | I2C_STRETCH |
+| 3 | Acknowledge also for different addresses | I2C_ACK |
+| 4 | Ignore Repeated Start during transfer | I2C_ACK |
 
-変異1は内部値を正常に保ったまま送信ビットを壊すため、内部値だけの比較では足りないことも確認できます。予定ラベルと非ゼロ終了を確認し、変異の観測は通常の18目標に算入しません。
+Mutation 1 corrupts transmitted bits while keeping internal values normal, so it can also be confirmed that comparing only internal values is insufficient. Verify the planned label and non-zero exit status; do not count mutation observations toward the normal 18 targets.
 
-## 4. 実行
+## 4. Run the example
 
-[共通の準備・証跡](../local-common/README.md)に従い、リポジトリのルートから実行します。
+Follow [Shared preparation and evidence](../local-common/README.md) and run the commands from the repository root.
 
 ```sh
 python3 examples/local-i2c/run.py --out artifacts/i2c-smoke
@@ -70,16 +72,16 @@ python3 examples/local-i2c/run.py --profile nightly --out artifacts/i2c-nightly
 python3 -m unittest discover -s examples/local-i2c/tests -v
 ```
 
-構成名は`half8`と`half12`です。BFMのSCLの通常の半周期を、ベースクロック8／12個分とします。シミュレーションではclk=10ns周期で動かしますが、この時間尺度でStandard-modeなどの電気的タイミングへの適合を確認したとは扱いません。
+The configurations are named `half8` and `half12`. Set the BFM's normal SCL half-cycle to 8 or 12 base clock cycles. Although the simulation runs with a clk period of 10ns, this time scale is not treated as having verified compliance with electrical timing for Standard-mode, etc.
 
-smokeは32ランダム操作×1 seed、nightlyは256×3 seedを実行し、各seedの末尾に正常操作を1つ追加します。`checks`は操作数です。構成当たりのJUnitはsmoke **7件**、nightly **9件**（固定1＋ランダム1／3＋変異4＋合否判定1）。2構成の合計は**14／18件**です。
+smoke executes 32 random operations × 1 seed, and nightly executes 256 × 3 seeds, adding one normal operation at the end of each seed. `checks` is the operation count. JUnit per configuration: smoke **7 items**, nightly **9 items** (fixed 1 + random 1/3 + mutation 4 + pass/fail 1). Across the two configurations, the total is **14/18 tests**.
 
 ```sh
 python3 examples/local-i2c/run.py --configuration half8 --demo-bug 1 --out artifacts/i2c-intentional-failure
 ```
 
-このコマンドは通常回路にも送信データの不具合を入れるため、終了コード1と`I2C_DATA`による失敗が期待結果です。
+This command also injects faults into the transmit data of the normal circuit, so the expected result is failure with exit code 1 and `I2C_DATA`.
 
-## 5. 実行確認
+## 5. Run results
 
-2026-10-27にPython 3.14.7、Icarus Verilog 14.0開発版で2構成のsmoke／nightly、各18目標・4種類の変異、セルフテスト5件が成功しました。これはデジタル動作の教材で、実機やI²C規格全体の適合性を示す結果ではありません。
+On 2026-10-27, smoke and nightly passed for all 2 configurations with Python 3.14.7 and the Icarus Verilog 14.0 development build. Each configuration met 18 goals and detected 4 types of mutation. All 5 self-tests passed. This is a teaching material for digital operation and does not demonstrate conformance of actual hardware or the entire I²C standard.

@@ -1,76 +1,78 @@
-# フォーマルの証明計画の雛形
+# Formal proof plan template
 
-フォーマルの検証を始める前に、何を、どの仮定で、どこまで証明するかを決めて残すための記録です。証明が通った後に「何が示されたか」を正しく読むために、仮定・深さ・縮めた構成を必ず書きます。手順は[フォーマル検証](../method/formal-verification.md)にあります。以下は未記入の雛形です。
+[日本語](formal-proof-plan.ja.md)
 
-## 対象
+Before starting formal verification, record what you intend to prove, under which assumptions and over what scope. Document the assumptions, proof depth and any reduced configuration so that a passing result can be interpreted correctly. See the [formal verification procedure](../method/formal-verification.md). Use the blank fields below for your plan.
 
-| 項目 | 記入欄 |
+## Design under verification
+
+| Field | Entry |
 | --- | --- |
-| 対象のブロック・トップ・版 |  |
-| 証明する構成（パラメーター）と、元の構成との違い |  |
-| 縮めた構成から元の構成への主張の範囲（主張しないなら、そう書く） |  |
-| クロック・リセットの扱い（単一クロック、同期リセット、最初のリセットだけ） |  |
-| 黒箱にする部品と、その出力の扱い |  |
-| 抽象化（データパスを任意の値に置き換える、など）と、その理由 |  |
+| Block, top module and revision |  |
+| Configuration and parameters to be proved, and differences from the original configuration |  |
+| What the reduced configuration establishes for the original (state explicitly if you make no such claim) |  |
+| Clock and reset model (e.g. single clock, synchronous reset, reset only at the start) |  |
+| Black-box components and how their outputs are modeled |  |
+| Abstractions (e.g. replacing a datapath with an arbitrary value) and their justification |  |
 
-## 性質
+## Properties
 
-| ID | 性質（自分の言葉で） | 種類（安全性・活性・等価性） | 要求ID | 方式 |
+| ID | Property in your own words | Type (safety, liveness or equivalence) | Requirement ID | Method |
 | --- | --- | --- | --- | --- |
 |  |  |  |  |  |
 
-方式は、有界の検査（深さ）、k帰納法（深さ）、PDRなどから選びます。有界の検査は、その深さまでの主張です。
+Select a method such as bounded model checking, k-induction or PDR. Include the depth for bounded checking and k-induction. A bounded check establishes the property only through the stated depth.
 
-## 仮定
+## Assumptions
 
-| ID | 仮定（自分の言葉で） | 根拠（仕様の版・節、接続先の保証） | 外したときに何が起きるか |
+| ID | Assumption in your own words | Justification (specification revision and section, or guarantee from the connected component) | Effect of removing it |
 | --- | --- | --- | --- |
 |  |  |  |  |
 
-仮定は、それぞれ根拠を持たせます。仮定が強すぎると、必要な動作にも届かなくなり、性質が空虚に成り立ちます。次の到達の目標で確かめます。
+Justify each assumption. Overconstraining the inputs can make required behavior unreachable and allow a property to pass vacuously. Use the cover targets below to check reachability.
 
-## 到達の目標（cover）
+## Reachability targets (cover)
 
-| ID | 届くべき場面 | 届かなかったときの扱い |
+| ID | Scenario that should be reachable | Action if unreachable |
 | --- | --- | --- |
 |  |  |  |
 
-## 補助の不変条件
+## Auxiliary invariants
 
-| ID | 不変条件 | 置き方 | 外したときの結果 |
+| ID | Invariant | How it is represented | Result when removed |
 | --- | --- | --- | --- |
-|  |  | 証明する性質（assert）として置く |  |
+|  |  | Assert it as a property to prove |  |
 
-帰納法に要る補助の不変条件は、仮定（assume）ではなく、証明する性質として置きます。外すと帰納法が成り立たなくなることを、1回は確かめておくと、補助が実際に働いていることが分かります。
+Assert and prove each auxiliary invariant needed for induction. Remove it in a separate run to check whether induction fails without it.
 
-## 検出力の確認
+## Checking detection capability
 
-| 項目 | 記入欄 |
+| Field | Entry |
 | --- | --- |
-| 予定した変異と、反例になるはずの性質 |  |
-| 反例の判定のしかた（帰納段階の違反ではなく、基本ケースや有界の検査の違反で数える） |  |
-| 過剰な仮定の診断（常にリセット、など）と、その期待する結果 |  |
-| 証明では見つからない誤りの記録（追跡の対象外の信号、など） |  |
-| 反例をシミュレーションで再現するか |  |
+| Planned mutation and property expected to produce a counterexample |  |
+| How to recognize a counterexample (count a base-case or bounded-check violation, and distinguish it from an inductive-step failure) |  |
+| Overconstraint diagnostic (e.g. holding reset asserted) and expected outcome |  |
+| Faults the proof cannot detect, such as errors on signals outside the tracked data |  |
+| Whether to replay the counterexample in simulation |  |
 
-## 実行の条件と記録
+## Run conditions and records
 
-| 項目 | 記入欄 |
+| Field | Entry |
 | --- | --- |
-| ツールと版（Yosys、SBY、ソルバー） |  |
-| 各タスクの時間上限と、時間切れの扱い（合格にしない） |  |
-| 予定のタスクの固定の一覧と、結果との照合 |  |
-| 証明に入った性質・仮定・目標の名前と数の照合 |  |
-| 保存する証跡（設定、ログ、反例の波形、到達の波形） |  |
-| 残る範囲（扱わない構成、活性、複数クロック、X） |  |
+| Tools and versions (Yosys, SBY and solver) |  |
+| Per-task timeout and how to report it (a timeout cannot pass) |  |
+| Fixed list of planned tasks and how to compare it with the results |  |
+| Names and counts of properties, assumptions and targets included in the proof |  |
+| Evidence to keep (configuration, logs, counterexample traces and cover traces) |  |
+| Remaining scope (unexamined configurations, liveness, multiple clocks or X states) |  |
 
-## 記入例（抜粋）
+## Completed example (excerpt)
 
-[1データ追跡の例](../../examples/local-formal-data-integrity/README.md)を題材にした抜粋です。
+This excerpt comes from the [single-data-item tracking example](../../examples/local-formal-data-integrity/README.md).
 
-| 項目 | 記入例 |
+| Field | Example entry |
 | --- | --- |
-| 縮めた構成 | FIFOは3段と12段。16段は反例の探索が時間上限に収まらなかった |
-| 補助の不変条件 | すべてassertとして証明する。外すと3対象とも帰納法が成り立たない |
-| 証明では見つからない誤り | TDATAだけを追うと、TLAST・TKEEPの誤りは見つからない |
-| 有界の検査との比較 | 12段FIFOの上書きは、深さ10の有界の検査では見つからず、深さ24で反例が出る |
+| Reduced configuration | The FIFO has 3 or 12 entries. For 16 entries, the counterexample search exceeded the time limit. |
+| Auxiliary invariants | All are asserted and proved. Removing them causes induction to fail on all three targets. |
+| Faults the proof cannot detect | Tracking TDATA alone misses errors in TLAST and TKEEP. |
+| Comparison with bounded checking | For the 12-entry FIFO, a bounded check at depth 10 misses the overwrite. A counterexample appears at depth 24. |

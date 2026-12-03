@@ -1,50 +1,52 @@
-# 低電力制御の排出・隔離・状態保持を検証する
+# Draining, isolation, and state retention in a low-power controller
 
-演算を受け付ける小さな回路を、転送排出→状態保存→隔離→停止→復帰→状態復元の順で制御します。RTL上の動作モデルで、UPF・実電源・クロックゲーティングセルのシミュレーションではありません。
+[日本語](README.ja.md)
 
-## 排出・隔離・保持・復帰の順序
+Control a small circuit that accepts operations in the order of drain, state save, isolation, stop, resume, and state restore. This is an operational model in RTL, not a simulation of UPF, actual power supplies, or clock gating cells.
 
-受付済み演算を排出してから保存・隔離・停止し、復帰後も初期化と復元が終わるまで隔離します。
+## Order of drain, isolation, retention, and resume
+
+Drain accepted operations, then save, isolate, and stop; maintain isolation after resume until initialization and restoration are complete.
 
 ```mermaid
 stateDiagram-v2
-  accTitle: 排出・隔離・保持・復帰の順序
-  accDescr: 受付済み演算を排出してから保存・隔離・停止し、復帰後も初期化と復元が終わるまで隔離します。
+  accTitle: Order of drain, isolation, retention, and resume
+  accDescr: Drain accepted operations, then save, isolate, and stop, maintain isolation after resume until initialization and restoration are complete.
   [*] --> ON
   ON --> DRAIN: sleep_req
-  DRAIN --> SAVE: 受付済み演算の完了
-  SAVE --> ISO: 保持方針に従い保存
-  ISO --> OFF: 隔離後に電源停止をモデル化
+  DRAIN --> SAVE: Completion of accepted operations
+  SAVE --> ISO: Save according to the retention policy
+  ISO --> OFF: Model power shutdown after isolation
   OFF --> WAKE: wake_req
-  WAKE --> RESTORE: 電源復帰・初期化
-  RESTORE --> ON: 復元後に通常動作
+  WAKE --> RESTORE: Power resume and initialization
+  RESTORE --> ON: Normal operation after restoration
 ```
 
-RTL上の動作モデルです。実クロックは止めず、UPFや実電源セルを実行する構成ではありません。
+This is an operational model on the RTL. The configuration does not stop the actual clock, nor does it run UPF or actual power cells.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 停止前 | 新規受付を抑止して排出 | 受付・完了・保存値 |
-| OFF | 内部Xを外へ漏らさず0へ隔離 | result・isolation |
-| 復帰 | retainの受付時方針で復元 | 保持あり／なしの結果 |
+| Before stopping | Suppress new requests and drain | Reception, completion, and saved values |
+| OFF | Isolate internal X to prevent leakage and set to 0 | result, isolation |
+| Recovery | Restore according to the retain acceptance policy | Results with and without retention |
 
-## 動作仕様
+## Operational specification
 
-通常時は8ビット値を1件ずつ受け付け、LATENCY個の待ちクロックの後、受付エッジからLATENCY+1で加算を完了します。演算結果は8ビットで折り返します。sleep_reqが立つと新規受付を止め、受付済みの演算を完了してから保存へ進みます。
+During normal operation, it accepts 8-bit values one by one, and after LATENCY wait clocks, completes the addition at LATENCY+1 from the acceptance edge. The arithmetic result wraps around in 8 bits. When sleep_req goes high, it stops accepting new requests, completes the accepted operations, and then proceeds to save.
 
-retainはsleep_reqを受け付けた時点で保存します。停止中に入力が変わっても、その停止の保持方針は変えません。隔離を有効にしてからpower_goodを下げ、OFF中の内部状態にはXを入れます。外部resultは隔離で0へ固定します。
+Retain saves the state when sleep_req is accepted. Even if the input changes during the stop, the retention policy for that stop is not changed. Enable isolation, then deassert power_good, and set internal states during OFF to X. Fix the external result to 0 via isolation.
 
-wake_reqはOFFで受け付けます。電源復帰後も隔離を保ち、内部初期化、保存値の復元を経て通常動作へ戻ります。retain=0なら結果は0です。clock_enableはOFFで0を示しますが、実クロックは止めず、常時動作する制御を含む振る舞いモデルとして実装しています。リセットでは通常状態・結果0へ戻り、保持値も破棄します。
+Accept wake_req while OFF. Maintain isolation after power recovery, and return to normal operation after internal initialization and restoration of retained values. If retain=0, the result is 0. clock_enable indicates 0 while OFF, but the actual clock is not stopped; it is implemented as a behavioral model including control that operates continuously. On reset, return to the normal state and result 0, and discard retained values.
 
-## 検査
+## Checks
 
-Pythonは演算の完了予定時刻、保存値と電源制御の仕様から、各クロックの受付可否、完了、隔離、電源・クロック許可、sleep_ack、外部結果を生成します。SVで全出力を照合し、OFFで隔離が外れたりXが漏れたりすれば失敗です。
+Python generates acceptance per clock, completion, isolation, power/clock enable, sleep_ack, and external results based on the expected completion time of the operation, retained values, and power control specifications. Cross-check all outputs in SystemVerilog; fail if isolation is removed while OFF or if X leaks.
 
-固定ケースは、実行中のsleep、新規受付の抑止、保持あり／なし、停止中のretain変更、復帰、停止シーケンス中のリセットです。retainはsleep_reqの受付エッジだけ予定の方針とし、排出・保存・停止の間は反転させます。保存時点のretainを読む誤実装も合格にしません。ランダム検証は加算データ、保持方針、演算を残したsleep、リセットを変更します。
+Fixed cases include: executing sleep, suppressing new acceptance, with/without retention, retention changes during halt, wake-up, and reset during the halt sequence. Retain is scheduled only on the acceptance edge of sleep_req, and inverted during drain, save, and halt. Do not pass erroneous implementations that read retain at the save time. Random verification varies addend data, retention policy, sleep with pending operations, and reset.
 
-[要求カタログ](requirements.json)は4要求・10目標です。受付・完了・停止クロックを数えます。4種類の変異は、排出を飛ばす停止、保存値の復元漏れ、OFFでの隔離解除、DRAIN中の新規受付です。
+[Requirements catalog](requirements.json) lists 4 requirements and 10 targets. Count acceptance, completion, and halt clocks. The four mutations are: halt skipping drain, failure to restore saved values, isolation release while OFF, and new acceptance during DRAIN.
 
-## 実行と範囲
+## Execution and scope
 
 ```sh
 python3 examples/local-power/run.py
@@ -52,6 +54,6 @@ python3 examples/local-power/run.py --profile nightly
 python3 -m unittest discover -s examples/local-power/tests -v
 ```
 
-[共通手順](../local-common/README.md)に従い、Xを扱うIcarusの4値シミュレーションで動かします。`latency1`／`latency3`の2構成、smokeは24回×1 seed、nightlyは200×3 seed。1ランダム操作は演算と停止・復帰の組で、checksはクロックごとのベクトル数です。JUnitは14／18件です。
+Run using Icarus 4-value simulation handling X, in accordance with [Shared procedure](../local-common/README.md). Two configurations: `latency1` and `latency3`; smoke: 24 runs × 1 seed; nightly: 200 runs × 3 seeds. One random operation is a pair of operation and stop/resume; checks is the number of vectors per clock. JUnit reports 14/18 cases.
 
-電源電圧、アイソレーションセル・保持セル、レベルシフター、UPFとの整合、実クロック停止、復帰時のタイミング、低電力回路のサインオフは含めません。モデルの合格を電源認識検証の結果として扱わないでください。複数の電源領域と、電源意図の表から生成するX注入は[複数電源領域の例](../local-power-domains/README.md)、クロックゲートは[クロックゲーティングの例](../local-clock-gating/README.md)で扱います。
+The example excludes supply voltage, isolation and retention cells, level shifters, UPF consistency, physical clock stopping, wake-up timing, and low-power sign-off. Do not treat model pass as the result of power-aware verification. Multiple power domains and X injection generated from the power intent table are handled by [Example of multiple power domains](../local-power-domains/README.md); clock gating is handled by [Clock gating example](../local-clock-gating/README.md).

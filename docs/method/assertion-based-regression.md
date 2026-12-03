@@ -1,46 +1,48 @@
-# 目視確認をアサーションに置き換え、リグレッションへ残す
+# Turning visual checks into regression assertions
 
-波形を見て合否を判断していた条件を、要求に対応した実行可能なチェッカーへ移す手順です。アサーションを使う検証（assertion-based verification: ABV）の運用として、確認条件・適用範囲・検出力・終了判定を管理します。記述の詳細は[SVAの手順](sva-verification.md)、起動・集約・証跡は[継続リグレッション](continuous-regression.md)へつなぎます。
+[日本語](assertion-based-regression.ja.md)
 
-例だけに閉じた話ではありません。いったん確認した動作や修正した不具合を、変更後の回帰試験でも自動判定できる検証資産として蓄積するための方法です。小さな例は、判定と検出力を試してから対象IPへ展開する入口になります。
+This procedure turns conditions once checked by inspecting waveforms into executable checkers tied to requirements. In assertion-based verification (ABV), document the conditions checked, scope, detection capability, and criteria for completing a run. See [SVA procedure](sva-verification.md) for writing properties and [Continuous regression](continuous-regression.md) for execution, aggregation, and evidence.
 
-## 1. 目視で見ていた条件を言葉にする
+The method also applies beyond these examples. It preserves verified behavior and fixed bugs as reusable checks for subsequent regression runs. Use a small example to test the verdict and checker sensitivity before applying them to the target IP.
 
-「波形が正しい」「待ちが問題ない」では、担当者や実行ごとに判定が変わります。例えば「イベントとW1Cを同じ立上りで受理した場合、イベントを優先して保持状態を1にする」のように、条件と期待結果を分けます。
+## 1. Describe the condition previously checked by eye
 
-最初に次を記録します。
+Descriptions such as “the waveform looks right” or “the stall is fine” can produce different verdicts from one reviewer or run to the next. Separate the condition and expected result. For example, when an event and W1C clear are accepted on the same rising edge, the event must win and leave the pending state at one.
 
-- 要求ID・版、元の目視手順・波形・不具合の再現ケース。
-- 対象信号・階層・構成、受理・完了の定義、クロックと観測時点。
-- 前件、期待する値・保持・時間関係・期限。
-- リセット・中断・モード切替・履歴の扱い、環境が保証する条件。
-- 条件を起こす刺激、誤実装・観測違反を検出する対照ケース。
+Start by recording the following information.
 
-仕様の根拠を確認し、たまたま見えていた実装遅延を新しい仕様として固定しないようにします。仕様が未確定なら課題を残し、暫定の判定には根拠と見直し条件を付けます。[移行記録の雛形](../templates/assertion-migration.md)を使えます。
+- Requirement ID and revision, original inspection procedure and waveform, and the bug reproduction case.
+- Signals, hierarchy, and configuration, definitions of acceptance and completion, clock, and observation time.
+- Antecedent, expected values, hold requirements, timing relationships, and deadline.
+- How reset, interruption, mode changes, and history are handled, and what the environment guarantees.
+- Stimulus that exercises the condition and control cases that expose an incorrect implementation or observation violation.
 
-## 2. アサーションとスコアボードを分担する
+Check the specification source so an incidental implementation delay does not become a new requirement. If the specification is unresolved, record the question. Give any provisional verdict a rationale and a condition for review. You can use [Migration record template](../templates/assertion-migration.md).
 
-局所的な値の関係、優先順位、保持、禁止状態、決まった時間内の応答はアサーションの候補です。例えばreadyが低い間のvalid・データ保持や、FIFOの受理条件を確認できます。複数要求のID対応、長いデータ列、複雑な演算結果は、独立した参照モデル・スコアボードと分担します。
+## 2. Assign checks to assertions and scoreboards
 
-波形を調べる作業は、初期の動作理解、仕様・観測点の検討、失敗原因の解析などに残ります。アサーションは明文化した条件を毎回確認するために使います。サンプル間のグリッチや物理タイミングなど、別の観測・解析を必要とする性質も、適切な方式へ対応付けます。
+Local value relationships, priority, retention, forbidden states, and bounded response time are candidates for assertions. Examples include holding valid and data stable while ready is low and checking FIFO acceptance conditions. Use an independent reference model and scoreboard for ID matching across requests, long data sequences, and complex arithmetic results.
 
-## 3. クロックとリセットをそろえて実装する
+Waveform inspection still supports initial design understanding, review of specifications and observation points, and diagnosis of failures. Use assertions to check the documented conditions on every run. Map properties requiring other observation or analysis, such as glitches between samples or physical timing, to an appropriate verification method.
+
+## 3. Implement consistent clock and reset semantics
 
 ```mermaid
 flowchart TD
-  accTitle: 目視の合否判断を再実行できる検証資産へ移す
-  accDescr: 目視条件を要求と時間関係に分け、チェッカーと刺激を実装する。正常・違反・未到達・無効化を確認し、終了判定と証跡を伴うリグレッションへ組み込む。
-  W["目視条件・仕様・再現ケース"] --> R["前件・期待結果・観測時点を固定"]
-  R --> C["アサーションと刺激を実装"]
-  C --> T["正常・違反・未到達・無効化を確認"]
-  T --> G["終了コード・完了数・cover・証跡で判定"]
-  G --> A["変更後も同じ基準でリグレッション"]
-  A -- "失敗・仕様変更" --> R
+  accTitle: Turn waveform judgments into repeatable verification checks
+  accDescr: Express the observed condition as a requirement with timing, then implement a checker and stimulus. Exercise passing, violating, unreachable, and disabled cases. Add the checks to regression with completion criteria and evidence.
+  W["Visual condition, specification, and reproducing case"] --> R["Fix the antecedent, expected result, and observation time"]
+  R --> C["Implement assertion and stimulus"]
+  C --> T["Check passing, violating, unreached, and disabled cases"]
+  T --> G["Check exit code, completion count, cover hits, and evidence"]
+  G --> A["Use the same criteria in regression after changes"]
+  A -- "Failure or specification change" --> R
 ```
 
-クロック付き並行アサーションでは、同じエッジでサンプルする値と、その後のNBA更新を分けます。`|->`と`|=>`の選択、`$past`等の履歴、`disable iff`による中断をレビューします。最後のサンプルで始まった後件を観測しないまま、シミュレーションを終了しないようにします。[サンプリングと時間演算](sva-verification.md#3-サンプリングと時間演算を合わせる)を参照してください。
+For clocked concurrent assertions, distinguish the values sampled at an edge from the NBA updates that follow it. Review the choice between `|->` and `|=>`, history references such as `$past`, and interruption through `disable iff`. Allow enough time to observe a consequent launched on the last stimulus sample before ending simulation. See [Sampling and temporal operators](sva-verification.md#3-align-sampling-with-temporal-operators).
 
-[割り込みの実行例](../../examples/local-sva/README.md)にあるセット優先のアサーションは次の形です。これは既存チェッカーの抜粋で、ポートと有効化・終了制御は[ソース](../../examples/local-sva/irq_checker.sv)を参照してください。
+The set-priority assertion in [Interrupt example](../../examples/local-sva/README.md) takes the following form. This is an excerpt from the existing checker. See [Source](../../examples/local-sva/irq_checker.sv) for ports, enable logic, and termination control.
 
 ```systemverilog
 ap_set_wins: assert property (@(posedge clk)
@@ -49,34 +51,34 @@ ap_set_wins: assert property (@(posedge clk)
   else begin $display("CHECK_FAIL IRQ_SET_WINS"); failed = 1; end
 ```
 
-エッジkで同時受理をサンプルし、kのNBAで更新されるPENDを、次のエッジk+1のサンプルで確認します。「1サイクル遅れて状態を更新する仕様」に変更したものではありません。`launch`はこの教材の終了制御で、最後は新しい1サイクル後件の開始だけを抑止し、開始済みの後件を観測します。同期リセットによるPENDのクリアは、リセットで無効化しない別のアサーションで検査します。
+Simultaneous acceptance is sampled at edge k. At edge k+1, the assertion checks PEND as updated in the NBA region of k. The specified state update still takes place at k. `launch` is the exercise's end-of-run control. At the end it prevents only new one-cycle consequents from being launched and lets active consequents be observed. A separate assertion that stays enabled during reset checks that synchronous reset clears PEND.
 
-## 4. チェッカーの検出力も確かめる
+## 4. Check that the checker detects faults
 
-| 確認 | 必要な結果 |
+| Checks | Required outcome |
 | --- | --- |
-| 正常動作 | 条件に到達し、後件の比較が完了し、違反がない |
-| 既知の誤動作 | 予定したアサーション名・失敗ラベルと非ゼロ終了で検出する |
-| 前件がない入力 | coverで刺激不足を識別し、必要な動作の検査済みへ加えない |
-| リセット・中断 | 仕様上の取消しと、後件まで確認した完了を分ける |
-| チェッカー無効化・未接続 | 必要な検出や到達の欠落を、リグレッションが拒否する |
-| 終了直前 | 開始した検査の後件を確認し、未完了を隠さない |
+| Normal behavior | The condition occurs, the consequent comparison completes, and no violation is reported |
+| Known incorrect behavior | The expected assertion name or failure label and a nonzero exit identify the fault |
+| Input that never meets the antecedent | Cover identifies insufficient stimulus. Do not count the required behavior as checked |
+| Reset or interruption | Distinguish specified cancellation from a completed check whose consequent was observed |
+| Disabled or disconnected checker | Regression rejects missing required detections or coverage |
+| Immediately before termination | Observe the consequents of checks already launched and report any incomplete checks |
 
-assertの失敗が0でも、前件が成立していない、毎回中断される、チェッカーが無効という場合があります。前件と必要な完了経路のcover、接続・有効化の設定、正常終了・予定件数を合わせて確認します。2値での実行結果を4値・X/Zの確認へ読み替えません。
+Zero assertion failures can mean the antecedent never held, every attempt was aborted, or the checker was disabled. Check antecedent coverage and required completion paths together with checker connections, enable settings, normal termination, and planned counts. Two-state results do not establish four-state or X/Z behavior.
 
-## 5. リグレッションの合否と証跡へ結び付ける
+## 5. Tie assertions to regression verdicts and evidence
 
-アサーションの違反をログへ表示するだけでは、集約処理が成功扱いにしてしまうことがあります。ランナーは、違反フラグやツールの結果を終了コードとJUnitへ反映し、予定ケースの欠落・途中終了・ビルド失敗・タイムアウトも失敗または判定不能として返します。意図した違反の検出確認では、無関係なクラッシュを成功へ数えません。
+If an assertion violation only appears in a log, the aggregate runner can still incorrectly report success. Propagate violation flags and tool results to the process exit code and JUnit. Missing planned cases, early exits, build failures, and timeouts must produce a failed or inconclusive outcome. An unrelated crash cannot count as detection of a deliberately introduced violation.
 
-Pythonで終了コードや件数を集約するときも、最適化で無効になるPythonの`assert`文だけへ合否を依存させません。明示的な条件分岐で不整合を拒否し、最適化あり・なしでもビルド失敗や結果欠落を成功へ変えないことを確認します。[FAQの修正事例](../faq.md#q127-pythonランナーの終了コードや件数をassert文だけで検査してよいですか)も参照してください。
+When aggregating exit codes and counts in Python, keep pass/fail checks independent of `assert` statements that optimization can disable. Use explicit conditions to reject inconsistent results and verify that build failures and missing results fail both with and without optimization. See also [Fix described in the FAQ](../faq.md#q127-can-a-python-runner-rely-on-assert-statements-alone-to-check-exit-codes-and-counts).
 
-要求ID、アサーション名・ソース、失敗ラベル、適用先、構成・テスト・seed、RTLとチェッカーの版、実行IDを対応付けます。波形・入力・サンプル時刻を、失敗箇所から辿れるように保存します。失敗した刺激は固定ケースや固定seedへ残し、修正後も同じ基準で実行します。仕様変更の際は、アサーションと期待値を仕様の根拠に沿ってレビューします。
+Map requirement ID, assertion name and source, failure label, target, configuration, test, seed, RTL and checker revisions, and run ID. Save the waveform, inputs, and sample times so a reviewer can reach them from the failure. Keep failed stimulus as a fixed case or seed and rerun it against the same criteria after the fix. When the specification changes, review assertions and expected results against the revised requirements.
 
-製品へ展開する場合は、適用するリグレッションの段階、担当、必須条件、実行時間の予算を決めます。自動化した確認と、引き続き目視・別解析が必要な確認を記録し、目視確認を終了した根拠を残します。記録先は[検証計画](../templates/verification-scope.md)と[サインオフ記録](../templates/signoff-record.md)です。
+For product use, identify the regression stage, owner, mandatory conditions, and runtime budget. Document which checks are automated, which still require inspection or separate analysis, and the basis for retiring each visual check. Use [Verification plan](../templates/verification-scope.md) and [Sign-off record](../templates/signoff-record.md) for these records.
 
-## 6. 既存の実行例で一通り確認する
+## 6. Work through an existing example
 
-新しいランナーを増やさず、[SVAの割り込み例](../../examples/local-sva/README.md)で正常判定と検出力を確認できます。6要求・6アサーション・12目標を扱い、通常ケースの到達と、RTL変異・チェッカー観測違反・刺激不足を分けて記録します。
+Use [Interrupt SVA example](../../examples/local-sva/README.md) to check normal verdicts and detection capability without adding a new runner. It covers six requirements, six assertions, and 12 targets. It records normal coverage separately from RTL mutants, checker observation violations, and insufficient stimulus.
 
 ```sh
 python3 examples/local-sva/run.py
@@ -84,11 +86,11 @@ python3 examples/local-sva/run.py --profile nightly
 python3 -m unittest discover -s examples/local-sva/tests -v
 ```
 
-チェッカーの無効化と、正常ケースへ不具合を入れたデモは次です。いずれもランナーの終了コード1を確認します。
+The commands below demonstrate disabling the checker and introducing a defect in a normal case. Both demonstrations should return runner exit code 1.
 
 ```sh
 python3 examples/local-sva/run.py --checker-off
 python3 examples/local-sva/run.py --demo-bug 1
 ```
 
-期待する反例をランナーの診断として判定することと、実際の正常リグレッションが失敗することを区別します。既存例は、両方を確認できる構成です。使うSVAの構文は[Verilatorの対応範囲](https://verilator.org/guide/latest/languages.html#assertions)と[有効化設定](https://verilator.org/guide/latest/exe_verilator.html#cmdoption-assert)を確認し、ツールの版と実行設定も証跡へ含めます。
+An expected counterexample accepted by a diagnostic is different from an unexpected failure of normal regression. The example can exercise both outcomes. Check the SVA syntax used against [Verilator assertion support](https://verilator.org/guide/latest/languages.html#assertions) and [Assertion enable settings](https://verilator.org/guide/latest/exe_verilator.html#cmdoption-assert), and include the tool version and runtime settings in the evidence.

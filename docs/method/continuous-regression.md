@@ -1,221 +1,225 @@
-# 継続的リグレッションの計画・実行・結果管理
+# Planning and running continuous regression and managing the results
 
-[一般化した検証手順](spec-to-verification-method.md)の段階Gを具体化した資料です。RTL・検証環境・構成・ツールの変更に対し、繰り返し検証を実行し、失敗・未実行・網羅の変化を追跡します。短い変更時のリグレッションと、探索・サインオフに必要な広いリグレッションを計画として管理します。
+[日本語](continuous-regression.ja.md)
 
-以下は製品への適用を考えるための運用案です。教材の例には[GitHub Actions](../../tools/CI.md)を導入しています。製品向けの計算機ファーム・ライセンス管理やCadenceの検証管理ツールを接続したものではありません。既存のケーススタディの実行実績とは分けて扱います。
+This guide expands on stage G of [General verification procedure](spec-to-verification-method.md). For changes to RTL, verification environment, configuration, and tools, repeatedly execute verification and track changes in failures, unexecuted cases, and coverage. Plan short change-triggered regressions together with the broader regressions required for exploration and sign-off.
 
-教材の全例を再現する実装は[統合ランナー](../../tools/REGRESSION.md)を参照してください。smoke・nightly・formal、構成行列、依存確認、並列数・時間上限、結果とソースの最終照合を扱います。製品の計算機ファーム・ライセンス管理とは範囲を分けています。項目表と結果の対応には[自動照合ツール](verification-plan-automation.md)を使えます。
+The following is an operational proposal for considering application to products. The training material examples incorporate [GitHub Actions](../../tools/CI.md). Integration with a production compute farm, license management, or Cadence verification management tools is outside the exercise. Treat separately from the execution results of existing case studies.
 
-実行済みの試行の統合には[履歴レポート](../../tools/REPORTING.md)を使えます。現在の固定計画へ各ジョブの最後の試行を照合し、初回失敗と再実行を保持します。実際の時間切れからの再実行は[最小例](../../examples/local-regression-report/README.md)、完了または保留の判断は[総合演習](verification-capstone.md)で確認できます。
+See [Unified runner](../../tools/REGRESSION.md) for the implementation that reproduces all the worked examples. It handles smoke, nightly, and formal runs, the configuration matrix, dependency checks, parallelism and time limits, and final cross-checking of results against sources. Production compute farms and license management are outside its scope. Use [Automated matching tool](verification-plan-automation.md) to map verification-plan items to their results.
 
-[実行可能な最小例](../../examples/local-irq-cdc/README.md)を別に用意しています。Icarus Verilogで通常回路・変異を検査し、JUnit・マニフェスト・ログ・波形を保存します。動作確認の記録は、実行例の末尾にあります。
+Use [Run history report](../../tools/REPORTING.md) to consolidate trials that have already run. It cross-checks the last trial of each job against the current fixed plan, retaining first failures and retries. [Minimal example](../../examples/local-regression-report/README.md) shows a rerun after an actual timeout. [Capstone exercise](verification-capstone.md) shows how to decide whether to sign off or defer the decision.
 
-以下は、初期に追加した11例の内訳です。構成とJUnit件数は[初期の11例の構成](../../examples/README.md#初期の11例の構成)、その後の追加を含む現在の範囲は[全検証例の一覧](../../examples/README.md)を参照してください。
+[Minimal reproducible example](../../examples/local-irq-cdc/README.md) is prepared separately. Icarus Verilog checks normal circuits and mutations, and saves JUnit, manifest, log, and waveform files. Records of operational verification are at the end of the execution example.
 
-- [IRQ・CDC](../../examples/local-irq-cdc/README.md)、[FIFOランダム](../../examples/local-fifo/README.md)、[FIFOフォーマル](../../examples/local-fifo-formal/README.md)：基本的な実行・判定・証跡保存と、方式ごとの合格条件。
-- [APBレジスタ](../../examples/local-apb/README.md)、[APBと割り込み](../../examples/local-apb-irq/README.md)、[APB・UART・割り込み](../../examples/local-apb-uart/README.md)：バス操作から状態・通信・通知までの結合と競合。
-- [ready/valid通信](../../examples/local-stream/README.md)、[アービタ](../../examples/local-arbiter/README.md)、[UART](../../examples/local-uart/README.md)：転送・受理・待ち・エラーと復帰の構成別判定。
-- [SVA](../../examples/local-sva/README.md)、[リグレッションの削減](../../examples/local-reduction/README.md)：アサーション・カバー・前件不足と、目標維持・検出力・実行量の比較。
+The following is a breakdown of the 11 examples added initially. See [Configurations of the first 11 examples](../../examples/README.md#configurations-of-the-first-11-examples) for the configurations and JUnit counts, and [All verification examples](../../examples/README.md) for current scope including later additions.
 
-初期11例の集計は39構成で、JUnitはsmoke 311件、nightly 384件です。この11例のランナーのセルフテスト136件は別枠です。本文の分散farmや商用ライセンス制御などの製品向け運用案とは、実装範囲を分けて扱います。
+- [IRQ and CDC](../../examples/local-irq-cdc/README.md), [FIFO random](../../examples/local-fifo/README.md), [FIFO formal](../../examples/local-fifo-formal/README.md): Basic execution, judgment, evidence storage, and pass conditions per method.
+- [APB registers](../../examples/local-apb/README.md), [APB and interrupts](../../examples/local-apb-irq/README.md), [APB, UART, and interrupts](../../examples/local-apb-uart/README.md): Coupling and contention from bus operations through state, communication, and notification.
+- [ready/valid communication](../../examples/local-stream/README.md), [Arbiter](../../examples/local-arbiter/README.md), [UART](../../examples/local-uart/README.md): Judgment by configuration for transfer, acceptance, wait, error, and recovery.
+- [SVA](../../examples/local-sva/README.md) and [Reducing regression workloads](../../examples/local-reduction/README.md) cover assertions, covers, unexercised antecedents, and comparisons of retained targets, detection capability, and run volume.
 
-実行例では、動作中リセット、CDC遅延の観測、X注入を加え、要求ID・改訂と必須の観測目標を照合します。通常ケースの合格だけでなく、要求・カバレッジの未達も終了コードで失敗として返します。意図した変異検出の途中の観測で正常機能の未達を埋めず、タイムアウト・中断時には実行中のプロセスグループを停止します。
+The aggregate of the initial 11 examples covers 39 configurations; JUnit has 311 smoke tests and 384 nightly tests. The 136 self-tests of this 11-example runner are in a separate category. Product operational plans such as the document's distributed farm and commercial license control are handled separately from the implementation scope.
 
-## 1. vManager／Verisium ManagerとGitLabの役割
+The example adds reset during operation, observation of CDC delay, and X injection. It maps requirement IDs and revisions to mandatory observation targets. In addition to passing normal cases, unmet requirements and coverage are returned as failures via the exit code. Do not fill in unmet normal functionality with intermediate observations of intended mutation detection, and stop the running process group upon timeout or interruption.
 
-Cadence vManagerは検証計画・リグレッション・結果・カバレッジを管理する製品です。現在の公開製品情報では[Verisium Manager](https://www.cadence.com/en_US/home/tools/system-design-and-verification/ai-driven-verification/verisium-manager.html)として、検証計画、API、ジョブの実行・スケジューリング、複数エンジンのカバレッジ収束などを説明しています。Cadenceの[技術解説](https://community.cadence.com/cadence_blogs_8/b/fv/posts/enhancing-verification-processes-with-session-composer-a-path-toward-efficiency)でもVerisium Manager（vManager）の名称を使っています。
+## 1. Roles of vManager/Verisium Manager and GitLab
 
-GitLab CI/CDは、変更・定期実行などからジョブを起動し、Runnerで実行、結果やアーティファクトを集める基盤として使えます。RTLシミュレータや要求台帳・EDAカバレッジの意味付けは、別のツールやアダプタと組み合わせます。CIの成功と、検証要求の完了を対応付ける仕組みはどちらの構成でも必要です。
+Cadence vManager is a product that manages verification plans, regressions, results, and coverage. Current public product information describes [Verisium Manager](https://www.cadence.com/en_US/home/tools/system-design-and-verification/ai-driven-verification/verisium-manager.html), including verification plans, APIs, job execution and scheduling, and multi-engine coverage convergence. Cadence's [Technical Explanation](https://community.cadence.com/cadence_blogs_8/b/fv/posts/enhancing-verification-processes-with-session-composer-a-path-toward-efficiency) also uses the name Verisium Manager (vManager).
 
-| 構成 | 担わせるもの | 導入時に確認・用意するもの |
+GitLab CI/CD can be used as a foundation for launching jobs from changes and scheduled executions, executing them with Runners, and collecting results and artifacts. Use separate tools or adapters for the RTL simulator, requirements register, and interpretation of EDA coverage. A mechanism to map CI success to verification requirement completion is required in both configurations.
+
+| Configuration | What to delegate | What to confirm and prepare during introduction |
 | --- | --- | --- |
-| Cadenceの検証管理製品 | 検証計画、リグレッション、EDAの結果・カバレッジ収束の管理 | 使用版・契約・エンジンとの互換性、要求ID、構成・判定・証跡の運用 |
-| GitLab CI/CD＋自社管理Runner | 変更・定期実行の起動、ジョブ実行、結果表示とアーティファクト | EDAランナー、状態の正規化、カバレッジ集計、要求との対応、容量・運用管理 |
-| CI＋Cadenceの検証管理 | CIからリグレッションを依頼し、専用ツール側で管理、結果をCIへ返す | 外部session ID、完了待ち・取消・失敗の伝達、証跡をどこで管理するか |
+| Cadence's verification management product | Management of verification plans, regressions, and EDA results/coverage convergence | Compatibility with version, contract, and engine; requirement IDs; configuration, judgment, and evidence operations |
+| GitLab CI/CD with self-managed runners | Triggering changes and scheduled executions, job execution, result display, and artifacts | EDA runner, state normalization, coverage aggregation, mapping to requirements, capacity and operational management |
+| CI and Cadence verification management | Requesting regression from CI, managed by the dedicated tool, and returning results to CI | External session ID, propagation of completion wait, cancellation, and failure, and where to manage evidence |
 
-二者択一にせず、既存の環境と不足する機能で選びます。CadenceのAPIの有無・対応範囲は採用版で確認し、起動要求を受け付けたことだけでCIを合格にしません。外部リグレッションが完了するまで状態を追い、予定した対象と判定を照合します。
+Select the combination that fits the existing environment and fills gaps in its capabilities. Verify the availability and scope of support for Cadence's API in the adopted version, and do not pass CI based solely on having received a startup request. Track the state until external regression completes, and cross-check the results against the planned targets and judgments.
 
-## 2. コストを重視する場合
+## 2. When prioritizing cost
 
-GitLabと自前の計算資源で運用するRunnerは、有力な開始構成です。GitLabサーバを自社運用する場合と、GitLab.comから自社管理Runnerを使う場合を区別し、ネットワーク・保管場所・管理工数も含めて選びます。[GitLab Runner](https://docs.gitlab.com/runner/)は実行基盤上でジョブを実行するアプリケーションで、計算機の準備・容量・管理は運用側の責務になります。
+GitLab with runners on your own compute resources is a viable starting point. Distinguish between operating a GitLab server in-house and using self-managed runners from GitLab.com, and select based on network, storage, and management effort. [GitLab Runner](https://docs.gitlab.com/runner/) is an application that executes jobs on the execution platform, and the preparation, capacity, and management of the computing resources are the responsibility of operations.
 
-比較する総費用には、少なくとも次を含めます。
+The total cost to compare must include at least the following.
 
-- 検証管理・CIの契約、必要な機能を使えるプラン。
-- シミュレータ・フォーマル検証・カバレッジ計測などのライセンスと同時実行枠。
-- CPU・メモリ・計算機／クラウド、共有ストレージ、転送・バックアップ。
-- CIサーバ・Runner・EDAアダプタの開発、更新・障害対応。
-- 失敗の分類・再現、カバレッジ収束、要求と証跡の管理に使う工数。
+- Verification management and CI contracts, and plans that allow the use of necessary features.
+- Licenses and concurrent execution slots for simulators, formal verification, and coverage measurement.
+- CPU, memory, computers/cloud, shared storage, transfer, and backup.
+- Development, updates, and fault response for CI servers, Runners, and EDA adapters.
+- Effort used for failure classification and reproduction, coverage convergence, and management of requirements and evidence.
 
-GitLabのcompute minutesの扱いは、サービス形態・Runnerの種類・設定で確認します。[公式の説明](https://docs.gitlab.com/ci/pipelines/instance_runner_compute_minutes/)では、instance runnerのquotaとproject/group runnerを区別しています。自社Runnerの実行でも、計算資源・EDAライセンス・保存領域が無料になるわけではありません。プランと料金・容量は[料金ページ](https://about.gitlab.com/pricing/)と採用時の契約で確認し、固定の「最安」とは決めません。
+Check the handling of GitLab compute minutes based on service type, Runner type, and settings. In [Official documentation](https://docs.gitlab.com/ci/pipelines/instance_runner_compute_minutes/), the instance runner quota and project/group runners are distinguished. Even when using self-hosted runners, computing resources, EDA licenses, and storage are not free. Check plans, pricing, and capacity in [Pricing page](https://about.gitlab.com/pricing/) and in the contract in effect when you adopt the service. The least expensive option depends on those terms.
 
-すでにGitHubなどで運用している場合は、既存CI＋自社Runnerを続ける費用と移行工数も比較します。教材では[変更時のQuality・Affectedと毎晩のNightly](../../tools/CI.md)を用意しています。製品へ適用する場合は、実行資源と証跡の保存要件に合わせて見直します。
+If already operating on GitHub or similar platforms, compare the cost of continuing with existing CI plus self-hosted runners against migration effort. This handbook provides [Quality and Affected on changes, and Nightly every night](../../tools/CI.md). When applying to products, review according to the requirements for execution resources and evidence storage.
 
-## 3. リグレッションを段階に分ける
+## 3. Divide regression into stages
 
-次は頻度の運用例です。時間・構成・テスト・seed・終了条件は製品の計画として固定し、頻度だけで合格範囲を決めません。
+Next is an operational example of frequency. Fix the run duration, configurations, tests, seeds, and termination criteria in the product plan. Frequency alone cannot determine what counts as passed.
 
-| リグレッション | 起動の例 | 主な対象と確認する結果 |
+| Regression | Startup example | Main targets and results to verify |
 | --- | --- | --- |
-| 変更時の短いリグレッション | MR/PR、変更のpush | lint・読み込み、sanity、変更影響のある試験、既知バグの再現 |
-| mainの統合リグレッション | main更新後 | 統合した版の接続・設定・必須の基本機能、短い固定seed |
-| 定期的な広いリグレッション | 夜間など | 必須構成の展開、固定＋探索seed、CDC遅延注入、関連するSVA・カバレッジ |
-| 資源を使うリグレッション | 週次・計画時など | 長時間・高負荷、広い変異集合、計算負荷の高いフォーマル検証、電源遷移など |
-| サインオフリグレッション | 対象版を固定した時点 | 承認した必須計画一式、最終版の結果と未達・例外の照合 |
+| Short regression upon changes | MR/PR, push of changes | Lint, loading, sanity, change-impacting tests, and reproduction of known bugs |
+| Main integration regression | After main update | Integrated version connection, configuration, essential basic functions, short fixed seed |
+| Periodic broad regression | During nighttime, etc. | Exercise required configurations, fixed and exploratory seeds, CDC delay injection, and related SVA and coverage |
+| Resource-intensive regression | Weekly, scheduled times, etc. | Long duration, high load, broad mutation set, computationally intensive formal verification, power transitions, etc. |
+| Sign-off regression | Point in time with the target version fixed | Cross-checking the set of approved mandatory plans, the final version results, and unmet items and exceptions |
 
-GitLabでは[スケジュール実行パイプライン](https://docs.gitlab.com/ci/pipelines/schedules/)などを使えます。予定時刻の設定だけでなく、実際に起動したこと、対象コミット、予定ケース、終了と結果収集まで監視します。起動されなかったリグレッションは、失敗が0件でも未実行です。
+In GitLab, you can use [Schedule execution pipeline](https://docs.gitlab.com/ci/pipelines/schedules/), etc. Track whether the scheduled run actually starts, the target commit and planned cases, completion, and collection of results. Regressions that were not started are considered unexecuted even if there are 0 failures.
 
-影響に基づく選択やseedの縮約は、[検証規模の削減](verification-reduction.md#6-リグレッションテストとseedを縮約する)に従います。新しいseedでの探索と、失敗を再現する固定seedの両方を持たせます。変更時の限定的なリグレッションが合格しても、定期実行やサインオフ時に要求されるリグレッションの合格とは扱いません。
+Selection based on impact and seed reduction follow [Reducing the verification space](verification-reduction.md#6-reduce-regression-tests-and-seeds). Provide both exploration with a new seed and a fixed seed to reproduce failures. Do not treat limited regression at the time of change as passing the regression required during periodic execution or sign-off.
 
-過去にPASSしたケースも、再発防止のために維持します。短い回帰での一時的な省略を、元テストの削除・恒久除外へ変えません。頻度を下げる場合は次回予定・最大未実行期間・実際の完了を追跡し、長期間起動されないケースを検出します。異なる版の持ち回り結果を最終版の全件合格へ合算しません。[保持・頻度変更・統合廃止の区別](random-search-management.md#過去のpassを恒久除外の理由にしない)を参照してください。
+Retain cases that previously passed to prevent recurrence. Do not convert temporary omissions in short regression into deletion or permanent exclusion of the original test. When lowering frequency, track the next scheduled run, maximum non-execution period, and actual completion to detect cases that have not been run for a long time. Do not aggregate results from different versions into a full pass for the final version. See [Retaining tests, changing their frequency, and retiring them after consolidation](random-search-management.md#do-not-use-past-pass-results-as-a-reason-for-permanent-exclusion).
 
-## 4. 計画・ビルド・分散実行を同じリグレッションへ結ぶ
+## 4. Link planning, build, and distributed execution to the same regression.
 
 ```mermaid
 flowchart TD
-  accTitle: CIとリグレッション管理の責務を分けた実行フロー
-  accDescr: 変更や定期起動から計画を確定し、Runnerや計算機ファームで実行する。結果を予定ケースへ照合し、判定と証跡をCIおよび要求管理へ返す。
-  T["変更・定期・手動の起動"] --> C["CI：対象コミットとキャンペーンを指定"]
-  C --> M["リグレッション管理：マニフェストと必須ケースIDを確定"]
-  M --> B["ビルド：入力・ツール・構成のIDを保存"]
-  B --> R["Runner / 計算機ファーム：ケースを分散実行"]
-  R --> A["集約：予定と結果、終了状態、証跡を照合"]
-  A --> J["合格・失敗・未完了・未実行を判定"]
-  J --> CI["CIへ終了状態・JUnitを返す"]
-  J --> E["要求・カバレッジ・長期証跡を管理"]
-  A -. "再実行は別試行、元の結果を保持" .-> R
+  accTitle: Execution flow separating CI and regression management responsibilities
+  accDescr: Finalize the plan from changes or scheduled triggers, and execute on Runners or compute farms. Cross-check results against planned cases, and return judgments and evidence to CI and requirement management.
+  T["Change, scheduled, and manual triggers"] --> C["CI: Specify target commits and campaigns"]
+  C --> M["Regression management: Determine the manifest and required case IDs"]
+  M --> B["Build: Save IDs for inputs, tools, and configurations"]
+  B --> R["Runner / compute farm: Distribute and execute cases"]
+  R --> A["Aggregation: cross-checking plans and results, termination status, and evidence"]
+  A --> J["Determining pass, fail, incomplete, and not executed"]
+  J --> CI["Returning termination status and JUnit to CI"]
+  J --> E["Managing requirements, coverage, and long-term evidence"]
+  A -. "Re-execution is a separate trial, the original result is retained" .-> R
 ```
 
-図は製品向けの運用案です。リグレッション管理には専用製品や自社ランナーを使えます。冒頭で紹介した最小例は、このうち1回の実行の中での逐次実行を実装したものです。再実行を許す原因・回数は先に定めます。
+The diagram shows an operational plan for products. Regression management can use dedicated products or in-house runners. The minimal example introduced at the beginning implements sequential execution within one of these executions. The causes and number of allowed re-executions are determined in advance.
 
-リグレッションを起動するときに、実行対象の一覧を持つマニフェストを確定します。キャンペーンID、計画版、コミット、構成、テスト・シナリオ、seed、チェッカー、ツールと入力、必要なケースIDを記録します。実行中に対象を追加・削除する場合も、計画の変更として残します。
+When launching the regression, finalize the manifest containing the list of execution targets. Record the campaign ID, plan version, commit, configuration, test scenario, seed, checker, tool and input, and required case IDs. Even if targets are added or removed during execution, record the plan changes.
 
-処理の順序は、次を基本にします。
+The processing order is based on the following.
 
-1. 入力と計画を検査し、必須ケースの一覧を確定する。
-2. 構成・ツール・マクロ・パラメータごとにビルドし、そのID・ハッシュを保存する。
-3. ケースIDを分割して実行する。各分割ジョブへ担当ケースを渡し、同じケースが欠けたり意図せず重複したりしないようにする。
-4. 個別の結果・ログ・証跡を回収し、予定ケースと結果を突き合わせる。
-5. 元の結果を保持したうえで必要な再実行・分類を行い、リグレッション全体の判定を出す。
-6. 互換なカバレッジDBを集計し、要求・構成・未達・傾向へつなぐ。
+1. Inspect the input and plan, and finalize the list of required cases.
+2. Build for each configuration, tool, macro, and parameter, and save their IDs and hashes.
+3. Split and execute the case IDs. Assign test cases to each split job to ensure no cases are missing or unintentionally duplicated.
+4. Collect individual results, logs, and evidence, and cross-check them against the planned cases and results.
+5. Retain the original results, perform necessary re-executions and classifications, and determine the overall regression pass/fail.
+6. Aggregate compatible coverage databases and link them to requirements, configurations, uncovered items, and trends.
 
-Runnerや外部計算機ファームのジョブIDは、キャンペーン・ケース・試行のIDと対応付けます。再実行には別の試行IDを付け、最初の失敗を上書きしません。別のコミットや計画の部分結果を混ぜて、同じリグレッションが合格した記録を作りません。
+Map Runner and external compute farm job IDs to campaign, case, and trial IDs. Assign a different trial ID for re-executions so as not to overwrite the initial failure. Do not mix partial results from different commits or plans to fabricate a record of the same regression passing.
 
-ビルドキャッシュには、ソース・生成物・ツール・ライブラリ・構成・コンパイル条件など、生成結果に影響する入力を反映します。キャッシュを復元できたことを、正しい版を検証した根拠にはせず、使用したビルドの入力とIDを照合します。
+Reflect inputs that affect the build output, such as source, artifacts, tools, libraries, configuration, and compilation conditions, in the build cache. Do not use successful cache restoration as evidence that the correct version was verified; instead, cross-check the build inputs and IDs used.
 
-## 5. 資源・ライセンス・待ちを制御する
+## 5. Control resources, licenses, and waits
 
-並列数は、CPU・メモリ・ライセンス・I/O・外部計算機ファームの上限に合わせます。CIのジョブ数だけでは、他プロジェクトや手動実行との合計を制御できない場合があります。共有計算機ファームやライセンスの制御は、必要な範囲全体で上限を守る仕組みへつなぎます。
+Set the number of parallel instances to match the limits of the CPU, memory, licenses, I/O, and external compute farm. A limit on CI jobs alone may not cap the combined load from other projects and manual runs. Connect control of shared compute farms and licenses to a mechanism that enforces limits across the entire required scope.
 
-待ち行列、ライセンス待ち、ビルド、シミュレーション・solver実行、結果収集の時間を分けます。応答モデルが規定のサイクル期限を超えた失敗と、ライセンス不足・Runner停止・計算機の実時間制限を区別します。実時間制限・メモリ超過では、途中までの結果と終了理由を可能な範囲で保存し、未完了として扱います。
+Measure queue time, license wait, build, simulator or solver runtime, and result collection separately. Distinguish between failures where the response model exceeds the specified cycle deadline and those caused by license shortages, Runner stops, or real-time limits of the compute nodes. For real-time limit violations or memory overflows, save intermediate results and the termination reason to the extent possible, and treat the run as incomplete.
 
-古い変更時リグレッションを取り消す運用では、取消を記録し、後続のリグレッションがどの計画を引き継ぐかを確認します。取消が外部計算機ファームのジョブまで伝わったかも追跡します。サインオフリグレッションなど、対象版と完了を維持する必要がある実行は、変更時リグレッションと別の取消方針にします。
+When canceling superseded change-triggered regressions, record the cancellation and verify which plan the replacement run inherits. Also check that cancellation propagated to jobs on the external compute farm. Use a separate cancellation policy for sign-off regressions and other runs that must complete on a particular revision.
 
-## 6. テストの状態とCIの状態を対応付ける
+## 6. Map test status to CI status
 
-ランナーはツール固有の結果を、合格・失敗・判定不能・未実行・承認された対象外へ対応付けます。少なくとも、次を検査します。
+The runner maps tool-specific results to pass, fail, inconclusive, not run, and approved exclusions. At minimum, inspect the following:
 
-- 終了コード、UVMのerror/fatal、SVA失敗、スコアボードの不一致と未照合、比較件数、予定した正常な終了。
-- 目視から移したアサーションの適用先・有効化、必須の前件と完了経路の到達、終了前の観測・未完了の扱い。無効化や未接続による未検査を成功へ移さない（[移行と運用](assertion-based-regression.md)）。
-- フォーマル検証のモードと最終状態、必須プロパティとcover、仮定・境界。`unknown`・タイムアウトを合格へ移さない。
-- マニフェスト上の必須ケースすべてに結果があり、途中終了・未起動・結果ファイル欠落がないこと。
-- 意図した診断や変異検出が合格条件になる試験では、その期待結果が成立したこと。任意のクラッシュを期待失敗の成功としない。
+- Exit code, UVM error/fatal, SVA failure, scoreboard mismatch and unmatched items, comparison count, and expected normal termination.
+- Application targets and enabling of assertions transferred from visual inspection, required antecedents, reachability of completion paths, observations before termination, and handling of incomplete cases. Do not transition unchecked cases due to disabling or disconnection to success ([Migration and operations](assertion-based-regression.md)).
+- Formal verification modes and final states, required properties and cover, assumptions, and boundaries. Do not transition `unknown` or timeouts to pass.
+- All mandatory cases in the manifest must have results, with no mid-termination, unstarted cases, or missing result files.
+- In tests where intended diagnostics or mutation detection constitute pass conditions, confirm that the expected results were met. Do not treat arbitrary crashes as successful expected failures.
 
-GitLabの[JUnitレポート](https://docs.gitlab.com/ci/testing/unit_test_reports/)は結果表示に使えますが、XMLを登録しただけではジョブの成否は変わりません。必須の失敗・未完了・結果欠落を、集約処理の終了状態へ反映します。`allow_failure`や失敗を無視するシェル処理で必須検査を成功へ変えないよう、ランナー自体も確認します。
+GitLab’s [JUnit report](https://docs.gitlab.com/ci/testing/unit_test_reports/) can display results. Uploading the XML alone does not change a job’s success or failure status. Reflect mandatory failures, incompletions, and missing results into the aggregation process's final state. Check the runner itself to ensure that `allow_failure` or shell commands that ignore errors cannot turn a failed required check into a passing result.
 
-JUnitの名前には、テストだけでなく必要な構成・seed・ケースIDを含め、同名結果の欠落を避けます。判定不能を単にskippedへ変換して完了数へ足しません。詳細な状態は元の実行記録へ残し、JUnitは表示用の対応として使います。
+Include not only the test name but also necessary configuration, seed, and case ID in the JUnit name to avoid missing identical results. Do not simply convert undeterminable results to skipped and add them to the completion count. Retain detailed states in the original execution records, and use JUnit as a display-oriented mapping.
 
-ランナーのセルフテストでは、正常、チェッカーによる失敗、ビルド不能、タイムアウト、必須結果の欠落、再実行、外部リグレッションの起動後の失敗を意図的に作り、計画どおり判定するかを確かめます。[ローカル統合ランナー](../../tools/REGRESSION.md#4-証跡と合格条件)は、固定計画と結果・JUnitの照合、中断時の子の停止、未完了時の失敗記録を実装し、セルフテストを持ちます。このランナーをGitHub Actionsから起動する構成は[CIの説明](../../tools/CI.md)にあります。GitLabや外部sessionとの連携は本資料の設計案であり、ローカル実装の確認結果には含めません。
+In the runner's self-test, intentionally create normal cases, failures by the checker, build failures, timeouts, missing mandatory results, retries, and failures after launching external regressions to verify that judgments are made as planned. [Local integration runner](../../tools/REGRESSION.md#4-evidence-and-acceptance-criteria) implements matching of fixed plans with results and JUnit, stops children on interruption, records failures when incomplete, and includes self-tests. The configuration to launch this runner from GitHub Actions is in [CI guide](../../tools/CI.md). Integration with GitLab or external sessions is a design proposal in this document and is not included in the results of local implementation verification.
 
-## 7. 失敗の再現・分類と不安定な試験
+<a id="7-失敗の再現分類と不安定な試験"></a>
 
-最初の失敗について、コミット・ビルド・テスト・構成・seed・入力・モデル・ログ・波形・実行場所を保存し、同じ条件で再現します。DUT、仕様・期待値、チェッカー、制約、環境・資源・ツールへ原因を分け、代表ログ・失敗ラベルなどでまとめます。似たメッセージだけで同じ原因と断定せず、個別のケースIDを保持します。
+## 7. Failure reproduction, classification, and unstable tests
 
-生成条件と個々の試行ID、入力・bin集合・失敗署名の重複を区別する設計は、[ランダム探索の管理](random-search-management.md)を参照してください。二重投入を防ぐことと、初回失敗の保全・意図した再試行・固定回帰の実行を両立させます。
+For the first failure, save the commit, build, test, configuration, seed, input, model, log, waveform, and execution location, and reproduce under the same conditions. Categorize the cause into DUT, specification/expectations, checker, constraints, environment/resources/tools, and summarize using representative logs and failure labels. Do not conclude that similar messages indicate the same cause; retain individual case IDs.
 
-[失敗解析の手順](failure-analysis.md)と[不具合票](../templates/verification-issue.md)に、最初の相違、仕様から求めた判定の根拠、原因の確定度、修正前後の証跡を対応付けます。[実習](../../examples/local-failure-triage/README.md)では、RTL・期待値・検査設定・環境の6種類の問題を切り分け、同じ入力で修正後の正常完了も確認します。
+Distinguish between generation conditions, individual trial IDs, and overlaps in inputs, bin sets, and failure signatures. See [Management of random search](random-search-management.md). Prevent double submission while ensuring preservation of the initial failure, intentional retries, and execution of fixed regression.
 
-再実行で通る不安定な試験は、最初の失敗と再実行の結果を併記して課題化します。成功するまで再実行するだけでは、原因の調査や対応を完了したことにはなりません。環境障害の自動再実行には対象理由と上限を決めます。隔離が必要なら、対象要求・期間・担当・代替検査・承認を記録し、技術的な合格や対象外へ移しません。
+Map [Failure analysis procedure](failure-analysis.md) and [Issue report](../templates/verification-issue.md) to the first discrepancy, the basis for the determination derived from the specification, the certainty of the cause, and the evidence before and after the fix. The [Hands-on exercise](../../examples/local-failure-triage/README.md) diagnoses six issues across RTL, expected values, checker settings, and the environment, then uses the same inputs to confirm normal completion after the fix.
 
-検出した不具合は、[失敗の縮小](constrained-random-verification.md#8-失敗を再現し縮小してリグレッションへ残す)と修正後の確認を経て、再現するディレクテッドテストや固定seedをリグレッションへ加えます。連絡・課題登録の担当と期限も運用計画へ含めます。
+Unstable tests that pass on re-execution are documented as issues by listing both the initial failure and the re-execution results. Merely re-executing until success does not constitute completion of cause investigation or remediation. Define the target reasons and upper limits for automatic re-execution of environment failures. If a test needs quarantine, record its requirement, duration, owner, alternative checks, and approval. Keep quarantine separate from technical acceptance or exclusion.
 
-### 再実行でも最初の結果を保持する
+After reproducing the detected defect through [Shrinking a failing sequence](constrained-random-verification.md#8-reproduce-the-failure-shrink-it-and-retain-it-in-regression) and post-fix verification, add the reproducing directed test or fixed-seed test to the regression suite. Include the responsible person and deadline for communication and issue registration in the operational plan.
 
-同じ計画ケースに対して試行IDを分け、最初の失敗と再実行結果を併記してリグレッションを判定します。
+### Retain the initial results even upon re-execution.
+
+Assign distinct trial IDs to the same plan case, and determine regression pass/fail by listing both the initial failure and the re-execution results together.
 
 ```mermaid
 flowchart TD
-  accTitle: 再実行でも最初の結果を保持する
-  accDescr: 同じ計画ケースに対して試行IDを分け、最初の失敗と再実行結果を併記してリグレッションを判定します。
-  C["固定した計画ケースID"] --> A["試行1：失敗と入力・ログを保存"]
-  A --> D["原因分類・再実行条件を確認"] --> B["試行2：新しい試行IDで再実行"]
-  A --> R["全試行の履歴・課題を照合"]
+  accTitle: Retain the initial results even upon re-execution.
+  accDescr: Assign distinct trial IDs to the same plan case, and determine regression pass/fail by listing both the initial failure and the re-execution results together.
+  C["Fixed plan case ID"] --> A["Trial 1: Save the failure along with inputs and logs"]
+  A --> D["Check cause classification and re-execution conditions"] --> B["Trial 2: Re-execute with a new trial ID"]
+  A --> R["Cross-check the history and issues of all trials"]
   B --> R
-  R --> G["予定と完了・原因・残件から集約判定"]
+  R --> G["Aggregate and determine based on schedule, completion, causes, and remaining items"]
 ```
 
-再実行の成功で試行1を上書きしません。原因・上限・隔離の扱いは本文の運用案に従い、未実装の自動再実行機能を示した図ではありません。
+Do not overwrite trial 1 with successful re-executions Follow the proposed procedure for causes, limits, and quarantine. The diagram illustrates the procedure, and automatic retries remain unimplemented.
 
 
-## 8. カバレッジ・証跡・傾向を保存する
+## 8. Save coverage, evidence, and trends
 
-各ケースの判定とカバレッジの収集・DB生成を別に確認します。合格しても必要なDBがない、チェッカーが無効、比較件数が0という状態は、その目的の検証完了にしません。失敗実行の到達情報を診断へ使う場合は、合格証跡に使う集計と分けます。
+Separately verify judgment and coverage collection/DB generation for each case Even if passed, the state of having no required DB, an invalid checker, or zero comparison items does not constitute completion of the verification objective When using reachability information from failed executions for diagnosis, separate it from the aggregation used for passing evidence
 
-DBを統合するときは、RTL・モデル・ツール・構成・指標・除外の互換性を確認し、元の実行IDを残します。カバレッジの集計・除外は[機能網羅](functional-coverage.md)と[コードカバレッジの未達分析](verification-gap-review.md#10-コードカバレッジの未達を分析し対応する)に従います。テスト結果、カバレッジ、要求の合格、例外承認は別の指標として報告します。
+When integrating databases, verify compatibility of RTL, models, tools, configurations, metrics, and exclusions, and retain original execution IDs. Aggregation and exclusion of coverage follow [Functional coverage](functional-coverage.md) and [Investigating code coverage gaps](verification-gap-review.md#10-analyze-and-resolve-code-coverage-gaps). Test results, coverage, requirement pass status, and exception approvals are reported as separate metrics.
 
-機能カバレッジには、必須bin・crossの固定集合、サンプリング条件、構成別のヒット数・未達、同じケースの比較結果を保存します。[ネイティブ計測例](../../examples/local-functional-coverage/README.md)は、bin欠落・収集無効化・期待ヒット数の不一致を終了コードへ反映します。診断や失敗実行のヒットを通常ケースへ加算せず、計測環境自身も対照ケースで確認します。
+For functional coverage, save the fixed set of mandatory bins and crosses, sampling conditions, hit counts and unmet items per configuration, and comparison results for the same cases. [Native coverage measurement example](../../examples/local-functional-coverage/README.md) returns a failing exit status for missing bins, disabled collection, or hit counts that differ from the expected counts. Do not add hits from diagnostics or failed executions to normal cases, and verify the measurement environment itself with control cases.
 
-コードカバレッジは[指標別の計画と未達分析](code-coverage.md)に従い、同じ構成の合格試験を統合して判定できます。[実行例](../../examples/local-code-coverage/README.md)では、実際の統合DBの全カウンターが入力の和と一致することも検査します。計測対象外・項目の未生成・未到達を区別し、指標別の分母と除外根拠を保存します。
+Code coverage follows [Plan and unmet analysis by metric](code-coverage.md), and passing tests with the same configuration can be integrated for determination. In [Runnable example](../../examples/local-code-coverage/README.md), it also verifies that the sum of all counters in the actual integration database matches the input sum. Distinguish items outside the measurement scope, points never generated, and instrumented points with no hits. Save the denominator for each metric and the reasons for exclusions.
 
-静的検査では、[共通lintと警告台帳](lint-and-waivers.md)を同じ構成・ツール版へ対応付けます。警告0件と、記録した既知指摘から変化がないことは別の判定です。ソースや構成変更時に除外の根拠を見直し、未解決指摘を残したまま製品の検証完了としません。
+In static checks, map [Common lint and warning ledger](lint-and-waivers.md) to the same configuration and tool version. Zero warnings and no change from recorded known issues are separate judgments. When source or configuration changes, review the rationale for exclusions and do not mark product verification as complete while leaving unresolved issues.
 
-通常の実行で残すものはマニフェスト、個別結果、判定ログ、ツール・入力の版、カバレッジと集計元です。失敗・重要ケースの波形や再現入力、サインオフの証跡は、保存期間と場所を決めます。大きい波形を全実行で無制限に保存せず、再現性・調査・承認に必要なものを残します。
+What remains in normal execution includes the manifest, individual results, judgment logs, tool and input versions, coverage, and aggregation sources. For failures and important cases, determine the retention period and location for waveforms, reproducible inputs, and sign-off evidence. Do not save large waveforms indefinitely across all executions; retain only what is necessary for reproducibility, investigation, and approval.
 
-GitLabのアーティファクトを使う場合は、失敗時にも必要な結果を収集する設定と、保持期限を確認します。強制停止やRunner障害で回収できない場合もあるため、必須証跡の欠落を集約処理が検出するようにします。CIの一時アーティファクトだけに、長期保存が必要な承認証跡を依存させません。
+When using GitLab artifacts, verify the configuration to collect necessary results even on failure, and confirm the retention period. Since mandatory evidence may be lost due to forced stops or runner failures, ensure the aggregation process detects missing mandatory evidence. Do not make approval evidence requiring long-term storage dependent solely on CI temporary artifacts.
 
-傾向には、予定・完了・合格・失敗・判定不能・未実行、構成別の要求・カバレッジの未達、失敗の再発、待ち・実行時間、CPU・メモリ・保存量を表示します。テスト・目標・分母が変わった場合は、共通部分と新規・削除分を分け、単純な合格率の改善と混同しません。
+Trends display planned vs. completed, pass/fail/indeterminate/unexecuted, requirement and coverage gaps by configuration, failure recurrence, wait/execution time, and CPU/memory/storage usage. When the tests, goals, or denominators change, report common, added, and removed items separately so that a change of scope does not appear as an improved pass rate.
 
-## 9. 最小構成から始める
+## 9. Start with the minimal configuration
 
-コストを抑える開始案は、既存のGit管理＋CI、自社管理Runner、CLIで再現可能なEDAランナー、マニフェスト・結果記録、JUnit変換、ログ・カバレッジの保管です。最初に短い固定のリグレッションを成立させ、次に定期リグレッション・探索seed・構成の展開を追加します。
+Cost-reducing starting options include existing Git management + CI, self-managed runners, EDA runners reproducible via CLI, manifest and result recording, JUnit conversion, and log and coverage storage. First, establish a short fixed regression, then add periodic regression, exploration seed, and configuration expansion.
 
-CI設定からツールのコマンド・判定を直接大量に埋め込む前に、同じマニフェストをローカルや計算機ファームで再実行できるインターフェースを定めます。CIや検証管理製品を変えても、要求ID・ケースID・入力と結果の関係を追跡できるようにします。
+Before directly embedding large amounts of tool commands and judgments from the CI configuration, define an interface that allows the same manifest to be re-executed locally or on a computing farm. Ensure that requirement IDs, case IDs, and the relationship between inputs and results can be tracked even when changing CI or verification management products.
 
-必要なカバレッジ収束・多数の利用者・構成・拠点を管理する工数が大きくなったら、専用の検証管理製品との統合を比較します。評価には同じ代表リグレッションを使い、設定・失敗解析・カバレッジ対応・運用の工数、待ち時間・実行量・費用を測ります。導入費だけの比較で決めません。
+When the effort required to manage necessary coverage convergence, numerous users, configurations, and sites becomes large, compare integration with a dedicated verification management product. Use the same representative regression for evaluation, and measure the effort for configuration, failure analysis, coverage correspondence, and operations, as well as wait time, execution volume, and cost. Do not decide based solely on a comparison of implementation costs.
 
-[共通ランナー](../../examples/local-common/README.md)で[ECC](../../examples/local-ecc/README.md)、[SPI](../../examples/local-spi/README.md)、[タイマー・ウォッチドッグ](../../examples/local-timer-watchdog/README.md)を実行できます。構成別のカバレッジ、予定・完了数、変異検出、JUnit・ログ・波形を同様に保存し、実行場所にかかわらず証跡を残します。[非同期FIFO](../../examples/local-async-fifo/README.md)、[I²C](../../examples/local-i2c/README.md)、[APB＋タイマー＋ウォッチドッグ](../../examples/local-apb-timer/README.md)も同じ共通ランナーを使います。[AHB-Lite](../../examples/local-ahb/README.md)と[AXI4-Lite](../../examples/local-axi/README.md)も同じ方式で実行します。AHB／AXIには、証明・有界検査・到達性を区別する[ローカルのフォーマルリグレッション](../../examples/local-bus-formal/README.md)も用意しています。
+[Shared runner](../../examples/local-common/README.md) can execute [ECC](../../examples/local-ecc/README.md), [SPI](../../examples/local-spi/README.md), and [Timer and watchdog](../../examples/local-timer-watchdog/README.md). Save coverage by configuration, planned and completed counts, mutation detection, JUnit, logs, and waveforms similarly, leaving evidence regardless of execution location. [Asynchronous FIFO](../../examples/local-async-fifo/README.md), [I²C](../../examples/local-i2c/README.md), and [APB, timer, and watchdog](../../examples/local-apb-timer/README.md) also use the same common runner. [AHB-Lite](../../examples/local-ahb/README.md) and [AXI4-Lite](../../examples/local-axi/README.md) are also executed in the same manner. For AHB/AXI, we also provide [Local formal regression](../../examples/local-bus-formal/README.md) to distinguish proof, bounded checks, and reachability.
 
-[バス検証の追加ランナー](../../examples/local-bus-validation/README.md)では、独立SVA・構成別クロス・X／リセット・性能・line／toggleをまとめ、[APBブリッジ](../../examples/local-bus-bridge/README.md)と[AXI4](../../examples/local-axi4/README.md)を子リグレッションとして実行します。親の子リグレッション判定と子の個別JUnitは階層を分け、同じ試験を二重計上しません。コードカバレッジの未到達と警告の扱いも証跡へ保存します。
+In [Additional runner for bus verification](../../examples/local-bus-validation/README.md), consolidate independent SVA, cross-coverage by configuration, X/reset, performance, line/toggle, and execute [APB bridge](../../examples/local-bus-bridge/README.md) and [AXI4](../../examples/local-axi4/README.md) as child regressions. Report the parent’s verdict on the child regression at a separate level from the child’s JUnit test cases so that each test is counted once. Unreached code coverage and warning handling are also saved as evidence.
 
-[システム検証7例](../../examples/local-system-regression/README.md)には、DMA・複数マスター・非同期ブリッジ・復旧・低電力の5例と、AXI4フォーマル・FIFO等価性をまとめる親ランナーがあります。親は子の終了状態と予定／完了の一致を確認し、詳細JUnit・ソース・期待値・反例は子へ保存します。いずれもローカル専用です。
+[Seven system verification cases](../../examples/local-system-regression/README.md) has a parent runner that consolidates five cases: DMA, multiple masters, asynchronous bridge, recovery, and low power, along with AXI4 formal and FIFO equivalence. The parent checks child exit statuses and reconciles planned and completed cases. Each child retains its detailed JUnit results, sources, expected values, and counterexamples. All are local-only.
 
-[C・Python・差分・完了期限を含む追加リグレッション](../../examples/local-advanced-regression/README.md)では、子ごとに適切なPython環境を選択します。cocotbが出力するJUnitや2バックエンドの実行は詳細証跡として残し、集約ランナーの合否判定と同じ試験として再合算しません。ツール不在や比較不能なX、欠落ログを差分検出の成功へ変換しません。
+In [Additional regression including C, Python, diff, and completion deadline](../../examples/local-advanced-regression/README.md), an appropriate Python environment is selected for each child. Retain the JUnit output and the two backend executions produced by cocotb as detailed evidence, but do not re-aggregate them as the same test as the pass/fail determination of the aggregation runner. Do not convert tool absence, incomparable X values, or missing logs into success for diff detection.
 
-## 10. サインオフへ接続する
+## 10. Connect to sign-off
 
-リグレッションの完了には、固定したマニフェストに対して必須ケースの結果がそろい、判定とカバレッジ・証跡が有効であることが必要です。fail数0だけでなく、未実行・判定不能・結果欠落・チェッカー無効・古い版・未承認の隔離を確認します。
+Completion of regression requires that results for mandatory cases are available for the fixed manifest, and that determination and coverage/evidence are valid. Verify not only 0 failures, but also unexecuted, undeterminable, missing results, invalid checkers, old versions, and quarantined items.
 
-記録には、CIとリグレッション計画の版、キャンペーン・パイプライン・外部session ID、予定と実行の対応、再実行履歴、集約判定、カバレッジの統合元、長期証跡、未達・例外、担当・承認を含めます。既存の同じ実行回で判定するAND集合の規則を維持し、[サインオフ記録](../templates/signoff-record.md)へつなぎます。
+Records must include CI and regression plan versions, campaign/pipeline/external session IDs, scheduled vs. actual mapping, re-execution history, aggregated determination, coverage integration sources, long-term evidence, unmet items/exceptions, and responsible persons/approvals. Preserve the existing rule that all required checks must pass in the same run, then link the result to the [Sign-off record](../templates/signoff-record.md).
 
-## 11. 参考にした一次資料
+## 11. Primary sources
 
-- [Cadence Verisium Manager](https://www.cadence.com/en_US/home/tools/system-design-and-verification/ai-driven-verification/verisium-manager.html)と[Session Composerの技術解説](https://community.cadence.com/cadence_blogs_8/b/fv/posts/enhancing-verification-processes-with-session-composer-a-path-toward-efficiency)：検証計画・リグレッション・カバレッジ管理とvManagerの名称の参照先です。
-- [GitLab Runner](https://docs.gitlab.com/runner/)、[定期パイプライン](https://docs.gitlab.com/ci/pipelines/schedules/)、[JUnitレポート](https://docs.gitlab.com/ci/testing/unit_test_reports/)、[CI設定](https://docs.gitlab.com/ci/yaml/)：起動・実行・結果表示・アーティファクトの参照先です。
-- [GitLabのcompute minutes](https://docs.gitlab.com/ci/pipelines/compute_minutes/)、[instance runnerの使用量](https://docs.gitlab.com/ci/pipelines/instance_runner_compute_minutes/)、[料金](https://about.gitlab.com/pricing/)：2026-10-25に確認した費用・quotaの参照先です。採用時に再確認します。
+- [Cadence Verisium Manager](https://www.cadence.com/en_US/home/tools/system-design-and-verification/ai-driven-verification/verisium-manager.html) and [Technical explanation of Session Composer](https://community.cadence.com/cadence_blogs_8/b/fv/posts/enhancing-verification-processes-with-session-composer-a-path-toward-efficiency): References for verification plan, regression, coverage management, and vManager names.
+- [GitLab Runner](https://docs.gitlab.com/runner/), [Scheduled pipeline](https://docs.gitlab.com/ci/pipelines/schedules/), [JUnit report](https://docs.gitlab.com/ci/testing/unit_test_reports/), [CI configuration](https://docs.gitlab.com/ci/yaml/): References for launch, execution, result display, and artifact access.
+- [GitLab compute minutes](https://docs.gitlab.com/ci/pipelines/compute_minutes/), [Instance runner usage](https://docs.gitlab.com/ci/pipelines/instance_runner_compute_minutes/), [Costs](https://about.gitlab.com/pricing/): References for costs and quotas confirmed on 2026-10-25. Reconfirm upon adoption.
 
-リグレッションの段階、マニフェストと結果の照合、判定・証跡・費用の評価方法は、本リポジトリで定めた運用案です。
+The regression stages, cross-checking of manifests and results, and evaluation methods for judgments, evidence, and costs are operational plans defined in this repository.
 
-## ローカルで試す追加例
+## Additional examples to run locally
 
-- [解析・収束・結合・UVMの7例](../../examples/local-workflow-regression/README.md)：失敗の縮小、観測に基づく刺激調整、回路の結合、UVMの実行をまとめます。
-- [UVMランダム化・仕様生成・反例再現・結合検証の7例](../../examples/local-soc-regression/README.md)：各実行系と、入れ子のBMC・反例再生を対応付けます。
-- [RAL接続・順序・DMA・CRC・カウンター・MBISTの7例](../../examples/local-extension-regression/README.md)：生成物と実RTLの接続、受理・応答・状態の確認をまとめます。
-- [共通lintと警告管理](../../examples/local-lint/README.md)：全DUTの明示した構成を静的に検査し、警告の変化・除外の失効・診断の負例を確認します。
+- [Seven analysis, closure, integration, and UVM examples](../../examples/local-workflow-regression/README.md): Summarizes failure reduction, stimulus adjustment based on observations, circuit coupling, and UVM execution.
+- [Seven examples of UVM randomization, generation from a specification, counterexample replay, and integration verification](../../examples/local-soc-regression/README.md): Maps each execution system to nested BMC and counterexample reproduction.
+- [7 examples of RAL connection, ordering, DMA, CRC, counters, and MBIST](../../examples/local-extension-regression/README.md): Summarizes the connection between deliverables and actual RTL, and the confirmation of acceptance, response, and state.
+- [Common lint and warning management](../../examples/local-lint/README.md) performs static checks on the specified configurations of every DUT and checks for changes in warnings, expired exclusions, and negative diagnostic cases.
 
-親の合否判定、子の個別テスト、入れ子の証明、ランナーのセルフテストは区別して保存します。現在の構成・件数は[検証例一覧](../../examples/README.md#集計と実行記録)と[確認記録](../../PROVENANCE.md#verification-quality-20261101)、実行計画は[統合ランナー](../../tools/REGRESSION.md)を参照してください。追加当時の件数や環境はPROVENANCEの履歴に残しています。
+Distinguish and store parent pass/fail determinations, individual child tests, nested proofs, and runner self-tests. Refer to [Verification examples](../../examples/README.md#counts-and-run-history) and [Verification record](../../PROVENANCE.md#verification-quality-20261101) for the current configuration and item count, and to [Unified runner](../../tools/REGRESSION.md) for the execution plan. Record the item count and environment at the time of addition in the PROVENANCE history.
 
-## Git差分から実行対象を選ぶ
+## Select execution targets from Git diffs.
 
-[変更影響によるリグレッション選択](../../tools/AFFECTED.md)を、レビュー済みの依存台帳と組み合わせて実行できます。RTLの所有例、共有DUTの利用側、集約の子依存を推移的に選びます。依存変更・未知の入力・削除／改名・base不明は全例へ戻します。
+[Regression selection due to change impact](../../tools/AFFECTED.md) can be executed in combination with a reviewed dependency ledger. Follow dependencies transitively through the examples that own changed RTL, consumers of a shared DUT, and children of aggregate regressions. Fall back to running all examples when dependencies change, an input is unknown, files are deleted or renamed, or the base revision cannot be determined.
 
-選択計画の成功と回路の成功を分け、選択理由・予定ジョブ・実行数・監査結果を保存します。文書のみで回路0件だった実行は、回路を検証済みとは表示しません。選択漏れの検出機会として毎晩の全例nightlyも維持します。
+Separate the success of the selection plan from the success of the circuit, and store selection reasons, scheduled jobs, execution counts, and audit results. Executions with only documents had zero circuits and do not indicate that circuits have been verified. We also maintain the nightly full-example run as an opportunity to detect omissions in selection.

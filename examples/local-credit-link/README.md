@@ -1,42 +1,44 @@
-# クレジット方式の2チャネル通信を検証する
+# Verifying credit-based communication on two channels
 
-各チャネルに送信前のキューと受信側バッファ数に対応するクレジットを持つ教材です。入力はvalid/readyで受け付け、クレジットがあるチャネルだけを送信します。両方が送信可能ならラウンドロビンで選びます。送信側のキューと受信側の空き枠は別々に管理します。
+[日本語](README.ja.md)
 
-## キューと受信枠を分ける
+Each channel has a transmit queue and a credit count corresponding to the number of receive buffers. Inputs are accepted via valid/ready, and only channels with credits are transmitted. If both are transmittable, selection is made via round-robin. The transmit-side queue and the receive-side free slots are managed separately.
 
-入力キューへ受理したデータを、受信側の空き枠に対応するクレジットがあるときだけ送信します。
+## Separate queues and receive slots
+
+Data accepted into the input queue is transmitted only when there are credits corresponding to the free slots on the receive side.
 
 ```mermaid
 flowchart LR
-  accTitle: キューと受信枠を分ける
-  accDescr: 入力キューへ受理したデータを、受信側の空き枠に対応するクレジットがあるときだけ送信します。
-  I["入力 valid・ready"] --> Q["チャネル0／1のキュー"] --> A["送信可能なチャネルを仲裁"]
-  C["チャネル別クレジット"] --> A
-  A --> S["送信・クレジット減算"]
-  R["受信側からの返却入力"] --> V["未返却台帳で正当性を確認"] --> C
+  accTitle: Separate queues and receive slots
+  accDescr: Data accepted into the input queue is transmitted only when there are credits corresponding to the free slots on the receive side.
+  I["Input valid/ready"] --> Q["Queues for channels 0 and 1"] --> A["Arbitrate among channels ready to transmit"]
+  C["Per-channel credit"] --> A
+  A --> S["Transmission and credit decrement"]
+  R["Return input from the receiver"] --> V["Check validity against the ledger of outstanding transactions"] --> C
 ```
 
-同じエッジの新規送信を即時返却する規則ではありません。クレジット0への返却で送信可能になるのは次サイクルです。
+A newly transmitted item cannot be credited as returned on that same edge. Transmission becomes possible on the next cycle upon return to zero credit.
 
-| 確認する場面 | 期待する動作 | 主な照合対象 |
+| Scenario to check | Expected behavior | Primary comparison |
 | --- | --- | --- |
-| 送信 | 対象チャネルを1減算 | 順序・データ・残クレジット |
-| 正当な返却 | エッジ前の未返却分だけを加算 | チャネル別台帳 |
-| 過剰な返却 | 無視してbad_returnを通知 | 満杯時と同時送信の境界 |
+| Transmission | Subtract 1 from the target channel | Order, data, and remaining credits |
+| Valid return | Add the unreturned amount before the edge | Per-channel ledger |
+| Excessive return | Ignore and notify bad_return | Boundary between full and simultaneous transmission |
 
-## 契約と参照モデル
+## Contract and Reference Model
 
-キュー深さと初期クレジットは各2／4の2構成、データ8ビットです。入力が受理されなかった場合はvalid・チャネル・データを保持し、テストベンチもその条件を検査します。Pythonも保留中の入力を保持したまま次の予定列を作ります。
+Both configurations use 8-bit data. Queue depth and initial credit are both 2 in one configuration and both 4 in the other. If the input is not accepted, hold valid, channel, and data, and the testbench also checks that condition. Python also holds pending inputs while creating the next schedule.
 
-送信ごとに該当チャネルのクレジットを1減らします。返却は、そのエッジ前に実際の未返却分がある場合だけ受け付けます。初期クレジットが満杯なのに返却された場合は無視し、`bad_return`で通知します。同じエッジの送信を、そのエッジで返却してよいという規則にはしていません。0からの返却で新しい送信が可能になるのは次サイクルです。
+Decrease the credit for the corresponding channel by 1 for each transmission. Returns are accepted only if there are actual unreturned items before that edge. If a return occurs when initial credit is full, ignore it and notify `bad_return`. A credit for a transmission cannot be returned on the same clock edge as that transmission. With a return from zero, a new transmission becomes possible in the next cycle.
 
-通常の返却刺激はPythonの未返却台帳から選び、返却の遅延とチャネル差を変えます。初回には不正返却も明示的に注入して通知を確認します。満杯のチャネルが送信する同じエッジに返却する境界も固定シナリオに含めます。リセットはキュー・未返却分を破棄し、両端が協調して初期クレジットへ戻る前提です。片側だけが状態を保持する非同期リンクの回復方式ではありません。
+Select normal return stimuli from the Python unreturned ledger, varying return latency and channel differences. On the first attempt, explicitly inject invalid returns to verify notifications. Include boundary cases where a full channel returns on the same edge it transmits in the fixed scenario. Reset discards the queue and unreturned items, assuming both ends coordinate to return to initial credit. This is not a recovery method for an asynchronous link where only one side retains state.
 
-## 検査・実行
+## Checks and execution
 
-Pythonの独立したキュー、未返却台帳、選択順から、受付、送信、データ、残クレジット、キュー件数、不正返却通知を照合します。両チャネル、クレジット枯渇・返却・同時送信、キュー満杯、リセット復帰の各10目標です。チャネル内の順序と、送信可能な場合の選択順も毎サイクル比較します。
+Cross-check reception, transmission, data, remaining credit, queue count, and invalid return notifications against the Python independent queue, unreturned ledger, and selection order. Each configuration has ten targets covering both channels, credit exhaustion and return, simultaneous transmission, a full queue, and recovery from reset. Also compare the order within the channel and the selection order when transmission is possible, every cycle.
 
-4種類の変異は送信時の減算漏れ、返却チャネルの入替え、データ破損、誤った初期クレジットです。
+The four types of mutations are: omission of subtraction at transmission, swapping of the return channel, data corruption, and incorrect initial credit.
 
 ```sh
 python3 examples/local-credit-link/run.py
@@ -44,4 +46,4 @@ python3 examples/local-credit-link/run.py --profile nightly
 python3 -m unittest discover -s examples/local-credit-link/tests -v
 ```
 
-[共通手順](../local-common/README.md)を使います。smokeは100サイクル、nightlyは1000サイクル×3 seedを固定シナリオへ追加し、最後に排出します。2構成のJUnitは14／18件、セルフテストは5件です。実物の受信メモリ・物理リンク・CDCをモデル化した結果ではなく、受信完了を外部の返却入力として扱います。
+Use [Shared procedure](../local-common/README.md). Smoke adds 100 cycles to the directed scenarios. Nightly adds 1,000 cycles for each of three seeds. The test drains the outstanding data at the end. JUnit for 2 configurations has 14/18 items, self-tests have 5 items. Rather than modeling the actual receive memory, physical link, and CDC, treat completion of reception as an external return input.

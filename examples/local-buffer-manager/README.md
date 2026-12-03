@@ -1,49 +1,51 @@
-# 連結リスト型のバッファ管理の保存則を確かめる
+# Conservation properties for linked-list buffer management
 
-ネットワークのスイッチや通信の受信回路は、データを置くバッファを番号で管理します。空いているバッファはフリーリストに並べ、受け取ったパケットのバッファは宛先ごとのキューにつなぎ、送り終えたら返します。リストは、バッファごとの「次の番号」の表（next-pointer）でつなぐのが普通です。この管理を誤ると、次のことが起きます。
+[日本語](README.ja.md)
 
-- **リーク**：返したバッファがどこにも戻らず、空きが減り続けて、いつか止まる。
-- **二重解放**：同じバッファを2回返し、同じバッファが2つのパケットに使われる。
-- **連結の切れ**：「次の番号」を書き忘れて、キューが途中で別のリストへつながる。
+Network switches and communication receive circuits manage buffers to hold data by number. Free buffers are placed in the free list, buffers for received packets are linked to per-destination queues, and they are returned after transmission is complete. Lists are typically connected using a 'next number' table (next-pointer) for each buffer. Mistakes in this management cause the following issues.
 
-どれも、起きてから長い時間がたって初めて症状が出るので、出力の比較だけでは見つけにくい誤りです。この教材では、「どのバッファも、フリーリスト・どれか1つのキュー・読出し側が保持中の、ちょうど1か所にある」という保存則を、毎サイクルのシミュレーションの検査と、すべての入力列についてのフォーマルの証明で確かめます。
+- **Leak**: A released buffer never returns to the free pool. The number of free buffers keeps falling until processing stops.
+- **Double free**: Returning the same buffer twice allows two packets to use the same buffer.
+- **Link break**: Forgetting to write the "next number" causes the queue to connect to another list midway.
 
-似た構造の物理レジスタの管理は、[リネーム表・フリーリスト・ROBの例](../local-rename-rob/README.md)にあります。あちらはビットマップのフリーリストで、こちらは連結リストです。メモリ全体での位置付けは、[メモリの検証手順](../../docs/method/memory-verification.md)にあります。
+In all cases, symptoms appear only after a long time has passed since the occurrence, making these errors difficult to detect through output comparison alone. In this material, the invariant that "each buffer resides in exactly one of the following: the free list, one of the queues, or held by the reader" is verified via cycle-by-cycle simulation checks and formal proofs over all input sequences.
 
-## 仕様
+Management of physical registers with a similar structure is described in [Rename table, free list, and ROB example](../local-rename-rob/README.md). That one uses a bitmap-based free list, while this one uses a linked list. The positioning across the entire memory is described in [Memory verification procedure](../../docs/method/memory-verification.md).
 
-[`buffer_manager.sv`](rtl/buffer_manager.sv)は、NB個のバッファとNQ本のキューを持ちます。フリーリストとすべてのキューは、1つの「次の番号」の表`nxt`を共有する連結リストで、それぞれ先頭・末尾・個数を持ちます。
+## Specification
 
-| 操作 | 入力 | 動作 | 受け付けないとき |
+[`buffer_manager.sv`](rtl/buffer_manager.sv) holds NB buffers and NQ queues. The free list and all queues share a single linked list of 'next index' tables `nxt`, each having a head, a tail, and a count.
+
+| Operation | Input | Behavior | When not accepted |
 | --- | --- | --- | --- |
-| 投入 | `enq_valid`・`enq_q` | フリーリストの先頭のバッファ（`enq_id`）を、キュー`enq_q`の末尾へつなぐ | フリーリストが空（`enq_ready`が0） |
-| 取出し | `deq_valid`・`deq_q` | キュー`deq_q`の先頭のバッファ（`deq_id`）を外し、保持中にする | キューが空（`deq_ready`が0） |
-| 返却 | `rel_valid`・`rel_id` | 保持中のバッファを、フリーリストの末尾へ戻す | そのバッファが保持中でない（`rel_ready`が0）。何も変えない |
+| Enqueue | `enq_valid` and `enq_q` | Connect the buffer at the head of the free list (`enq_id`) to the tail of queue `enq_q` | Free list is empty (`enq_ready` is 0) |
+| Dequeue | `deq_valid` and `deq_q` | Detach the buffer at the head of queue `deq_q` (`deq_id`) and hold it | Queue is empty (`deq_ready` is 0) |
+| Return | `rel_valid` and `rel_id` | Return the held buffer to the end of the free list | The buffer is not held (`rel_ready` is 0) Make no changes |
 
-決めたことは次のとおりです。
+The decisions are as follows
 
-- **同じサイクルの操作**：3つの操作は同じサイクルに来てよく、どれもサイクルの始めの状態を見ます。そのサイクルに返したバッファは、同じサイクルの投入には使いません。同じサイクルに取り出したバッファは、同じサイクルには返せません。
-- **同じキューの投入と取出し**：キューに1個だけのとき、その1個が出て新しい1個が入ります。先頭と末尾がどちらも新しいバッファになります。
-- **フリーリストが1個か空のとき**：1個のフリーリストから1個出し、同時に1個返すと、返したバッファが先頭と末尾になります。空のフリーリストへ返すときも同じです。
-- **二重解放の拒否**：空きのバッファ（2回目の返却を含む）と、キューにあるバッファの返却は、受け付けません。回路は保持中のバッファを1ビットずつ覚えています。
-- **リセット**：同期リセットです。すべてのバッファが番号順にフリーリストに並び、キューは空、保持中のバッファはなくなります。
-- **readyの見え方**：`enq_ready`・`deq_ready`・`rel_ready`は、validが0のサイクルでも、そのときの入力（`deq_q`・`rel_id`）に対する値を出します。テストベンチは、validのないサイクルでもこの値をモデルと比べます。
+- **Operations in the same cycle**: The three operations may arrive in the same cycle, and each observes the state at the beginning of the cycle Buffers returned in that cycle are not used for injection in the same cycle A buffer cannot be returned in the same cycle in which it was taken.
+- **Enqueue and dequeue of the same queue**: When there is only one element in the queue, that one element is dequeued and a new one is enqueued. Both the head and the tail now point to the newly enqueued buffer.
+- **When the free list has one element or is empty**: When one element is dequeued from a free list with one element and one element is returned simultaneously, the returned buffer becomes both the head and the tail. The same applies when returning to an empty free list.
+- **Rejection of double free**: Do not accept returns of free buffers (including second returns) or buffers in the queue. The circuit remembers held buffers one bit at a time.
+- **Reset**: Synchronous reset. All buffers are arranged in order in the free list, the queue is empty, and there are no held buffers.
+- **Visibility of ready**: `enq_ready`, `deq_ready`, and `rel_ready` output values corresponding to their inputs (`deq_q` and `rel_id`) even in cycles where valid is 0. The testbench compares this value with the model even in cycles without valid.
 
-## 構成
+## Configuration
 
-| ファイル | 内容 |
+| File | Description |
 | --- | --- |
-| [`rtl/buffer_manager.sv`](rtl/buffer_manager.sv) | 対象の回路。`` `ifdef FORMAL``の中に、フォーマルの性質 |
-| [`tb/buffer_manager_tb.sv`](tb/buffer_manager_tb.sv) | 1行1サイクルの刺激と、毎サイクルの表の検査 |
-| [`model.py`](model.py) | 期待値。Pythonのリストと集合だけで書き、「次の番号」の表を持たない |
-| [`run.py`](run.py) | [共通シミュレーションランナー](../local-common/README.md)のプラグイン |
-| [`formal.py`](formal.py) | [共通フォーマル手順](../local-formal-common/README.md)のプラグイン |
-| [`requirements.json`](requirements.json) | 6要求・17目標 |
-| [`tests/`](tests/test_example.py) | ランナーとモデルのセルフテスト15件 |
+| [`rtl/buffer_manager.sv`](rtl/buffer_manager.sv) | The target circuit. In `` `ifdef FORMAL``, formal properties |
+| [`tb/buffer_manager_tb.sv`](tb/buffer_manager_tb.sv) | One-cycle stimulus per line and table checks every cycle |
+| [`model.py`](model.py) | Expected values. Written using only Python lists and sets, with no table for the "next number" |
+| [`run.py`](run.py) | [Shared simulation runner](../local-common/README.md) plugin |
+| [`formal.py`](formal.py) | [Shared formal verification procedure](../local-formal-common/README.md) plugin |
+| [`requirements.json`](requirements.json) | 6 requirements and 17 targets |
+| [`tests/`](tests/test_example.py) | 15 runner and model self-tests |
 
-シミュレーションの構成は、`b16-q4`（16バッファ・4キュー）と`b8-q2`（8バッファ・2キュー）です。
+Simulation configuration: `b16-q4` (16 buffers, 4 queues) and `b8-q2` (8 buffers, 2 queues).
 
-## 実行方法
+## How to run
 
 ```sh
 python3 examples/local-buffer-manager/run.py --out artifacts/buffer-manager
@@ -52,106 +54,106 @@ python3 examples/local-buffer-manager/formal.py --out artifacts/buffer-manager-f
 python3 -m unittest discover -s examples/local-buffer-manager/tests -v
 ```
 
-フォーマルには、固定版のYoWASP版YosysとSBYの環境（[共通フォーマル手順](../local-formal-common/README.md)）を使います。
+For formal verification, use the fixed-version YoWASP-based Yosys and SBY environment ([Shared formal verification procedure](../local-formal-common/README.md)).
 
-## シミュレーションで確かめること
+## What simulation checks
 
-[`model.py`](model.py)は、フリーリストを先入れ先出しのリスト、キューをリスト、保持中のバッファを集合で持ちます。フリーリストの順は仕様で決まっている（返したバッファは末尾）ので、投入されるバッファの番号まで予測でき、テストベンチは番号をそのまま比べます。
+[`model.py`](model.py) maintains a free list as a first-in-first-out list, a queue as a list, and held buffers as a set. The order of the free list is determined by the specification (returned buffers go to the end), so the buffer number to be injected can be predicted, and the testbench compares the numbers directly.
 
-テストベンチは、各サイクルの入力を与えた直後に出力を比べ、クロックの後に、回路の表（検査用の出力ポート）を使って全リストをたどり直します。たどり直しはモデルを使いません。
+The testbench compares outputs immediately after providing inputs for each cycle, and after the clock, it traverses all lists using the circuit table (output ports for checking). The traversal does not use the model.
 
-| 検査ラベル | 内容 |
+| Check label | Description |
 | --- | --- |
-| `BM_FULL`・`BM_EMPTY`・`BM_RELEASE` | 投入・取出し・返却を受けるか断るかが、モデルと同じ |
-| `BM_ID` | 受けた投入と取出しのバッファの番号 |
-| `BM_LINK` | 毎サイクル：各リストを個数の分だけたどった最後が、そのリストの末尾である |
-| `BM_DOUBLE`・`BM_LEAK` | 毎サイクル：バッファが2か所以上にある・どこにもない |
-| `BM_COUNT` | 毎サイクル：フリーリストと各キューの個数が、モデルと同じ |
-| `BM_RESET`・`BM_X` | リセット後に保持中のバッファがないこと、出力と表にXがないこと |
-| `BM_TIMEOUT` | 1行が終わらない（検査とは別のラベル） |
+| `BM_FULL`, `BM_EMPTY`, and `BM_RELEASE` | Whether to accept or reject injection, extraction, and return is the same as the model. |
+| `BM_ID` | Buffer numbers for accepted injections and extractions |
+| `BM_LINK` | Per cycle: the last element reached by traversing each list by its count is the end of that list. |
+| `BM_DOUBLE` and `BM_LEAK` | Every cycle: buffers exist in two or more locations or in no location |
+| `BM_COUNT` | Every cycle: the number of free list entries and each queue matches the model |
+| `BM_RESET` and `BM_X` | After reset: no buffers are held, and outputs and tables contain no X |
+| `BM_TIMEOUT` | A line does not finish (label distinct from the check) |
 
-連結が切れると、たいていリークと二重の居場所が同時に起きるので、`BM_LINK`を最初に報告します。
+When a link breaks, leaks and duplicate locations usually occur simultaneously, so `BM_LINK` is reported first.
 
-### 固定シナリオと目標
+### Directed scenarios and goals
 
-固定シナリオは、`b16-q4`で72行、`b8-q2`で46行です。空のキューからの取出し、末尾へのつなぎ、返却とその2回目、キューにあるバッファと空きのバッファの返却、同じキューで1個と2個のときの同時の投入と取出し、すべての空きの投入と断られる投入、空のフリーリストへの返却、1個のフリーリストでの同時の投入と返却、3つの操作の同時、全バッファの保持、返したバッファの再利用、バッファが使われている状態でのリセットを含みます。
+The fixed scenario has 72 lines in `b16-q4` and 46 lines in `b8-q2`. The cases include dequeuing from an empty queue, appending at the tail, returning a buffer twice, and attempting to return a queued or already-free buffer. They also cover simultaneous enqueue/dequeue at occupancies one and two, exhausting the free list and rejecting the next enqueue, return to an empty free list, enqueue and return with one free entry, all three operations together, holding every buffer, reuse after return, and reset with buffers in use.
 
-同時の投入と取出しの場面では、新しいバッファの番号が、末尾のバッファの古い「次の番号」と違うように並べています。リセット直後の表は番号順につながっているので、順に投入しただけでは、つなぎ忘れても偶然正しい番号が残っていて、誤りが見えません。
+In the simultaneous injection and extraction scenario, new buffer numbers are arranged to differ from the old "next number" of the tail buffer. The table immediately after reset is linked in number order, so simply injecting them in order may leave some links missing, yet the correct number remains by chance, making the error invisible.
 
-[要求カタログ](requirements.json)は6要求・17目標で、どちらの構成でも固定シナリオだけで17目標に届きます。ランダムな刺激は、3つの操作をそれぞれの確率で同時に出し、返却の4分の3は保持中のバッファ、残りは任意の番号です。完了の件数は、行数、受けた投入・取出し・返却、断った返却、リセットの6種類を照合します。
+[Requirements catalog](requirements.json) has 6 requirements and 17 goals; either configuration reaches all 17 goals with fixed scenarios alone. Random stimulus can issue the three operations simultaneously, each with its own probability. Three quarters of returns select a currently held buffer. The remaining quarter selects an arbitrary buffer number. Check six counts: input rows, accepted enqueues, accepted dequeues, accepted returns, rejected returns, and resets.
 
-## 7つの誤りと、見つける検査
+## Seven errors and the tests that find them
 
-| 番号 | 誤り | シミュレーション | フォーマルの反例 |
+| ID | Fault | Simulation | Formal counterexamples |
 | --- | --- | --- | --- |
-| 1 | 返却したバッファを、保持中から外すがフリーリストへつながない（リーク） | `BM_LEAK` | `ai_cover` |
-| 2 | 保持中でないバッファの返却を受ける（二重解放） | `BM_RELEASE` | `ap_release_held` |
-| 3 | 空でないキューへの投入で、古い末尾から新しいバッファへつながない | `BM_LINK` | `ap_tail` |
-| 4 | 1個のキューの同時の投入と取出しで、先頭を「出たバッファの次」にする | `BM_LINK` | `ap_tail` |
-| 5 | 空のキューからの取出しを受ける | `BM_EMPTY` | `ap_deq_nonempty` |
-| 6 | 空のフリーリストからの投入を受ける | `BM_FULL` | `ap_enq_room` |
-| 7 | 1個のフリーリストでの同時の投入と返却で、先頭を「出たバッファの次」にする | `BM_LINK` | `ap_tail` |
+| 1 | Returning a buffer that is removed from the held set but not linked to the free list (leak) | `BM_LEAK` | `ai_cover` |
+| 2 | Receiving a return for a buffer that is not currently held (double free) | `BM_RELEASE` | `ap_release_held` |
+| 3 | When inserting into a non-empty queue, do not link from the old tail to the new buffer. | `BM_LINK` | `ap_tail` |
+| 4 | When simultaneously inserting and removing from a single queue, set the head to 'the next buffer after the removed one'. | `BM_LINK` | `ap_tail` |
+| 5 | Handle removal from an empty queue. | `BM_EMPTY` | `ap_deq_nonempty` |
+| 6 | Handle insertion into an empty free list. | `BM_FULL` | `ap_enq_room` |
+| 7 | When simultaneously inserting and returning in a single free list, set the head to 'the next buffer after the removed one'. | `BM_LINK` | `ap_tail` |
 
-- **変異1**は、出力には長い間現れません。空きが1つずつ減り、なくなって初めて投入が止まります。保存則の検査は、返し忘れたそのサイクルに見つけます。
-- **変異4と7**は、「リストが空になって、同じサイクルにまた1個入る」場合だけの誤りです。1個を超えるリストでは、先頭を「次」へ進めるのが正しいので、同じ書き方が通ります。
-- **フォーマルの変異1**は、選んだ1つのバッファの性質（`ap_no_leak`）ではなく、全体の補助の不変条件`ai_cover`（どのバッファもどこかにある）を予定にしています。反例を探すソルバーは、リークしたバッファとは別のバッファを選ぶことがあるからです。
+- **Mutation 1** does not appear in the output for a long time. Space decreases one by one, and insertion stops only when it is exhausted. The conservation-law check finds the error in the cycle where it was forgotten to be returned.
+- **Mutations 4 and 7** is an error only in the case where the list becomes empty and one item is inserted in the same cycle. For lists with more than one item, advancing the head to the next is correct, so the same approach applies.
+- For **Formal mutation 1**, the expected failure is the global auxiliary invariant `ai_cover` (every buffer is accounted for), rather than the property for one selected buffer (`ap_no_leak`). This is because the solver searching for a counterexample may choose a buffer different from the leaked one.
 
-`--demo-bug 1`〜`7`で、正常回路の計画に誤りを入れられます。
+`--demo-bug 1`~`7` can introduce an error into the plan for the normal circuit.
 
-## フォーマルで証明すること
+## Properties to prove formally
 
-[`formal.py`](formal.py)は、RTLの`` `ifdef FORMAL``に書いた性質を、最初のリセット以外に入力の制約を置かずに証明します。3つの操作は、どの値でも、同じサイクルにでも来ます。
+[`formal.py`](formal.py) proves the properties in the RTL’s `` `ifdef FORMAL`` block. The initial reset is the only input constraint. The three operations can occur with any value, even in the same cycle.
 
-性質は、自由に選んだ1つのバッファ`f_b`（`anyconst`）について書きます。各リストを個数の分だけたどり、`f_b`に出会った回数と、保持中かどうかを足して、居場所の数を数えます。
+The properties are written for one freely chosen buffer `f_b` (`anyconst`). Traverse each list by its count, add the number of times `f_b` is encountered and whether it is held, and count the locations.
 
-| 検査 | 内容 |
+| Checks | Description |
 | --- | --- |
-| `ap_no_leak`・`ap_no_double` | 選んだバッファの居場所は、ちょうど1つ |
-| `ap_tail` | 空でないリストは、たどった最後が末尾である |
-| `ap_release_held`・`ap_deq_nonempty`・`ap_enq_room` | 返却・取出し・投入を受けるのは、保持中のバッファ・空でないキュー・空でないフリーリストのときだけ |
+| `ap_no_leak` and `ap_no_double` | The location of the chosen buffer is exactly one. |
+| `ap_tail` | For a non-empty list, the last element traversed is the tail. |
+| `ap_release_held`, `ap_deq_nonempty`, and `ap_enq_room` | Accept a return only for a held buffer, a dequeue only from a nonempty queue, and an enqueue only if the free list is nonempty. |
 
-選んだ1つのバッファの性質だけでは、帰納法が成り立ちません。到達できない状態では、ほかのバッファのリストが壊れていてもよく、そこから選んだバッファの居場所が変わりうるからです。そこで、全バッファについての補助の不変条件4つを、同じタスクでアサーションとして証明します。仮定（assume）にはしていません。
+A property about the selected buffer alone is insufficient for induction. In unreachable states, the lists of other buffers may be corrupted, and the location of a buffer selected from them may change. Therefore, four auxiliary invariants for all buffers are proved as assertions in the same task. They are not specified as assumptions (assume).
 
-| 補助 | 内容 |
+| Auxiliary | Description |
 | --- | --- |
-| `ai_distinct` | どのリストも、同じバッファに2回出会わない |
-| `ai_disjoint` | リストどうし、リストと保持中のバッファは重ならない |
-| `ai_cover` | どのバッファも、どこかにある |
-| `ai_counts` | 個数の合計がNBで、どの個数もNB以下 |
+| `ai_distinct` | No list encounters the same buffer twice. |
+| `ai_disjoint` | Lists do not overlap with each other, and lists do not overlap with held buffers. |
+| `ai_cover` | Every buffer exists somewhere. |
+| `ai_counts` | The sum of counts is NB, and no individual count exceeds NB. |
 
-`scenario-cover`は、断られる投入、1個のキューの同時の投入と取出し、1個のフリーリストの同時の投入と返却、断られる返却、別のキューへの3つの同時の操作の5つに到達できることを確かめます。
+`scenario-cover` checks that five scenarios are reachable: a rejected enqueue, simultaneous enqueue and dequeue on one queue, simultaneous enqueue and return with one free list, a rejected return, and three simultaneous operations on different queues.
 
-### 証明できた大きさ
+### Provable size
 
-証明は、Z3によるk帰納法（深さ2。1ステップの帰納法）で、すべての長さの入力列についての証明です。
+The proof uses Z3-based k-induction (depth 2. It uses a one-step induction argument and covers input sequences of arbitrary length.
 
-| 構成 | バッファ・キュー | 証明 |
+| Configuration | Buffer queue | Proof |
 | --- | --- | --- |
-| `b4-q2` | 4・2 | 成立（約30秒） |
-| `b4-q4` | 4・4 | 成立（約2分） |
+| `b4-q2` | 4 and 2 | Holds (approx. 30 seconds) |
+| `b4-q4` | 4 × 4 | Proven (approx. 2 minutes) |
 
-8バッファの構成（8・2と8・4）は、帰納段階が数分で終わらず、証明できていません。8バッファと16バッファは、シミュレーションだけで確かめています。深さ1は、帰納の仮定を何も置かない形になるので使えません。
+For the two eight-buffer configurations (8/2 and 8/4), the inductive step did not finish within a few minutes. The properties remain unproved for those configurations. The 8-buffer and 16-buffer cases are verified using simulation only. At depth 1 this setup supplies no induction hypothesis about preceding cycles, so that depth cannot be used.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- **扱わないもの**：バッファの中身（データ）、複数の投入口や取出し口、キューの優先度、満杯のときの破棄の方針、エラー訂正、表のRAM化と読出しの遅れ。
-- **環境の約束**：同じサイクルに取り出したバッファは返せません。この約束は回路が守らせるもので、テストベンチもその前提で刺激を作ります。
-- **証明の大きさ**：非有界の証明は4バッファまでです。たどる回数がバッファの数に比例するので、大きな構成では重くなります。
-- **独立性**：モデルとRTLは、同じ人が同じ仕様から書いています。毎サイクルの表の検査は、モデルを使わずに回路の表から保存則を数え直すもので、モデルと共通の誤解に左右されません。
+- **Excluded items**: Buffer contents (data), multiple input/output ports, queue priority, discard policy when full, error correction, RAM-based table implementation, and read latency.
+- **Environmental assumptions**: A buffer cannot be returned in the same cycle in which it was taken. This promise is enforced by the circuit, and the testbench generates stimuli based on this premise.
+- **Proof size**: The unbounded proof covers configurations with up to four buffers. Traversing the structure takes work proportional to the buffer count, so larger configurations cost more to check.
+- **Independence**: The same person wrote the model and RTL using the same specification. Each cycle, the checker recomputes buffer-conservation counts directly from the circuit tables, independently of the reference model.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13、Icarus Verilog 14.0開発版、Verilator 5.052（lintのみ）、YoWASP版Yosys 0.70とSBY、Z3 4.15.3で確認しました。
+Confirmed on 2026-11-21 with macOS arm64, Python 3.13, Icarus Verilog 14.0 development version, Verilator 5.052 (lint only), YoWASP version Yosys 0.70 and SBY, and Z3 4.15.3.
 
-- smoke（seed 17・3・100）とnightly（`--timeout 60`）が合格しました。JUnitはsmoke 20件、nightly 24件です（構成ごとに固定1、ランダム1／3、変異7と、要求と目標の判定1）。両構成とも17／17目標です。
-- フォーマルは、2構成×9タスクの18件がすべて予定どおりでした。証明2件、到達2件、変異の反例14件です。負荷の高い状態で全体が約4分、証明は`b4-q2`が約30秒、`b4-q4`が約2分でした。
-- セルフテスト15件が合格しました（skipなし）。
-- RTLは、`--lint-only --Wall`で、両構成と4バッファの構成、変異0〜7で警告0件です。
+- smoke (seeds 17, 3, 100) and nightly (`--timeout 60`) passed. JUnit reports 20 cases for smoke and 24 for nightly. Per configuration, there is one directed case, one random case for smoke or three for nightly, seven mutations, and one verdict covering requirements and goals. Both configurations achieved 17/17 targets.
+- Formal verification: all 18 cases (2 configurations × 9 tasks) proceeded as scheduled. 2 proofs, 2 reachability checks, and 14 mutation counterexamples. Under high load, the overall process took approximately 4 minutes; proofs took approximately 30 seconds for `b4-q2` and approximately 2 minutes for `b4-q4`.
+- All 15 self-tests passed (no skips).
+- The RTL, with `--lint-only --Wall`, has zero warnings for both configurations and the four-buffer configuration with mutations 0 through 7.
 
-計画にない誤りも、写しのRTLへ1つずつ12個入れて、smokeの機能のケース（固定シナリオとランダム）にかけました。
+Twelve errors not in the plan were inserted one by one into the copied RTL and applied to the smoke functional cases (fixed scenario and random).
 
-| 結果 | 個数 | 内容 |
+| Result | Count | Description |
 | --- | --- | --- |
-| 固定シナリオが両構成で検出 | 9 | リセット時の末尾・個数・つなぎの順の誤り、投入の番号を末尾から取る、取り出したバッファを保持中にしない、validなしの返却、同じキューの同時操作の個数、空のフリーリストへの返却、1個のキューを空と見る、など |
-| 試験の抜けとして直したもの | 1 | 2個のキューの同時の投入と取出しでつながない誤りを、最初の固定シナリオは見逃した。新しいバッファの番号が、末尾の古い「次の番号」と偶然同じだったため。並びを変えて、固定シナリオで見つかるようにした |
-| 合格のまま残るもの | 2 | 空のキューの先頭と末尾のリセット値。個数が0の間は使われず、最初の投入で書き換わるので、動作に差が出ない |
+| The fixed scenario detected both configurations. | 9 | Examples include an incorrect tail, count, or link order after reset, taking the enqueue ID from the tail, failing to mark a dequeued buffer as held, returning a buffer without valid, miscounting simultaneous operations on one queue, mishandling a return to an empty free list, or treating a one-entry queue as empty. |
+| Fixed as a test omission. | 1 | The initial fixed scenario missed the error where simultaneous insertion and extraction of two queues did not link. Because the new buffer number happened to be the same as the old tail's "next number." The order was changed so that it is found by the fixed scenario. |
+| Items that remain passed | 2 | Reset values for the head and tail of an empty queue Not used while the count is 0, and overwritten on the first insertion, so there is no difference in behavior |

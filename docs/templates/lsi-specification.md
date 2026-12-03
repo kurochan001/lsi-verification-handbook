@@ -1,146 +1,148 @@
-# LSI・IP仕様書の記入用テンプレート
+# LSI and IP specification template
 
-[検証しやすい仕様書の書き方](../method/lsi-specification-writing.md)に対応する雛形です。対象IPにコピーし、不要な章は適用しない根拠を残して統合できます。未記入・未確定の記録であり、技術的な要求・承認済みの仕様・検証結果を表すものではありません。
+[日本語](lsi-specification.ja.md)
 
-## S00 文書管理・読み方
+Copy this template when specifying an IP block. It accompanies the guide to [writing a specification that can be verified](../method/lsi-specification-writing.md). Sections may be combined when they do not apply. Record the reason. The blank fields represent outstanding decisions and carry no technical requirement, approval or verification result.
 
-- 文書ID・名称・版・改訂日・状態（草案／レビュー中／承認済み等）：
-- 製品・IP・対象設計版、作成者・仕様責任者・レビュー担当：
-- 上位要求・参照規格・エラッタと版：
-- 規定・設計意図・参考例・環境前提・未確定の表記：
-- 本文・図表・機械可読原本の対応と、不一致時の解決手順：
-- 用語・略語・単位・符号・数値表記：
+## S00 Document control and conventions
 
-## S01 目的・設計意図・使用シナリオ
+- Document ID, name, revision, revision date and status (draft, in review or approved)
+- Product, IP, target design revision, author, specification owner and reviewers
+- Parent requirements, reference standards and errata with their versions
+- Conventions for requirements, design intent, informative examples, environmental assumptions and open decisions
+- Correspondence among prose, figures, tables and machine-readable sources, and the procedure for resolving discrepancies
+- Terms, abbreviations, units, signedness and numeric notation
 
-- 何を解決するIPか、誰がどの状況で使うか：
-- 上位の要求とIPへの割当、システム内の接続・データの流れ：
-- 正常シナリオと、停止・異常・復帰を含む使用シナリオ：
-- ブロック図・シーケンス図のIDと規定／参考の区別：
+## S01 Purpose, design intent and use cases
 
-| 意図ID | 背景・守りたい性質 | 採用判断・代替案・トレードオフ | 成立前提・保証しないこと | 関連要求ID・担当・改訂 |
+- Problem the IP solves, who uses it and under which conditions
+- Parent requirements and their allocation to the IP, system connections and data flow
+- Normal usage and scenarios involving shutdown, abnormal operation and recovery
+- Block and sequence diagram IDs, marking each as normative or informative
+
+| Intent ID | Background and property to preserve | Decision, alternatives and trade-offs | Assumptions and limits of the guarantee | Related requirement IDs, owner and revision |
 | --- | --- | --- | --- | --- |
-| INT-001 | 未記入 | 未記入 | 未確定 | 未登録 |
+| INT-001 | To fill in | To fill in | Undecided | Not registered |
 
-## S02 適用範囲・構成・モード
+## S02 Scope, configurations and modes
 
-| 構成・モードID | パラメーター・値の合法範囲 | 使用できる機能・制約 | 禁止構成と扱い | 対象外の根拠 |
+| Configuration or mode ID | Parameters and legal ranges | Available features and constraints | Prohibited configurations and handling | Rationale for exclusion |
 | --- | --- | --- | --- | --- |
-| CFG-001 | 未確定 | 未記入 | 未確定 | 未判定 |
+| CFG-001 | Undecided | To fill in | Undecided | Pending assessment |
 
-| 前提ID | 外部が満たす条件・適用範囲 | 満たす側・確認する側 | 違反時の規定／保証範囲 | 関連要求・課題 |
+| Assumption ID | External condition and scope | Who satisfies it and who checks it | Specified behavior and guarantees on violation | Related requirements and issues |
 | --- | --- | --- | --- | --- |
-| ASM-001 | 未確定 | 未定 | 未確定 | 未登録 |
+| ASM-001 | Undecided | Unassigned | Undecided | Not registered |
 
-前提違反と、IPが検出・拒否すべき不正要求を区別します。対象外と未確定を同じ状態にしません。
+Distinguish violations of environmental assumptions from invalid requests the IP must detect or reject. Track exclusions separately from unresolved applicability.
 
-## S03 インターフェース・データ形式
+## S03 Interfaces and data formats
 
-| 信号・インターフェース | 方向・幅・符号・単位 | クロック／リセット領域 | 有効・受理・完了の条件 | 待ち中・無効時の値と保持 | 要求ID |
+| Signal or interface | Direction, width, signedness and units | Clock and reset domain | Validity, acceptance and completion | Value and stability when stalled or invalid | Requirement ID |
 | --- | --- | --- | --- | --- | --- |
-| 未記入 | 未確定 | 未確定 | 未確定 | 未確定 | 未登録 |
+| To fill in | Undecided | Undecided | Undecided | Undecided | Not registered |
 
-- プロトコル名・版・対応する機能範囲：
-- バイト順・ビット順・パケット／beatの境界、アドレス・長さの単位：
-- 応答の順序、IDの対応・再利用、部分応答・取消：
-- ソフトウェア・上位IPとの初期化・所有権・エラー処理の契約：
+- Protocol, version and supported feature subset
+- Byte and bit order, packet and beat boundaries, and address and length units
+- Response ordering, ID matching and reuse, partial responses and cancellation
+- Initialization, ownership and error-handling contracts with software and parent IP
 
-## S04 機能ごとの動作要求
+## S04 Behavioral requirements by feature
 
-以下を機能ごとに繰り返します。規定する主張を独立に分け、各要求へ完全な条件を持たせます。
+Repeat this section for each feature. Separate independently verifiable requirements and give each one the conditions it needs.
 
-### 機能：未記入
+### Feature to specify
 
-- 目的・関連する意図ID、適用する構成・モード：
-- 事前状態、受理する事象と対象クロック・エッジ：
-- 正常動作、境界、保持・完了、異常時の結果：
-- 他機能との競合・優先順位、リセット・中断・復帰への参照：
+- Purpose, related intent IDs, applicable configurations and modes
+- Prior state, accepted event, clock and edge
+- Normal and boundary behavior, holding and completion conditions, and results on error
+- Conflicts with other features and their priority, with references for reset, interruption and recovery
 
-| 要求ID・改訂 | 対象・適用・前提 | 受理する条件・事象 | 観測できる結果・値・時間 | 意図・上位要求・図表ID | 状態・課題 |
+| Requirement ID and revision | Target, applicability and assumptions | Acceptance condition and event | Observable result, value and time | Intent, parent requirement and figure or table ID | Status and issues |
 | --- | --- | --- | --- | --- | --- |
-| REQ-001 r1 | 未確定 | 未確定 | 未確定 | 未登録 | 草案 |
+| REQ-001 r1 | Undecided | Undecided | Undecided | Not registered | Draft |
 
-## S05 レジスタ・メモリマップ
+## S05 Register and memory maps
 
-- 機械可読原本・生成器と版、生成する文書・RTL・ソフトウェア定義：
-- アドレス単位・アクセス幅・アラインメント・エンディアン：
-- 部分書込み・byte strobe、複数ワードの一貫性、未実装アドレスの応答：
+- Machine-readable source, generator and versions, and the documentation, RTL and software definitions they produce
+- Address units, access width, alignment and endianness
+- Partial writes and byte strobes, consistency of multiword accesses and responses to unimplemented addresses
 
-| アドレス・フィールド | 幅・位置・アクセス属性 | リセット種別ごとの値 | 読書きの副作用・反映時点 | ハード更新・busy・エラーとの競合 | 要求ID |
+| Address and field | Width, position and access attributes | Value for each reset type | Read/write side effects and when they occur | Conflicts with hardware updates, busy or error conditions | Requirement ID |
 | --- | --- | --- | --- | --- | --- |
-| 未記入 | 未確定 | 未確定 | 未確定 | 未確定 | 未登録 |
+| To fill in | Undecided | Undecided | Undecided | Undecided | Not registered |
 
-予約ビットの読出し値・書込みの扱いと、予約アドレスの扱いをそれぞれ定めます。表と生成原本の二重管理を避け、動作の根拠を別途レビューします。
+Specify read values and write handling for reserved bits, and document reserved addresses separately. Derive the table from its authoritative source to avoid maintaining divergent copies. Review the rationale for the behavior itself.
 
-## S06 状態・時間・性能・同時動作
+## S06 States, timing, performance and simultaneous operations
 
-- 状態図・遷移表ID、各状態の意味と出力、不正状態への方針：
-- 開始・受理・完了・排出の定義、クロック単位、負荷・ready条件：
+- State diagram and transition table IDs, meaning and outputs of each state, and policy on invalid states
+- Definitions of start, acceptance, completion and drain, clock units, load and ready conditions
 
-| 事前状態・同時事象 | 優先順位・更新順・返す値 | 更新しない状態・メモリ | 関連要求ID・図表 |
+| Prior state and simultaneous events | Priority, update order and returned value | State and memory that retain their values | Related requirement IDs and figures or tables |
 | --- | --- | --- | --- |
-| 未記入 | 未確定 | 未確定 | 未登録 |
+| To fill in | Undecided | Undecided | Not registered |
 
-| 指標 | 開始点・終了点・単位 | 最小・最大・許容幅 | 負荷・待ち・停止・公平性の前提 | 期限超過時の動作・要求ID |
+| Metric | Start, end and unit | Minimum, maximum and tolerance | Load, stall, stop and fairness assumptions | Behavior on missed deadline and requirement ID |
 | --- | --- | --- | --- | --- |
-| 未記入 | 未確定 | 未確定 | 未確定 | 未登録 |
+| To fill in | Undecided | Undecided | Undecided | Not registered |
 
-## S07 クロック・リセット・電源
+## S07 Clocks, resets and power
 
-- クロック源・同期関係・周波数範囲・生成クロック・切替・停止再開：
-- CDC/RDCの交差一覧、転送方式・入力保持・最短間隔・再収束の条件：
-- 電源状態、隔離・保持、停止中の外部要求、wake-upと復帰手順：
+- Clock sources, synchronization relationships, frequency ranges, generated clocks, switching, stopping and restarting
+- CDC/RDC crossing inventory, transfer mechanisms, input hold conditions, minimum spacing and reconvergence conditions
+- Power states, isolation and retention, external requests while stopped, wake-up and recovery
 
-| リセット・電源遷移 | アサート／解除・成立条件 | 初期値・保持するもの | 破棄する処理・通知・未完了 | 最初の受理・復帰条件 | 要求ID |
+| Reset or power transition | Assertion, release and conditions | Initial and retained values | Discarded work, notifications and outstanding operations | Earliest acceptance and recovery conditions | Requirement ID |
 | --- | --- | --- | --- | --- | --- |
-| 未記入 | 未確定 | 未確定 | 未確定 | 未確定 | 未登録 |
+| To fill in | Undecided | Undecided | Undecided | Undecided | Not registered |
 
-## S08 異常・保護・テストモード
+## S08 Errors, protection and test modes
 
-| 不正操作・エラー・故障 | 検出条件・優先順位 | 応答・通知・ログ | 更新済み／未更新の範囲 | 復旧・再試行・再初期化 | 要求ID |
+| Invalid operation, error or fault | Detection conditions and priority | Response, notification and log | Updates already committed and updates suppressed | Recovery, retry and reinitialization | Requirement ID |
 | --- | --- | --- | --- | --- | --- |
-| 未記入 | 未確定 | 未確定 | 未確定 | 未確定 | 未登録 |
+| To fill in | Undecided | Undecided | Undecided | Undecided | Not registered |
 
-- 権限・ライフサイクル・デバッグ状態、拒否した操作の副作用：
-- DFTへの入口、機能停止と隔離、破壊する状態、終了・機能復帰の手順：
+- Privileges, lifecycle and debug states, and side effects of rejected operations
+- DFT entry, functional shutdown and isolation, state destroyed by test, exit and return to functional operation
 
-## S09 演算・数値・容量の境界
+## S09 Arithmetic, numeric limits and capacity
 
-- 入出力と中間演算の幅・符号・精度、固定小数点位置：
-- 丸め・切捨て・飽和／wrap、特殊値、オーバーフロー・アンダーフロー：
-- 容量・長さ・アドレス範囲の最小・最大・一つ外と、桁あふれの扱い：
-- 既知の入出力例と、その規定／参考の別、独立した計算方法：
+- Widths, signedness, precision and binary point positions of inputs, outputs and intermediate calculations
+- Rounding, truncation, saturation or wraparound, special values, overflow and underflow
+- Minimum, maximum and just-outside values for capacity, length and address ranges, and overflow handling
+- Known input/output examples, whether normative or informative, and an independent way to compute them
 
-## S10 観測点・検証との対応
+## S10 Observation points and verification mapping
 
-| 要求ID | 端子・CSR・取引等の観測点 | 有効な観測期間・判定方法 | 境界・競合・復帰の検証観点 | 検証計画・担当・未決事項 |
+| Requirement ID | Observation at a pin, CSR or transaction | Valid observation interval and checking method | Boundary, conflict and recovery cases | Verification plan, owner and open issues |
 | --- | --- | --- | --- | --- |
-| REQ-001 | 未確定 | 未確定 | 未記入 | 未登録 |
+| REQ-001 | Undecided | Undecided | To fill in | Not registered |
 
-この欄は検証項目を作れるかの確認に使い、実行済みの結果は別の証跡で管理します。詳細は[検証項目の記入用シート](spec-to-test-items.md)へ対応付けます。実装の内部信号を使う場合は、要求の意味・設計版と、その信号が対応する根拠も残します。
+Use these fields to check that verification items can be derived. Record execution results separately and link the details to the [verification item worksheet](spec-to-test-items.md). When observing an internal signal, record why that signal represents the requirement for this design revision.
 
-## S11 実装・物理・品質条件
+## S11 Implementation, physical and quality constraints
 
-| 条件・制約ID | 対象技術・構成・動作条件 | 数値・単位・許容範囲・根拠 | 確認方式・段階・担当 | 関連要求・結果の記録先 |
+| Condition or constraint ID | Target technology, configuration and operating conditions | Values, units, tolerance and rationale | Checking method, stage and owner | Related requirements and result location |
 | --- | --- | --- | --- | --- |
-| CON-001 | 未確定 | 未確定 | 未定 | 未登録 |
+| CON-001 | Undecided | Undecided | Unassigned | Not registered |
 
-- ASIC／FPGA、合成ツール・言語範囲、使用セル・メモリ・IPの制約：
-- 周波数・PVT・電力・面積・DFT・信頼性等で、この仕様が規定する範囲：
-- RTL検証以外へ割り当てた解析・実測と文書・担当：
+- ASIC or FPGA, synthesis tool, language subset and restrictions on cells, memories and IP
+- Frequency, PVT, power, area, DFT and reliability requirements within this specification's scope
+- Analyses or physical measurements assigned outside RTL verification, with their documents and owners
 
-## S12 変更・未確定・レビュー
+## S12 Changes, open decisions and reviews
 
-| 課題ID | 未確定の条件・影響する要求 | 仕様責任者・回答担当・期限 | 解決内容・根拠・適用版 | 状態 |
+| Issue ID | Unresolved condition and affected requirements | Specification owner, person responsible for the answer and deadline | Resolution, rationale and applicable revision | Status |
 | --- | --- | --- | --- | --- |
-| ISSUE-001 | 未記入 | 未定 | 未回答 | 未確定 |
+| ISSUE-001 | To fill in | Unassigned | Awaiting answer | Undecided |
 
-| 版・変更ID | 要求IDの旧新・変更理由 | 構成・互換性・RTL・モデル・検証・ソフトウェアへの影響 | 再確認する範囲・担当 | レビュー・承認状態 |
+| Revision and change ID | Old and new requirement IDs and reason | Impact on configurations, compatibility, RTL, models, verification and software | Recheck scope and owner | Review and approval status |
 | --- | --- | --- | --- | --- |
-| 未記入 | 未記入 | 未判定 | 未定 | 未承認 |
+| To fill in | To fill in | Pending assessment | Unassigned | Unapproved |
 
-- 設計者・検証者・ソフトウェア・統合・物理等のレビュー担当：
-- RTLを読まずに検証項目を試作した機能と、補足した仕様：
-- 残る未確定事項、次段階へ進める範囲と判断の記録：
+- Reviewers for design, verification, software, integration, physical implementation and other affected areas
+- Features for which a verifier drafted checks without reading the RTL, and specification details added as a result
+- Remaining decisions, work that may proceed to the next stage and the decision record
 
-設計意図だけで要求を補完せず、判断に必要な規定を本文へ反映します。未確定の値・動作は、草案のまま合格基準や承認済みの仕様へ移しません。
+Put the requirements needed to make a decision in the normative text. Design intent can explain those requirements but cannot fill a missing one. Keep draft values and behavior out of pass criteria until they are resolved and approved.

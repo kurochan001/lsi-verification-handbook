@@ -1,70 +1,72 @@
-# グリッチフリーなクロック切替とDVFS分周を検証する
+# Glitch-free clock switching and DVFS clock division
 
-2系統の常発クロック（`clk_a`周期8ns／`clk_b`周期12ns）からエンジンへ渡す系統を`sel`で切り替える、グリッチフリーなクロック切換器の教材です。切り替え中は出力を凍結し、安全な窓だけで分周比（DVFS相当）を更新します。エンジンが消費したクロックエッジ数をPythonの厳密モデルと1周期単位で突き合わせ、凍結窓にもれたエッジや分周比の即反映を別々のラベルで判定します。
+[日本語](README.ja.md)
 
-## 回路の契約
+This glitch-free clock switch uses `sel` to choose which of two continuously running clocks drives the engine: `clk_a` with an 8 ns period or `clk_b` with a 12 ns period. The output freezes during handover, and the divider ratio (a DVFS-style setting) updates only in a safe window. An exact Python model checks the number of engine clock edges cycle by cycle. Separate diagnostic labels identify an edge that leaks into the freeze window and a divider setting applied too soon.
+
+## Circuit contract
 
 ```mermaid
 flowchart LR
-  accTitle: クロック切換器と分周器
-  accDescr: sel要求をidle中だけ受理し、旧系統のHighが明けたら凍結、両系統Lowで解除して新系統を流す。分周比はidleが続く安全ウィンドウでのみ反映する。
-  A["clk_a 8ns"] --> G["ゲート・分周"]
+  accTitle: Clock switch and divider
+  accDescr: Accept sel requests only while idle. Freeze when the old clock's high phase ends, then release when both clock samples are low and pass the new clock. Apply a new division ratio only after idle persists through the safe window.
+  A["clk_a 8ns"] --> G["Gate and divide"]
   B["clk_b 12ns"] --> G
-  S["sel"] --> F["切換FSM"]
+  S["sel"] --> F["Switch FSM"]
   I["idle"] --> F
-  F -->|run/凍結| G
-  D["div+1 (1..8)"] --> W["安全ウィンドウ待機"]
-  W -->|idle 2エンジンサイクル| G
+  F -->|Run or freeze| G
+  D["div+1 (1..8)"] --> W["Wait for safe window"]
+  W -->|Idle for two engine cycles| G
   G --> E["engine_clk"]
 ```
 
-| 条件 | 要求する動作 |
+| Condition | Required behavior |
 | --- | --- |
-| 切換要求 | `idle=1`のときだけ受理。`idle=0`のあいだは`busy_hold`を立てて保留する |
-| 凍結 | 旧系統のHighが明けたサイクルから`switching=1`。窓に入ってから翌行まで`engine_clk`はLowのまま |
-| 凍結解除 | 両系統のサンプルが揃ってLowのサイクルで`sel_q`を新系統へ入れ替え、流れ始める |
-| 分周比 | `div+1`を`div_pend`に保持し、`idle=1`が2エンジンサイクル続いた窓だけで`ratio`へ反映。待機中はphaseを0に保ち、待機が明けたサイクルから1回のエッジを出す |
-| 起動 | リセット解除後、`sel`要求の系統を`BOOT`の分周比で流し始める |
+| Switch request | Accept only when `idle=1`. While `idle=0`, hold the request pending and assert `busy_hold` |
+| Freeze | Assert `switching=1` starting with the cycle when the old clock's high phase ends. `engine_clk` remains low from entry into the freeze window through the following row |
+| Release freeze | When both sampled clocks are low, switch `sel_q` to the new source and let it run |
+| Division ratio | Hold `div+1` in `div_pend`. Update `ratio` only in a window where `idle=1` holds for two engine cycles. Hold phase at zero while waiting, and issue one edge starting with the cycle when the wait ends |
+| Startup | After reset release, pass the source requested by `sel` at the `BOOT` division ratio |
 
-リセットは全状態を消し、`ratio`と`div_pend`を`BOOT`に戻します。`engine_clk`はレジスタ出力で、ゲートの遅れは1グリッド（4ns）分だけです。
+Reset clears state and restores `ratio` and `div_pend` to `BOOT`. `engine_clk` is registered, so the modeled gate delay is one grid step (4 ns).
 
-## 切換と凍結の状態
+## Clock switch and freeze states
 
 ```mermaid
 stateDiagram-v2
-  運転a --> 保留: sel=b（busy中）
-  運転a --> 凍結: sel=bで旧Highが明ける
-  保留 --> 凍結: idleとなり旧Highが明ける
-  凍結 --> 運転b: 両サンプルLow
-  運転b --> 凍結: sel=aで旧Highが明ける
-  凍結 --> 運転a: 両サンプルLow
+  ClockA --> Pending: sel=b while busy
+  ClockA --> Frozen: sel=b when the old clock's high phase ends
+  Pending --> Frozen: Idle when the old high phase ends
+  Frozen --> ClockB: Both samples low
+  ClockB --> Frozen: sel=a when the old clock's high phase ends
+  Frozen --> ClockA: Both samples low
 ```
 
-`switching`は凍結窓のあいだだけ立ちます。窓の直後はレジスタ出力の遅れで1サイクル古い値が読めるため、TBは「switching=1の行の翌行に出力が残っていないか」を不変条件として毎行検査します。系統が入れ替わった行で出力がHighのままなら（＝凍結しない入替わり）、これもグリッチとして弾きます。
+`switching` is asserted only during the freeze window. The registered output can show the previous value for one cycle immediately after the window. On every row, the testbench checks that no output remains on the row following switching=1. An output that stays high across the source change indicates a handover without a freeze and is also flagged as a glitch.
 
-## 独立した期待値と構成
+## Independent expected results and testbench structure
 
-PythonのPlanはRTLと1対1の状態遷移で、4nsグリッド上の整数周期（a=2グリッド、b=3グリッド）をそのまま再現します。TBがposedgeで数えるエンジンエッジ数（検出が1エッジ遅れる動作を含む）を、sel/div/idleの履歴から毎行厳密に計算し、`ecount`列として比較します。期待値が回路と同じ方法では決まらないよう、分周・凍結・保留の判定はモデル側で独立に書き下しています。
+The Python Plan models state transitions one for one on a 4 ns grid, with a period of two grid steps for clock a and three for clock b. From the sel/div/idle history it calculates the exact engine edge count for every row, including the testbench's one-edge detection delay at posedge, and compares the `ecount` column. The model independently implements the rules for division, freezing, and pending requests so that expected values are derived independently of the RTL.
 
-| 構成 | 始動分周比 |
+| Configuration | Startup division ratio |
 | --- | --- |
-| `boot1` | `BOOT=1`（リセット後から/1で運転） |
-| `boot4` | `BOOT=4`（/4で始動し、リセット復帰後に/2へ下げても窓で反映されることを確認） |
+| `boot1` | `BOOT=1` (operate at divide-by-one after reset) |
+| `boot4` | `BOOT=4` (start at divide-by-four, then request divide-by-two after reset recovery and check that it takes effect in the safe window) |
 
-[要求カタログ](requirements.json)は5要求・11目標です。切替方向・凍結窓・無エッジ・分周の増減・最大比・セーフウィンドウ反映・busy保留・復帰・リセット復帰を、両構成の機能ケースだけで埋めます。
+[Requirements catalog](requirements.json) has five requirements and 11 goals. Functional cases in both configurations cover both switch directions, the freeze window, absence of edges, increases and decreases in division, maximum ratio, safe-window updates, busy hold, recovery, and recovery after reset.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | 期待する検出ラベル |
+| ID | Faulty implementation | Expected detection label |
 | --- | --- | --- |
-| 1 | 凍結せず`sel_q`を即入れる（High中に断ち切る／途中接続） | CLK_GLITCH |
-| 2 | 凍結解除が「どちらかLow」で1サンプル早い | CLK_SEL |
-| 3 | 分周比をidle=1なら即反映（窓を無視） | CLK_DIV |
-| 4 | idle=0でも切換要求を受理する | CLK_SEL |
+| 1 | Change `sel_q` immediately without freezing, cutting off a high pulse or connecting mid-pulse | CLK_GLITCH |
+| 2 | Unfreeze one sample early whenever either clock is low | CLK_SEL |
+| 3 | Apply the ratio whenever idle=1 without waiting for the safe window | CLK_DIV |
+| 4 | Accept a switch request even when idle=0 | CLK_SEL |
 
-判定順は「グリッチ不変条件→分周まわりの列（ratio・phase・idle_run・div_pend）→エンジン列（engine・switching・busy_hold・ecount・sel_q）」です。変異1は系統入替わりに出力が残る行で最初に弾かれるので必ずCLK_GLITCH、変異2と4はエンジン列より前にずれる`switching`/`busy_hold`でCLK_SELになり、ラベルは決定的です。
+Check glitch invariants first, then divider columns (ratio, phase, idle_run, div_pend), then engine columns (engine, switching, busy_hold, ecount, sel_q). Mutant 1 always reports CLK_GLITCH on the first row where output persists across a source change. Mutants 2 and 4 report CLK_SEL because `switching` or `busy_hold` diverges before the engine output, giving deterministic labels.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-clock-switch/run.py --out artifacts/clock-switch
@@ -72,10 +74,10 @@ python3 examples/local-clock-switch/run.py --profile nightly --out artifacts/clo
 python3 -m unittest discover -s examples/local-clock-switch/tests -v
 ```
 
-smokeは200操作×1 seed、nightlyは1000操作×3 seedを固定シナリオへ加えます。各構成6／8件、全体12／16件の回帰に構成別の目標ゲート2件を足したJUnitです。
+In addition to directed scenarios, smoke runs 200 operations with one seed and nightly runs 1,000 operations for each of three seeds. Each configuration has six smoke or eight nightly cases. The JUnit totals include all 12 or 16 regression cases plus two per-configuration coverage verdicts.
 
-## 確認範囲
+## Verification scope
 
-2026-11-22にPython 3.14.7、Icarus Verilog 14.0開発版で両構成のsmoke（回帰12件・JUnit 14・目標11/11・変異8/8検出）とnightly（回帰16件・JUnit 18）が成功し、セルフテスト8件も成功しました。
+On 2026-11-22, both configurations passed smoke (12 regression cases, 14 JUnit cases, 11/11 goals, 8/8 mutants detected) and nightly (16 regression cases, 18 JUnit cases) with Python 3.14.7 and Icarus Verilog 14.0 development. All eight self-tests passed.
 
-この教材は実際のClock GatingセルやPLL、DVFSプロトコルの検証ではありません。入力クロックは4nsグリッド上の整数周期に限定したビットレベルモデルで、非同期な位相関係、メタステーブル、ゲート遅れ差による実グリッチ、アナログな電圧変動を伴う動作、位相アジャストを伴う切替、スプレッド・スペクトラム変調は対象外です。
+This model covers the digital clock-switching contract. Physical clock-gating cells, PLLs, and DVFS protocols need separate verification. The bit-level input clocks have integer periods on a 4 ns grid. Asynchronous phase relationships, metastability, physical glitches due to gate-delay differences, changes in analog voltage, phase-adjusted switching, and spread-spectrum modulation are outside scope.

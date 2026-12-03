@@ -1,50 +1,52 @@
-# UVMで複数の未完了要求と順不同応答を検証する
+# Verifying multiple outstanding requests and out-of-order responses in UVM
 
-4つのIDを持つ小さな要求・応答回路を、公式Accellera UVM 2020.3.2とVerilator 5.052で動かします。同時に4件まで受理し、受付順と異なる順序で応答します。IDをキーに照合し、完了・取消し後のID再利用も確認します。
+[日本語](README.ja.md)
 
-[UVMの基礎](../../docs/method/uvm-basics.md)、[複数クロックと個別reset](../local-uvm-multiclock/README.md)の次に試せる例です。本例は単一クロックで、AXIなど特定のバス規格の実装ではありません。
+A small request-response circuit with four IDs is run with the official Accellera UVM 2020.3.2 and Verilator 5.052. It accepts up to four concurrently and responds in an order different from the reception order. It cross-checks using the ID as a key and also confirms ID reuse after completion and cancellation.
 
-## 回路と契約
+This is an example that can be tried next after [UVM Fundamentals](../../docs/method/uvm-basics.md) and [Multiple clocks and independent resets](../local-uvm-multiclock/README.md). This example uses a single clock and is not an implementation of a specific bus standard such as AXI.
 
-| 項目 | この例の仕様 |
+## Circuit and Contract
+
+| Item | a requirement specific to this example |
 | --- | --- |
-| 受理 | `s_valid && s_ready`。2ビットのIDが未使用で、空きスロットがある場合に受付可能。使用中のIDは完了まで受理しない |
-| 応答 | `m_valid && m_ready`。ID・16ビットtoken・8ビットデータを返す |
-| データ | `(3 × 入力データ + ID) mod 256` |
-| 順序 | ID間の順序保証なし。受付済み要求だけを、1件につき1回完了させる |
-| 待ち時間 | 受理から`入力データの下位3ビット + 2`クロックより前には完了しない。上限は定めない |
-| 保持 | 応答待ち中はvalidとID・token・データを保持。後から成熟した要求へ切り替えない |
-| リセット | 未完了要求を全件取り消す。解除後に古い応答を返さない |
-| 再利用 | 完了・取消し後は同じIDを使用可能。tokenは本実行中に重複しない |
+| Acceptance | `s_valid && s_ready`. A request can be accepted only if its two-bit ID is unused and a slot is free. Do not accept an in-use ID until completion. |
+| Response | `m_valid && m_ready`. Return the ID, a 16-bit token, and 8-bit data. |
+| Data | `(3 × input_data + ID) mod 256` |
+| Order | No order guarantee between IDs. Complete each accepted request exactly once. |
+| Latency | Completion does not occur before `input_data[2:0] + 2` clocks after acceptance. No upper limit is defined. |
+| Hold | While waiting for a response, hold valid, ID, token, and data. Do not switch to a request that matures later |
+| Reset | Cancel all outstanding requests Do not return stale responses after deassertion |
+| Reuse | The same ID can be used after completion or cancellation Tokens do not duplicate during execution |
 
-入力データの下位3ビットで内部待ち時間を変え、成熟したスロットのうち番号の大きいものを選びます。スロットは空きの小さい番号から使うので、スロット番号とIDは一致しません。
+The low three bits of the input data determine internal latency. Among slots whose delay has elapsed, select the highest-numbered slot. The allocator takes the lowest-numbered free slot, so a slot number need not equal its ID.
 
-1ラウンドは16要求です。
+One round consists of 16 requests.
 
-| 段階 | 要求数 | 狙い |
+| Stage | Request count | Purpose |
 | --- | --- | --- |
-| 4件蓄積の後に応答許可 | 4 | ラウンドごとに異なるIDの投入順。4件占有と追越し |
-| 排出中の新規要求 | 6 | 待ち時間7と0の2件で短い方が先に応答する。続く4件はseedから選ぶIDと待ち時間で、使用中のIDは完了まで待つ |
-| 単独の待ち時間確認 | 1 | 待ち時間7で、他に要求がない状態の最短の応答 |
-| 応答待ち中の受理と使用中ID | 3 | 待ち中に上位スロットの要求が成熟する。待ち中のIDを提示し続ける |
-| 同一エッジの受理と完了 | 2 | 応答の完了と次の受理を重ねる |
+| Response permission after 4 requests are accumulated. | 4 | Injection order of different IDs per round. Occupancy of 4 requests and overtaking. |
+| New requests while draining. | 6 | Of two requests with waits of 7 and 0, the one with the shorter wait responds first. The subsequent 4 requests use IDs and latencies selected from the seed; in-use IDs wait until completion. |
+| Single latency check | 1 | Shortest response with latency 7 and no other requests |
+| Acceptance and in-use ID during response wait | 3 | Higher-slot request matures during wait Continue presenting the waiting ID |
+| Acceptance and completion on the same edge | 2 | Overlap response completion with next acceptance |
 
 ```mermaid
 flowchart LR
-  accTitle: IDで対応付けるUVM検証環境
-  accDescr: 入力と出力のmonitorが実際の受理と完了をscoreboardへ送り、IDとtokenで照合する。独立したPython台帳も同じ観測ログを再計算する。
-  S["source agent"] --> D["4スロットのDUT"] --> K["sink agent"]
-  C["control agent<br/>応答許可・reset"] --> D
-  D --> M["monitor<br/>受理・完了・reset"]
-  M --> B["UVM scoreboard<br/>ID・token・世代・待ち時間"]
-  M --> P["Pythonの独立台帳"]
+  accTitle: UVM verification environment mapped by ID
+  accDescr: The input and output monitors send actual acceptance and completion to the scoreboard, cross-checking by ID and token. An independent Python ledger also recalculates the same observation log.
+  S["source agent"] --> D["DUT with 4 slots"] --> K["sink agent"]
+  C["control agent<br/>Response enable and reset"] --> D
+  D --> M["monitor<br/>Acceptance, completion, and reset"]
+  M --> B["UVM scoreboard<br/>ID, token, generation, and wait time"]
+  M --> P["Independent Python ledger"]
 ```
 
-scoreboardはIDごとに期待データ・token・リセット世代・受理順・受理サイクル・待ち時間を保持します。毎回、`受理数 = 完了数 + 取消数 + 未完了数`を検査します。Pythonも実信号の観測ログとseedから再計算し、UVMの集計値との一致を要求します。
+The scoreboard holds expected data, token, reset epoch, acceptance order, acceptance cycle, and latency for each ID. Inspect `accepted = completed + cancelled + outstanding` each time. Python also recalculates from the actual signal observation log and seed, and requires agreement with the UVM aggregate values.
 
-## 実行
+## Run the example
 
-[full環境](../../tools/ENVIRONMENT.md)を準備し、リポジトリのルートで実行します。
+Prepare [Full environment](../../tools/ENVIRONMENT.md) and run at the repository root.
 
 ```sh
 artifacts/toolchains/full/python/bin/python examples/local-uvm-outstanding/run.py \
@@ -52,37 +54,37 @@ artifacts/toolchains/full/python/bin/python examples/local-uvm-outstanding/run.p
   --profile nightly --seed 17 --out artifacts/uvm-outstanding
 ```
 
-| プロファイル | 通常実行 | 通常実行1本あたりの受理／完了／取消し | JUnit |
+| Profile | Normal run | Accepted, completed, and canceled requests per normal run | JUnit |
 | --- | --- | --- | --- |
-| smoke | 4ラウンド、1 seed | 68／64／4 | 14件 |
-| nightly | 12ラウンド、連続する3 seed | 196／192／4 | 16件 |
+| smoke | 4 rounds, 1 seed | 68 / 64 / 4 | 14 items |
+| nightly | 12 rounds, 3 consecutive seeds | 196 / 192 / 4 | 16 tests |
 
-途中で4件を未完了のままリセットし、同じIDを新しいtokenで再利用します。最終的な未完了数は0、最大同時未完了数は4、順序を追い越す応答はラウンド数の3倍以上を要求します。独立台帳は次も要求します。
+Reset 4 items as incomplete midway, and reuse the same ID with a new token. The final number of incomplete items is 0, the maximum number of simultaneous incomplete items is 4, and out-of-order responses require more than 3 times the number of rounds. The independent ledger also requires the following.
 
-- 4件蓄積のIDの投入順と応答順が、ラウンド数（最大4）以上の種類に分かれる。
-- 排出中の受理、4件蓄積以外の追越し、同一エッジの受理と完了、待ち時間どおりの最短の応答が、それぞれラウンド数以上ある。
+- The submission order and response order of IDs with 4 accumulated items are divided into types equal to or greater than the number of rounds (maximum 4).
+- Acceptance during drain, overtaking other than 4 accumulated items, acceptance and completion at the same edge, and shortest responses as per wait time each have a count equal to or greater than the number of rounds.
 
-## 合格条件と対照ケース
+## Passing conditions and counter-case
 
-通常実行の全比較・台帳・波形に加え、実際のSVAカバレッジDBとアクションの回数を照合します。11目標は受理・応答・応答待ち・4件占有・ID再利用・追越し・途中reset・reset後の復帰・使用中IDの待ち・同一エッジの受理と完了・応答待ち中の受理です。受理や応答等の回数は独立台帳にも一致させます。待ち中の信号保持はSVAで検査します。
+In addition to all comparisons, ledgers, and waveforms of the normal run, cross-check the actual SVA coverage DB and the number of action executions. The 11 targets are acceptance, response, response pending, occupying 4 items, ID reuse, overtaking, mid-operation reset, recovery after reset, waiting for in-use IDs, acceptance and completion on the same edge, and acceptance during response pending. The counts of acceptances, responses, etc., must also match the independent ledger. Signal holding during waiting is checked with SVA.
 
-| 意図した異常 | 必須の検出ラベル |
+| Intended anomalies | Required detection label |
 | --- | --- |
-| 応答データの破損 | `OO_DATA` |
-| 応答tokenの破損 | `OO_TOKEN` |
-| 同じ要求への二重応答 | `OO_UNKNOWN` |
-| reset前の要求の残留 | `OO_UNKNOWN` |
-| 使用中のIDを受理する | `OO_BUSY` |
-| スロット番号をIDとして返す | `OO_TOKEN` |
-| 内部待ち時間を無視する | `OO_LATENCY` |
-| 応答待ち中に別の要求へ切り替える | `OO_HOLD` |
-| 受理monitorの接続を外す | `OO_UNKNOWN` |
-| scoreboardへの観測をすべて外す | `OO_COUNTS` |
+| Response data corruption | `OO_DATA` |
+| Response token corruption | `OO_TOKEN` |
+| Double response to the same request | `OO_UNKNOWN` |
+| Residual requests from before reset | `OO_UNKNOWN` |
+| Accept the in-use ID | `OO_BUSY` |
+| Return the slot number as the ID | `OO_TOKEN` |
+| Ignore internal latency | `OO_LATENCY` |
+| Switch to another request while waiting for a response | `OO_HOLD` |
+| Disconnect the accept monitor | `OO_UNKNOWN` |
+| Remove all observations to the scoreboard | `OO_COUNTS` |
 
-意図したラベルと非0終了がそろったときだけ異常の検出に成功したと判定します。ビルド失敗や時間切れは成功になりません。検出力の対照ケースは、通常の要求数とは別集計です。
+Determine that error detection has succeeded only when the intended label and non-zero exit status match Build failures and timeouts are not considered success The cross-check cases for detection power are tallied separately from the normal request count.
 
-`--out`には固定計画・入力ハッシュ・JUnit・通常／異常ケースのログ・VCD・`coverage.dat`・独立台帳を保存します。外部UVMのソースハッシュも保存し、全体ランナーが固定版と照合します。
+`--out` saves the fixed plan, input Hash, JUnit, normal/error case logs, VCD, `coverage.dat`, and independent ledger. The external UVM source Hash is also saved, and the overall runner cross-checks it against the fixed version.
 
-## 適用範囲
+## Scope
 
-2値・単一クロック・4スロットの教材です。16ビットtokenの周回は試しません。IDの周回とtokenの周回を混同せず、実機のID幅・最大未完了数・再利用条件・reset契約へ置き換えてください。scoreboardが検査する待ち時間は下限だけです。一様に遅い回路は、台帳が要求する最短の応答が現れないことで検出しますが、個々の応答の遅れは契約の対象外です。ここでの追越し回数と応答順の種類は刺激の到達目標であり、任意の応答順序に対する網羅的な証明ではありません。
+This is a two-value, single-clock, four-slot training material. We do not test the wraparound of 16-bit tokens. Do not confuse ID wraparound with token wraparound; replace them with the actual ID width, maximum in-flight count, reuse conditions, and reset contract. The latency checked by the scoreboard is only the lower bound. A uniformly slow circuit is detected by the ledger when the shortest required response does not appear, but delays in individual responses are outside the scope of the contract. The number of overtakes and the types of response orders here are stimulus reach goals, not exhaustive proofs for any response order.

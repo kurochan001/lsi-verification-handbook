@@ -1,79 +1,83 @@
-# ラインメモリを使う画像処理の検証
+# Verifying image processing with line buffers
 
-画像処理では、演算式だけでなく、画素の位置、行とフレームの境界、保持している履歴、転送と完了の時点を仕様へ分けます。この資料は、[Sobel単体IP](../../examples/local-image-sobel/README.md)から[CPU付き小規模SoC](../../examples/local-image-soc/README.md)へ進むための案内です。
+[日本語](image-processing-verification.ja.md)
 
-処理途中でクロックが変わる構成は、[非同期FIFO付き画像パイプライン](../../examples/local-video-async/README.md)で試せます。カラーキー、YCbCr→RGB、アルファ合成、固定タイミング表示を別ドメインにし、画素とSOF/EOLの一括転送、供給速度とprefill、表示underflow、協調リセットを確認します。
+In image processing, specifications are divided into not only arithmetic expressions but also pixel positions, row and frame boundaries, held history, and transfer and completion timing. This guide takes you from [Standalone Sobel IP](../../examples/local-image-sobel/README.md) to [Small SoC with CPU](../../examples/local-image-soc/README.md).
 
-## 1. 画像とストリームの契約を定める
+Try [Image pipeline with asynchronous FIFOs](../../examples/local-video-async/README.md) to see a pipeline that crosses clock domains during processing. Verify that color key, YCbCr to RGB, alpha compositing, and fixed-timing display are in separate domains, and check bulk transfer of pixels and SOF/EOL, supply speed and prefill, display underflow, and coordinated reset.
 
-最初に、次の条件を要求と期待値へ対応付けます。データ幅やパディングが違えば同じ「Sobel」でも出力は変わります。
+## 1. Define the contract for images and streams
 
-| 契約 | この教材で固定する条件 |
+First, map the following conditions to requirements and expected values. If the data width or padding differs, the output of the same "Sobel" will differ.
+
+| Contract | Conditions fixed in this material |
 | --- | --- |
-| 画素 | 符号なし8ビットのグレースケール |
-| 順序 | 左上から左→右、上→下のラスター順 |
-| 画像外 | ゼロパディング。端と角を含むW×H画素を出力 |
-| 演算 | 3×3 Sobelの`min(255, abs(Gx)+abs(Gy))`。正規化なし |
-| 受理 | validとreadyが両方1のエッジ |
-| 待ち | 未受理の入力と未受理の出力は保持。待ちを画素の進行へ数えない |
-| フレーム | 最終画素のlastと出力数が一致。排出と次フレームの受付を区別 |
-| リセット | 未完了の画像を破棄し、履歴を初期化して左上から再開 |
+| Pixel | Unsigned 8-bit grayscale |
+| Order | Raster order from top-left: left-to-right, top-to-bottom |
+| Out-of-bounds | Zero padding. Output W×H pixels including edges and corners |
+| Arithmetic | 3×3 Sobel `min(255, abs(Gx)+abs(Gy))`. No normalization |
+| Acceptance | Edge where both valid and ready are 1 |
+| Wait | Retain unaccepted inputs and unaccepted outputs. Do not count waits toward pixel progression |
+| Frame | The last value of the final pixel matches the output count. Distinguish between drain and reception of the next frame. |
+| Reset | Discard incomplete images, initialize history, and restart from the top-left. |
 
-「画像サイズが同じ」と「画素の対応が正しい」は別に検査します。画素数だけが一致しても、行の入替え、1画素ずれ、前フレームの混入を見逃すからです。
+Check that the image size is the same and that the pixel correspondence is correct separately. Because matching only the pixel count can miss row swaps, a one-pixel shift, or mixing in the previous frame.
 
-## 2. ラインメモリと独立した期待値を用意する
+## 2. Prepare expected values independent of the line memory.
 
-3×3の窓には過去2行が必要です。Sobel例は2ライン分の履歴と列の保持で窓を作り、IP内にフレーム全体を置きません。これはデジタルな履歴・転送モデルで、SRAMマクロのポートやFPGAのRAM推論を確認するものではありません。
+A 3x3 window requires the previous two rows. The Sobel example builds its window from two lines of history and retained columns. The IP does not store a complete frame. This is a digital history/transfer model and does not verify SRAM macro ports or FPGA RAM inference.
 
-![3×3窓の座標と、左上角で画像外を0にする位置](../figures/image-window-padding.svg)
+![Coordinates of the 3x3 window and positions where out-of-bounds pixels are set to 0 at the top-left corner](../figures/image-window-padding.svg)
 
-図の座標は（行, 列）です。内部の窓と角の窓を並べると、同じ9要素でも画像外の扱いが変わることを確認できます。左側は画像全体の座標で、RTLの保持配列の物理配置やフレームバッファを示す図ではありません。
+The coordinates in the figure are (row, column). Arranging internal windows and corner windows allows verification that out-of-bounds handling differs even with the same nine elements. The left side shows coordinates for the entire image and is not a diagram indicating the physical placement of the RTL retention array or the frame buffer.
 
-期待値は画像配列の座標から求めます。RTLのシフト配列や排出制御を同じように書くと、行境界の誤りを共有しかねません。手計算できる一様画像・傾斜・インパルスでもモデルを確認します。
+Expected values are derived from the image array coordinates. Writing the RTL shift array and dequeue control identically may share row-boundary errors. Verify the model with uniform images, gradients, and impulses that can be calculated by hand.
 
 ```mermaid
 flowchart TD
-  accTitle: 画素の独立比較からSoCの完了判定へ
-  accDescr: 同じ画像を配列モデルとラインメモリ付きRTLへ与えて全画素を比較する。SoCではROMファームウェアから転送と割り込みを動かし、RAM読戻しも配列モデルの結果へ照合する。
-  I["入力画像"] --> R["配列モデル<br/>座標から近傍を参照"]
-  I --> D["単体IP<br/>ライン履歴・窓・Sobel"]
-  R --> P["全画素・順序・lastの照合"]
+  accTitle: From independent pixel comparison to SoC completion determination
+  accDescr: Apply the same image to the array model and RTL with line memory, and compare all pixels. In the SoC, drive transfers and interrupts from ROM firmware, and cross-check RAM read-back results against the array model.
+  I["Input image"] --> R["Reference neighbors from array model <br/> coordinates"]
+  I --> D["Individual IP <br/> line history, window, Sobel"]
+  R --> P["Cross-check all pixels, order, and last"]
   D --> P
-  P --> S["SoC結合<br/>CPU・バス・DMA・IRQ"]
-  R --> M["RAM全ワードの読戻し照合"]
+  P --> S["SoC integration<br/>CPU, bus, DMA, IRQ"]
+  R --> M["Read-back cross-check of all RAM words"]
   S --> M
 ```
 
-Sobelの絶対値和は飽和しやすいため、0／255だけの試験へ偏らせません。低コントラストの傾斜や乱数を含め、符号付き計算、係数、飽和前の値の誤りも見えるようにします。
+Because the Sobel absolute-value sum saturates easily, do not bias the test to only 0/255. Include low-contrast gradients and random numbers so that errors in signed calculations, coefficients, and pre-saturation values are visible.
 
-## 3. 単体で境界と待ちを確認する
+## 3. Verify boundaries and waits in isolation
 
-[窓生成だけの例](../../examples/local-conv-window/README.md)では、窓の9画素、ストライド、排出を学べます。[Sobel例](../../examples/local-image-sobel/README.md)では、その同じ窓生成へ演算段を接続し、入力とは独立した出力待ちを加えます。
+Use [Example of window generation only](../../examples/local-conv-window/README.md) to explore the nine pixels in the window, stride, and draining. [Sobel example](../../examples/local-image-sobel/README.md) connects a processing stage to the same window generator and adds output stalls independent of the input.
 
-観測目標は、角・端・内部、ゼロ・非飽和・飽和、入力の空き、出力保持、連続フレーム、処理中リセットへ分けます。待ち中の保持は毎クロック判定し、最後まで出なかった画素をタイムアウトや件数不足として失敗にします。
+Divide the observation targets into corners, edges, interiors, zero, non-saturated, saturated, input idle, output hold, continuous frames, and reset during processing. Evaluate holds during wait on every clock, and fail on timeout or insufficient count for pixels that do not appear until the end.
 
-係数、ゼロパディング、last、待ち中の保持を誤らせた変異を使い、正しい画像が通ることと、誤った回路を検出できることの両方を確認します。変異試験のヒットは通常回路の観測目標へ加算しません。
+Use mutations that corrupt coefficients, zero-padding, last, and holds during wait, and confirm both that correct images pass and that incorrect circuits are detected. Mutation-test hits do not count toward the observation targets for the unmodified circuit.
 
-## 4. SoCでは転送とソフトウェアまで追跡する
+## 4. In SoCs, trace transfers and software.
 
-[画像処理SoC](../../examples/local-image-soc/README.md)は、CPUがROMの命令を実行してRAMを初期化し、AHB–APB経由で設定します。AXI4 DMAが同じRAMの画像を処理し、CPUが割り込み解除と結果比較を行います。各例を並べて起動する集約とは別の検証です。
+[Image-processing SoC](../../examples/local-image-soc/README.md) initializes RAM by having the CPU execute ROM instructions and configure via AHB–APB. AXI4 DMA processes images in the same RAM, and the CPU performs interrupt clearing and result comparison. This is verification separate from aggregation that launches each example in parallel.
 
-| 確認する段階 | 主な判定 |
+| Stages to verify | Main judgments |
 | --- | --- |
-| 起動・設定 | ROM命令と退出の対応、アドレスマップ、APBの受理、変更禁止中の副作用 |
-| 読出し | ARの範囲・長さ、Rのデータ・ID・LAST・応答、入力の受理数 |
-| 書込み | AWとWの対応、部分書込み、短い末尾バースト、B応答と未解決数 |
-| 画像 | 独立モデルとの全画素比較、フレームをまたぐ履歴の初期化 |
-| 通知 | 最終W受理と最終B応答を区別し、B応答後のdone/error・IRQを確認 |
-| CPU側 | 実ハンドラーとMRET、正常時の全画素比較、出力の上位バイトの保持 |
-| 失敗・復帰 | 不正設定のDMA開始拒否、バスエラー、SLVERR時の成功通知禁止、全体リセット後の再起動 |
+| Startup and configuration | Correspondence between ROM instructions and retirements, the address map, APB acceptance, and side effects while changes are prohibited |
+| Read | AR range and length, R data, ID, LAST, response, number of accepted inputs |
+| Write | Correspondence between AW and W, partial write, short trailing burst, B response and unresolved count |
+| Image | Full-pixel comparison with the independent model, and initialization of history across frames |
+| Notification | Distinguish between the final W acceptance and the final B response, and verify done/error and IRQ after the B response |
+| CPU side | Actual handler and MRET, full-pixel comparison in normal cases, and retention of the upper bytes of the output |
+| Failure and recovery | Rejection of DMA start with invalid settings, bus errors, prohibition of success notification when SLVERR occurs, and restart after a global reset |
 
-処理回路が正しくても、出力先を誤る、上位バイトを壊す、早すぎるIRQで未完了データをCPUが読む、といった結合の不具合があります。SoC例はバスの観測、フレームごとのRAM読戻し、CPUの比較件数をそろえ、CPUの停止や成功署名だけでは合格にしません。
+Even if the processing circuit is correct, there are integration defects such as writing to the wrong output destination, corrupting the upper bytes, and the CPU reading incomplete data due to an IRQ that occurs too early. A SoC pass requires consistent bus observations, per-frame RAM readback and CPU comparison counts in addition to the expected halt and success signature.
 
-## 5. 実行記録と適用範囲を分ける
+<a id="5-実行記録と適用範囲を分ける"></a>
 
-入力画像、期待画像、ROM、RTLの版、構成、seed、注入したエラーとreset、観測目標、未解決転送、全画素の結果を保存します。生成した画像とROMのハッシュも固定し、古い結果へ差し替えません。[統合ランナー](../../tools/REGRESSION.md)では単体IPとSoCを別の例として選択でき、依存するRTLの変更は[変更影響選択](../../tools/AFFECTED.md)へ反映します。
+## 5. Separate execution records from scope.
 
-この教材の機能目標はテストベンチのログ計測です。[ネイティブ機能カバレッジ](functional-coverage.md)や[コードカバレッジ](code-coverage.md)のDBと混同しません。全画素の合格も、画像サイズ・画素形式・演算・転送契約を固定した結果です。
+Save the input image, expected image, ROM, RTL version, configuration, seed, injected errors, reset, observation targets, unresolved transfers, and per-pixel results. Fix the hashes of the generated image and ROM, and do not replace them with older results. In [Unified runner](../../tools/REGRESSION.md) you can select the standalone IP and SoC as separate examples. Changes to RTL they depend on feed into [Change-impact selection](../../tools/AFFECTED.md).
 
-実案件では、密詰め画素のバイト順、RGB／複数プレーン、ピッチ、クロップ、可変サイズ、SRAMのポート、カメラ／表示の時刻条件、キャッシュ保守、異なるクロックや片側resetなど、対象仕様にある要求を追加します。学習用SoCの成功を、それらまで確認した結果へ広げません。
+This example measures its functional targets from the testbench log. Keep this database distinct from those used for [Native functional coverage](functional-coverage.md) and [Code coverage](code-coverage.md). Passing all pixels is the result of fixing the image size, pixel format, computation, and transfer contract.
+
+For a real project, add the requirements that apply to the design, such as packed-pixel byte order, RGB or multiple planes, pitch, cropping, variable image size, SRAM ports, camera and display timing, cache maintenance, separate clocks, or reset on only one side. A passing result for the teaching SoC does not verify those properties.

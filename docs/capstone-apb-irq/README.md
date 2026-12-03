@@ -1,30 +1,36 @@
-# APB＋割り込み：検証の総合演習
+# APB interrupt controller verification capstone
 
-要求の抽出、検証項目、相互作用、比較・SVA・カバレッジ、変更管理、結果の採用、完了判断を一通り行う教材です。[記入済み計画](verification-plan.md)と[サインオフ記入例](signoff-example.md)を使い、自分の判断の根拠を確認できます。
+[日本語](README.ja.md)
 
-## 1. 対象と仕様課題
+This exercise takes you through extracting requirements, defining verification items and interactions, comparing results, writing SVA, measuring coverage, managing changes, accepting results, and deciding on sign-off. Use [Completed verification plan](verification-plan.md) and [Completed sign-off record](signoff-example.md) to check the basis for your decisions.
 
-対象は[既存のAPB＋割り込み](../../examples/local-apb-irq/README.md)です。32ビットCONFIG、4ビットPENDING、W1C、IRQを扱います。単一クロック・Low有効の同期リセット、wait=0／1／3の教材構成を選びます。APB規格全体や製品のCDC・電源・物理タイミングの完了判断は含めません。
+<a id="1-対象と仕様課題"></a>
 
-最初に、次を仕様担当者へ確認するつもりで記入します。教材では右欄の仕様を採用します。
+## 1. Design under test and specification questions
 
-| 確認すること | 演習で確定した仕様 |
+The design under test is the [Existing APB and interrupt example](../../examples/local-apb-irq/README.md). It has a 32-bit CONFIG register, four PENDING bits, write-one-to-clear (W1C) behavior, and an IRQ output. Use the single-clock teaching configuration with an active-low synchronous reset and 0, 1, or 3 wait states. The exercise covers neither full APB conformance nor product sign-off for CDC, power, or physical timing.
+
+First, write down how you would resolve the following questions with the specification owner. For this exercise, use the interpretation in the right column.
+
+| What it checks | Specification adopted for the exercise |
 | --- | --- |
-| マスク中にイベントを捨てるか | 捨てずにPENDINGへ保持する。 |
-| クリアとイベントが同時ならどちらを優先するか | r1はセット優先。r2では明示的にクリア優先へ変更する。 |
-| W1CはSETUP・待ち中・正常完了のいつ行うか | 正常な書込み完了エッジ。エラー時は更新しない。 |
-| 読出しと状態更新が重なったらどの値を返すか | 当該エッジの更新前の値を返す。 |
-| リセットで何を捨てるか | CONFIG・PENDINGをクリアし、IRQを解除する。 |
+| What happens to an event that arrives while masked? | Latch it in PENDING.  |
+| Which takes priority when a clear and an event coincide? | Revision r1 gives priority to setting the bit. Revision r2 explicitly changes the priority to clearing the bit.  |
+| When does W1C act: during SETUP, during a wait state, or on successful completion? | At the rising edge that completes a successful write. An error response leaves the register unchanged.  |
+| Which value does a read return if a state update occurs on the same edge? | Return the value from immediately before that edge's update.  |
+| What does reset discard? | Clear CONFIG and PENDING, and deassert IRQ.  |
 
-これは教材の仕様決定です。担当者の回答・承認が実際にあったとする記録ではありません。[変更演習の仕様](../../examples/local-spec-change/spec.md)は、r1／r2の差と機械照合する範囲を明記しています。
+These decisions define the teaching example. In an actual project, record the real specification owner's answer and approval. [Specification for the revision exercise](../../examples/local-spec-change/spec.md) specifies the differences between r1 and r2 and the scope of automated checking.
 
-## 2. 固定計画で実行する
+<a id="2-固定計画で実行する"></a>
 
-Python 3.10以上、POSIX、Icarus Verilog、Verilator 5.052、C++20とmakeを準備します。UVMや商用ライセンスは不要です。
+## 2. Run a fixed verification plan
+
+Set up Python 3.10 or later, a POSIX environment, Icarus Verilog, Verilator 5.052, a C++20 compiler, and make. The exercise requires neither UVM nor a commercial license.
 
 ```sh
 mkdir -p artifacts
-# 3つの入口を選ぶ。APB単体はwait全3構成なので、全体では5ジョブ。
+# Select three entry points. The standalone APB example runs all three wait-state configurations, making five jobs in total.
 python3 tools/run_regression.py --profile nightly \
   --example local-apb-irq --example local-apb-irq-coverage --example local-spec-change \
   --command-timeout 60 --build-timeout 600 --out artifacts/capstone \
@@ -36,38 +42,38 @@ python3 tools/regression_report.py --plan artifacts/capstone-plan.json \
   --campaign artifacts/capstone --out artifacts/capstone-report
 ```
 
-`--list`は実行せず、同じ引数の計画を保存します。失敗した場合は最初の結果を残し、原因・変更範囲を確認して新しい出力先へ再実行します。複数試行の指定は[レポート手順](../../tools/REPORTING.md)を参照してください。
+`--list` saves the plan for the same arguments without executing it. If a run fails, preserve the first result, identify the cause and affected scope, and rerun into a new output directory. See [Reporting instructions](../../tools/REPORTING.md) for specifying multiple attempts.
 
 ```mermaid
 flowchart TD
-  accTitle: APB割り込みの仕様から完了判断まで
-  accDescr: 仕様の疑問を解決し、要求と検証計画を作る。実行後に判定と到達を照合し、仕様変更後の不足を評価してサインオフを成功または保留にする。
-  S["仕様課題を解決"] --> P["要求・項目・構成・目標を固定"]
-  P --> R["独立した比較・SVA<br/>クロス・行カバレッジ"]
-  R --> C["初回失敗・再実行・採用結果を照合"]
-  C --> D["適用範囲・未確認・残リスクを記入"]
-  D --> J["完了または保留を判断"]
-  P --> V["r2の仕様変更"] --> R
+  accTitle: From the APB interrupt specification to sign-off
+  accDescr: Resolve specification questions, derive requirements, and build a verification plan. After execution, reconcile checker verdicts with coverage hits, assess gaps after the specification change, and decide whether to sign off or defer.
+  S["Resolve specification issues"] --> P["Fix requirements, items, configurations, and goals"]
+  P --> R["Independent comparisons and SVA<br/>Cross and line coverage"]
+  R --> C["Reconcile initial failures, reruns, and accepted results"]
+  C --> D["Record scope, outstanding checks, and residual risks"]
+  D --> J["Decide whether to sign off or defer"]
+  P --> V["Revision r2 specification change"] --> R
 ```
 
-## 3. 実績を読む
+## 3. Read the results
 
-元のAPB＋割り込みは、応答・状態・IRQを全サイクルで比較し、既定の変異検出も行います。クロス選択例は、実観測から追加条件を選び、正常に比較を完了したケースの到達だけを採用します。どちらもr1が対象です。
+The original APB and interrupt example compares responses, state, and IRQ on every cycle and checks detection of the predefined mutants. The cross-selection example uses observed results to select additional conditions. It credits hits only in cases that completed the required comparisons successfully. Both target r1.
 
-仕様変更例はr1／r2で同じ入力列を使います。Icarusではwait=0／1／3、ネイティブSVAと行カバレッジはwait=1を計測します。4ビットの次状態とIRQをassertし、各ビットの競合、リセット、マスク中・許可中の7 coverを要求します。行カバレッジの分母は、各版でコンパイルしたレジスタRTLのカウンターです。IRQラッパー全体や全wait構成のコード網羅率としては扱いません。
+The specification-change example replays the same input sequence for r1 and r2. Icarus covers 0, 1, and 3 wait states. Native SVA and line coverage are measured with one wait state. Assertions check the four-bit next state and IRQ. Seven cover properties exercise per-bit conflicts, reset, masked events, and enabled events. The line coverage denominator comes from counters in the register RTL compiled for each revision. That measurement covers the register RTL at the selected wait setting. Whole-wrapper and all-configuration coverage need separate runs.
 
-機能クロス、SVA cover、行カバレッジの分母は別に記録します。必要な条件への到達と、その条件での正しい結果の比較を対応付けます。無効なチェッカーや途中の失敗から、正常な実績を補いません。
+Keep separate denominators for functional crosses, SVA covers, and line coverage. Link hits on required conditions to comparisons that establish the expected results in those same conditions. Discard hits produced when checkers were disabled or a case failed before completing its checks.
 
-## 4. 仕様変更を追う
+## 4. Trace the specification change
 
-まず[仕様変更の例](../../examples/local-spec-change/README.md)の`r2/wait*/old-checker.log`を読みます。この失敗はr2の新仕様に対する不具合ではなく、古い仕様の期待値との不一致です。仕様を確認し、RTL、独立した期待値、SVA、要求ID、目標、変異の期待結果への影響を検討します。
+First read `r2/wait*/old-checker.log` in the [Specification change example](../../examples/local-spec-change/README.md). This failure exposes an expectation from the old specification. The r2 behavior conforms to the changed requirement. Review the specification and trace the change to the RTL, independent expectations, SVA, requirement IDs, goals, and expected mutation outcomes.
 
-r2の期待値はビットごとの更新順序、SVAは別の真理値表から変更します。DUTのPENDINGを参照モデルの正解としてコピーしません。反対の版のSVAが`CAP_PRIORITY`を検出することも確認します。
+For r2, derive expected values from the per-bit update order and revise the SVA independently using a truth table. The reference model must derive PENDING independently of the DUT's PENDING output. Also verify that the other revision's SVA detects `CAP_PRIORITY`.
 
-`traceability/report.json`は、変更要求2項目について各版・各waitの8競合目標を照合します。`stale-evidence.json`は古い計画ハッシュを拒否します。元のr1の全要求カタログやクロスモデルを、r2へ自動的に承認し直した結果ではありません。
+`traceability/report.json` reconciles eight conflict coverage goals for the two changed requirements in each revision and wait setting. `stale-evidence.json` rejects stale plan hashes. This does not reapprove the complete r1 requirements catalog or cross-coverage model for r2.
 
-## 5. 完了を判断する
+## 5. Decide whether to sign off
 
-[サインオフ記入例](signoff-example.md)では、r1の教材範囲の自動確認と、人の承認を分けています。r2は変更要求の再検証を確認できても、既存の全カタログ・クロスモデルの改訂判断が残るため、全体のサインオフを保留します。必要な項目を追加して、判断を完成させてください。
+[Completed sign-off record](signoff-example.md) distinguishes automated verification of the r1 teaching scope from human approval. For r2, the changed requirements can be verified. Overall sign-off stays on hold pending review of the rest of the catalog and cross-coverage model for the revision. Add the necessary items and complete the decision for your design.
 
-演習の解答をコピーするだけで完了にはしません。出典の版、実行ID、失敗理由、再実行した範囲、未確認と承認者を自分の対象に置き換えます。
+Use the worked solution to check your reasoning. Replace the exercise's source revisions, run IDs, failure reasons, rerun scope, outstanding checks, and approvers with those for your project.

@@ -1,46 +1,50 @@
-# AIが提案した検証項目・期待値・アサーションをレビューする
+# Reviewing AI-generated verification items, expected results and assertions
 
-AIは、仕様の整理や検証案の作成に使えます。ただし、文章が自然で、テストが通り、複数のAIが同意しても、仕様の抜けや誤った期待値は残り得ます。[保存済みの提案を使う演習](../../examples/local-ai-review/README.md)では、外部APIを呼ばずに、4種類の悪い提案を実際のシミュレーションとネイティブSVAで検査します。
+[日本語](ai-verification-review.ja.md)
 
-## 1. 依頼の範囲と成果物を決める
+AI can help organize a specification and draft a verification plan. Fluent prose, passing tests, and agreement among several models can still conceal missing requirements or wrong expected results. [Exercise using saved proposals](../../examples/local-ai-review/README.md) checks four flawed proposals with actual simulation and native SVA. It requires no external API calls.
 
-[依頼の雛形](../templates/ai-verification-request.md)に、仕様の版・出典・対象外・構成・利用可能なツールを記入します。「十分に検証して」だけではなく、要求ID、条件と期待結果、観測点、テスト、checker、カバレッジ目標、未確認を対応付けて提案させます。曖昧な仕様は推測で確定せず、仕様課題として挙げてもらいます。
+## 1. Define the scope and deliverables
 
-RTLを参照して刺激や接続を理解することと、RTLの処理をそのまま期待値へ写すことは別です。期待値はDUTの処理とは独立に、仕様に基づいて導出し、既知ベクトル・小さな真理値表・別表現のモデルで確かめます。
+In [Request template](../templates/ai-verification-request.md), specify the revision, sources, exclusions, configurations, and available tools. Ask for a proposal mapping each requirement ID to conditions, expected results, observation points, tests, checkers, coverage goals, and outstanding checks. Ask the model to flag ambiguities as specification questions instead of resolving them by guesswork.
 
-## 2. 典型的な4つの問題を確かめる
+Reading RTL to understand stimulus and connections serves a different purpose from copying its implementation into the expected results. Derive expected results independently from the specification and check them against known vectors, a small truth table, or a model using a different representation.
 
-| 悪い提案 | 一見すると通る理由 | レビューと実行で確認すること |
+<a id="2-典型的な4つの問題を確かめる"></a>
+
+## 2. Check four common problems
+
+| Flawed proposal | Why it may appear to pass | What to review and run |
 | --- | --- | --- |
-| 同時条件が抜けた項目表 | 通常のsetとclearは試している | 出典と要求一覧を照合し、set＋clearの実観測と誤実装の検出を確認 |
-| `$past`の時点を誤ったSVA | 演算子が書かれていて、構文は正しい | 値を採るエッジと判定エッジを図や表へ展開し、正しいRTLが通るか確認 |
-| 前件が成立しないSVA | 違反が0件になる | 前件・完了のcoverを置き、故障を入れたときに違反するか確認 |
-| DUTと参照モデルに同じ誤り | 比較結果が一致する | 仕様からの独立した期待値や既知ベクトルを使い、両者を別々に検査 |
+| A plan that omits simultaneous conditions | Ordinary set and clear operations are tested | Compare source text with the requirements list, observe set and clear together, and check that the test detects a faulty implementation |
+| An SVA property that samples `$past` at the wrong time | The operator is present and the syntax is valid | Show sample and check edges in a diagram or table and verify that correct RTL passes |
+| An SVA antecedent that never holds | The violation count stays at zero | Cover the antecedent and completion and check for a violation when a fault is introduced |
+| A defect shared by the DUT and reference model | The compared values match | Check each independently using specification-derived expected results or known vectors |
 
-演習の仕様は、同時受理ではイベント優先の割り込みです。例えば`event_accept |=> $past(pending)`という案は、次のエッジでイベントより前のpendingを参照してしまい、イベントで新たに1になることを確認できません。通常のイベント保持なら、必要なリセット条件と起動条件を付けて`event_accept |=> pending`を検討します。`$past`自体が不要という意味ではありません。使う場合は、参照する履歴がリセット後に有効か、何サイクル前の値かを明示します。
+The exercise specifies an interrupt for which an event takes priority over a clear accepted at the same time. For example, `event_accept |=> $past(pending)` examines the pre-event value of pending at the next edge. It cannot verify that the event newly set pending to one. For normal retention of an event, consider `event_accept |=> pending` with the required reset and launch conditions. Other checks may need `$past`. When using it, specify how many cycles back it refers and whether the history is valid after reset.
 
-`event_accept && !event_accept`を前件にすれば、含意は違反せずに終わります。刺激のイベントcoverが到達していても、実際の前件coverが0なら検査は働いていません。また、DUTと期待値を両方クリア優先に変えれば比較は通るため、両者とは別に仕様から求めた値とも照合します。
+With `event_accept && !event_accept` as the antecedent, the implication completes without a violation. An event coverage target can be hit by the stimulus while the actual antecedent cover remains at zero. In that case the check never ran. If both the DUT and expected model use incorrect clear priority, their comparison passes. Also compare each against a value derived independently from the specification.
 
-## 3. 提案を採用するまでの流れ
+## 3. Review a proposal for acceptance
 
 ```mermaid
 flowchart TD
-  accTitle: AI提案の検証と採否
-  accDescr: 仕様の出典と提案を照合し、実際の正常・変異・観測不足の試験を行い、根拠と残リスクを人が確認して採否を記録する。
-  S["仕様の版・要求・対象範囲"] --> P["AIの提案を保存"]
-  P --> R["出典・時点・期待値を<br/>レビュー"]
-  R --> E["正常RTL・誤実装<br/>検査の無効化を実行"]
-  E --> J["証跡・未確認・採否を記録"]
+  accTitle: Checking and accepting an AI proposal
+  accDescr: Compare the proposal with its specification sources and run normal, mutant, and insufficient-observation cases. Have a reviewer assess the evidence and residual risks and record the decision.
+  S["Specification revision, requirements, and scope"] --> P["Save the AI proposal"]
+  P --> R["Review sources, timing,<br/>and expected results"]
+  R --> E["Run correct RTL, mutants,<br/>and disabled-checker cases"]
+  E --> J["Record evidence, open items, and decision"]
 ```
 
-1. 提案そのものを保存し、後から修正した内容と区別する。
-2. 別の担当が元の仕様と提案を直接照合する。AI同士の結論だけで済ませない。
-3. 正常動作が通り、既知の誤実装が指定チェッカーで落ちることを確認する。
-4. 前件未到達、checker無効、観測漏れ、途中終了を合格としないことを確認する。
-5. 採用・修正・却下の理由と残リスクを、入力の版・実行ID・証跡へ結び付ける。
+1. Save the original proposal separately from later edits.
+2. Have a different reviewer compare the proposal directly with the original specification. Agreement among models alone is insufficient.
+3. Check that correct behavior passes and that the designated checker fails on a known incorrect implementation.
+4. Verify that an unreached antecedent, disabled checker, missing observation, or early exit cannot pass.
+5. Link the rationale for accepting, modifying, or rejecting the proposal and the residual risks to input revisions, run IDs, and evidence.
 
-演習の自動判定は、固定した要求と既知の負例に対する検査です。任意の自然言語仕様を完全に理解して妥当性を保証する機能や、人の承認を代行する機能ではありません。実際にAIを利用した場合は、使用モデル・利用日・プロンプト・入力の識別子・生成物・レビュー方法を記録し、組織の機密情報の取扱いに従います。
+The exercise's automated verdict evaluates a fixed set of requirements and known negative cases. It cannot guarantee the interpretation or validity of an arbitrary natural-language specification or replace human approval. When using AI, record the model, date, prompt, input identifiers, generated output, and review method. Follow your organization's rules for confidential information.
 
-関連：[AIを使う全体手順](spec-to-verification-method.md#12-並列化とaiの使い方)、[目視確認からアサーションへ](assertion-based-regression.md)、[仕様から項目を作る実例](spec-to-test-items-walkthrough.md)、[失敗解析](failure-analysis.md)。
+See also [Overall workflow for AI-assisted verification](spec-to-verification-method.md#12-parallel-work-and-ai-assistance), [From visual inspection to assertions](assertion-based-regression.md), [Worked example of deriving verification items from a specification](spec-to-test-items-walkthrough.md), and [Failure analysis](failure-analysis.md).
 
-相関した誤りや未実行・実行済み・承認済みの違いは[用語集](../glossary.md#14-aiを使う検証)、依頼・採否・APIの要否は[FAQ](../faq.md#15-aiを使う検証)から確認できます。
+See [Glossary](../glossary.md#14-ai-assisted-verification) for correlated errors and the distinctions among not run, executed, and approved. [FAQ](../faq.md#15-ai-assisted-verification) covers requests, acceptance decisions, and when an API is required.

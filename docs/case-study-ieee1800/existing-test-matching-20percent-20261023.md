@@ -1,129 +1,130 @@
-# 既存テストの要求照合：20%超過の結果（2026-10-23）
+# Matching existing tests to requirements: passing 20% coverage (2026-10-23)
 
-本資料はkirimasim-testsでの適用記録です。数値・ツール版・作業状況は本文に記載した確認時点のもので、パス・コマンド・CIは特記のない限り複製元の構成を前提とします。[実行に必要なファイルと復元先](../../tools/README.md#動作確認する場所と依存ファイル)も参照してください。
+[日本語](existing-test-matching-20percent-20261023.ja.md)
 
-[参照版の集計](https://github.com/kurochan001/kirimasim-tests/blob/c88b0c3/docs/behavior-coverage-summary.md) / [照合台帳](https://github.com/kurochan001/kirimasim-tests/blob/c88b0c3/docs/test-requirement-matching.md) / [累積の進捗・指摘](existing-test-matching-review-20261022.md)
+This case study records work performed in kirimasim-tests. Numeric values, tool versions, and work status reflect the verification point documented in the main text; paths, commands, and CI assume the source configuration unless otherwise specified. See also [Required files and restoration layout](../../tools/README.md#working-directory-and-dependencies).
 
-既存テストの照合を繰り返し、**暫定設計網羅率20.009741%（2,465/12,319要求）となりました。20%を超える目標を達成しました。**
-固定分母12,319では2,464要求から20%を超えます。記録時点の2桁表示は20.01%で、正確な増分を確認できるよう6桁でも併記しています。
+[Reference version tally](https://github.com/kurochan001/kirimasim-tests/blob/c88b0c3/docs/behavior-coverage-summary.md) / [Matching ledger](https://github.com/kurochan001/kirimasim-tests/blob/c88b0c3/docs/test-requirement-matching.md) / [Cumulative progress and findings](existing-test-matching-review-20261022.md)
 
-## 20%到達の指標を分けて読む
+Repeated reviews of existing tests produced this result: **Provisional design coverage reached 20.009741% (2,465 of 12,319 requirements). The target of exceeding 20% has been achieved.**. With the denominator fixed at 12,319, 2,464 requirements suffice to exceed 20%. The recorded value rounds to 20.01% at two decimal places. We also give six decimal places so readers can check the exact increase.
 
-2026-10-23の記録を、要求行の対応と実行確認、テスト本数に分けて整理します。
+## Separate the metrics for 20% attainment
+
+Organize the record of 2026-10-23 by requirement row mapping, execution verification, and test count
 
 ```mermaid
 flowchart TD
-  accTitle: 20%到達の指標を分けて読む
-  accDescr: 2026-10-23の記録を、要求行の対応と実行確認、テスト本数に分けて整理します。
-  R["固定した登録要求行"] --> D["観測点をレビューした対応"] --> P["暫定設計網羅率"]
-  D --> E["現在入力の成功証跡"] --> X["暫定実行確認率"]
-  T["少なくとも1要求と対応したテスト"] --> C["対応登録済みテスト本数"]
+  accTitle: Separate the metrics for 20% attainment
+  accDescr: Organize the record of 2026-10-23 by requirement row mapping, execution verification, and test count
+  R["Fixed registered requirement rows"] --> D["Mappings after reviewing observation points"] --> P["Provisional design coverage"]
+  D --> E["Current input success evidence"] --> X["Provisional execution coverage"]
+  T["At least one test mapped to a requirement"] --> C["Number of registered mapped tests"]
 ```
 
-この表は当時の記録の要約です。最新値への更新や、全テストの意味上の照合完了を表しません。
+This table summarizes the record at that time. Updates to latest values and completion of semantic matching for all tests are not indicated.
 
-| 2026-10-23の指標 | 本文の記録値 | 意味 |
+| Metrics as of 2026-10-23 | Recorded values in the main text | Meaning |
 | --- | --- | --- |
-| 対応済み要求行 | 2,465／12,319 | 暫定設計網羅率20.009741% |
-| 実行成功証跡のある要求行 | 1,292行 | 上の対応行数とは別 |
-| 対応登録済みテスト | 1,386本 | 各テストの全観測を精査した数ではない |
+| Mapped requirement rows | 2,465 / 12,319 | Provisional design coverage of 20.009741% |
+| Requirement rows with successful execution evidence | 1,292 rows | Distinct from the above mapped row count |
+| Tests with registered requirement mappings | 1,386 tests | Not the total number of observations examined for each test |
 
-## 集計
+## Summary
 
-- 対応済み要求：開始時1,242 → **2,465（1,223要求追加）**。
-- 追加した対応根拠：**1,296件、418本**。各ファイルの確認した観測だけが対象です。
-- 一つ以上の対応があるテスト：1,030 → **1,386本**。全3,938本のうち未登録は**2,552本**。
-- 暫定設計網羅率：10.081987% → **20.009741%（2桁表示20.01%）**。
-- 現行入力に対応する実行成功証跡のある要求：754 → **1,292（538要求追加）**。
-- 暫定実行確認率：6.120627% → **10.487864%（1,292/12,319、表示10.49%）**。
-- 確定値：**設計・実行とも未確定**。分母承認、意味上の重複整理、既存の解釈保留が残ります。
-- AND集合証拠：55 → **126要求**。別実行回の部分成功は合成しません。
-- 保留台帳：372本・504件 → **406本・546件（42判断追加）**。
+- Matched requirements: 1,242 at start → **2,465 (1,223 additional requirements)**
+- Additional matching rationale: **1,296 items, 418 tests** Only the observations verified in each file are in scope
+- Tests with one or more mappings: 1,030 → **1,386 tests**. Of the 3,938 tests, **2,552** remain unregistered.
+- Provisional design coverage rose from 10.081987% to **20.009741% (2-digit display 20.01%)**.
+- The count of requirements with evidence of a passing run against current inputs rose from 754 to **1,292 (538 requirements added)**.
+- Provisional execution coverage rose from 6.120627% to **10.487864% (1,292/12,319, displayed 10.49%)**.
+- Confirmed value: **Undetermined for both design and execution**. Denominator approval, semantic duplicate consolidation, and existing interpretation deferrals remain.
+- Requirements with AND-set evidence rose from 55 to **126 requirements**. Partial successes from separate execution runs are not synthesized.
+- Deferred ledger: 372 files, 504 items → **406 tests and 546 deferred decisions (42 new decisions)**.
 
-既存テスト、期待出力、C helper、引用メタデータ、要求定義、分母は変更していません。
-開始時に存在した未コミットの10%到達作業も保持しています。今回も元テストは再実行せず、保存済み結果の入力・ランナーが現行版と一致するかを照合しています。
-担当はCodex（AI）で、独立した人による確認済みではありません。ファイル全体のレビュー完了数や、全入力の組合せを試した割合ではありません。
+The existing tests, expected outputs, C helpers, citation metadata, requirement definitions, and denominator remain unchanged.
+The 10% completion of uncommitted work existing at the start is also retained. As in the previous review, the original tests were not rerun. The review checked that the inputs and runner used for the saved results still matched the current versions.
+The responsible party is Codex (AI), and it has not been verified by an independent person. This is not the number of files reviewed in their entirety, nor the percentage of all input combinations attempted.
 
-## 今回確認した範囲
+## The scope verified in this run
 
-数値・文字列リテラル、生成済みbufif強度テスト、演算子、VPI UDP/値取得/配列API/登録情報、乱数分布、PLA、covergroup、randomize、表示・入力形式、SVA property/sequence、clocking、checker、assertion VPI、coverage API、FSM認識、SDF注釈、specify path、timing check、interface、DPIとAnnex Hの型・配列・context API、整数型、文字列、クラスとweak reference、配列/bit照会、process API、enum/typedef、soft制約、UDP、covergroupの継承とcross選択、subroutineのlifetime、VCD、program終了/exit、config binding、sampled-value functions、assertion制御、短絡/等価演算子、VPIのvariables/net/instance/scope/expression/atomic-statement/process/primitive/assertion model、package初期化・std、generate外部名、interface class、文字列の詰め方、SVA local variable、file positioning/binary fread、net真理値表、VPI handleの生成・解放、interface/modport、statement child、specify path/timing checkの観測を確認しました。
-Annex Nの19組の戻り値と更新seedは、LCG・IEEE float変換・各分布変換・丸めを独立に再計算して一致を確認しました。分布の平均や広がりの統計的収束は別の未対応要求です。
+The review covered numeric and string literals, generated bufif strength tests, operators, VPI UDPs, value retrieval, array APIs and registration information, random distributions, PLAs, covergroups, randomize, display and input formats, SVA properties and sequences, clocking, checkers, assertion VPI, the coverage API, FSM recognition, SDF annotation, specify paths, timing checks, interfaces, DPI and Annex H types, array and context APIs, integral types, strings, classes and weak references, array and bit queries, the process API, enums and typedefs, soft constraints, UDPs, covergroup inheritance and cross selection, subroutine lifetimes, VCD, program termination and exit, config binding, sampled-value functions, assertion control, short-circuit and equality operators, VPI models for variables, nets, instances, scopes, expressions, atomic statements, processes, primitives and assertions, package initialization and std, external generate names, interface classes, string packing, SVA local variables, file positioning and binary fread, net truth tables, VPI handle creation and release, interfaces and modports, statement children, and observation of specify paths and timing checks.
+Annex N's 19 return values and updated seeds were independently recomputed via LCG, IEEE float conversion, and each distribution transformation, including rounding, to verify matching. Statistical convergence of the distribution’s mean and spread is a separate requirement with no mapped test.
 
-例えば、bufifのL/Hは%bのxだけではなく%vのStL/PuHまで比較します。
-SVAは異なる時刻の真偽、複数matchの多重性、first_matchの同時最早match、含意の全matchとfollowed-byの存在条件を、具体的な終了時刻・pass/fail queueから確認します。
-複合行の一部しか観測しないものは、個別要求への対応、必要な全テストを含むAND集合、理由付き保留に分けます。
+For example, bufif L/H compares not only %b x but also %v StL/PuH.
+The SVA tests use specific end times and pass/fail queues to check truth at different times, the multiplicity of matches, simultaneous earliest matches for first_match, the requirement on every antecedent match for implication, and the existence condition for followed-by.
+When a test observes only part of a compound row, map it to an individual requirement, require an AND set containing all necessary tests, or defer the mapping and record the reason.
 
-## 追加した指摘・保留
+## Additional observations and deferrals
 
-- **M65：PLA出力がnet。** `test_pla_sync_snapshot_versus_async_update`は出力引数asynchronousをwireと宣言しています。20.16はvariable lvalueを要求するため、正常なsimulation caseとして保留しました。
-- **M66：escapeの内容を未比較。** `test_lexical_strings`の該当ケースは主に長さの比較で、変換後ASCIIが同じ長さの誤値でも通ります。newline/backslash/quoteの値を検証した扱いにはしません。
-- **M67：強度競合の刺激がない。** `test_net_resolution_multi`のstrong overrideと説明するケースに競合pull driverがありません。
-- **M68：notの空虚性の負側が未観測。** `test_nonvacuous_evaluation_forms`のnotは、常にnonvacuousと誤分類しても同じ出力になり得ます。この継承規則の仮対応は監査で除外しました。
-- **M69：set式の構築時点だけでは不十分。** `test_cg_bins_with_set_expr`はwithin-covergroup名の非可視性を確認しません。時点と可視性の複合行全体は保留です。
-- **M70：戻り値の符号型を未確認。** `test_urandom_range_bounds`はint unsignedへ代入するため、関数自体のunsigned型を独立には確認しません。default/reverseの個別行だけに対応付けました。
-- **M71：1stepの説明と規格が異なる。** `test_clocking_input_step_skew`はObserved/NBA後と説明しますが、規格は直前time stepの値です。刺激が両方式を区別しないため、この説明は期待値の根拠にできません。
-- **M72：off-event driveの早過ぎる更新を見逃す。** `test_clocking_drive_between_edges`の最初の読出しは次event後です。RHS captureは確認できますが、次event前の更新を排除できません。
-- **M73：cycle driveの定義節を未引用。** `test_clocking_output_skew_cycle_delay`は提供版の14.16を引用していません。14.16.1だけでは異なる要求へ対応付けず、既存入力は保持しました。
-- **M74：bin set式がmoduleの可変queueを参照。** `test_cg_bins_with_set_expr`の`bins picked[] = vals`は、19.5のcovergroup expressionで許される変数の制約と整合しません。non-ref covergroup引数を使う等の合法性整理が必要です。
+- **M65: PLA output is a net.** `test_pla_sync_snapshot_versus_async_update` declare the output argument asynchronous as wire. 20.16 requires a variable lvalue, so it is deferred as a valid simulation case.
+- The cases for **M66: escape content is not compared.** `test_lexical_strings` are primarily length comparisons, so errors with the same length after conversion in ASCII also pass. We do not treat newline/backslash/quote values as verified.
+- **M67. No stimulus exercises a drive-strength conflict.** The case in `test_net_resolution_multi` described as a strong driver overriding another driver has no competing pull-strength driver.
+- For **M68. The test does not observe the negative case for vacuity under not.** `test_nonvacuous_evaluation_forms`, the not can produce the same output even if always misclassified as nonvacuous. Excluded this inheritance rule's provisional mapping during audit.
+- **M69: Insufficient at the time of set expression construction.** `test_cg_bins_with_set_expr` do not verify the non-visibility of within-covergroup names. The entire compound row for timing and visibility is deferred.
+- **M70: Return value signedness unconfirmed.** `test_urandom_range_bounds` do not independently verify the function's unsigned type because they assign to int unsigned. Mapped only the individual rows for default/reverse.
+- **M71: Description of 1step differs from the standard.** `test_clocking_input_step_skew` states after Observed/NBA, but the standard specifies the value at the immediately preceding time step. Since stimulus does not distinguish between the two methods, this explanation cannot serve as a basis for expected values.
+- **M72: Fails to detect updates that are too early for off-event drive.** `test_clocking_drive_between_edges` states that the first read occurs after the next event. RHS capture is verifiable, but updates before the next event cannot be excluded.
+- **M73: The cycle drive definition clause is not cited.** `test_clocking_output_skew_cycle_delay` does not cite section 14.16 of the provided version. Section 14.16.1 alone does not map to different requirements; existing inputs were retained.
+- **M74: The bin set expression references the module's variable queue.** In `test_cg_bins_with_set_expr`, `bins picked[] = vals` conflicts with the restrictions in 19.5 on variables permitted in a covergroup expression. Legality must be clarified for using non-ref covergroup arguments and similar constructs.
 
-- **M75：coverage種別の受理だけを確認。** `test_coverage_api_minimum_types`はERROR以外を許容するため、未収集のNOCOVでも通ります。各種別の実収集機能の証拠は保留しました。
-- **M76：全0でもscope和・reset/stopを満たす。** `test_coverage_scope_sums`と`test_coverage_reset_and_stop`は非零の対照を要求しません。scope集計や制御効果の登録を保留しました。
-- **M77：収集開始の未成功時に検査を省略。** `test_vpi_coverage_assertion`と`test_coverage_fsm_pragma_states`は開始がOKでない場合も期待出力となります。無条件のVPI最大値など、実際に比較する範囲に限定します。
-- **M78：VPI制御も全0で通る。** `test_vpi_coverage_control`と`test_vpi_coverage_instance_control`はreset/stop前の収集を確認せず、常に0でも通るため制御効果を保留しました。
+- **M75: Only the acceptance of coverage types is verified.** `test_coverage_api_minimum_types` passes even with uncollected NOCOV because it permits anything other than ERROR. Evidence for the collection functionality of each type is deferred.
+- **M76 passes the scope-sum and reset/stop checks even when all values are 0.** `test_coverage_scope_sums` and `test_coverage_reset_and_stop` do not require non-zero counterparts. Deferred registration of scope aggregation and control effect.
+- **M77: Omit inspection when collection start fails.** Both `test_vpi_coverage_assertion` and `test_coverage_fsm_pragma_states` produce the expected output even when collection fails to start. Credit only the cases actually compared, such as the unconditional VPI maximum.
+- Deferred control effect because **M78. The VPI control check also passes when every result is zero.** `test_vpi_coverage_control` and `test_vpi_coverage_instance_control` do not verify collection before reset/stop and always pass even with constant zero.
 
-- **M79：generic interfaceをordered接続。** `test_generic_interface_parameterized_instances`は25.3.3が要求するnamed port connectionを使用していません。幅の期待値にかかわらず正常caseとしての対応は保留しました。
-- **M80：DPI export taskのstatusを非零とだけ比較。** `test_dpi_disable_import_task`は`!=0`のため、規格の返値1を2等に誤っても通ります。disable stateは観測できますが、厳密なexport statusの行は保留しました。
-- **M81：DPI input formalの変更を使う。** `test_dpi_input_inout_semantics`はC側でinputの数値・pointerを進めます。35.5.1.2のformal変更禁止と変更時のactual保護、H.8.7のconst規定の関係を整理するまで、入力保護の全要求を承認しません。
-- **M82：scope APIの複合条件が未観測。** `test_dpi_context_scope`はunknown-name、previous scopeの返値自体、userdata未登録・エラー時の戻り値を比較しません。実際に確認するcurrent scopeとfull nameを登録し、これらを含む全条件は保留しました。
+- **M79: Connect generic interface in ordered fashion.** `test_generic_interface_parameterized_instances` does not use the named port connection required by 25.3.3. Whatever value the width should have, the reviewers deferred mapping this as a valid use of the interface.
+- **M80. The check verifies only that the status returned by the exported DPI task is nonzero.** `test_dpi_disable_import_task` checks only `!=0`, so it passes even if an implementation returns 2 or another nonzero value instead of the required 1. The disable state is observable, but the strict export status row is deferred.
+- **M81. The test modifies a DPI input formal argument.** `test_dpi_input_inout_semantics` advance the input numeric values and pointers on the C side. Approval of the full input-protection requirement remains deferred until the review reconciles the prohibition on modifying a formal and the protection of the actual if it is modified (35.5.1.2) with the const provision in H.8.7.
+- **M82. The test did not exercise the compound condition in the scope API requirement.** `test_dpi_context_scope` do not compare unknown-name, the return value of the previous scope itself, or return values when userdata is unregistered or an error occurs. Register the current scope and full name to be verified in practice; all conditions containing these are deferred.
 
-- **M83：scalar logicの次元数に誤った期待値。** `test_array_multidim_query`は`$dimensions(scalar_val)`を0と期待しますが、20.7と6.11.1のsimple bit vectorの定義では1です。このfile全体を新規の対応根拠として使わず、正しい別テストのsize変更を登録しました。
-- **M84：3-member tagged unionのtag符号化の根拠が未確認。** `test_tagged_union_packed`は00/01/10を固定して期待します。7.3.2の最小幅と配置、および2-memberの図の0/1から、任意member数のdeclaration-order符号化を要求できるかは未解決です。このfileの新規承認は保留し、タグとpayloadの連動は符号化に依存しないpattern testで照合しました。
+- **M83: Incorrect expected value for the dimension count of scalar logic.** `test_array_multidim_query` expects `$dimensions(scalar_val)` to be 0, but it is 1 according to the simple bit vector definitions in 20.7 and 6.11.1. Do not use this entire file as a new basis for mapping; instead, register the size change of a correct alternative test.
+- **M84: The basis for the tag encoding of a 3-member tagged union is unconfirmed.** The fixed tag encodings expected by `test_tagged_union_packed` are 00, 01 and 10. It remains unresolved whether a declaration-order encoding for an arbitrary number of members can be required from the minimum width and placement in 7.3.2 and the 0/1 in the 2-member diagram. Approval of this file is deferred; linkage between tags and payload was cross-checked using a pattern test independent of encoding.
 
-また、soft constraintのhandle宣言順はalias条件まで含めた複合行を保留し、`disable soft`はenclosing conditionだけに対象名がある場合と、非矛盾でも破棄する場合を未観測として記録しました。VCDはrawの値と宣言幅・時刻・sectionを比較する範囲に限定し、無検査のheader項目や未刺激の型は登録していません。
+For soft constraints, reviewers deferred the compound requirement covering handle declaration order and aliasing. For `disable soft`, they recorded two cases the tests had not exercised: the target name appears only in an enclosing condition, and a constraint is discarded even though no conflict exists. VCD is limited to the scope of comparing raw values with declared width, time, and section, and does not register uninspected header items or unstimulated types.
 
-- **M85：VPI config名が非空かだけを比較。** `test_vpi_module_binding_properties`はlibrary/cellを具体値と比較しますが、configは非空なら通ります。`vpiConfig`の正しい値を返す要求は保留しました。
-- **M86：future値とaction遅延の誤りが相殺し得る。** `test_global_clocking_sampled_functions`はglobal clockとassertion clockが同じで、future関数の評価と遅延したactionを一つのqueue時刻で比較します。futureをpastへ置き換え、同時にaction遅延を省く誤実装を区別できないため、future値と遅延の個別要求には計上しません。別のVPIテストでevent時刻とcallback実行時刻が異なることを比較できる範囲だけは登録しました。
-- **M87：正常終了するnegative API harnessを管理側が受け付けない。** `test_vpi_chk_error_callbacks`は不正APIのNULL返値とerror status、合法なcallbackの成功を確認する有効な負例です。ただし現行validatorはerror要求を`should_fail_because`とstderr regexのcaseに限定しており、この形式の登録を拒否します。管理形式を明示的に拡張して検査するまでは計上せず、既存test入力を変更して回避していません。
-- **M88：package exportの複合条件が未観測。** `test_package_export_all`と`test_package_export_named_wildcard`の正側の出力だけでは、複数reexport経路の宣言同一性、export-before-import、未参照wildcard候補の非再公開などを判別できません。これらを含む全要求への対応を保留しました。
+- **M85. The VPI check verifies only that the configuration name is nonempty.** `test_vpi_module_binding_properties` compare library/cell with concrete values, but config passes if non-empty. The requirement for `vpiConfig` to return the correct value is deferred.
+- **M86: Errors in future values and action delays may cancel each other out.** `test_global_clocking_sampled_functions` have the same global clock and assertion clock, and compare the evaluation of future functions and delayed actions at a single queue time. The test cannot distinguish an implementation that substitutes a past value for a future value while also omitting the action delay. It therefore earns no individual credit for either the future value or the delay. A separate VPI test distinguishes the event time from the time its callback executes. Only that observed distinction was registered.
+- **M87: The management side does not accept a negative API harness that ends normally.** `test_vpi_chk_error_callbacks` is a valid negative example that confirms the invalid API's NULL return value and error status, and the successful execution of a legal callback. The current validator accepts error requirements only for cases with `should_fail_because` and a regular expression for stderr, so it rejects entries in this format. No credit is given until the record format is explicitly extended and checked. The existing test inputs were left intact.
+- **M88. The test did not exercise the full condition for a package export.** The positive outputs of `test_package_export_all` and `test_package_export_named_wildcard` alone cannot distinguish declaration identity across multiple re-export paths, export before import, or whether an unreferenced wildcard candidate is withheld from re-export. We deferred mapping to the full set of requirements, including these.
 
-- **M89：bindを無視しても通り得る。** `test_bind_assertion_basic`はDUTのreadyを比較しますが、bound instanceの存在やpass/cover件数を確認しません。bindの動作要求の根拠は保留しました。
-- **M90：pending decayの取消しを実行していない。** `test_trireg_charge_decay`の最初のdecayはt30に満了し、redriveはt40です。満了前に再駆動して取消すというコメントの条件は刺激されていません。開始・満了の個別要求だけを登録しました。
-- **M91：生成netテストのX出力とX入力を区別。** `test_gen_strength_tri0_16`は0/1/Zの9組だけを入力します。既知の反対値からStXになっても、入力driverがXの場合の真理値表セルには計上しません。各既知値セルも、その時点のactive strengthが表のstrong条件に合う場合だけに限定しました。
-- **M92：非NULLだけの関係検査を再監査で除外。** class object、tagged patternのnested pattern、do-whileのcondition/bodyについて、返handleの正しいtype・値・同一性を比較しない4対応を取り下げました。以前からのM60と同じ基準を適用し、誤った非NULL handleでも通る検査をone-to-one関係の証拠にしません。
+- **M89: Can pass even if bind is ignored.** `test_bind_assertion_basic` compares the DUT's ready but does not check for the existence of the bound instance or pass/cover counts. The basis for the bind operation requirement is deferred.
+- The first decay of **M90: Does not execute cancellation of pending decay.** `test_trireg_charge_decay` expires at t30, and redrive is at t40. The condition for the comment about canceling by re-driving before expiration has not been stimulated. Only individual start and expiration requirements were registered.
+- **M91: Distinguish X output and X input in generated net tests.** `test_gen_strength_tri0_16` inputs only the nine combinations of 0/1/Z. A change from a known opposing value to StX does not count toward the truth-table cell for an X-valued input driver. Each cell for a known logic value was also restricted to cases where the active drive strength at that instant matches the table’s strong-drive condition.
+- **M92: The re-audit excluded relationship checks that establish only that a handle is non-NULL.** The reviewers withdrew four mappings concerning a class object, a nested pattern inside a tagged pattern, and the condition and body of a do-while loop. The tests did not check that the returned handles had the right type, value, and identity. Using the same criterion as M60, we excluded checks that would pass with an incorrect non-NULL handle as evidence of a one-to-one relationship.
 
-- **M93：constraint conditionが非NULLかだけを比較。** `test_vpi_constraint_items`はconditionの正しい値やoperatorを確認しません。group型やiterator件数の観測と区別し、condition relation自体は保留しました。
-- **M94：no resolverのNULLを直接確認していない。** `test_vpi_nettype_declarations`の`none`は、返handleが非NULLでもそのnameがNULLなら出ます。`vpiWith == NULL`の証拠としては保留しました。
-- **M95：enum lastが最大値とも一致。** `test_enum_first_last_num`の3/1/6は非単調ですが、lastの6はnumeric maximumでもあります。lastを最大値で返す誤実装と区別できません。
-- **M96：callback件数だけでは実行前を証明しない。** `test_vpi_statement_callbacks`のnamed begin/whileは、block最初の実行やconditionの副作用より前であることを比較しません。副作用や時刻を比較する別テストの個別要求を登録しています。
-- **M97：文字列relational operatorの偽の対照がない。** `test_string_compare`は`<`、`<=`、`>`、`>=`をすべて真になる入力で調べるため、常に1でも通ります。各operatorの全体規則は保留しました。
+- **M93: Compare only whether the constraint condition is non-NULL.** `test_vpi_constraint_items` do not verify the correct value or operator of the condition. Distinguish from observations of group types or iterator counts; the condition relation itself is deferred.
+- **M94: The NULL of no resolver is not directly verified.** `test_vpi_nettype_declarations`'s `none` occurs even if the returned handle is non-NULL but its name is NULL. Evidence for `vpiWith == NULL` is deferred.
+- **M95: enum last matches the maximum value.** `test_enum_first_last_num`'s 3/1/6 is non-monotonic, but last's 6 is also the numeric maximum. Cannot distinguish from an incorrect implementation that returns the maximum value for last.
+- **M96: The count of callbacks alone does not prove pre-execution.** `test_vpi_statement_callbacks` named begin/while do not compare against execution before the first run of the block or side effects of the condition. We have registered separate requirements for other tests that compare side effects and time.
+- **M97: There is no false counterpart for the string relational operator.** `test_string_compare` tests `<`, `<=`, `>`, and `>=` only with inputs that make them true. An implementation that always returns 1 therefore passes. The complete rule for each operator remains deferred.
 
-M84のタグ符号化の保留も再確認し、同じfileの幅・配置に対する仮対応3件を最終集計から除外しました。一方、M92のclass-object関係は、別fixtureの`c.v=7`と別objectの既定値0を区別する観測で対応付けました。保留した元fixtureの判断は変更していません。
+We reconfirmed that M84’s tag encoding remains deferred and excluded three provisional mappings for width and layout in the same file from the final totals. For M92, the mapping instead uses a separate fixture to distinguish `c.v=7` from the default value of 0 on another object. The judgment of the original fixture that was deferred has not been changed.
 
-## 最終の保留整合監査
+## Final deferred matching audit
 
-既存の保留台帳と、今回追加した全対応を再照合しました。保留理由を解消していなかった仮対応20件・16要求を除外し、別の既存テストから20件・17要求を追加した後の値が、冒頭の2,465要求です。途中集計の2,464要求をそのまま確定させていません。
+We rechecked the existing register of deferred items against every mapping added in this round. The 2,465 requirements cited above reflect two updates. The reviewers removed 20 provisional mappings covering 16 requirements whose pending issues remained open, then added 20 mappings covering 17 requirements using other existing tests. The interim tally of 2,464 requirements has not been finalized as-is.
 
-- string putc/getc：有効indexでの書換えだけでは、範囲外・zeroの無効果やindex formalの型まで確認できません。
-- sort/rsort：通常sortの全要素比較と、with sortの端点・先頭だけの比較を合わせても、projected keyによる全要素の整列は確認できません（M38）。
-- property初期化・virtual method：new後のdefault確認ではconstructor body前の時点を証明できず、virtual dispatchだけでは非virtualのstatic bindingを確認できません（M33）。
-- `test_std_package_access`：try_getの成功値を1へ固定した既存のoracle問題（M04）があるため、このfileを今回の新規根拠に使いません。selfのsignatureは別のthread識別fixtureで確認しました。
-- VPIのvirtual initializer/interface parent：表示`none`は返handleのNULLだけでなく、非NULL handleのNULL nameでも出るため、NULLを返す要求の根拠から除外しました。
-- VPI vector uses：kind別件数だけでは誤った同kindの対象を排除できません（M60）。case-item関係は、helperが別statementへ不適切なLhs queryを行う既存問題があるため除外しました（M64）。
+- For string putc/getc, checking only a write at a valid index does not establish that out-of-range accesses or zero writes have no effect, or establish the type of the index formal argument.
+- Comparing every element after an ordinary sort, then checking only the endpoints or first element of a sort using with, does not establish that all elements were ordered by the projected key for sort/rsort (M38).
+- For property initialization, checking the default after new cannot establish the value before the constructor body ran. For methods, testing virtual dispatch alone cannot establish static binding of a nonvirtual method (M33).
+- `test_std_package_access`: This file is not used as new evidence in this round due to an existing oracle issue where the success value of try_get is fixed to 1 (M04). The signature of self was verified in a separate thread-identifying fixture.
+- For the VPI virtual initializer and interface parent, the test can print `none` when a handle is NULL or when a non-NULL handle has a NULL name. This output was excluded as evidence for a requirement that the returned handle itself be NULL.
+- For VPI vector uses, counting objects by kind cannot rule out a different object of the same kind (M60). case-item relationships are excluded due to an existing issue where the helper performs an inappropriate Lhs query on a different statement (M64).
 
-残る同一テスト・同一要求の保留との重なりは、taskのlocal lifetime overrideです。元のautomatic task内static localだけでは一方向ですが、別fileのstatic task内automatic localとAND集合にすることで両方向を確認しています。元の部分観測の保留判断は保持しました。
+The overlap between remaining identical test and identical requirement deferrals is a task local lifetime override. The original test covers one direction, a static local in an automatic task. An AND set with a separate test of an automatic local in a static task covers both directions. The original decisions to defer mappings based on partial observations still stand.
 
-最後の追加では部分選択の範囲外read/write、localparamの間接依存、automatic localの再初期化、process::selfの型付き返値、表示formatの具体的変換、write/displayの改行差、sformatf返値を確認しました。hex/octalのgroup規則は両fixtureを必要とするAND集合です。formatの対応は変換動作の具体例であり、大文字aliasや全入力組合せまで検査したという意味ではありません。
+The last additions checked out-of-range reads and writes of part-selects, indirect localparam dependencies, reinitialization of automatic locals, the return type of process::self, individual display-format conversions, newline handling in write versus display, and the return value of sformatf. The hexadecimal and octal grouping rules require an AND set containing both fixtures. The format mapping is an example of conversion behavior and does not mean that uppercase aliases or all input combinations were checked.
 
-判断の対象ID、入力ハッシュ、刺激anchorは`coverage/test-matching-reviews.json`に記録しています。
+`coverage/test-matching-reviews.json` records the ID under review, the input hash, and the location of the stimulus for each decision.
 
-## 分母・証跡の保全
+## Preservation of denominators and evidence.
 
-分母は12,319、分母識別子は`d9e94724b317c8668673f4f4883c4923bf94caad46d79ba7c79e1fd16302e6ac`です。
-要求定義、既存checks/AND集合、以前の保留判断を保持し、資料索引・PDF/抽出本文の識別子も変えていません。
-解釈保留49行を含む未対応要求を分母から除外していません。
+The denominator is 12,319 and the denominator identifier is `d9e94724b317c8668673f4f4883c4923bf94caad46d79ba7c79e1fd16302e6ac`.
+The update preserved the requirement definitions, existing checks and AND sets, earlier deferral decisions, the source index, and the identifiers for the PDF and extracted text.
+Do not exclude uncovered requirements containing 49 lines of interpretation deferral from the denominator.
 
-## 検証
+## Verification
 
-管理ツールの74テスト、動作カバレッジと資料ハッシュの検証、照合台帳、suiteの統計・catalog・引用深度（最低2本）、生成テストの再現性、メタデータlint、`git diff --check`を確認しました。
-開始時snapshotとの比較で、要求定義、既存checks/AND集合、既存保留判断、履歴の既存部分、固定分母と資料索引を保持していることも検証しました。
-元のSystemVerilog/Cテストの再実行や新規テスト追加による到達ではありません。
+The review checked 74 management-tool tests, behavior coverage and document hashes, the mapping ledger, suite statistics, the catalog, citation depth (at least two tests), generated-test reproducibility, metadata lint, and `git diff --check`.
+Comparison against the initial snapshot also verified that the requirement definitions, existing checks and AND sets, prior deferral decisions, existing history, fixed denominator, and source index were preserved.
+This is not achieved by re-running the original SystemVerilog/C tests or by adding new tests.

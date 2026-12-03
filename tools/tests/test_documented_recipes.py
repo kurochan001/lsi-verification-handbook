@@ -17,7 +17,12 @@ MODES = [('normal', [], None), ('O', ['-O'], None),
 
 
 def cell(path, index=0):
-    return re.findall(r"<<'PY'\n(.*?)\nPY", (ROOT / path).read_text(), re.S)[index]
+    recipe = r"<<'PY'\n(.*?)\nPY"
+    english = re.findall(recipe, (ROOT / path).read_text(), re.S)
+    japanese = re.findall(recipe, (ROOT / path).with_suffix('.ja.md').read_text(), re.S)
+    if english != japanese:
+        raise AssertionError(f'Documented Python recipes differ between languages in {path}')
+    return english[index]
 
 
 def fake_git(pin):

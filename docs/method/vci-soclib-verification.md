@@ -1,62 +1,64 @@
-# VCIとSoCLibモデルを使う検証
+# Verification with VCI and SoCLib models
 
-VCIでは、コマンドを送るチャネルと応答を返すチャネルを別々に観測します。[SoCLibの最小例](../../examples/local-vci-soclib/README.md)は、実際のCABA `VciRam`と信号線モデルを使い、待ち・パケット・ID・リセットを自動判定する入口です。既存の[APB・AHB・AXIの例](../../examples/README.md#バスレジスタアドレス)と比較して学べます。
+[日本語](vci-soclib-verification.ja.md)
 
-## モデルの粒度を先に決める
+In VCI, observe the command-sending channel and the response-returning channel separately. [SoCLib minimal example](../../examples/local-vci-soclib/README.md) is an entry point that uses the actual CABA `VciRam` and a signal-line model to automatically determine wait states, packets, IDs, and resets. You can learn by comparing with the existing [APB, AHB, and AXI examples](../../examples/README.md#buses-registers-and-addressing).
 
-[SoCLib](https://www.soclib.fr/trac/dev)はSystemCによるSoCモデルのライブラリーです。[CABAの記述規則](https://www.soclib.fr/trac/dev/wiki/WritingRules/Caba)ではサイクル精度・ビット精度のモデルを記述します。本例はその実装を直接コンパイルします。旧SoCLib全体の構築環境やCPU用ツールチェーンを導入せず、RAMターゲットに範囲を絞っています。
+## Determine the model granularity first.
 
-| 確認したいこと | 選ぶ対象・判定 |
+[SoCLib](https://www.soclib.fr/trac/dev) is a library of SoC models in SystemC. [CABA description rules](https://www.soclib.fr/trac/dev/wiki/WritingRules/Caba) describes how to write cycle- and bit-accurate models. This example compiles the implementation directly. We do not introduce the build environment for the entire legacy SoCLib or the CPU toolchain, narrowing the scope to the RAM target.
+
+| Items to verify | Selection targets and criteria |
 | --- | --- |
-| バス上の受付・保持・応答 | CABAの実信号とクロックを観測し、受付時点で比較する |
-| メモリ内容・部分書込み | バイト単位の独立モデルと読出し結果を照合する |
-| CPUからのソフトウェア実行 | CPU・ROM・インターコネクト・実行コードを含む別構成を用意する |
-| 合成・STA・RTLコードカバレッジ | 対応するRTLと実装環境を別に用意する |
+| Bus acceptance, holding, and response | Observe the CABA physical signals and clock, and compare at the time of acceptance |
+| Memory contents and partial writes | Cross-check byte-level independent models with readout results |
+| Software execution from the CPU | Prepare a separate configuration including the CPU, ROM, interconnect, and execution code |
+| Synthesis, STA, and RTL code coverage | Prepare separate RTL and implementation environments |
 
-モデルの動作一致から、RTLや製品の性能・タイミング・規格適合まで確認できたとは扱いません。
+We do not treat the model's behavioral match as confirmation of RTL or product performance, timing, or standard compliance.
 
-## 受付と完了を分ける
+## Separate acceptance from completion
 
-SoCLibのVCIでは、`cmdval && cmdack`でコマンドセル、`rspval && rspack`で応答セルを受け付けます。`eop`はコマンドパケット末尾、`reop`は応答パケット末尾です。`srcid`・`trdid`・`pktid`に対応する応答IDも照合します。アドレスやバイトイネーブルは[SoCLibのVCI規則](https://www.soclib.fr/trac/dev/wiki/VciProtocol)に従い、他のバスの前提をそのまま使わないようにします。
+In SoCLib VCI, we accept command cells with `cmdval && cmdack` and response cells with `rspval && rspack`. `eop` is at the end of a command packet, and `reop` is at the end of a response packet. Also cross-check the response IDs corresponding to `srcid`, `trdid`, and `pktid`. Follow [SoCLib VCI rules](https://www.soclib.fr/trac/dev/wiki/VciProtocol) for addresses and byte enables. Check any assumptions inherited from other bus protocols before using them.
 
 ```mermaid
 sequenceDiagram
-  accTitle: VCIの複数セル読出しと応答待ち
-  accDescr: 1つの読出しコマンドを受け付け、応答を待たせた後、複数セルを受け付けて末尾で完了する。
-  participant I as イニシエーター
-  participant T as RAMターゲット
-  I->>T: 読出し cmdval・cmdack、plen=2セル分
-  T-->>I: 先頭応答 rspval、reop=0
-  Note over I,T: rspack=0の間は応答データ・ID・末尾を保持
-  I->>T: rspack=1、先頭セル受付
-  T-->>I: 最終応答 rspval・reop=1
-  I->>T: rspack=1、パケット完了
+  accTitle: VCI multi-cell read and response wait
+  accDescr: Accept one read command, wait for the response, then accept multiple cells and complete at the end.
+  participant I as Initiator
+  participant T as RAM target
+  I->>T: Read cmdval and cmdack, for 2 cells of plen
+  T-->>I: rspval at the start, reop=0
+  Note over I,T: Hold response data, ID, and end-of-packet flag while rspack=0
+  I->>T: rspack=1, accept first cell
+  T-->>I: Final response: rspval and reop=1
+  I->>T: rspack=1, packet completion
 ```
 
-`plen`はバイト数で、この例ではセル数×4または×8を指定します。読出し1コマンドから1／2／4応答セルが返り、書込みは1／2／4コマンドセルから1応答セルが返ります。コマンドセル数をそのまま応答予定数にすると、取りこぼしや早すぎる完了を見逃します。パケット数、セル数、完了数、中断数を分け、最後に`受付パケット数 = 完了数 + リセット中断数`も確認します。
+`plen` is the byte count; in this example, specify cell count × 4 or × 8. One read command returns 1/2/4 response cells, and one write command returns one response cell from 1/2/4 command cells. Using the command cell count directly as the expected response count causes missed responses or premature completions to go unnoticed. Keep separate counts for packets, cells, completed operations and aborted operations. At the end, also verify `packets_accepted = completed + reset_aborts`.
 
-## 検証項目への落とし込み
+## Mapping to verification items
 
-| 条件 | 刺激 | 観測・合格条件 |
+| Condition | Stimulus | Observation and pass conditions |
 | --- | --- | --- |
-| 部分書込み | 全ビット1の後に各バイトだけ更新 | 有効バイトだけ変わり、無効バイトは元の値を保持 |
-| 2領域と端点 | 両領域・各最終ワードへアクセス | 領域間で内容が混ざらず、端点も読み戻せる |
-| パケット | 2／4セル、書込みセル間に空白 | 全セルと末尾が一致し、早期応答がない |
-| コマンド待ち | 読出し応答中に次コマンドを提示 | 未受付のコマンド・アドレス・データ・属性・IDを保持（ドライバー側の確認。DUTの不具合では失敗しない） |
-| 応答待ち | 応答を観測後、`rspack=0`の追加待ちを0〜5サイクル挿入 | 応答の値・ID・エラー・末尾を保持 |
-| 未割当 | 単一セルを割当外へ送る | エラーと返却IDを確認し、既存のRAM内容を保持 |
-| リセット | 書込み途中・応答待ちで投入 | 未完了を中断として記録し、復帰後に残留応答がない |
+| Partial write | After all bits are 1, update only each byte | Only valid bytes change; invalid bytes retain their original values |
+| Two regions and endpoints | Access both regions and each final word | Contents do not mix between regions, and endpoints can be read back |
+| Packet | 2 or 4 cells, with a gap between write cells | All cells and the tail match, with no early response |
+| Command wait | Present the next command during a read response | Hold the command, address, data, attributes, and ID until acceptance (a driver-side check. A DUT fault does not cause this check to fail.) |
+| Response wait | After observing the response, insert a wait of 0 to 5 cycles for `rspack=0` | Retain the response value, ID, error, and last flag |
+| Unassigned | Send a single cell to the unassigned state | Verify the error and return ID, and retain the existing RAM contents |
+| Reset | Inject during a write in progress or while waiting for a response | Record an incomplete operation as an interruption, and ensure no residual responses remain after resumption |
 
-SoCLibではBEのビット0がデータの最下位バイトに対応します。本例はアドレスをセル境界に整列させ、部分書込みだけBEを変えます。読出しのBE・`plen`の組合せで応答セル数が変わる実装上の規則があるため、部分読出しまで試す場合は、その予定数と有効バイトの定義を先に追加してください。
+In SoCLib, bit 0 of BE corresponds to the least significant byte of the data This example aligns addresses to cell boundaries and changes only the byte enables (BE) for partial writes. Because the number of response cells varies depending on the combination of read BE and `plen`, if you intend to test partial reads, add the planned count and the definition of valid bytes beforehand.
 
-コマンドの保持を比べる`VCI_COMMAND_HOLD`は、イニシエーター役のドライバーが駆動した信号を見る検査です。ターゲットであるDUTの保持動作を確認するのは、DUTが駆動する応答信号を見る検査だけです。実行例では、待ち中に応答を変えるDUTの変異と、待ち中にコマンドを変えるドライバーの変異で、それぞれの検査が失敗することを確かめます。
+The `VCI_COMMAND_HOLD` check that compares command holding is a test that observes signals driven by the initiator-role driver. The only check that verifies the holding behavior of the target DUT is one that observes the response signals driven by the DUT. The execution example verifies that each check fails due to a DUT mutation that changes the response while waiting, and a driver mutation that changes the command while waiting.
 
-固定試験で各条件を確実に通し、ランダム試験で幅・ID・待ち・データ・パケット長を組み合わせます。ランダムseedの追加を、必須目標の達成判定の代わりにはしません。クロスを増やす場合は[組合せの選び方](cross-test-selection-walkthrough.md)も参照してください。
+Directed tests exercise every condition. Random tests combine widths, IDs, wait states, data, and packet lengths. Adding random seeds does not replace the determination of whether the mandatory goals have been achieved. When increasing the number of cross products, also refer to [How to select combinations](cross-test-selection-walkthrough.md).
 
-## 外部モデルの取り込みと検出力
+## Incorporation of external models and detection capability
 
-外部コードも正しいと仮定せず、独立した期待値で確認します。本例で見つかった64ビット部分書込みの切捨ては、全ビット1→下位1バイト更新→読出しの短い操作列で再現できます。元のコードを使う実行と修正版を使う実行の両方を残すことで、修正の必要性とチェッカーの検出力を確認します。
+Do not assume external code is correct; verify with independent expected values. The truncation of the 64-bit partial write found in this example can be reproduced with a short operation sequence of all bits 1 → lower 1 byte update → read. By retaining both the execution using the original code and the execution using the modified code, verify the necessity of the modification and the detection capability of the checker.
 
-取得元・revision・ファイル一覧・原版ハッシュ・変更内容・ライセンスを記録し、実行時に収録版の内容も照合します。上流のライセンス表示を保ち、教材独自のコードと区別します。後日SoCLibを更新するときは、元の反例・変異・機能目標を新しい版で再実行してください。
+Record the source, revision, file list, original hash, changes, and license, and cross-check the contents of the included version at execution time. Maintain upstream license notices and distinguish them from the textbook's own code. When updating SoCLib at a later date, re-execute the original counterexample, mutations, and functional goals with the new version.
 
-CPUやインターコネクトへ拡張する際は、複数イニシエーターの仲裁、並行未完了数、IDの経路、アドレス割当、起動コード、リセット順序を検証計画に加えます。最小例の合格をそのまま上位SoCの合格には引き継ぎません。
+When extending to the CPU and interconnect, add arbitration among multiple initiators, the number of concurrent in-flight requests, ID routing, address assignment, boot code, and reset ordering to the verification plan. Passing the minimal example does not directly carry over to passing the higher-level SoC.

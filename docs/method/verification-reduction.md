@@ -1,68 +1,72 @@
-# 検証の組み合わせ・構成・実行数を削減する
+# Reducing verification combinations, configurations and runs
 
-[一般化した検証手順](spec-to-verification-method.md)の4.4節・9.14節を具体化した資料です。入力値、構成、事象列、テスト、seed、変異が増大したときに、同じ目的を重複して確認する部分を減らします。残す目標と省く範囲、その根拠を追跡し、単なる実行打ち切りと区別します。
+[日本語](verification-reduction.ja.md)
 
-以下は本リポジトリで定めた運用案です。製品で削減の妥当性を実証した結果ではありません。本資料では、機能検証の対象・実行数を減らすことを「削減」と呼びます。ATPGで等価故障などをまとめる「故障縮退」とは、対象と網羅率の意味を分けます。
+This guide expands Sections 4.4 and 9.14 of the [General verification procedure](spec-to-verification-method.md). When input values, configurations, event sequences, tests, seeds, and mutations increase, reduce parts that redundantly confirm the same objectives. Trace the goals to retain, the scope to omit, and the rationale, distinguishing this from mere execution termination.
 
-## 1. 何を減らすかを分ける
+The following procedure was developed for this repository. This is not a result demonstrating the validity of reduction in a product. In this document, reducing the scope and execution count of functional verification is called "reduction." ATPG fault collapsing groups equivalent and related faults. Its targets and its coverage denominator differ from those used for verification reduction.
 
-| 手法 | 減らすもの | 適用の根拠と残すもの |
+## 1. Distinguish what to reduce
+
+| Method | What to reduce | Basis for application and items to retain |
 | --- | --- | --- |
-| 同値分割・境界値 | 全入力値の列挙 | 同じ処理になる区分を定義し、各区分と境界を残す |
-| pairwise／t-way・可変次数 | 全軸の直積 | 選んだ次数の合法な組を覆う。重要な高次の依存は別に残す |
-| 対称性・代表構成 | 類似チャネル・パラメータの反復 | 置換・構成変更で同じ性質が保たれる根拠と、接続・非対称部分の検査 |
-| 状態・事象列の整理 | 無制限の順序・長さ | 必要な状態遷移・競合・履歴・反復境界を残す |
-| テスト集合の縮約 | 同じ目標を確認するテストの重複 | 要求・チェッカー・検出力・構成の対応と、削減後の再実行 |
-| 変更影響によるリグレッション選択 | 変更ごとの実行範囲 | 依存関係に基づく選択と、広いリグレッションを行う時点 |
-| カバレッジに基づくseed選択 | 重複の多いランダム実行 | 必須目標、既知バグの再現、負荷条件、探索の多様性 |
-| フォーマル検証の抽象化・分割 | 扱う状態空間 | 性質を保存する対応関係、不変条件、分割間の証明責務 |
-| 故障・変異の整理 | 同じ目的の注入の反復 | 同じ検出結果だけで等価とせず、動作差・等価性の根拠を残す |
+| Equivalence partitioning and boundary values | Enumeration of all input values | Define categories that result in the same processing, and retain each category and its boundaries |
+| Pairwise/t-way and variable strength | Cartesian product of all axes | Cover valid combinations of the selected strength. Retain important higher-order dependencies separately |
+| Symmetry and representative configurations | Iteration of similar channels and parameters | Basis for preservation of the same properties under substitution and configuration changes, and inspection of connected and asymmetric parts |
+| Organization of state and event sequences | Unrestricted order and length | Retain necessary state transitions, races, histories, and iteration boundaries |
+| Reduction of the test set | Duplication of tests that verify the same goal | Mapping of requirements, checkers, detection capabilities, and configurations, and re-execution after reduction |
+| Regression selection due to change impact | Execution scope for each change | Selection based on dependencies, and the point at which broad regression is performed |
+| Seed selection based on coverage | Random execution with high duplication | Mandatory goals, reproduction of known bugs, load conditions, and diversity of exploration |
+| Abstraction and partitioning in formal verification | State space handled | Property-preserving mappings, invariants, and proof obligations across partitions |
+| Organization of faults and mutations | Iteration of injections with the same purpose | Do not equate based solely on identical detection results; retain evidence of behavioral differences and grounds for equivalence |
 
-優先順位を付けて先に実行すること、並列化すること、速い環境へ移すことは、対象を減らす削減とは分けて管理します。どの方式でも、要求自体を削除したり、未実行を合格へ移したりしません。代表ケースで確認した範囲と、未確認の範囲を示します。
+Track test prioritization, parallel execution, and migration to faster tools separately from reductions in verification scope. Regardless of the method, requirements are not deleted, nor are unexecuted items moved to pass status Indicates the scope confirmed with representative cases and the scope that remains unconfirmed
 
-## 2. 同値分割と境界値
+## 2. Equivalence partitioning and boundary values
 
-仕様上の処理・応答・状態遷移が同じと期待する入力を区分へまとめ、代表を選びます。境界では処理が切り替わるため、境界値とその直前・直後を確認します。[ASTQBのISTQB教材](https://astqb.org/4-2-black-box-test-techniques/)も、同値分割と境界値分析を扱っています。代表の合格は、区分内の全値を数学的に証明したことではないため、区分の根拠をレビューします。
+Group inputs that are expected to produce the same processing, response, and state transitions according to the specification, and select representatives. Since processing switches at boundaries, verify the boundary values and the values immediately before and after them. [ASTQB's ISTQB textbook](https://astqb.org/4-2-black-box-test-techniques/) also covers equivalence partitioning and boundary value analysis. Passing with representatives does not mathematically prove that all values within the partition are correct, so review the basis for the partition.
 
-LSIでは、数値の大小だけで区分しないようにします。
+In LSI design, do not partition solely based on the magnitude of numerical values.
 
-- FIFOの使用量：空、1、満杯の直前、満杯。最小深さでは区分が重なるので目標を重複計上しない。
-- 長さ・アドレス：最小・最大、許容範囲の直外、アラインメント、バースト・ページ境界、ラップ。
-- データ：全0・全1、walking-one／walking-zero、上位ビット・符号・バイトレーンを識別できる値。
-- 時間差：受理の直前・同時・直後、タイムアウトの境界。クロック比・位相・捕捉窓によって区分が変わるなら別に展開する。
+- FIFO occupancy at empty, one entry, one short of full, and full. At minimum depth the categories overlap. Count a shared target only once.
+- Length and address: minimum and maximum, values outside the allowed range, alignment, burst and page boundaries, wrap.
+- Data: all-zeros, all-ones, walking-one/walking-zero, and values that can distinguish the most significant bit, sign, and byte lane.
+- Timing differences: immediately before acceptance, simultaneous, immediately after, and the timeout boundary. If the classification changes due to clock ratio, phase, or capture window, expand them separately.
 
-「中間値は同じ」として、ビット位置・符号・アドレスデコード・ECCの差を消さないようにします。違法値の応答が要求される場合は、その区分も残します。境界値だけで複数機能の相互作用まで網羅したことにはしません。
+Group intermediate values together only if the grouping preserves relevant differences in bit position, signedness, address decoding, and ECC behavior. If a response to an illegal value is required, retain that category as well. Covering interactions among multiple functions is not achieved by using only boundary values.
 
-## 3. 全組み合わせをt-wayで削減する
+## 3. Reduce exhaustive combinations with t-way coverage
 
-次数と重点条件の選び方は、[クロス検証の選定実例](cross-test-selection-walkthrough.md)で具体化しています。通常範囲の2因子、条件付きの高次全組、時間関係、保持すべきストレス試験を分け、未選択の合法な条件も明示します。
+[Worked example of selecting cross-coverage conditions](cross-test-selection-walkthrough.md) shows how to choose the interaction strength and which conditions to prioritize. Separate the two-factor normal range, conditional higher-order full combinations, temporal relationships, and stress tests to be retained, and explicitly indicate unselected valid conditions.
 
-各因子・値の区分・合法性制約を定義し、必要な次数tを決めます。pairwiseはt=2で、任意の2因子の値の組を覆う方式です。重要な部分だけt=3以上や全組にする可変次数の計画も使えます。[NISTの組み合わせ試験](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software)と[ACTSの配布情報](https://csrc.nist.gov/Projects/Automated-Combinatorial-Testing-for-Software/Downloadable-Tools)は、制約・可変次数を含む参照先です。ソフトウェアでの検出実績を、LSIの保証や削減率として流用しません。
+Define the categories and validity constraints for each factor and value, and determine the required strength t. Pairwise is a method that covers all combinations of values for any two factors at t=2. Variable-strength plans that apply t=3 or higher or full combinations only to important parts can also be used. [NIST combinatorial testing](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software) and [ACTS distribution information](https://csrc.nist.gov/Projects/Automated-Combinatorial-Testing-for-Software/Downloadable-Tools) cover constraints and variable-strength combinations. Do not reuse detection results from software as LSI guarantees or reduction rates.
 
-直交表を使う方法もあります。選んだ表が因子数・水準・必要な次数に対応するかを確認し、禁止条件や水準数が異なる因子を扱う場合は、制約付きのcovering arrayなども検討します。直交表を使ったという理由だけで、要求する組の網羅を省略せず検査します。
+It is also possible to use orthogonal arrays. Verify that the selected array corresponds to the number of factors, levels, and required strength; when handling factors with different levels or forbidden conditions, also consider constrained covering arrays. Do not omit inspection of the required combinations simply because an orthogonal array was used.
 
-制約付きでは、t因子の値の組のうち、残りの因子にも値を割り当てれば全体の制約を満たせるものを対象にします。生成後に禁止条件を含むテストケースを削除するだけでは必要な組を失う場合があるため、合法性と組の網羅を再検査します。禁止操作のエラー応答を確認する試験は、合法な組を生成する制約とは別の計画に残します。
+In constrained cases, target only those combinations of t-factor values for which values can be assigned to the remaining factors to satisfy the overall constraints. Since simply deleting test cases containing forbidden conditions after generation may result in loss of required combinations, re-inspect for validity and combination coverage. Tests that verify error responses for forbidden operations are kept in a plan separate from the constraints that generate valid combinations.
 
-### 3因子の説明例
+### Example explanation for 3 factors
 
-A・B・Cがそれぞれ0/1で、全8通りが合法と仮定します。次の4行で、A×B、A×C、B×Cの各4通り、合計12個の2因子目標を覆えます。
+Assume that A, B, and C each take values of 0 or 1, and all 8 combinations are valid. The following four rows cover the four value pairs for each of A × B, A × C, and B × C, for a total of 12 two-factor targets.
 
-| ケース | A | B | C |
+| Case | A | B | C |
 | --- | --- | --- | --- |
 | P0 | 0 | 0 | 0 |
 | P1 | 0 | 1 | 1 |
 | P2 | 1 | 0 | 1 |
 | P3 | 1 | 1 | 0 |
 
-全組の8行から4行にできますが、`A && B && C`のときだけ起きる不具合は検出できません。その条件が重要なら111を直接狙う行を足します。5行にしても、残りの3因子の組を確認したことにはなりません。全3因子の相互作用が要求なら8通りを残します。
+The eight lines can be reduced to four, but defects that occur only when `A && B && C` is true cannot be detected. If that condition is important, add a line that directly targets 111. Even with five lines, it does not mean that the remaining three-factor combinations have been verified. If all three-factor interactions are required, retain all eight combinations.
 
-これは組の選択を説明する例で、DUTの実行結果ではありません。[既存の割り込みの12クロス目標](feature-interaction-verification.md)や[16個の機能目標](functional-coverage.md)を、この例に合わせて削減する提案ではありません。
+This is an example illustrating combination selection, not the DUT execution results. This is not a proposal to reduce [The 12 cross targets for existing interrupts](feature-interaction-verification.md) and [16 functional targets](functional-coverage.md) to match this example.
 
-### 4因子・3水準の説明例
+<a id="4因子3水準の説明例"></a>
 
-制約のない4因子A・B・C・Dに各3水準（0・1・2）があると、全組合せは`3^4 = 81`行です。aとbを0〜2で動かし、`A=a`、`B=b`、`C=(a+b) mod 3`、`D=(a+2*b) mod 3`とすると、次の9行で任意の2因子の全水準対を含められます。
+### Example of a 4-factor, 3-level description
 
-| ケース | A | B | C | D |
+If there are 4 unconstrained factors A, B, C, and D, each with 3 levels (0, 1, 2), the total combinations are `3^4 = 81` rows. By varying a and b from 0 to 2, and setting `A=a`, `B=b`, `C=(a+b) mod 3`, and `D=(a+2*b) mod 3`, the following 9 rows can include all level pairs for any 2-factor combination.
+
+| Case | A | B | C | D |
 | --- | --- | --- | --- | --- |
 | P0 | 0 | 0 | 0 | 0 |
 | P1 | 0 | 1 | 1 | 2 |
@@ -74,141 +78,143 @@ A・B・Cがそれぞれ0/1で、全8通りが合法と仮定します。次の4
 | P7 | 2 | 1 | 0 | 1 |
 | P8 | 2 | 2 | 1 | 0 |
 
-2因子の目標は因子対6通り×水準対9通り＝54件です。9行でこれを覆っても、3因子以上の全組合せや動的な状態遷移を覆ったことにはなりません。成立に複数の操作や構成変更が必要なら、生成した行数、RTLテストの本数、実行回数、クロック数、実測コストを別に求めます。
+The goal for 2 factors is 6 factor pairs × 9 level pairs = 54 items. Even if these are covered by 9 rows, it does not mean that all combinations of three or more factors or dynamic state transitions are covered. If multiple operations or configuration changes are required for success, calculate the number of generated rows, the number of RTL test files, the number of executions, the number of clocks, and the actual cost separately.
 
-たとえばC=0かつD=0を禁止し、P0だけを削除すると、A=0かつB=0の目標を失います。この目標はC=1・D=1などで制約を満たせるため、対象外にはできません。制約の追加後は、成立可能な対象集合と、選択ケースによる網羅を再計算します。
+For example, if C=0 and D=0 are prohibited and only P0 is removed, the goal for A=0 and B=0 is lost. The target remains feasible, for example with C=1 and D=1, so it must stay in scope. After adding constraints, recalculate the set of feasible targets and coverage by selected cases.
 
-これは有限モデルの数学的な説明で、RTLの削減効果を測った例ではありません。既存テストから不足だけを追加する運用は、[機能間クロス検証の4.3節](feature-interaction-verification.md#43-既存テストの充足状況から追加を選ぶ)に従います。
+This is a mathematical explanation of the finite model, not an example measuring the RTL reduction effect. The operation of adding only deficiencies from existing tests follows [Section 4.3 of Inter-functional Cross-Verification](feature-interaction-verification.md#43-selecting-additions-from-the-coverage-status-of-existing-tests).
 
-## 4. 対称性と代表構成
+## 4. Symmetry and Representative Configurations
 
-同じRTLの複数チャネルについて、チャネル番号の置換で性質が保存されるなら、単体の詳細試験を代表チャネルへ集約する計画を検討できます。ただし、固定優先度、異なるアドレス・割り込み、マスク・権限、クロック・電源・配置に差があれば、その部分は同じとしません。各インスタンスの接続・設定の確認と、共有資源での同時動作は残します。
+For multiple channels of the same RTL, if properties are preserved under channel number permutation, consider a plan to aggregate detailed tests of individual channels into a representative channel. However, if there are differences in fixed priority, different address/interrupts, mask/permissions, clock/power/placement, those parts are not treated as identical. Retain verification of connections and settings for each instance, and concurrent operation on shared resources.
 
-パラメータでは最小・標準・最大だけで十分とは限りません。幅1、深さ1、2のべき乗／非べき乗、アドレス幅が変わる境界、オプションの有無を調べます。たとえば深さ16の合格だけで、深さ3のポインタ処理まで確認済みにしません。最小構成と最大構成の間が単調に同じという根拠がある場合だけ、代表からの一般化を認めます。
+Parameters are not always sufficient with only minimum, typical, and maximum values. Examine width 1, depth 1, powers of two/non-powers of two, boundary conditions where address width changes, and presence/absence of options. For example, passing only at depth 16 does not confirm that pointer handling at depth 3 has been verified. Generalize from a representative only if there is evidence that the relevant behavior varies monotonically or stays the same across the range from the smallest to the largest configuration.
 
-代表と省略する構成の対応、仕様・構造上の根拠、保存する性質、非対称部分の検査、承認を記録します。必須構成の要求行は保持し、どの代表証跡・解析が各行を支えるかを示します。根拠が未確定なら、その構成は未確認のままです。
+Record the mapping between the representative and omitted configurations, the specification/structural basis, the properties to be preserved, the inspection of asymmetric parts, and the approval. Retain the requirement rows for mandatory configurations and indicate which representative evidence and analysis support each row. If the basis is undetermined, that configuration remains unverified.
 
-## 5. 事象列・状態空間を整理する
+## 5. Organize event sequences and state spaces.
 
-事象の値の組と、発生順序・間隔・中断を分けてモデル化します。無制限な全事象列の代わりに、必要な状態と遷移、遷移の前後、競合、エラー・復帰、特定の履歴を持つ経路を目標にします。必要なら順序を含むt-wayの方式を使います。[NISTの事象列の試験](https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/combinatorial-methods-in-testing/event-sequence-testing)
+Model the value combinations of events separately from their occurrence order, intervals, and interruptions. Instead of an unrestricted sequence of all events, target the necessary states and transitions, the states before and after transitions, races, error recovery, and paths with specific histories. If necessary, use a t-way approach that includes ordering. [NIST event sequence testing](https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/combinatorial-methods-in-testing/event-sequence-testing)
 
-状態遷移を各1回通っただけでは、カウンタのオーバーフロー、FIFOの周回、長時間の飢餓、処理の累積・リークを検査できない場合があります。必要な反復回数・履歴長・負荷区間は仕様と想定する誤りから決めます。独立な操作の順序を片方へ集約する場合も、共有状態・バス・通知・時間への影響がない根拠を確認します。
+Traversing each state transition once can miss counter overflow, FIFO wraparound, prolonged starvation, or work that accumulates or leaks over time. Determine the required number of iterations, history length, and load intervals from the specification and assumed errors. When aggregating the order of independent operations to one side, verify the basis that there is no impact on shared state, buses, notifications, and timing.
 
-フォーマル検証では、cone of influence、抽象化、補助不変条件、assume-guaranteeによる分割を検討します。データ幅やFIFO深さを小さくしたモデルの合格を、根拠なしに大きい実装へ一般化しません。安全性・活性を保存する条件や証明依存は、[フォーマル検証の手順](formal-verification.md#4-モデル抽象化証明の分割)に従います。
+In formal verification, consider cone of influence, abstraction, auxiliary invariants, and assume-guarantee partitioning. Do not generalize the pass of a model with reduced data width or FIFO depth to a larger implementation without justification. See [Formal verification procedure](formal-verification.md#4-models-abstraction-and-proof-partitioning) for the conditions and proof dependencies needed to preserve safety and liveness.
 
-## 6. リグレッションテストとseedを縮約する
+<a id="6-リグレッションテストとseedを縮約する"></a>
 
-### 6.1 目標とテストの対応で選ぶ
+## 6. Reduce regression tests and seeds
 
-テストごとに、要求・構成・目標、実行したチェッカー、実際に比較して合格した条件、既知バグの再現、検出した変異、負荷と実行コストを対応付けます。同じコードカバレッジを出すテストでも、比較値・順序・チェッカーが異なれば重複とは限りません。
+### 6.1 Select based on test-to-requirement mapping
 
-必須目標の集合を覆うテスト群を選ぶ、set coverとしての整理も使えます。たとえば、T1がG1/G2、T2がG2/G3、T3がG1/G2/G3を判定するなら、記録した目標だけではT3へ集約できます。ただし、T1/T2だけのチェッカー・境界・負荷・既知バグ再現がないかを確認します。同じ目標を別の方式で独立に確認する必要があるなら、方式ごとの目標として残します。
+For each test, map the requirements, configuration, and goals, the checkers executed, the conditions that actually passed comparison, reproduction of known bugs, detected mutations, load, and execution cost. Even tests that achieve the same code coverage are not necessarily redundant if their reference values, order, or checkers differ.
 
-実測時間に対する追加目標数などで選ぶ貪欲な方法を使う場合も、最小解や同じバグ検出力を保証したとは報告しません。削減後に必須目標・構成・チェッカーを照合し、代表的な[ミューテーション](mutation-verification.md)や既知の不具合再現でバグ検出力の低下がないかを確認します。元のテストは、履歴と再実行可能な形で保持します。
+Select a set of tests that covers the set of mandatory goals; organizing them as a set cover is also applicable. For example, suppose T1 checks G1 and G2, T2 checks G2 and G3, and T3 checks all three. Judging by these recorded goals alone, T3 covers the full set. However, verify that there are no checkers, boundaries, loads, or known bug reproductions specific to only T1/T2. If independent verification of the same goal via a different method is required, retain it as a goal for that method.
 
-ここでの集約は、短い回帰等で実行する集合の選択です。過去にPASSしたことだけを理由に元のテストを削除・恒久除外しません。実行頻度を変えたケースも、定期的な広い回帰の予定・最終実行・未実行期間を追跡します。仕様変更や代替ケースによって統合・廃止する場合は、要求と検出力の維持をレビューし、元IDと代替先・根拠を残します。[保持と頻度変更の運用例](random-search-management.md#過去のpassを恒久除外の理由にしない)を参照してください。
+When using a greedy approach that selects based on the number of additional goals relative to measured time, this does not guarantee a minimal solution or the same bug detection capability. After reducing the test set, cross-check the mandatory targets, configurations, and checkers. Use representative [Mutation](mutation-verification.md) or reproduce known defects to check for a loss of bug-detection capability. Retain original tests in a history-preserving and re-executable form.
 
-### 6.2 変更影響で実行範囲を選ぶ
+Aggregation here refers to selecting a set to execute in short regressions, etc. Do not delete or permanently exclude original tests solely because they passed in the past. For cases that run less or more often, track the next broad regression, the most recent run, and how long each case has gone without running. When a specification change or replacement case justifies consolidating or retiring tests, review preservation of requirements and detection capability, and retain the original ID, replacement, and rationale. See [Operational examples of retention and frequency modification](random-search-management.md#do-not-use-past-pass-results-as-a-reason-for-permanent-exclusion).
 
-RTLの依存だけでなく、共有パッケージ、生成器、バス・ドメイン境界、チェッカー、仮定、制約、ツール・ソフトウェアの変更から影響する要求・テストを選びます。過去の動的な到達情報だけでは、新しく生まれた経路の影響を捉えられないことがあるため、依存・仕様の差分と併用します。選択根拠が不足する変更では実行を広げます。
+### 6.2 Select execution scope based on change impact
 
-変更時の短いリグレッション、定期的な広いリグレッション、サインオフ前の必須リグレッションの対象と発動条件を先に決めます。先に実行した小さい集合の合格を、広いリグレッション全体の合格として扱いません。再利用する古い証跡は、変更の影響を受けない根拠を別に記録します。
+Select requirements and tests affected not only by RTL dependencies but also by shared packages, generators, bus domain boundaries, checkers, assumptions, constraints, and tool/software changes. Past dynamic reachability information alone may fail to capture the impact of newly created paths, so use it in conjunction with dependency and specification diffs. Expand execution for changes with insufficient selection rationale.
 
-実際の起動・分散・資源制御・結果の照合・再実行は、[継続的リグレッション](continuous-regression.md)の手順へつなぎます。削減後の予定集合をマニフェストに持たせ、CIで実行できた集合と突き合わせます。
+Determine in advance the targets and activation conditions for short regressions at the time of change, periodic broad regressions, and mandatory regressions before sign-off. Do not treat the pass of a previously executed small set as the pass of the entire broad regression. Record separate justification for why the old evidence to be reused is unaffected by changes.
 
-[Git差分から実行対象を選ぶ入口](../../tools/AFFECTED.md)では、レビュー済みの依存台帳から影響する例を選び、実際の実行と監査まで行います。共通入力・未知の依存変更は全例へ戻し、文書のみで回路を実行しなかった場合はその事実を記録します。毎晩の全例nightlyも維持します。
+Link actual startup, distribution, resource control, result cross-checking, and re-execution to the [Continuous regression](continuous-regression.md) procedure. Record the planned reduced set in the manifest and reconcile it with the cases CI actually ran.
 
-### 6.3 seedと長時間試験を選ぶ
+In [Entry point for selecting execution targets from Git diffs](../../tools/AFFECTED.md), select affected examples from the reviewed dependency ledger and perform actual execution and auditing. Use all examples for common inputs or unknown dependency changes. Record when a documentation-only change ran no circuits. Maintain the nightly run of all examples.
 
-新しい目標や変異を検出するseed、既知バグの再現seed、境界・高負荷・長時間の試験を保持し、重複の多い実行を減らします。一方で、新しいseedによる探索枠も残します。同じbinへ到達したという情報だけで、値・順序・履歴まで同じとは判断しません。
+### 6.3 Select seeds and long-running tests
 
-重複の単位と台帳の設計、再現条件、失敗ケースを固定回帰へ残す方法は、[ランダム探索の管理](random-search-management.md)と[入力を分類する演習](random-search-management-walkthrough.md#1-fifoの入力生成で重複を分類する)を参照してください。入力の重複だけで、変更後のDUTの確認や既知バグの必須回帰を省きません。
+Retain seeds that detect new goals or mutations, reproduce known bugs, and cover boundary, high-load, and long-duration tests to reduce redundant executions. At the same time, retain the exploration framework for new seeds. Do not assume that values, order, and history are identical based solely on the information that the same bin was reached.
 
-新規到達が少なくなる「飽和」は探索を見直す指標であり、バグがない証明や万能な停止条件ではありません。予算を使い切った場合は計画した範囲と未実行を報告します。seed数や各実行の長さを減らすときは、残す負荷・観測期間・終了時の未完了の扱いを固定します。
+Refer to [Management of random search](random-search-management.md) and [Exercise for classifying inputs](random-search-management-walkthrough.md#1-classify-duplicates-in-fifo-input-generation) for the unit of deduplication, ledger design, reproduction conditions, and methods for retaining failure cases as fixed regressions. Deduplication of inputs alone does not skip verification of the modified DUT or mandatory regression of known bugs.
 
-## 7. 故障・変異の対象を整理する
+When the search reaches few new targets, this saturation is a reason to reconsider the search strategy. It neither proves the absence of bugs nor supplies a universal stopping criterion. If the budget is exhausted, report the planned scope and unexecuted items. When reducing the number of seeds and the length of each run, fix the remaining load, observation period, and handling of incomplete items at termination.
 
-同じ箇所の同じ意味の変更を重複生成していないかを確認します。構造・性質の等価性から代表化する場合は、適用する入力・初期状態・観測点・構成と、元の対象への対応を残します。「一つのテストでどちらも検出した」だけでは、すべての条件で等価とは判断しません。
+## 7. Organize the targets for faults and mutations
 
-代表変異だけで行う短い検査と、広い変異集合の評価は別のキャンペーンとして扱います。抽出数・種類・階層・要求の偏りと未評価を示し、サンプルでの検出率を元の全変異の検出率へ読み替えません。分類・分母は[ミューテーション検証](mutation-verification.md#5-検出率と未完了を集計する)へ対応付けます。
+Check that the same changes with the same meaning at the same location are not generated redundantly. When representing based on structural and property equivalence, preserve the applied inputs, initial states, observation points, configurations, and their mapping to the original targets. "Detecting both in a single test" alone does not imply equivalence under all conditions.
 
-## 8. 削減の根拠と実行結果を記録する
+Treat short checks performed with only representative mutations and evaluations of a broad mutation set as separate campaigns. Report the sample size, representation by type, hierarchy, and requirement, and which items remain unevaluated. A detection rate for the sample cannot be reported as a detection rate for all mutants. Map the classification and denominator to [Mutation testing](mutation-verification.md#5-aggregate-detection-rates-and-incomplete-results).
 
-削減ごとに、次を計画へ記録します。
+## 8. Record the rationale and execution results of the reduction.
 
-- 削減ID・版、対象要求・構成・目標、元の集合・生成規則と規模。
-- 減らす対象、同値区分・代表・次数・依存関係などの選択規則と根拠。
-- 残す集合と、省く各対象をどの代表・証明・別の試験が支えるかの対応。
-- 必須の境界・高次の相互作用、異常・復帰、接続・非対称部分、長時間・負荷の試験。
-- 元と削減後の対象数・実測コスト、必須目標の維持、変異・既知バグの検出結果。
-- その方式で保証しない範囲、未確認・残リスク、レビュー・承認。
-- 広いリグレッションの実施時点、削減判断が失効する変更、再評価・再実行の担当。
+For each reduction, record the following in the plan.
 
-件数を減らしても、セットアップ時間や一つの長い試験への集約によって実行時間が増える場合があります。件数・計算資源・壁時計時間・失敗解析の負担を別に測ります。目標の定義や分母を変えた場合は、変更前の率と直接比較しません。
+- Reduction ID, version, target requirements, configurations, and goals; original set, generation rules, and scale.
+- Targets to reduce, selection rules, and reasons for the equivalence classes, representatives, interaction strength, and dependencies.
+- Correspondence between the retained set and the representatives, proofs, or other tests that support each excluded target.
+- Required boundaries, higher-order interactions, error/recovery, connection/asymmetric parts, and long-duration/load tests.
+- Original and post-reduction target counts, measured costs, maintenance of required goals, and mutation/known bug detection results.
+- Scope not guaranteed by this method, unverified items, residual risks, review, and approval.
+- Timing of broad regression execution, changes that invalidate reduction decisions, and responsibility for re-evaluation and re-execution.
 
-既存の同じ実行回で判定するAND集合の規則も維持します。部分実行の合格を寄せ集め、削減前の全リグレッションが同じ条件で通ったという証跡は作りません。結果と再利用する証跡の根拠を[サインオフ記録](../templates/signoff-record.md)へつなぎます。
+Even if the number of tests is reduced, execution time may increase due to setup time or aggregation into a single long test. Measure the number of tests, computational resources, wall-clock time, and burden of failure analysis separately. If the definition of the goal or the denominator is changed, do not directly compare with the rate before the change.
 
-### 削減前後で守る目標を対応付ける
+Preserve the rule that all checks in an AND group must pass in the same run. Do not create evidence that the full regression before reduction passed under the same conditions by patching together partial execution passes. Link the results and the basis for reusing evidence to [Sign-off record](../templates/signoff-record.md).
 
-代表選択の根拠に加え、残すべき境界・高次相互作用・検出力を削減後も確認します。
+### Map the goals to be maintained before and after reduction.
+
+In addition to the rationale for representative selection, confirm that boundaries, higher-order interactions, and detection power are maintained after reduction.
 
 ```mermaid
 flowchart TD
-  accTitle: 削減前後で守る目標を対応付ける
-  accDescr: 代表選択の根拠に加え、残すべき境界・高次相互作用・検出力を削減後も確認します。
-  A["元の要求・構成・テスト集合"] --> P["同値分割・対称性・t-way等の根拠"]
-  P --> R["代表・省略対象の対応表"]
-  H["境界・高リスクな高次の組・既知不具合"] --> K["削減後も残す必須項目"]
-  R --> V["削減後の集合を実行・照合"]
+  accTitle: Map the goals to be maintained before and after reduction.
+  accDescr: In addition to the rationale for representative selection, confirm that boundaries, higher-order interactions, and detection power are maintained after reduction.
+  A["Original requirements, configurations, and test sets"] --> P["Rationale for equivalence partitioning, symmetry, t-way, etc."]
+  P --> R["Mapping table of representatives and items to be omitted"]
+  H["Boundaries, high-risk higher-order combinations, and known defects"] --> K["Mandatory items to retain after reduction"]
+  R --> V["Execute and cross-check the reduced set"]
   K --> V
-  V --> E["目標・検出力・残リスクを再評価"]
+  V --> E["Re-evaluate targets, detection power, and residual risks"]
 ```
 
-2因子の組を覆っても3因子以上の不具合をすべて検出できるとは限りません。削減判断が失効する変更と再評価条件も残します。
+Covering all pairs of factors does not guarantee detection of every defect involving three or more factors. Retain changes that invalidate reduction decisions and re-evaluation conditions.
 
 
-## 9. 小さく始める手順
+## 9. Procedure for starting small
 
 ```mermaid
 flowchart TD
-  accTitle: 必須目標を維持しながら検証規模を削減する
-  accDescr: 元の対象と必須目標を固定し、代表化の根拠と残す検査を決める。削減後の網羅と検出力を確認し、不足があれば選択を見直す。
-  F["元の集合・必須目標・既知バグを固定"] --> R["同値区分・次数・代表・依存関係を定義"]
-  R --> S["残すテスト・構成・seedを選択"]
-  S --> V["必須目標・チェッカー・境界・検出力を再確認"]
-  V --> J{"削減の根拠と確認結果がそろったか"}
-  J -- "いいえ" --> R
-  J -- "はい" --> P["省略範囲・残リスク・失効条件を承認・記録"]
-  P --> E["対象を絞ったリグレッションと、計画した広いリグレッションを運用"]
-  E -- "仕様・構成・実装の変更" --> F
+  accTitle: Reduce verification scale while maintaining mandatory goals.
+  accDescr: Fix the original targets and mandatory goals, and determine the basis for abstraction and the checks to retain. Verify coverage and detection capability after reduction, if insufficient, review the selection.
+  F["Fix the original set, mandatory goals, and known bugs."] --> R["Define equivalence classes, interaction strength, representatives, and dependencies"]
+  R --> S["Select tests, configurations, and seeds to retain"]
+  S --> V["Reconfirm mandatory goals, checkers, boundaries, and detection capabilities"]
+  V --> J{"Verify that the rationale for reduction and confirmation results are aligned"}
+  J -- "No" --> R
+  J -- "Yes" --> P["Approve and record the scope of omission, residual risks, and expiration conditions"]
+  P --> E["Operate targeted regression and the planned broad regression"]
+  E -- "Changes to specifications, configurations, and implementations" --> F
 ```
 
-代表テストが覆った目標と、省略した対象への対応を残します。図の確認は、削減前と同じバグ検出力を数学的に証明するものとは限らず、採用した根拠と残るリスクを記録する段階です。
+Retain the goals covered by representative tests and the mappings for omitted targets These checks document the rationale and residual risks. They need not constitute a mathematical proof of unchanged defect-detection capability after reduction.
 
-1. 必須要求・構成・重要境界と、既知バグの再現を固定する。
-2. 値の同値分割と、依存のない直積の整理から始める。
-3. 小さい重要領域は全組を残し、大きい領域へ制約付きt-wayを使う。
-4. 代表構成・テスト・seedを選び、目標・チェッカー・検出力の維持を確認する。
-5. 実行コストと未確認の範囲を測り、広いリグレッションと変更時の再評価へつなぐ。
+1. Fix mandatory requirements, configurations, important boundaries, and reproduction of known bugs.
+2. Start by partitioning values into equivalence classes and identifying independent Cartesian products.
+3. Retain all combinations for small important regions; use constrained t-way for large regions.
+4. Select representative configurations, tests, and seeds, and verify maintenance of targets, checkers, and detection capability.
+5. Measure execution cost and unverified scope, and link to broad regression and re-evaluation upon changes.
 
-これは全製品に同じ削減率を求める手順ではありません。根拠を示せない重要な組は残し、削減を適用する範囲を限定します。
+This is not a procedure that demands the same reduction rate for all products. Retain important combinations when their omission cannot be justified and restrict the scope of reduction accordingly.
 
-## 10. 参考にした一次資料
+## 10. Primary sources
 
-- [ASTQBのISTQB Foundation Level教材](https://astqb.org/4-2-black-box-test-techniques/)：同値分割と境界値分析の参照先です。
-- [NISTの組み合わせ試験](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software)、[covering arrayの説明](https://math.nist.gov/coveringarrays/coveringarray.html)、[ACTSなどの配布情報](https://csrc.nist.gov/Projects/Automated-Combinatorial-Testing-for-Software/Downloadable-Tools)：次数、制約、可変次数を使う試験選択の参照先です。
-- [NISTの事象列の試験](https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/combinatorial-methods-in-testing/event-sequence-testing)：順序を扱う目標の参照先です。
+- [ASTQB ISTQB Foundation Level textbook](https://astqb.org/4-2-black-box-test-techniques/) covers equivalence partitioning and boundary value analysis.
+- References for test selection using strength, constraints, and variable strength. [NIST combinatorial testing](https://csrc.nist.gov/projects/automated-combinatorial-testing-for-software), [Explanation of covering arrays](https://math.nist.gov/coveringarrays/coveringarray.html), [Distribution information for ACTS, etc](https://csrc.nist.gov/Projects/Automated-Combinatorial-Testing-for-Software/Downloadable-Tools).
+- Reference for goals handling order. [NIST event sequence testing](https://csrc.nist.gov/Projects/automated-combinatorial-testing-for-software/combinatorial-methods-in-testing/event-sequence-testing).
 
-LSIへの適用条件、リグレッションの運用、記録項目、3因子の具体例は、本リポジトリで定めたものです。組み合わせ生成ツールやリグレッション選択ツールを導入・実行した資料ではありません。
+The applicability conditions for LSI verification, regression procedure, record fields, and worked three-factor example were developed for this repository. This guide records no installation or execution of a combinatorial generator or a regression-selection tool.
 
-## 実行できる比較例
+## Executable comparison examples
 
-[リグレッションの削減の比較](../../examples/local-reduction/README.md)では、説明用IRQ回路に対して全件・目標だけの選択・ストレス保持を実行します。学習の全件合格後に選択し、選択集合を新しく実行して19目標と変異の検出を照合します。目標が同じでも履歴依存の不具合を見逃す構成を含め、重要なストレス試験を残す意味を示します。本文3節のt-way例とは別の、テスト集合の選択に関する実行例です。
+In [Regression reduction comparison](../../examples/local-reduction/README.md), execute full selection, target-only selection, and stress retention for the explanatory IRQ circuit. After all training runs pass, select tests and run the selected set afresh to cross-check 19 targets and mutation detection. Indicates the significance of retaining important stress tests, including configurations that overlook history-dependent bugs even when targets are the same. This is an execution example regarding test set selection, distinct from the t-way example in Section 3 of the main text.
 
-候補数・検査サイクル数・シミュレーション時間・学習／ビルドの負担を分けて記録します。比較自体の実行量は増えるため、この比較を導入しただけでリグレッションの費用が下がるという意味ではありません。
+Record the number of candidates, number of check cycles, simulation time, and learning/build burden separately. Since the execution volume of the comparison itself increases, introducing this comparison does not mean that regression costs decrease simply by its introduction.
 
-## APBのクロスモデルと既存テストから追加を選ぶ例
+## An example of selecting additions from APB cross-models and existing tests
 
-[APB＋割り込みの比較例](../../examples/local-apb-irq-coverage/README.md)では、要因ごとの2因子網羅、重点の全組、時間関係を別の目標群にし、既存ケースと追加候補の実績から不足を補うケースを選びます。既存の境界・ランダムケースと44／45目標を保持し、全候補と選択後を新しく実行して、目標・6種類の誤実装の検出・実行量を比較します。
+The [APB and interrupt comparison example](../../examples/local-apb-irq-coverage/README.md) treats per-source two-factor coverage, all specified priority combinations, and timing relationships as separate target groups. Select cases that fill observed gaps using results from existing cases and additional candidates. Keep existing boundary and random cases and the 44/45 goals, newly execute all candidates and post-selection cases, and compare the goals, detection of six types of misimplementations, and execution volume.
 
-全候補の学習と比較そのものの費用も保存します。ケース数の減少が同じ割合のサイクル数・実行時間の削減になるとは限らず、元のAPBリグレッションより短くなるという比較でもありません。モデルと測定条件をそろえた教材内の結果として読みます。
+Also save the cost of learning and comparing all candidates. Fewer cases need not mean proportionally fewer cycles or shorter runtime. This comparison does not establish a speedup over the original APB regression. Read as results within the teaching materials with the model and measurement conditions aligned.

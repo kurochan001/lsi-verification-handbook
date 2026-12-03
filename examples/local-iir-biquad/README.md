@@ -1,167 +1,169 @@
-# 2次のIIRフィルターの量子化・飽和・リミットサイクルを検証する
+# Quantization, saturation, and limit cycles in a second-order IIR filter
 
-2次のIIRフィルター（biquad）を題材に、固定小数点の再帰フィルターで起きる4つのことを確かめる教材です。係数の量子化、飽和と折返し、リミットサイクル、状態のリセットです。判定は2種類に分けます。
+[日本語](README.ja.md)
 
-- **ビット一致**：出力の値とフラグは、Pythonの整数だけで書いたモデルと1ビットも違わないことを毎クロック確かめます。
-- **許容誤差**：周波数応答は実数の計算なので、上限を式で導いた許容誤差で確かめます。
+This is a tutorial that uses a second-order IIR filter (biquad) to verify four phenomena that occur in fixed-point recursive filters. Coefficient quantization, saturation and wraparound, limit cycles, and state reset. The checks are divided into two types.
 
-位置付けは[演算回路の検証手順](../../docs/method/arithmetic-datapath-verification.md)にあります。再帰のないフィルターは[固定小数点FIRの例](../local-dsp/README.md)が扱います。
+- **Bit-exact match**: Every clock cycle, verify that the output values and flags do not differ by even one bit from the model written using only Python integers.
+- **Tolerance**: Since the frequency response involves real-number calculations, verify it within the allowable error derived by formula.
 
-## 判定を2つに分ける
+See [Arithmetic verification guide](../../docs/method/arithmetic-datapath-verification.md) for their role in the verification flow. Filters without recursion are handled by [Fixed-point FIR example](../local-dsp/README.md).
+
+## Divide the checks into two.
 
 ```mermaid
 flowchart LR
-  accTitle: ビット一致と許容誤差の2つの判定
-  accDescr: 整数のモデルとRTLの出力をビット一致で比べ、シミュレーションで取ったインパルス応答から求めた周波数応答を、実数の参照と許容誤差で比べます。
-  V["刺激と係数"] --> R["RTL"]
-  V --> I["整数のモデル"]
-  R --> B{"毎クロックのビット一致"}
+  accTitle: The two checks are bit-accurate matching and allowable error.
+  accDescr: Compare the integer model and RTL outputs for bit-level match, and compare the frequency response derived from the impulse response captured in simulation with the real-valued reference using a tolerance.
+  V["Stimulus and coefficients"] --> R["RTL"]
+  V --> I["Integer model"]
+  R --> B{"Bit-level match per clock cycle"}
   I --> B
-  R --> H["インパルス応答（ログ）"] --> D["離散フーリエ変換"]
-  D --> T{"許容誤差の判定"}
-  Q["量子化した係数の応答（実数）"] --> T
+  R --> H["Impulse response (log)"] --> D["Discrete Fourier transform"]
+  D --> T{"Tolerance-based judgment"}
+  Q["Response of quantized coefficients (real)"] --> T
 ```
 
-ビット一致で判定できるものは、必ずビット一致で判定します。許容誤差の判定は、整数のモデルでは答えられない問い（量子化した係数が、設計した周波数応答を保っているか）にだけ使います。
+Items that can be determined by bit matching must be determined by bit matching. Tolerance-based determination is used only for questions that an integer model cannot answer (whether quantized coefficients maintain the designed frequency response).
 
-| 確認する場面 | 期待する動作 | 判定 |
+| Scenario to check | Expected behavior | Verdict |
 | --- | --- | --- |
-| 丸めの中間値と負の端数 | 3つの丸め方がそれぞれの規則どおりに丸める | ビット一致 |
-| 上下限のちょうどと1つ超え | ちょうどは通し、1つ超えたらフラグを立てる | ビット一致 |
-| 大振幅の後の零入力 | 折返しでは大きな発振が続き、飽和では収まる | ビット一致と、末尾の区間の件数 |
-| 小振幅の後の零入力 | 丸め方によって、振動が残るか0へ収まるかが変わる | ビット一致と、末尾の区間の件数 |
-| 状態の消去とリセット | 消去の後の応答が最初の応答と同じになる | ビット一致 |
-| 周波数応答 | 量子化した係数の応答と、導いた上限の中で一致する | 許容誤差 |
+| Rounding midpoints and negative remainders | The three rounding methods round according to their respective rules | Bit-exact match |
+| Exactly at the limits and one step beyond | Pass exactly at the limit; set a flag when one step beyond | Bit-exact match |
+| Zero input after a large amplitude | In wraparound, large oscillations continue; in saturation, they settle | Bit match and the count of the trailing interval |
+| Zero input after small amplitude | Whether oscillation remains or converges to zero depends on the rounding method | Bit match and the count of the trailing interval |
+| State clearing and reset | The response after clearing is the same as the initial response | Bit-exact match |
+| Frequency response | The response agrees with the quantized-coefficient reference within the derived error bound. | Tolerance |
 
-## 数値とサイクルの仕様
+## Numerical and cycle specifications
 
-入力と出力は符号付き24ビット、係数は符号付き16ビットで、小数部が`FRAC`ビットです。構造は直接形Iです。
+Inputs and outputs are signed 24-bit, coefficients are signed 16-bit, with `FRAC` fractional bits. The structure is Direct Form I.
 
 ```text
-A = b0·x[n] + b1·x[n-1] + b2·x[n-2] − a1·y[n-1] − a2·y[n-2]   （48ビットの整数。丸めない）
-Q = A / 2^FRAC を丸める
-      ROUND=0：負の無限大の向き（切捨て）
-      ROUND=1：最近傍。ちょうど中間は正の無限大の向き
-      ROUND=2：0の向き（絶対値の切捨て）
-y[n] = SAT=1 なら Q を −2^23〜2^23−1 へ飽和、SAT=0 なら下位24ビット（折返し）
-ovf_pos = Q > 2^23−1、ovf_neg = Q < −2^23   （飽和でも折返しでも立てる）
+A = b0·x[n] + b1·x[n-1] + b2·x[n-2] − a1·y[n-1] − a2·y[n-2]   (48-bit integer, no rounding)
+Q = round(A / 2^FRAC)
+      ROUND=0: toward negative infinity (floor)
+      ROUND=1: nearest, ties toward positive infinity
+      ROUND=2: toward zero (truncate the magnitude)
+y[n] = clamp(Q, −2^23, 2^23−1) if SAT=1, or the low 24 bits of Q (wraparound) if SAT=0
+ovf_pos = Q > 2^23−1, ovf_neg = Q < −2^23   (flag overflow in both saturating and wraparound modes)
 ```
 
-履歴に入るのは、飽和または折返しの後の`y[n]`です。再帰するので、ここでの1ビットの違いは後のすべての出力に残ります。
+What enters the history is `y[n]` after saturation or wraparound. Because it is recursive, a 1-bit difference here persists in all subsequent outputs.
 
-制御は次のとおりです。
+The control is as follows.
 
-- **受付**：`in_ready = !clear && (!out_valid || out_ready)`です。結果を受け取ってもらえる限り、毎クロック1サンプルを受け付けます。受け付けた次のクロックに`out_valid`と結果が出ます。
-- **保持**：`out_ready`が0の間、結果と2つのフラグを保持し、次のサンプルを受け付けません。待たされたサンプルは履歴に入りません。
-- **係数**：`cfg_we`で`cfg_addr`の0〜4（b0・b1・b2・a1・a2）へ書きます。5〜7への書込みは無視します。書いた値は、次に受け付けるサンプルから使います。同じクロックに受け付けたサンプルには、書く前の値を使います。係数を書いても履歴は消えません。
-- **消去**：`clear`は同期で、4つの履歴を0にし、待っている結果を捨てます。係数は残します。`clear`のクロックに出されたサンプルは受け付けません。
-- **リセット**：`rst_n`は非同期で、履歴・係数・結果・フラグをすべて0にします。
+- **Acceptance**: `in_ready = !clear && (!out_valid || out_ready)`. It accepts one sample per clock as long as the result is accepted. `out_valid` and the result are output on the next clock after acceptance.
+- **Hold**. While `out_ready` is zero, the circuit holds the result and both flags and accepts no new sample. Samples that are not accepted do not enter the history.
+- **Coefficients**: Write to `cfg_addr` 0–4 (b0, b1, b2, a1, a2) via `cfg_we`. Writes to 5–7 are ignored. The written value is used starting from the next accepted sample. For samples accepted on the same clock, the value before the write is used. Writing coefficients does not clear the history.
+- **Erasure**: `clear` is synchronous. It clears all four history values to 0 and discards any pending result. Keep the coefficients. A sample presented on a clock cycle with `clear` asserted is not accepted.
+- **Reset**: `rst_n` is asynchronous and clears all history, coefficients, results, and flags to 0.
 
-## 構成
+## Configuration
 
-| 構成 | `SAT` | `ROUND` | `FRAC` | ねらい |
+| Configuration | `SAT` | `ROUND` | `FRAC` | Objective |
 | --- | --- | --- | --- | --- |
-| `sat-nearest` | 1 | 1 | 14 | 基準 |
-| `wrap-nearest` | 0 | 1 | 14 | 折返しによる発振 |
-| `sat-floor` | 1 | 0 | 14 | 切捨てによるリミットサイクル |
-| `sat-zero` | 1 | 2 | 14 | 絶対値の切捨てでリミットサイクルが消える |
-| `coarse` | 1 | 1 | 6 | 係数の量子化が粗く、設計の許容誤差を外れる |
+| `sat-nearest` | 1 | 1 | 14 | Reference |
+| `wrap-nearest` | 0 | 1 | 14 | Oscillation due to wraparound |
+| `sat-floor` | 1 | 0 | 14 | Limit cycles due to truncation |
+| `sat-zero` | 1 | 2 | 14 | Limit cycles are eliminated by absolute-value truncation |
+| `coarse` | 1 | 1 | 6 | Quantization of coefficients is coarse, exceeding the design tolerance |
 
-係数は2組使います。どちらも双一次変換で設計した低域通過フィルターです。
+Two sets of coefficients are used. Both are low-pass filters designed using the bilinear transform.
 
-| 名前 | 設計 | 14ビットへ量子化した係数（b0・b1・b2・a1・a2） | 極の半径 |
+| Name | Design | Coefficients quantized to 14 bits (b0, b1, b2, a1, a2) | Pole radius |
 | --- | --- | --- | --- |
-| 低域通過 | 遮断0.1（サンプリング周波数比）、Q 0.7071 | 1105・2210・1105・−18727・6763 | 0.6425 |
-| 共振 | 遮断0.2、Q 12 | 5445・10890・5445・−9740・15135 | 0.9611 |
+| Low-pass | Cutoff 0.1 (sampling frequency ratio), Q 0.7071 | 1105・2210・1105・−18727・6763 | 0.6425 |
+| Resonance | Cutoff 0.2, Q 12 | 5445・10890・5445・−9740・15135 | 0.9611 |
 
-周波数応答は低域通過の係数で測ります。飽和・折返し・リミットサイクルは、減衰の小さい共振の係数で起こします。
+Measure the frequency response with low-pass coefficients. Lightly damped resonant coefficients produce saturation, wraparound, and limit cycles in these tests.
 
-## 折返しと飽和
+## Folding and saturation
 
-共振の係数で、大きな入力を4サンプル（4194303、−8388608、−4194304、0）与え、その後は入力を0にします。零入力は520サンプルで、最後の64サンプルを数えます。
+With resonance coefficients, apply a large input for 4 samples (4194303, −8388608, −4194304, 0), then set the input to 0. The zero input is 520 samples, counting the last 64 samples.
 
-| 構成 | 最後の64サンプルのうち、絶対値が2^20以上の数 | 最大の絶対値 |
+| Configuration | Count of samples among the last 64 whose magnitude is at least 2^20 | The maximum absolute value |
 | --- | --- | --- |
-| `wrap-nearest` | 64 | 6662255（フルスケールの約0.79） |
+| `wrap-nearest` | 64 | 6662255 (approximately 0.79 of full scale) |
 | `sat-nearest` | 0 | 5 |
 
-折返しでは、入力が0になった後もフルスケールに近い振動が続きます。再帰の中で桁あふれが起き、折り返した値がまた次の桁あふれを起こすためです。飽和では、同じ入力でも振幅が減衰し、後で述べる小さなリミットサイクルだけが残ります。この対比は、整数のモデルが示す結果を件数として固定し（`PHENOMENA`）、RTLが同じ件数を数えることで確かめます。2次の直接形で飽和が桁あふれによる発振を防ぐことは、文献で知られた結果ですが、出典の節番号は未照合です。この例が示すのは、この係数とこの入力での観測です。
+In folding, oscillation near full scale continues even after the input becomes zero. The recurrence overflows, and the wrapped result feeds back and causes another overflow. In saturation, the amplitude decays even with the same input, leaving only the small limit cycle described later. The integer model supplies the expected counts (`PHENOMENA`). Verify the comparison by checking that the RTL produces the same counts. Saturation in the second-order direct form preventing overflow oscillation is a known result in the literature, but the source section number has not been cross-checked. This example shows observations for these coefficients and this input.
 
-## リミットサイクル
+## Limit cycles
 
-同じ共振の係数で、小さな入力を3サンプル（1000、−700、300）与え、その後300サンプルは入力を0にします。線形のフィルターなら出力は0へ収まります。最後の64サンプルは次のとおりです。
+Apply a small input of 3 samples (1000, -700, 300) with the same resonance coefficients, then set the input to 0 for 300 samples. For a linear filter, the output converges to 0. The last 64 samples are as follows.
 
-| 構成 | 丸め方 | 0でないサンプルの数 | 値の範囲 | 繰返しの形 |
+| Configuration | Rounding method. | Number of non-zero samples | Value range | Form of repetition |
 | --- | --- | --- | --- | --- |
-| `sat-nearest` | 最近傍 | 51 | −4〜4 | −4・−2・3・4・0 の5サンプル周期 |
-| `sat-floor` | 切捨て | 64 | −7〜6 | −7・−4・4・6・−1 の5サンプル周期 |
-| `sat-zero` | 0の向き | 0 | 0 | 0へ収まる |
-| `coarse` | 最近傍（係数6ビット） | 51 | −5〜5 | −5・−3・3・5・0 の5サンプル周期 |
+| `sat-nearest` | Nearest | 51 | −4〜4 | 5-sample period of -4, -2, 3, 4, 0 |
+| `sat-floor` | Truncation | 64 | −7〜6 | 5-sample period of -7, -4, 4, 6, -1 |
+| `sat-zero` | Direction of zero | 0 | 0 | Converges to zero |
+| `coarse` | Nearest (6-bit coefficient) | 51 | −5〜5 | 5-sample period of −5, −3, 3, 5, 0 |
 
-最近傍と切捨てでは、丸めの誤差が再帰で保たれ、入力がなくても数LSBの振動が続きます。切捨ては0に止まるサンプルが1つもありません。0の向きへ丸めると、丸めのたびに絶対値が小さくなるので、この条件では0へ収まります。0の向きの丸めが常にリミットサイクルを消すわけではなく、ここに書いたのはこの係数と入力での結果です。
+With rounding to nearest or truncation, the filter's feedback preserves the rounding error. An oscillation of several LSBs persists even with zero input. With truncation, not a single sample settles at 0. Rounding toward 0 reduces the absolute value each time, so it converges to 0 under this condition. Rounding toward 0 does not always eliminate limit cycles; what is described here is the result for these coefficients and input.
 
-## 周波数応答と許容誤差の根拠
+## Basis for frequency response and tolerance
 
-低域通過の係数を書き、振幅`A = 2^20`のインパルスを1つ入れて、出力を`N = 128`サンプル取ります。ランナーは、シミュレーションのログからこの128サンプルを読み、Pythonの標準ライブラリだけで離散時間フーリエ変換して`A`で割ります。周波数は0からナイキスト周波数の手前まで64点です。NumPyは使いません（固定版の環境に入っていません）。
+Load the low-pass coefficients, apply a single impulse of amplitude `A = 2^20`, and collect `N = 128` output samples. The runner reads these 128 samples from the simulation log, performs a discrete-time Fourier transform using only the Python standard library, and divides by `A`. The frequency has 64 points from 0 up to just before the Nyquist frequency. NumPy is not used (it is not included in the fixed environment).
 
-比べる相手は2つあり、許容誤差の根拠も別です。
+There are two comparison targets, and the basis for the tolerance differs.
 
-### 測った応答と、量子化した係数の応答
+### The measured response and the response of the quantized coefficients
 
-量子化した係数の実数の伝達関数を`H_q = B_q/A_q`とします。RTLの出力は、`A·h_q[n]`に丸めの誤差が加わったものです。1回の丸めの誤差`e`は、最近傍で0.5 LSB以下、切捨てと0の向きで1 LSB未満です。この誤差は再帰を通って後の出力にも残るので、出力の誤差は`e`を`1/A_q(z)`に通したものになります。`1/A_q(z)`のインパルス応答を`g[k]`、`G = Σ|g[k]|`（128サンプル分）とすると、次の上限が成り立ちます。
+Let the real-valued transfer function of the quantized coefficients be `H_q = B_q/A_q`. The RTL output is `A·h_q[n]` with rounding error added. The single-rounding error `e` is at most 0.5 LSB for round-to-nearest and strictly less than 1 LSB for rounding down or toward zero. This error persists in subsequent outputs through the recursion, so the output error is `e` passed through `1/A_q(z)`. If the impulse response of `1/A_q(z)` is `g[k]`, `G = Σ|g[k]|` (for 128 samples), the following upper bound holds.
 
 ```text
-出力1サンプルの誤差  ≤  e_max · G
-128サンプルを足した変換の誤差  ≤  N · e_max · G
-A で割った周波数応答の誤差  ≤  N · e_max · G / A  +  打切りの誤差
+error in one output sample  ≤  e_max · G
+transform error after summing 128 samples  ≤  N · e_max · G
+frequency-response error after division by A  ≤  N · e_max · G / A  +  truncation error
 ```
 
-打切りの誤差は、129サンプル目以降の応答の絶対値の和で、実数の漸化式を1024サンプルまで回して求めます（0とは仮定しません）。この係数では`G = 4.147`で、上限と実測は次のとおりです。
+The truncation error is the sum of the absolute values of the response from the 129th sample onward, obtained by running the real-number recurrence relation for 1024 samples (not assuming it is zero). With these coefficients, `G = 4.147`, the upper bound and the actual measurement are as follows.
 
-| 構成 | 上限 | 実測の最大 | 打切りの誤差 |
+| Configuration | Upper limit | Maximum actual measurement | Truncation error |
 | --- | --- | --- | --- |
-| `sat-nearest`・`wrap-nearest` | 2.53e-4 | 5.72e-6 | 5.2e-25 |
-| `sat-floor` | 5.06e-4 | 5.91e-5 | 同上 |
-| `sat-zero` | 5.06e-4 | 2.98e-5 | 同上 |
+| `sat-nearest` and `wrap-nearest` | 2.53e-4 | 5.72e-6 | 5.2e-25 |
+| `sat-floor` | 5.06e-4 | 5.91e-5 | As above |
+| `sat-zero` | 5.06e-4 | 2.98e-5 | As above |
 | `coarse` | 2.53e-4 | 5.93e-6 | 1.1e-25 |
 
-上限は、すべての丸めが同じ向きに最大の誤差を出すと仮定した最悪値なので、実測の約9〜44倍あります。この判定の分解能は粗く、**係数を1 LSB間違えても合格します**（セルフテストで確かめています）。係数の1 LSBの誤りを見つけるのは、ビット一致の比較の役目です。この判定が見つけるのは、利得の0.1%の誤り、1サンプルのずれ、サンプルの欠落のような、応答の形が変わる誤りです。
+The upper bound is a worst-case value assuming all rounding produces the maximum error in the same direction, so it is about 9 to 44 times the actual measurement. This judgment resolution is coarse, **Passes even if the coefficients are off by 1 LSB** (verified in self-test). The role of bit-exact comparison is to detect errors of 1 LSB in the coefficients. This check detects errors that alter the response shape, such as a 0.1% gain error, a 1-sample shift, or a missing sample.
 
-インパルスの振幅を2^20にしたのは、上限を小さくするためです。上限は振幅に反比例します。応答の最大値は約0.28倍なので、24ビットの範囲には十分に収まり、桁あふれは起きません（フラグが立たないことをセルフテストで確かめています）。
+The impulse amplitude was set to 2^20 to keep the upper bound small. The upper bound is inversely proportional to the amplitude. The peak response is about 0.28 times the impulse amplitude, well within the 24-bit range. The self-test verifies that the overflow flag stays clear.
 
-### 量子化した係数の応答と、設計した応答
+### Response of quantized coefficients and designed response
 
-設計した実数の伝達関数を`H = B/A`とします。係数を最近傍へ丸めると、1つの係数の誤差は`δ = 2^-(FRAC+1)`以下です。次の式は、近似を含まない恒等式と三角不等式だけから出ます。
+Let the designed real-valued transfer function be `H = B/A`. When coefficients are rounded to the nearest, the error of one coefficient is less than or equal to `δ = 2^-(FRAC+1)`. The following equation is derived solely from an identity without approximation and the triangle inequality.
 
 ```text
 H_q − H = (ΔB − H·ΔA) / A_q
-|H_q − H| ≤ δ · (3 + 2·|H|) / |A_q|      （ΔBは3項、ΔAは2項。a0は正確に1）
+|H_q − H| ≤ δ · (3 + 2·|H|) / |A_q|      (three terms in ΔB, two in ΔA; a0 is exactly 1)
 ```
 
-この教材の設計仕様は、64点の格子で`|H_q − H| ≤ 0.01`です。上限の最大値が0.01以下なら、その小数部のビット数で仕様を満たすことが保証されます。
+The design specification of this material is `|H_q − H| ≤ 0.01` on a 64-point grid. If the maximum upper bound is 0.01 or less, the specification is guaranteed to be met by the number of bits in its fractional part.
 
-| 構成 | `FRAC` | 上限の最大 | 実測の最大 | 仕様0.01 |
+| Configuration | `FRAC` | Maximum upper bound | Maximum actual measurement | Specification 0.01 |
 | --- | --- | --- | --- | --- |
-| `coarse`以外 | 14 | 5.68e-4 | 1.74e-4 | 上限から保証される |
-| `coarse` | 6 | 0.147 | 0.0198 | 保証されず、実際に外れる |
+| Other than `coarse` | 14 | 5.68e-4 | 1.74e-4 | Guaranteed from the upper bound |
+| `coarse` | 6 | 0.147 | 0.0198 | Not guaranteed, and actually deviates |
 
-`coarse`の構成は、RTLとしては正しく動きます。整数のモデルとビット一致し、自分の量子化した係数の応答とも上限の中で一致します。外れるのは、設計した応答との差です。ランナーはこれを「6ビットでは仕様を外れる」という予定どおりの結果として固定し（`DESIGN_MET`）、仕様を満たす結果に変わったら不合格にします。
+The `coarse` configuration works correctly as RTL. The output agrees bit for bit with the integer model and stays within the derived error bound relative to the response of the quantized coefficients. The deviation is the difference from the designed response. The runner fixes this as the expected result that "it deviates from the specification at 6 bits" (`DESIGN_MET`), and marks it as failed if the result changes to one that satisfies the specification.
 
-## 要求と目標
+## Requirements and goals
 
-要求は5件、目標は20個です（`requirements.json`）。すべての構成で全目標に届くことを求めます。
+There are 5 requirements, and the target is 20 items (`requirements.json`). It requires reaching all targets in every configuration.
 
-| 要求 | 目標 |
+| Requirement | Goals |
 | --- | --- |
-| `IIR-ARITH` | 丸めの中間値、負の端数、再帰が働いている受付、インパルス応答の採取 |
-| `IIR-OVERFLOW` | 正と負の桁あふれ、上限と下限のちょうど、大振幅の後の零入力の区間 |
-| `IIR-LIMIT` | 小振幅の後の零入力の区間 |
-| `IIR-STATE` | 履歴がある状態での消去、消去と同時のサンプル、結果が待っている間のリセット、履歴がある状態での係数の書換え、受付と同時の係数の書込み、無視する番地への書込み |
-| `IIR-HANDSHAKE` | 受付可能なのにサンプルがないクロック、待たされるサンプル、結果の保持、連続の受付 |
+| `IIR-ARITH` | Rounding ties, negative fractional values, accepting an input while feedback is active, and measuring the impulse response |
+| `IIR-OVERFLOW` | Positive and negative overflows, exactly at the upper and lower limits, and the zero-input interval after large amplitudes |
+| `IIR-LIMIT` | Interval of zero input after small amplitude |
+| `IIR-STATE` | Erasure in a state with history, sample simultaneous with erasure, reset while results are pending, coefficient rewrite in a state with history, coefficient write simultaneous with acceptance, write to an ignored address |
+| `IIR-HANDSHAKE` | Cycles when the receiver is ready but no sample is offered, stalled samples, held results, and consecutive sample acceptances |
 
-零入力の区間とインパルス応答の3つを除く17個は、固定シナリオ（`boundaries`）だけで届きます。ランダム試験に頼りません。
+The fixed scenario (`boundaries`) reaches 17 targets on its own. The three exceptions concern the zero-input interval and impulse response. Does not rely on random tests.
 
-## 実行方法
+## How to run
 
 ```sh
 python3 examples/local-iir-biquad/run.py --out artifacts/local-iir-biquad-smoke
@@ -169,64 +171,64 @@ python3 examples/local-iir-biquad/run.py --profile nightly --seed 17 --out artif
 python3 -m unittest discover -s examples/local-iir-biquad/tests
 ```
 
-[共通シミュレーションランナー](../local-common/README.md)を使い、Icarus Verilogだけで動きます。`--configuration`で1構成に絞れます。`--demo-bug 1`〜`9`は、通常の試験へ誤実装を入れて不合格になることを見るためのものです。
+This example uses [Shared simulation runner](../local-common/README.md) and runs with Icarus Verilog alone. Can be narrowed down to one configuration with `--configuration`. `--demo-bug 1` through `9` are for checking that incorrect implementations fail when introduced into normal tests.
 
-1構成の計画は、固定の4ケース（`boundaries`、`impulse`、`limit-cycle`、`overflow`）、ランダム1 seed（nightlyは3 seed）、誤実装9件です。ランダムの1 seedは、smokeで80サンプル、nightlyで600サンプルです。係数の半分は設計した安定な低域通過、残りの半分は任意の整数で、後者は桁あふれを多く起こします。
+The plan for 1 configuration consists of 4 fixed cases (`boundaries`, `impulse`, `limit-cycle`, `overflow`), 1 random seed (3 seeds for nightly), and 9 misimplementations. Each random seed drives 80 samples in smoke and 600 samples in nightly. Half the coefficient sets implement a stable low-pass filter. The other half use arbitrary integers and frequently cause overflow.
 
-共通ランナーが終わった後、この例のランナーがインパルス応答のログを読み、構成ごとに周波数応答の判定を1件ずつ加えます。結果は`frequency-response.json`に残り、`summary.json`の`frequency_response`と、JUnitの`<構成>-frequency-response`にも入ります。判定が不合格なら、`summary.json`の`success`を偽にして終了コード1で終わります。
+After the common runner finishes, the runner for this example reads the impulse response log and adds one frequency response judgment per configuration. The results are saved in `frequency-response.json` and also appear in the `frequency_response` field of `summary.json` and in the `<configuration>-frequency-response` JUnit case. If the judgment fails, it sets `success` in `summary.json` to false and exits with exit code 1.
 
-JUnitは、smokeが80件、nightlyが90件です。内訳は、5構成×（固定4＋ランダム1または3＋誤実装9）、要求と目標の判定5件、周波数応答5件です。
+JUnit reports 80 smoke cases and 90 nightly cases. The breakdown is 5 configurations × (4 fixed + 1 or 3 random + 9 misimplementations), 5 requirement and target judgments, and 5 frequency responses.
 
-## 誤実装
+## Faulty implementation
 
-誤実装は9種類で、固定シナリオが予定のラベルで検出します。
+There are nine types of incorrect implementations, and fixed scenarios detect them with the expected labels.
 
-| 番号 | 誤り | ラベル | 働かない構成 |
+| ID | Fault | Label | Non-functional configuration |
 | --- | --- | --- | --- |
-| 1 | a2の項が2つ前でなく1つ前の出力を使う | `IIR_DATA` | なし |
-| 2 | 2つ前の入力の履歴に、今の入力が入る | `IIR_DATA` | なし |
-| 3 | 負の桁あふれのフラグが立たない | `IIR_FLAG` | なし |
-| 4 | 消去が出力の履歴を消さない | `IIR_DATA` | なし |
-| 5 | 待たされたサンプルが履歴に入る | `IIR_DATA` | なし |
-| 6 | 結果が待っていてもサンプルを受け付ける | `IIR_CONTROL` | なし |
-| 7 | 飽和せずに折り返す | `IIR_DATA` | `wrap-nearest`（もともと折返し） |
-| 8 | 丸め方を無視して切り捨てる | `IIR_DATA` | `sat-floor`（もともと切捨て） |
-| 9 | 番地5〜7への書込みが、下位2ビットの番地の係数を書き換える | `IIR_DATA` | なし |
+| 1 | The a2 term uses the output from one cycle ago instead of two cycles ago | `IIR_DATA` | None |
+| 2 | The current input is included in the history of the input from two cycles ago | `IIR_DATA` | None |
+| 3 | The negative overflow flag is not set | `IIR_FLAG` | None |
+| 4 | Clearing does not clear the output history | `IIR_DATA` | None |
+| 5 | Delayed samples are included in the history | `IIR_DATA` | None |
+| 6 | The result accepts samples even when it is waiting | `IIR_CONTROL` | None |
+| 7 | Wraps without saturating | `IIR_DATA` | `wrap-nearest` (originally wrapping) |
+| 8 | Truncates without considering rounding mode | `IIR_DATA` | `sat-floor` (originally truncating) |
+| 9 | Writes to addresses 5 through 7 overwrite the coefficient selected by the low two address bits. | `IIR_DATA` | None |
 
-7と8は、それぞれ1つの構成では回路を変えません。そこでは「検出」を求めず、`equivalent-mutation7`・`equivalent-mutation8`という診断ケースとして実行し、合格のまま終わることを確かめます。5構成の合計は、検出43件、診断2件です。
+Mutations 7 and 8 each leave the circuit unchanged in one configuration. It does not seek "detection"; instead, it executes `equivalent-mutation7` and `equivalent-mutation8` as diagnostic cases and verifies that they pass and terminate. The total for the 5 configurations is 43 detections and 2 diagnostics.
 
-誤実装の実行は、要求と目標の集計に入れません。
+Do not include execution of the erroneous implementation in the aggregation of requirements and goals.
 
-## セルフテスト
+## Self-tests
 
-27件で、Icarus Verilogが必要です（skipしません）。
+27 tests require Icarus Verilog (do not skip).
 
-- **モデル**：3つの丸め方の表、上下限のちょうどと1つ超え、丸めが起きない係数での有理数計算との一致、係数の丸めの上限と測定の上限が、乱数で作った多数の設計で成り立つこと。
-- **計画**：ケースの並び、働かない誤実装の扱い、seedの再現、固定した現象がモデルと食い違うとシミュレーションの前に止まること。
-- **現象**：折返しと飽和の対比、丸め方ごとのリミットサイクル、消去の後の応答、受付と同時に書いた係数が次のサンプルから効くこと。
-- **周波数応答の判定**：利得の0.1%の誤り・1サンプルのずれ・欠落を拒否すること、係数1 LSBの誤りは合格してしまうこと、`coarse`の予定を逆にすると不合格になること。
-- **テストベンチ**：期待値を1ビット変えると、値・フラグ・制御のそれぞれのラベルで不合格になること。出力やフラグがXなら不合格になること。保持の違反（`IIR_HOLD`）と時間切れ（`IIR_TIMEOUT`）が、ほかの検査とは別のラベルで出ること。
-- **ランナー**：実際のRTLで全計画が合格し証跡がそろうこと、インパルス応答のログを書き換えると判定と証跡が不合格になること、9種類の誤実装が通常の試験を不合格にすること。
+- **Model** checks tables for three rounding modes, values exactly at and one step beyond both limits, and agreement with rational arithmetic for coefficients that require no rounding. It also checks the coefficient-rounding and measurement error bounds across many randomly generated designs.
+- **Plan**: Case ordering, handling of non-functional erroneous implementations, seed reproducibility, and halting simulation before it starts if a fixed phenomenon conflicts with the model.
+- **Symptom** compares wraparound with saturation, checks the limit cycle for each rounding mode and the response after clearing, and verifies that coefficients written when a sample is accepted first affect the next sample.
+- **Frequency response determination**: Rejecting a 0.1% gain error, a 1-sample shift, and omissions; accepting a 1 LSB coefficient error; and failing if the plan for `coarse` is reversed.
+- **Testbench**: Changing the expected value by 1 bit causes failure under the value, flag, and control labels respectively. Fail if the output or flags are X. Hold violations (`IIR_HOLD`) and timeouts (`IIR_TIMEOUT`) must be reported with labels distinct from other checks.
+- **Runner**: Check that every planned case passes on the actual RTL with complete evidence, that modifying the impulse-response log fails both result and evidence checks, and that nine kinds of faulty implementation cause the normal tests to fail.
 
-## 確認範囲と残る制限
+## Verification scope and limitations
 
-- 構造は直接形Iだけです。直接形II、転置形、縦続接続、係数のスケーリングは扱いません。
-- リミットサイクルと折返しの発振は、1組の係数と1つの入力列での観測です。「この丸め方なら起きない」「飽和なら起きない」という一般の主張はしていません。起きない条件を示すには、状態を全数で調べるか証明する必要があり、この例にはありません。
-- 周波数応答の判定は、係数1 LSBの誤りを見分けられません。上限が最悪値だからです。ビット一致の比較と置き換えることはできません。
-- 測定の上限は、インパルスの間に桁あふれが起きないことを前提にしています。低域通過の係数では、整数のモデルでフラグが立たないことを確かめています。
-- 設計の許容誤差0.01は、この教材が決めた値です。実際のフィルターの仕様（通過域のリップル、阻止域の減衰）とは対応付けていません。
-- 整数のモデル、実数の参照、RTLは、同じ人が同じ仕様から書いています。整数のモデルは、丸めが起きない係数で、別の書き方の有理数計算と突き合わせています。外部のフィルター設計ツールとは照合していません。
-- テストベンチは、目標の条件と件数のために、DUTの内部（積和の値、係数、出力の履歴）を階層参照で読みます。合否の比較には、端子の値だけを使います。
-- テストベンチはベクトルを順に与えるだけで、応答を待つループを持ちません。時間切れの検査は、ベクトルの読込みが進まない場合の備えです。
-- 単一クロックです。係数の書込みと別クロックのデータ、係数を切り替えたときの過渡の扱い（履歴の引継ぎ方）は、仕様として「履歴は消さない」と決めているだけです。
-- 合成、タイミング、48ビットの積和の実装コストは対象外です。
+- The structure is Direct Form I only. Direct Form II, Transposed Form, Cascade connection, and coefficient scaling are not handled.
+- Limit cycles and foldover oscillations are observed with one set of coefficients and one input sequence. No general claims are made such as "this will not occur with this rounding method" or "this will not occur with saturation." Demonstrating conditions under which they do not occur requires exhaustive state examination or proof, which is not present in this example.
+- Frequency response evaluation cannot distinguish a 1 LSB error in coefficients. Because the upper limit is the worst case. The frequency-response check cannot replace the bit-exact comparison.
+- The measurement upper limit assumes no overflow occurs during the impulse. For low-pass coefficients, it verifies that the integer model does not set flags.
+- The design tolerance of 0.01 is a value determined by this material. It is not mapped to actual filter specifications (passband ripple, stopband attenuation).
+- The integer model, floating-point reference, and RTL are written by the same person from the same specification. The integer model is cross-checked with an alternative rational-number calculation using coefficients that do not undergo rounding. It has not been cross-checked with external filter design tools.
+- For coverage conditions and hit counts, the testbench reads DUT internals through hierarchical references: the multiply-accumulate result, coefficients, and output history. Only terminal values are used for pass/fail comparison.
+- The testbench simply applies vectors in sequence and has no loop waiting for a response. The timeout check is a safeguard for cases where vector reading does not progress.
+- It uses a single clock. Handling of transients when switching coefficients and data on a different clock (how history is carried over) is merely specified as 'do not clear the history'.
+- Synthesis, timing, and the implementation cost of 48-bit multiply-accumulate are out of scope.
 
-## 確認記録
+## Verification record
 
-2026-11-21に、macOS arm64、Python 3.13、Icarus Verilog 14.0開発版で確かめました。Linuxとkirimasim、統合ランナー経由では実行していません。
+Verified on 2026-11-21 with macOS arm64, Python 3.13, and Icarus Verilog 14.0 development version. This example has not been run on Linux, with kirimasim, or through the integrated runner.
 
-- smoke（seed 17）とnightly（seed 17・3・99）が合格しました。nightlyは、1コマンドの上限を60秒にしても合格します。シミュレーションの合計は、smokeで約2.4秒、nightlyで約3.4秒です。
-- 5構成すべてで20／20目標に届き、誤実装は43件を予定のラベルで検出、働かない2件は診断として合格しました。
-- セルフテスト27件が合格しました。
-- RTLは、5構成のパラメーターと誤実装0〜9のすべてで、Verilator 5.052の`--lint-only --Wall`の警告が0件です。`tools/check_tb_races.py`の候補も0件です。
-- 既存の誤実装とは別に、作業用の写しのRTLへ小さな誤りを16個入れて、smokeにかけました。15個は通常の試験が不合格になりました。内訳は、積和の項の取り違えと符号（4個）、丸め（3個）、上下限の比較（2個）、消去とリセット（3個）、ハンドシェイク（2個）、フラグ（1個）です。合格のまま残った1個は、係数の番地の上限を5から6にする誤りです。係数は5語しかなく、番地5への書込みはもともとどこにも入らないので、動作に差が出ません。
+- Smoke (seed 17) and nightly (seeds 17, 3, 99) passed. Nightly passes even with a per-command limit of 60 seconds. Total simulation time is approximately 2.4 seconds for smoke and 3.4 seconds for nightly.
+- All five configurations reached all 20 goals. The checks caught 43 incorrect implementations at their expected labels. The two mutations with no effect passed as diagnostic cases.
+- 27 self-tests passed.
+- For all five configurations and all misimplementations 0 through 9, RTL produced zero `--lint-only --Wall` warnings in Verilator 5.052. There are also 0 candidates for `tools/check_tb_races.py`.
+- In addition to existing incorrect implementations, 16 small errors were introduced into the working copy of the RTL, and it was subjected to smoke testing. 15 of them failed the normal tests. The faults involve the choice or sign of a multiply-accumulate term (4), rounding (3), comparisons with the upper or lower limit (2), clear and reset (3), the handshake (2), and a flag (1). The one that remained passing had an error where the upper limit of the coefficient address was changed from 5 to 6. There are only five coefficient words. A write to address 5 has no destination even in the original design, so the mutation causes no observable difference.

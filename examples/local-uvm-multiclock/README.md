@@ -1,69 +1,73 @@
-# 複数クロック・個別リセットを扱う上位UVM環境
+# A top-level UVM environment with multiple clocks and independent resets
 
-独立したクロックで動く送信側と受信側を、一つの上位virtual sequenceから協調させます。片側だけのリセットでも受理済み要求を取り消し、リセット前の応答を復帰後に受け付けないことを確認します。[単一クロックのagent協調](../local-uvm-coordination/README.md)、[子環境と上位RAL](../local-uvm-hierarchy/README.md)の次の演習です。
+[日本語](README.ja.md)
 
-## 1. 回路の契約
+Coordinate the transmitter and receiver, which operate on independent clocks, from a single top-level virtual sequence. Verify that even with a reset on only one side, accepted requests are cancelled and responses from before the reset are not accepted after the reset. This is the next exercise after [Single-clock agent coordination](../local-uvm-coordination/README.md) and [Child environments and top-level RAL](../local-uvm-hierarchy/README.md).
 
-`reset_mailbox`は、同時に1件だけ未完了要求を持つbundled-dataのreq／ack回路です。送信側で`src_valid && src_ready`を受理し、受信側で`dst_valid && dst_ready`が成立すると、同じIDと`src_data ^ 8'h3c`を完了として観測します。IDは検証時の追跡用メタデータで、実行中はリセットをまたいで再利用しません。
+## 1. Circuit contract
 
-| 条件 | 要求する動作 |
+`reset_mailbox` is a bundled-data req/ack circuit that holds at most one in-flight request at a time. When `src_valid && src_ready` is accepted on the transmitter side and `dst_valid && dst_ready` is established on the receiver side, the same ID and `src_data ^ 8'h3c` are observed as completion. The ID is metadata for tracking during verification and is not reused across resets during execution.
+
+| Condition | Required behavior |
 | --- | --- |
-| 受信側が待ち状態 | valid・ID・データを保持 |
-| 一方または両方のresetをアサート | チャネル全体を破棄し、未完了要求を取消。古い応答を再開しない |
-| ローカルresetを解除 | 各ドメインで2段同期して`up`を立てる |
-| 両端復帰 | チャネル用resetも各ドメインで同期解除し、相手の`up`を同期してから転送を再開 |
+| Receiver in wait state | Hold valid, ID, and data |
+| Assert one or both resets | Discard the entire channel and cancel in-flight requests Do not resume stale responses |
+| Deassert the local reset | Synchronize in two stages in each domain to raise `up` |
+| Return both ends | Deassert the channel reset synchronously in each domain, synchronize the peer's `up`, and then resume transfers |
 
-未完了要求をreset時に保持して後で再送する仕様ではありません。要求の受理、正常完了、取消を別に数えます。
+The specification does not hold incomplete requests at reset for later retransmission. Request acceptance, normal completion, and cancellation are counted separately.
 
-送信側の復帰は端子で検査します。`ap_channel_release`は、チャネルreset解除後に送信側クロック2エッジを経て、さらに`dst_up`を2エッジ観測するまで`src_ready`が立たないことを要求します。driverは事前に`up`を待たず、解除直後からvalidを提示します。
+The transmitter's recovery is checked at the port. `ap_channel_release` requires that `src_ready` does not go high until `dst_up` is observed for 2 edges after the transmitter clock has passed 2 edges following the channel reset deassertion. The driver does not wait for `up` but presents valid immediately after deassertion.
 
-受信側の同期解除は、送信側が受信側より十分に速いときだけ端子に現れます。そのときは要求が解除の完了より先に届くので、解除を省くと`dst_valid`が早く立ちます。クロック条件2で、解除後に受理した要求が受信側の5エッジより前に完了しないことを`ap_receiver_release`で検査します。解除を省く変異6は、この条件では`MC_CHANNEL`になり、クロック条件0・1では回帰を通過します。
+The receiver's deassertion appears at the port only when the transmitter is sufficiently faster than the receiver. In that case, the request arrives before the completion of deassertion, so omitting deassertion causes `dst_valid` to go high earlier. Under clock condition 2, `ap_receiver_release` verifies that a request accepted after reset release cannot complete before the receiver's fifth clock edge. Mutation 6 that omits deassertion becomes `MC_CHANNEL` under this condition, and passes regression under clock conditions 0 and 1.
 
-`src_seen`のゲートは、どのクロック比でも端子に現れません。[形式証明](formal/mailbox_formal.sv)で、クロックとリセットを自由に動かしても、`present`が立っていれば`src_seen[1]`も立っていることをk-帰納法で示しました。したがって、`dst_valid`の値はこのゲートの有無で変わりません。[セルフテスト](tests/test_formal.py)では、受理と完了に到達できることと、鎖を壊すと証明が失敗することも確かめます。補助の不変条件をすべて満たしたまま目標だけを破る壊し方でも、目標のアサーションで失敗します。これは論理モデルの証明で、物理的なメタスタビリティは含みません。受信側の解除回路は、構造のレビューやCDC/RDC解析でも確認してください。
+The `src_seen` gate does not appear at any terminal regardless of the clock ratio. [Formal verification](formal/mailbox_formal.sv) uses k-induction to show that whenever `present` is asserted, `src_seen[1]` must also be asserted, even when clocks and resets can vary freely. Therefore, the value of `dst_valid` does not change depending on the presence or absence of this gate. [Self-tests](tests/test_formal.py) also checks that acceptance and completion are reachable and that breaking the chain makes the proof fail. Even a way to break the goal while satisfying all auxiliary invariants, it fails at the goal assertion. This is a proof of the logical model and does not include physical metastability. Review the receiver's deassertion circuitry using structural review and CDC/RDC analysis.
 
-## 2. 環境と観測時刻
+<a id="2-環境と観測時刻"></a>
+
+## 2. Environment and observation time
 
 ```mermaid
 flowchart LR
-  accTitle: 複数クロックのUVM観測と取消
-  accDescr: 上位sequenceが送信、受信ready、個別resetの三つのagentを動かす。各monitorは実際の受理とreset時刻を記録し、スコアボードが時刻とリセット世代で期待値を管理する。
-  V["上位virtual sequence"] --> S["送信agent<br/>src_clk"]
-  V --> D["受信ready agent<br/>dst_clk"]
-  V --> R["個別reset agent"]
+  accTitle: Multi-clock UVM observation and cancellation
+  accDescr: The top-level sequence drives the transmit, receive-ready, and individual-reset agents. Each monitor records actual acceptance and reset times, and the scoreboard manages expected values by time and reset epoch.
+  V["Top-level virtual sequence"] --> S["Transmit agent<br/>src_clk"]
+  V --> D["Receive-side ready agent<br/>dst_clk"]
+  V --> R["Individual reset agent"]
   S --> M["mailbox DUT"]
   D --> M
   R --> M
-  S -. "受理時刻・ID・入力" .-> B["時刻順のscoreboard<br/>期待値とreset世代"]
-  D -. "完了時刻・ID・出力" .-> B
-  R -. "resetの実変化" .-> B
+  S -. "Acceptance time, ID, and input" .-> B["Time-ordered scoreboard<br/> expected values and reset generation"]
+  D -. "Completion time, ID, and output" .-> B
+  R -. "Actual reset transition" .-> B
 ```
 
-各monitorは通知前に新しい観測オブジェクトへ実際のエッジ時刻を保存します。scoreboardは最大2nsの通知遅延より長い3nsを待ち、時刻順に処理します。同じ時刻ではreset、送信受理、受信完了の順です。この待ち時間は本例で固定した通知遅延に対する設計で、無制限な遅延を扱う一般的な同期機構ではありません。
+Each monitor saves the actual edge time to a new observation object before notification. The scoreboard waits for 3ns, which is longer than the maximum notification delay of 2ns, and processes in time order. At the same time, the order is reset, transmission acceptance, and reception completion. This wait time is a design for the fixed notification delay in this example, not a general synchronization mechanism for handling unlimited delays.
 
-通常の転送だけでは観測の間隔が通知遅延より十分長く、通知順と時刻順は入れ替わりません。そこで誘導シナリオを2つ入れます。
+With normal transfers alone, the observation interval is sufficiently longer than the notification delay, so the notification order and time order do not swap. Therefore, two guided scenarios are included.
 
-| シナリオ | 観測の順 | 通知の順 | 正しい処理 | 到着順に処理した場合 |
+| Scenario | Observation order | Notification order | Correct processing | When processing in arrival order |
 | --- | --- | --- | --- | --- |
-| 完了の0.5ns後に送信側reset | 完了→reset | reset→完了 | 完了を数える | 取消済みの応答と誤判定し`MC_STALE` |
-| 受理の0.5ns後に受信側reset | 受理→reset | reset→受理 | 受理して取り消す | 取り消せず次の受理で`MC_COUNTS` |
+| Sender reset 0.5ns after completion | Completion → reset | Reset → completion | Count completions | Misjudge as a cancelled response and `MC_STALE` |
+| Reset the receiver 0.5 ns after acceptance | Acceptance → reset | Reset → acceptance | Accept and cancel | Cancellation fails, followed by `MC_COUNTS` at the next acceptance |
 
-Pythonは、通常実行の通知ログに両方の入れ替わりがあることを要求します。scoreboardが処理した順は、独立に時刻順へ並べた観測列と一致する必要があり、source／destinationの通知遅延を入れ替えた2構成でも同じ処理順を要求します。到着順に処理するscoreboardは、シナリオの順序を変えた2種類の診断で検出します。
+Python requires that both swaps appear in the normal run notification log. The order processed by the scoreboard must match the observation sequence sorted independently by time, and the same processing order is required even for the two configurations where source/destination notification delays are swapped. A scoreboard that processes in arrival order detects this with two diagnostic scenarios that vary the scenario order.
 
-同時刻の観測は本例の刺激では発生しません。この契約は未完了1件で確認応答の同期を待つため、受理と完了が同じ時刻に並ばないからです。同時刻の処理規則はscoreboardの実装にありますが、実行では確かめていません。
+Simultaneous-time observations do not occur in this example's stimulus. The protocol allows one outstanding request and waits for the acknowledgment to synchronize, so acceptance and completion cannot occur at the same time. The simultaneous-time processing rules are in the scoreboard implementation, but they have not been verified in execution.
 
-![完了を100nsで観測し、resetを100.5nsで観測した例。通知はresetが先でも、時刻順では完了を先に扱う](../../docs/figures/observation-order.svg)
+![Example: completion observed at 100ns, reset observed at 100.5ns. Notifications are handled in completion-first order even if reset arrives first](../../docs/figures/observation-order.svg)
 
-図は受理済み要求がある説明例です。完了通知の遅延を2ns、reset通知を0.5nsとすると、到着順が逆になります。観測時刻へ戻して処理し、reset前に完了した要求を取消しへ数え直さないことを確認します。数値は保存した波形からの抜粋ではありません。
+The figure is an explanatory example with accepted requests. With a completion notification delay of 2 ns and a reset notification of 0.5 ns, the arrival order is reversed. Return to the observation time, process, and verify that requests completed before reset are not re-counted as cancelled. The values are not excerpts from saved waveforms.
 
-resetのアサートで世代を進め、期待値・受理時刻・世代をまとめて取り消します。取消済みIDや未知のIDの応答は`MC_STALE`です。全観測時点で次の台帳を検査します。
+Advance the generation on reset assertion, and collectively cancel the expected values, acceptance times, and generations. Responses for cancelled IDs or unknown IDs are `MC_STALE`. At all observation times, inspect the following ledger.
 
-`受理数 = 完了数 + 取消数 + 未完了数`
+`accepted = completed + cancelled + outstanding`
 
-Python側も生の`MC_OBS`記録と`MC_ISSUED`から独立に同じ契約を再構成します。刺激を発行しただけでは受理と数えず、実際のハンドシェイクと照合します。
+The Python side also reconstructs the same contract independently from the raw `MC_OBS` and `MC_ISSUED` records. Issuing stimulus alone is not counted as acceptance; it is cross-checked against the actual handshake.
 
-## 3. 実行
+## 3. Run the example
 
-[基本UVM例の準備](../local-uvm/README.md#ライブラリの準備)でAccellera UVM 2020.3.2を取得してから実行します。Python 3.10以上、POSIX、Verilator 5.052、C++20コンパイラー、makeが必要です。
+Obtain Accellera UVM 2020.3.2 using [Preparation of the basic UVM example](../local-uvm/README.md#library-preparation) before running. Python 3.10 or later, POSIX, Verilator 5.052, a C++20 compiler, and make are required.
 
 ```sh
 python3 examples/local-uvm/setup_uvm.py --out artifacts/toolchains/uvm-library
@@ -72,23 +76,23 @@ python3 examples/local-uvm-multiclock/run.py \
   --out artifacts/uvm-multiclock
 ```
 
-すでにUVMを準備している場合は、取得を省略し`--uvm-home`へ実際の場所を指定します。`--profile nightly`で通常のseedを1個から3個へ、追加要求を40件から160件へ増やします。既存のディレクトリは上書きしません。
+If UVM is already prepared, skip the acquisition and specify the actual location via `--uvm-home`. Increase the normal seed count from 1 to 3 and the additional request count from 40 to 160 via `--profile nightly`. Existing directories are not overwritten.
 
-| 構成・判定 | 内容 |
+| Configuration and judgment | Description |
 | --- | --- |
-| クロック条件0 | src周期6ns、dst周期10ns、位相差0。正エッジが同時になる場合を含む |
-| クロック条件1 | src周期10ns、dst周期6ns、dst開始位相1ns |
-| クロック条件2 | src周期4ns、dst周期30ns。受信側の解除より先に要求が届く |
-| 通知順序 | source／destinationの通知遅延1.5ns／2nsを入れ替える2構成。resetの通知遅延は0.5ns |
-| reset試験 | 送信側のみ、受信側のみ、両端から送信側先に解除、受信側先に解除、誘導シナリオ2種 |
-| 正常実行 | 6構成×seed。各実行で受理`21+追加要求数`、完了`16+追加要求数`、取消5、世代6、未完了0 |
-| 変異 | データ破損（`MC_DATA`）、相手resetの無視（`MC_STALE`）、ローカル同期解除の迂回（`MC_RELEASE`）、チャネル同期解除の迂回、相手の`up`待ちの省略（ともに`MC_CHANNEL`）を全6構成で検出。受信側のチャネル同期解除の迂回（`MC_CHANNEL`）をクロック条件2の2構成で検出 |
-| 検査の診断 | source観測停止、reset観測停止、保持検査への故障注入、到着順の処理2種を全6構成で検出 |
+| Clock condition 0 | src period 6ns, dst period 10ns, phase difference 0. Including cases where positive edges coincide. |
+| Clock condition 1 | src period 10ns, dst period 6ns, dst start phase 1ns |
+| Clock condition 2 | src period 4ns, dst period 30ns. A request arrives before the receiving side has left reset |
+| Notification order | Two configurations that swap the source/destination notification delays of 1.5 ns and 2 ns. The reset notification delay is 0.5 ns. |
+| Reset test | Transmitter only, receiver only, release from both ends with transmitter first, release from both ends with receiver first, two guided scenarios |
+| Normal execution | 6 configurations × seed. Per run: `21+added_requirements` accepted, `16+added_requirements` completed, five canceled, six generations, and zero outstanding |
+| Mutation | Detected in all 6 configurations: data corruption (`MC_DATA`), ignoring peer reset (`MC_STALE`), bypassing local deassertion (`MC_RELEASE`), bypassing channel deassertion, omitting wait for peer `up` (both `MC_CHANNEL`). Detect `MC_CHANNEL` bypass of receiver-side channel deassertion with configuration 2 of clock condition 2 |
+| Diagnostic of checks | Detect source observation stop, reset observation stop, fault injection into hold checks, and two types of arrival-order processing across all 6 configurations |
 
-JUnitはsmoke 73判定／nightly 91判定です。ネイティブSVAの10 coverについて、ラベル・ソース・階層・DB件数とactionの件数を照合し、全正常実行で到達を要求します。UVMの版と完了件数、ERROR／FATAL 0、既知のDPI無効化に関するWARNING 2件も確認します。ログ、VCD、coverage DB、UVMソースのハッシュ、予定と実行結果を保存します。
+JUnit reports 73 smoke passes and 91 nightly passes. For the 10 native SVA cover items, cross-check labels, sources, hierarchy, DB record counts, and action counts, requiring reachability in all normal executions. Also verify the UVM version, completed item count, 0 ERROR/FATAL, and 2 WARNINGs regarding known DPI disabling. Save logs, VCD, coverage DB, hashes of UVM sources, and scheduled versus actual results.
 
-## 4. 対象外
+## 4. Out of scope
 
-resetの刺激は半整数ns、クロックのエッジは整数nsに置き、同一シミュレーション時刻でのresetとクロックの競合を除外しています。両クロックは常時動作し、未完了要求は最大1件です。任意のクロック停止、多数のID、タイムスタンプの折返し、全位相・全比率の試験ではありません。
+Schedule reset changes at half-integer nanoseconds and clock edges at integer nanoseconds, preventing reset and clock events from racing at the same simulation time. Both clocks are always running, and there is at most one pending request. The tests cover a limited set of clock stops, IDs, phases, and ratios. They do not exercise timestamp wraparound.
 
-このRTLと論理シミュレーションだけで、物理的なメタスタビリティ、束ねたデータの到着制約、MTBF、CDC/RDCの構造、resetのrecovery／removalを保証しません。実装時は同期器の属性・配置、タイミング制約、CDC/RDC解析を別に確認します。[領域の点検](../../docs/method/verification-gap-review.md#4-cdcrdcとクロック制御)も参照してください。
+RTL and logic simulation alone cannot establish the effects of physical metastability, compliance with bundled-data arrival constraints, MTBF, CDC/RDC structural correctness, or reset recovery and removal timing. During implementation, synchronizer attributes/placement, timing constraints, and CDC/RDC analysis are verified separately. See also [Reviewing verification scope](../../docs/method/verification-gap-review.md#4-cdcrdc-and-clock-control).

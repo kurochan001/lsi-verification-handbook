@@ -1,94 +1,96 @@
-# 検証領域と適用範囲の記録
+# Verification domains and scope record
 
-[検証計画の抜けを点検する手順](../method/verification-gap-review.md)で使う雛形です。製品・IP・開発段階ごとにコピーし、構成とモードに応じて行を分けます。以下は未記入・未判定で、承認済みの適用判断ではありません。
+[日本語](verification-scope.ja.md)
 
-## 適用判断から検証項目へ展開する
+Use this template with the [verification plan gap review](../method/verification-gap-review.md). Copy it for each product, IP and development stage. Use separate rows for configurations or modes with different scope. The blank fields await review and approval.
 
-製品・構成・段階ごとに領域の適用を判断し、適用する項目へ方式・担当・判定・証跡を割り当てます。
+## Turning scope decisions into verification items
+
+Decide whether each domain applies to the product, configuration and stage. For each applicable item, assign a method, owner, pass criterion and evidence.
 
 ```mermaid
 flowchart TD
-  accTitle: 適用判断から検証項目へ展開する
-  accDescr: 製品・構成・段階ごとに領域の適用を判断し、適用する項目へ方式・担当・判定・証跡を割り当てます。
-  I["対象・構成・モード・段階"] --> A["領域ごとに適用を判断"]
-  A --> Y["適用：試験・解析項目へ展開"] --> P["方式・担当・合格基準・必須目標"]
-  A --> N["対象外：根拠と承認を記録"]
-  A --> U["未確定：判断担当と期限を記録"]
-  P --> E["実行・証跡・サインオフ項目へ対応付け"]
+  accTitle: Turning scope decisions into verification items
+  accDescr: For each product, configuration and stage, decide which domains apply and assign a method, owner, pass criterion and evidence to each applicable item.
+  I["Target, configuration, mode and stage"] --> A["Decide applicability for each domain"]
+  A --> Y["Applicable. Create test or analysis items"] --> P["Method, owner, pass criteria and required targets"]
+  A --> N["Out of scope. Record justification and approval"]
+  A --> U["Undecided. Assign an owner and deadline"]
+  P --> E["Link each item to runs, evidence and sign-off"]
 ```
 
-適用するが未実行の項目は、対象外へ移しません。図は雛形の記入順で、適用や合格の承認済み状態を示しません。
+Applicable items still awaiting execution stay in scope. The diagram shows how to fill in the template. Applicability and pass decisions require their own records.
 
-## 対象と入力
+## Target and inputs
 
-- 記録ID・改訂：
-- 対象製品・IP・判定する段階：
-- 仕様・要求台帳・ブロック図の版：
-- RTL・IP・ソフトウェアの版：
-- 必須構成・パラメータ・モードと版：
-- クロック・リセット・電源ドメインと関係の一覧：
-- インターフェース・メモリ・エラー経路・資産の一覧：
-- 担当・レビュー担当・適用判断の承認者：
+- Record ID and revision
+- Product, IP and stage under review
+- Specification, requirements register and block diagram revisions
+- RTL, IP and software revisions
+- Required configurations, parameters and modes, with revisions
+- Clock, reset and power domains and their relationships
+- Interfaces, memories, error paths and assets
+- Owner, reviewer and authority approving applicability
 
-## 領域別の適用判断
+## Applicability by domain
 
-「適用／対象外／未確定」を記録します。対象外には構成・仕様上の根拠と承認を付けます。適用するが未実行、という状態は対象外にしません。検証の結果は別欄で管理します。
+Mark each domain “applicable,” “out of scope” or “undecided.” For an exclusion, record the supporting configuration or specification and its approval. Keep applicable items that have yet to run in scope. Record verification results in a separate field.
 
-| 領域ID | 領域 | 構成・モード | 適用 | 根拠・関連要求 | 実施段階・担当 | 計画・証跡・サインオフ項目ID |
+| Domain ID | Domain | Configuration and mode | Applicability | Justification and related requirements | Stage and owner | Plan, evidence and sign-off item IDs |
 | --- | --- | --- | --- | --- | --- | --- |
-| SCOPE-STATIC | lint・構成別エラボレーション | 未記入 | 未確定 | 未記入 | 未定 | 未登録 |
-| SCOPE-RESET-X | リセット・初期化・X伝搬 | 未記入 | 未確定 | 未記入 | 未定 | 未登録 |
-| SCOPE-CDC-RDC | [非同期検証・クロック・リセット境界](../method/asynchronous-verification.md) | 未記入 | 未確定 | 未記入 | 未定 | 未登録 |
-| SCOPE-PROTOCOL-DATA | プロトコル・データ整合性 | 未記入 | 未確定 | 未記入 | 未定 | 未登録 |
-| SCOPE-FAULT-RECOVERY | 異常・故障・復帰 | 未記入 | 未確定 | 未記入 | 未定 | 未登録 |
-| SCOPE-PERFORMANCE | 性能・負荷・進行性 | 未記入 | 未確定 | 未記入 | 未定 | 未登録 |
-| SCOPE-POWER | 低電力・電源遷移 | 未記入 | 未確定 | 未記入 | 未定 | 未登録 |
-| SCOPE-SECURITY | 権限・セキュリティ・安全機構 | 未記入 | 未確定 | 未記入 | 未定 | 未登録 |
-| SCOPE-CODE-COVERAGE | コードカバレッジと未達分析 | 未記入 | 未確定 | 未記入 | 未定 | 未登録 |
-| SCOPE-EQUIVALENCE | 等価性・実装変更 | 未記入 | 未確定 | 未記入 | 未定 | 未登録 |
-| SCOPE-SYSTEM-SW | システム・ソフトウェア統合 | 未記入 | 未確定 | 未記入 | 未定 | 未登録 |
-| SCOPE-PHYSICAL | タイミング・物理・製造・実測 | 未記入 | 未確定 | 未記入 | 未定 | 未登録 |
+| SCOPE-STATIC | Lint and elaboration for each configuration | To complete | Undecided | To complete | Unassigned | Unregistered |
+| SCOPE-RESET-X | Reset, initialization and X propagation | To complete | Undecided | To complete | Unassigned | Unregistered |
+| SCOPE-CDC-RDC | [Asynchronous verification and clock/reset domain crossings](../method/asynchronous-verification.md) | To complete | Undecided | To complete | Unassigned | Unregistered |
+| SCOPE-PROTOCOL-DATA | Protocol and data integrity | To complete | Undecided | To complete | Unassigned | Unregistered |
+| SCOPE-FAULT-RECOVERY | Errors, faults and recovery | To complete | Undecided | To complete | Unassigned | Unregistered |
+| SCOPE-PERFORMANCE | Performance, load and forward progress | To complete | Undecided | To complete | Unassigned | Unregistered |
+| SCOPE-POWER | Low-power behavior and power transitions | To complete | Undecided | To complete | Unassigned | Unregistered |
+| SCOPE-SECURITY | Privileges, security and safety mechanisms | To complete | Undecided | To complete | Unassigned | Unregistered |
+| SCOPE-CODE-COVERAGE | Code coverage and analysis of missed targets | To complete | Undecided | To complete | Unassigned | Unregistered |
+| SCOPE-EQUIVALENCE | Equivalence and implementation changes | To complete | Undecided | To complete | Unassigned | Unregistered |
+| SCOPE-SYSTEM-SW | System and software integration | To complete | Undecided | To complete | Unassigned | Unregistered |
+| SCOPE-PHYSICAL | Timing, physical design, manufacturing and measurements | To complete | Undecided | To complete | Unassigned | Unregistered |
 
-最後の行は、STA、DFT、物理、電源・信頼性、AMS、シリコン評価など、実際の担当・判定段階ごとに展開します。別の領域が必要なら行を追加します。この一覧だけで仕様の抜けがないと判断しません。
+Split the final row by actual owner and decision stage for STA, DFT, physical design, power and reliability, analog/mixed-signal verification, silicon evaluation and other applicable activities. Add rows for further domains. Check the scope against the specification as well as this list.
 
-## 試験・解析項目への展開
+## Defining tests and analyses
 
-必要な項目ごとに次を記録し、要求・クロス目標・カバレッジと結び付けます。
+Record the following for each required item. Link the record to requirements, cross-coverage targets and coverage results.
 
-仕様の文章から項目を起こすときは、[割り込み回路の完成例](../method/spec-to-test-items-walkthrough.md)と[記入用シート](spec-to-test-items.md)を使えます。出典・仕様課題・要求・条件の展開を整理してから、以下の実行計画へつなげます。
+When deriving items from specification text, use the [worked interrupt example](../method/spec-to-test-items-walkthrough.md) and [worksheet](spec-to-test-items.md). Trace the sources, specification issues, requirements and expanded conditions before building the execution plan below.
 
-- 項目ID・領域ID・関連要求IDと改訂：
-- 対象構成・モード・動作中の状態：
-- 検査する不具合・違反：
-- 方式・ツール・必要なモデル・制約と版：
-- 初期化・事前条件、刺激・負荷、故障注入の場所・時刻・期間：
-- CDC遅延モデルの版・適用インスタンス、基準と許容遅延、実行／遷移ごとの選択、注入条件・窓・確率、seedと相関、実際の遅延・再収束の観測目標（[手順](../method/verification-gap-review.md#42-同期化遅延のランダム化とメタスタビリティ影響注入)）：
-- 受理・完了・取消・復帰の定義、観測点とチェッカー：
-- 合格基準・期限・性能閾値と仕様上の根拠：
-- 必須の境界・状態・順序・クロス・カバレッジ目標：
-- 機能カバレッジの要求対応・モデルの版、構成・インスタンス別の必須bin／cross・必要ヒット数・除外根拠：
-- 計測方式（COVERログ／ネイティブDB等）、観測点・サンプリング条件、DB／カウンターと期待件数の照合、収集無効化・刺激不足を検出する対照ケース（[手法と実行例](../method/functional-coverage.md)）：
-- クロスモデルの因子・水準・制約・次数・重点群・時間関係、既存証跡と未達の対応（[クロスモデルと検証結果の記録](interaction-coverage-plan.md)）：
-- 削減ID・方式・根拠、元の集合と代表への対応、残す境界・高次の組・負荷、目標・検出力の維持と再評価条件（[削減の手順](../method/verification-reduction.md)）：
-- 目視確認から移す項目、元の条件・波形・再現ケース、アサーションの適用先・有効化・検出力、残す目視・別解析と担当（[移行記録](assertion-migration.md)）：
-- 対照ケースと、チェッカーが誤りを検出することの確認：
-- 終了条件、受理・完了・取消・未解決件数の確認：
-- 担当・実行予定・レビュー担当：
-- リグレッションの段階と起動条件、マニフェストのケースID、実行資源・ライセンス、再実行・結果収集・保持の方針（[継続リグレッション](../method/continuous-regression.md)）：
-- 状態（未判定／未実行／合格／失敗／判定不能）、実行IDと証跡：
-- 未達・除外・課題・例外承認ID、残リスク・対応・期限：
+- Item ID, domain ID, related requirement IDs and revisions
+- Target configuration, mode and state during operation
+- Defect or violation the check should detect
+- Method, tools, required models, constraints and versions
+- Initialization and preconditions, stimulus and load, and fault injection location, time and duration
+- CDC delay model revision, affected instances, nominal and allowed delay, choice per run or transition, injection condition, window and probability, seed and correlation, and targets for observing actual delay and reconvergence. [Procedure](../method/verification-gap-review.md#42-randomizing-synchronization-latency-and-injecting-metastability-effects)
+- Definitions of acceptance, completion, cancellation and recovery, with observation points and checkers
+- Pass criteria, deadlines and performance thresholds, with their basis in the specification
+- Mandatory boundary, state, ordering, cross and coverage targets
+- Functional coverage mapping to requirements and model revision, mandatory bins and crosses by configuration and instance, required hit counts and reasons for exclusions
+- Measurement method (COVER log, native database, etc.), observation points and sampling conditions, reconciliation of database or counters with expected counts, and control cases to detect disabled collection or insufficient stimulus. [Method and runnable example](../method/functional-coverage.md)
+- Cross-coverage factors, levels, constraints, interaction strength, high-priority groups and temporal relationships. Link existing evidence to covered targets and identify remaining gaps. [Cross-coverage model and results record](interaction-coverage-plan.md)
+- Reduction ID, method and justification, mapping from the original set to representative cases, boundaries, higher-order combinations and loads to keep, preservation of goals and detection capability, and when to reevaluate. [Reduction procedure](../method/verification-reduction.md)
+- Checks moving from waveform inspection to assertions, original conditions, waveforms and reproducing cases. Record assertion binding, enable settings and detection capability, and identify remaining manual checks or analyses and their owners. [Migration record](assertion-migration.md)
+- Control cases and evidence that the checker detects an error
+- End conditions and counts for accepted, completed, canceled and unresolved operations
+- Owner, planned run date and reviewer
+- Regression stage and triggers, manifest case IDs, resources and licenses, rerun policy, and how to collect and retain results. [Continuous regression](../method/continuous-regression.md)
+- Status (unevaluated, not run, pass, fail or inconclusive), run ID and evidence
+- Missed targets, exclusions, issue and exception approval IDs, residual risks, actions and deadlines
 
-合格は、必要な条件へ到達して有効な判定が行われた証跡に基づけます。シミュレーション、フォーマル検証、静的解析、物理解析、実測の結果は、それぞれの範囲と意味を付けて記録します。
+A pass requires evidence that the run reached the required conditions and that the active checker completed its evaluation. For simulation, formal verification, static analysis, physical analysis and measurements, record the scope of each result and what it establishes.
 
-## 未確認と変更の影響
+## Open items and change impact
 
-- 適用が未確定の領域・構成、判断担当・期限：
-- 要求・接続・構成のうち、検証領域に対応しない項目：
-- 適用するが計画・チェッカー・実行・判定が不足している項目：
-- 外部IP・隣接ブロック・ソフトウェアが満たす前提と、その確認項目：
-- コードカバレッジの対象RTL・構成・指標・ツールと計測設定、生成されたポイント集合、計測期間・初期化の扱い（[手順と実行例](../method/code-coverage.md)）：
-- コードカバレッジの未生成項目・未達・除外前後の分母と根拠、統合元の合格実行IDとDB、注釈付きソース：
-- コードカバレッジの未達・除外から追加した要求・試験：
-- 変更IDと、構成・ドメイン・仮定・故障モデル・ソフトウェアへの影響：
-- 再評価・再実行が必要な項目、無効にする旧証跡：
-- [サインオフ記録](signoff-record.md)への参照：
+- Domains and configurations whose applicability is undecided, with decision owner and deadline
+- Requirements, connections and configurations with no verification domain assigned
+- Applicable items missing a plan, checker, run or verdict
+- Assumptions that external IP, adjacent blocks and software must meet, and how to check them
+- RTL, configuration, metrics, tool and collection settings for code coverage, generated coverage points, collection interval and treatment of initialization. [Procedure and runnable example](../method/code-coverage.md)
+- Code coverage points that were never generated or never hit, denominators before and after exclusions with justification, passing run IDs and databases used for merging, and annotated source
+- Requirements and tests added after analysis of missed or excluded code coverage points
+- Change IDs and effects on configurations, domains, assumptions, fault models and software
+- Items to reevaluate or rerun and earlier evidence to invalidate
+- Link to the [sign-off record](signoff-record.md)

@@ -1,102 +1,108 @@
-# 航空宇宙・高信頼システムの検証
+# Verifying aerospace and high-reliability systems
 
-航空宇宙の題材では、通常機能に加え、故障の検出、影響の封じ込め、処理の継続条件、復旧条件、要求と証跡の追跡を扱います。本資料は、[TMR制御レジスタ](../../examples/local-tmr/README.md)と[FDIRサブシステム](../../examples/local-fdir/README.md)を使って、RTLで観測できる故障反応を学ぶ案内です。
+[日本語](aerospace-verification.ja.md)
 
-## 1. 航空と宇宙、回路の試験と保証活動
+Aerospace topics cover, in addition to normal functions, fault detection, fault containment, conditions for continued processing, recovery conditions, and tracking of requests and evidence. This document uses [TMR control register](../../examples/local-tmr/README.md) and [FDIR subsystem](../../examples/local-fdir/README.md) as a guide to learning fault responses observable in RTL.
 
-| 観点 | 資料を読むときの区別 |
+<a id="1-航空と宇宙回路の試験と保証活動"></a>
+
+## 1. Aerospace and space, circuit testing and assurance activities
+
+| Aspect | Distinctions when reading the document |
 | --- | --- |
-| 共通する論理検証 | ECC、冗長化、不一致検出、期限、出力抑止、復旧。各案件の故障モデルと要求から試験を定める |
-| 航空向け電子ハードウェア | 要求、開発・検証活動、構成管理、証跡などの開発保証を、適用する指針・プロジェクト計画に従って整理する |
-| 宇宙向けASIC・FPGA | 工学的な開発要求、製品保証、使用環境、放射線対策等をプロジェクトで定める |
-| RTLの教材 | 指定箇所・時刻のビット反転に対するデジタルな反応を比較する。認証・実デバイス評価を実施した結果とは区別する |
+| Common logic verification | ECC, redundancy, mismatch detection, deadlines, output suppression, and recovery. Define tests from the fault models and requirements for each item. |
+| Aviation electronic hardware | Organize development assurance, including requirements, development and verification activities, configuration management, and evidence, in accordance with applicable guidelines and project plans. |
+| Space ASICs and FPGAs | Define engineering development requirements, product assurance, operating environment, and radiation hardening measures in the project. |
+| RTL training materials | Compare digital responses to bit inversions at specified locations and times. Distinguish from results of certification and real-device evaluation. |
 
-航空向けでは、FAAの[AC 20-152A](https://www.faa.gov/airports/resources/advisory_circulars/index.cfm/go/document.information/documentID/1041323)がED-80／DO-254を参照しています。同ACはSEEの感受性評価自体を扱うものではありません。航空の開発保証と、放射線に対する物理的な評価を同じ試験結果で代用しません。
+In aviation, the FAA's [AC 20-152A](https://www.faa.gov/airports/resources/advisory_circulars/index.cfm/go/document.information/documentID/1041323) references ED-80/DO-254. This AC does not address SEE susceptibility assessment itself. Aircraft development assurance and physical assessment of radiation effects each require their own evidence.
 
-宇宙向けでは、[ECSS-E-ST-20-40C](https://ecss.nl/standard/ecss-e-st-20-40c-asic-fpga-and-ip-core-engineering-11-october-2023/)が工学的な開発、[ECSS-Q-ST-60-03C](https://ecss.nl/standard/ecss-q-st-60-03c-asic-fpga-and-ip-core-product-assurance-11-october-2023/)が製品保証を扱います。この2023年の2文書は、従来のECSS-Q-ST-60-02Cを分けて置き換えています。[ESAの開発手法の説明](https://www.esa.int/Enabling_Support/Space_Engineering_Technology/Microelectronics/Microelectronics_Development_Methodology)も参照してください。本リポジトリの要求IDは教材の仕様であり、これらの規格要求を網羅した適合表ではありません。
+For space applications, [ECSS-E-ST-20-40C](https://ecss.nl/standard/ecss-e-st-20-40c-asic-fpga-and-ip-core-engineering-11-october-2023/) addresses engineering development, and [ECSS-Q-ST-60-03C](https://ecss.nl/standard/ecss-q-st-60-03c-asic-fpga-and-ip-core-product-assurance-11-october-2023/) addresses product assurance. These two 2023 documents split and replace the conventional ECSS-Q-ST-60-02C. See also [Description of ESA development methods](https://www.esa.int/Enabling_Support/Space_Engineering_Technology/Microelectronics/Microelectronics_Development_Methodology). The requirement IDs in this repository are instructional specifications and do not constitute a compliance table covering all standard requirements.
 
-## 2. 既存の例から進む
+## 2. Proceed from existing examples
 
 ```mermaid
 flowchart TD
-  accTitle: 保護機構の単体検証からFDIR結合検証へ進む
-  accDescr: ECC、スクラブ、ロックステップ、ウォッチドッグを単体で確認する。TMRの多数決と修復を追加し、FDIRで命令の受理、完了、取消、安全出力、検査付き復帰を接続する。要求と故障モデル、証跡を別に整理する。
-  ECC["ECC・スクラブ"] --> FDIR["FDIR結合検証"]
-  TMR["TMR・多数決・修復"] --> FDIR
-  WD["ウォッチドッグ・期限"] --> FDIR
-  LS["比較・封じ込め<br/>ロックステップ"] --> FDIR
-  FDIR --> CMD["受理・commit・取消<br/>連番と副作用"]
-  FDIR --> REC["SAFE・保守修復<br/>検査付き復帰"]
-  CMD --> E["要求・故障モデル・証跡"]
+  accTitle: Proceed from unit verification of protection mechanisms to FDIR integrated verification.
+  accDescr: Verify ECC, scrub, lockstep, and watchdog individually. Add TMR majority voting and repair, and connect FDIR to instruction acceptance, completion, cancellation, safe output, and check-based recovery. Organize requests, fault models, and evidence separately.
+  ECC["ECC and scrub"] --> FDIR["FDIR combined verification"]
+  TMR["TMR, majority voting, and repair"] --> FDIR
+  WD["Watchdog and timeout"] --> FDIR
+  LS["Comparison and containment<br/>Lockstep"] --> FDIR
+  FDIR --> CMD["Acceptance, commit, and cancellation <br/> sequence numbers and side effects"]
+  FDIR --> REC["SAFE, conservative repair, and <br/> recovery with checks"]
+  CMD --> E["Requests, fault models, and evidence"]
   REC --> E
 ```
 
-| 題材 | 実行例 | 主に確認すること |
+| Topic | Runnable example | Principal checks |
 | --- | --- | --- |
-| 記憶の保護 | [SECDED](../../examples/local-ecc/README.md)／[ECCメモリ](../../examples/local-ecc-memory/README.md) | 訂正・検出・保証外の誤訂正、書戻し、スクラブの競合 |
-| 比較と封じ込め | [ロックステップ監視](../../examples/local-lockstep-monitor/README.md) | 不一致、安全出力、復帰後の再同期 |
-| 期限監視 | [タイマー・ウォッチドッグ](../../examples/local-timer-watchdog/README.md) | 期限、kickとの競合、通知、リセット要求 |
-| 冗長化と修復 | [TMRレジスタ](../../examples/local-tmr/README.md) | 通常レジスタとの比較、SEUと持続するstuck-at、単一系統のマスク、不一致、修復、複数系統・共通原因の限界 |
-| 機器制御の結合 | [FDIRサブシステム](../../examples/local-fdir/README.md) | 致命的異常とcommitの競合、取消、原因の保持、保守修復、再走査 |
-| 通信とコマンド | [ネットワーク分野](../../examples/README.md#ネットワークパケット処理)／[再送リンク](../../examples/local-retry-link/README.md) | 境界、連番、重複、破棄、取消。宇宙・航空の特定規格への適合は別に計画する |
+| Memory protection | [SECDED](../../examples/local-ecc/README.md) / [ECC memory](../../examples/local-ecc-memory/README.md) | Error correction and detection, miscorrection beyond the code’s guarantees, and contention between writeback and scrubbing |
+| Comparison and containment | [Lockstep monitoring](../../examples/local-lockstep-monitor/README.md) | Mismatches, safe outputs, and resynchronization after recovery |
+| Deadline monitoring | [Timer and watchdog](../../examples/local-timer-watchdog/README.md) | Deadlines, conflicts with kick, notifications, reset requests |
+| Redundancy and repair | [TMR register](../../examples/local-tmr/README.md) | Comparison with ordinary registers, SEUs and persistent stuck-at faults, masking a fault in one replica, disagreement and repair, and limits under multi-replica or common-cause faults |
+| Device control coupling | [FDIR subsystem](../../examples/local-fdir/README.md) | Conflicts between fatal errors and commit, cancellation, cause retention, maintenance repair, rescan |
+| Communication and commands | [Network domain](../../examples/README.md#networking-and-packet-processing) / [Retry link](../../examples/local-retry-link/README.md) | Boundaries, sequence numbers, duplicates, discards, and cancellations. Compliance with specific aerospace standards is planned separately. |
 
-実際の耐故障プロセッサでもTMRやメモリ保護を組み合わせています。[ESA LEON2-FT](https://www.esa.int/Enabling_Support/Space_Engineering_Technology/Microelectronics/LEON2-FT)はその実例ですが、本教材が同じ故障保証や実装を再現するという意味ではありません。同IPの回路ソースは取り込んでいません。
+Actual fault-tolerant processors also combine TMR and memory protection. [ESA LEON2-FT](https://www.esa.int/Enabling_Support/Space_Engineering_Technology/Microelectronics/LEON2-FT) is an example of this, but this course material does not mean reproducing the same fault tolerance or implementation. We have not incorporated the circuit source of the same IP.
 
-## 3. 先に故障モデルを定める
+<a id="3-先に故障モデルを定める"></a>
 
-「故障に強い」を検証項目にするには、対象・種類・同時数・発生時刻・継続期間・回復条件を分けます。
+## 3. Define the fault model first
 
-| 故障モデルの項目 | 教材での指定 | 製品へ展開するときの確認 |
+To make "fault resilience" a verification item, separate the target, type, number of simultaneous faults, occurrence time, duration, and recovery conditions.
+
+| Fault model items | Specification in training materials | Verification when deploying to products |
 | --- | --- | --- |
-| 対象 | TMRの各系統、RAMの符号語 | 制御状態、配線、多数決、クロック、リセット、電源等も含めた保護範囲 |
-| 種類 | 更新後の状態へのXOR反転 | SEU、MBU、SET、SEL、SEFI、TID等の違いと、採用するデバイス・環境の根拠 |
-| 多重度 | 単一系統、単一／二重ビット、保証外の同時反転 | 1イベントが複数ビット・系統へ及ぶ可能性、共通原因 |
-| 時刻 | 書込み、修復、命令処理、期限、復帰走査との同時性 | 実際の観測点と許容遅延、未保護区間 |
-| 継続 | 1回の反転、修復後にも繰返す反転 | 一過性・間欠・恒久故障、検出・隔離後の縮退条件 |
-| リセット | 全体の同期reset、pendingと走査の取消 | 個別リセット、解除順序、復旧後の古い要求や応答 |
+| Target | Each TMR path, RAM parity bits | Scope of protection, including control states, wiring, majority voters, clocks, resets, power supplies, etc. |
+| Type | XOR inversion to the updated state | Differences among SEU, MBU, SET, SEL, SEFI, TID, and the rationale for the selected device and environment |
+| Redundancy | Single system, single/double bit, simultaneous inversion outside the guarantee | Possibility that one event affects multiple bits/systems, common cause |
+| Timing | Concurrence with writes, repairs, instruction processing, deadlines, and recovery scans | Actual observation points, allowable delay, unprotected intervals |
+| Continuation | Single inversion, repeated inversions after repair | Transient, intermittent, and permanent faults, and the conditions for entering degraded operation after detection and isolation |
+| Reset | Global synchronous reset, pending, and scan cancellation | Individual reset, release order, and stale requests or responses after recovery |
 
-ビット反転注入でSEE全体を再現したとは扱いません。注入位置・時刻の選択分布を、放射線環境における実際の発生率へ変換することもありません。
+Bit-flip injection does not reproduce the full range of single-event effects (SEE). The selection distribution of injection locations and times is not converted to actual occurrence rates in a radiation environment.
 
-## 4. 要求と期待結果へ分解する
+## 4. Decompose into requests and expected results
 
-| 要求の例 | 観測点と判定 |
+| Example requirement | Observation points and judgments |
 | --- | --- |
-| 単一系統故障をマスクする | 注入後の多数決出力が注入前の正しい値と一致し、不一致も通知される |
-| 修復する | 該当エッジで修復を試み、再注入がなければ3系統が正しい値へそろう |
-| 訂正可能なRAM故障で継続する | 訂正値を使い、書戻し後は故障が残らず、不要にSAFEへ入らない |
-| 訂正不能な値を採用しない | pendingの読出しを取消し、actuatorを0にし、原因とIRQを保持する |
-| 期限を超えた命令を完了させない | 満了とcommitが同じエッジなら満了を優先。RAMの命令書込みと連番更新も抑止する |
-| 不正命令を実行しない | 不正opcode・連番を検出し、副作用なしでSAFEへ移る |
-| IRQ解除だけで復帰しない | ack後もSAFEと原因を保持し、新しい命令を受理しない |
-| 修復を確認して復帰する | TMR一致と全RAMワードの走査を確認し、成功時だけRUNへ戻る |
-| 同時の原因を失わない | TMR異常と期限超過等をORして保持。ackと競合してもIRQを残す |
+| Mask single-point faults | The majority vote output after injection matches the correct value before injection, and mismatches are also notified |
+| Fix | Attempt repair at the corresponding edge; if no re-injection occurs, the three systems converge to the correct value |
+| Continue with a correctable RAM fault | Use the corrected value; after write-back, no fault remains, and do not enter SAFE unnecessarily |
+| Do not adopt an uncorrectable value | Cancel the pending read, set the actuator to 0, and retain the cause and IRQ |
+| Do not complete instructions that have exceeded their deadline | If expiration and commit occur at the same edge, prioritize expiration Also suppress the command write to RAM and the sequence-number update. |
+| Do not execute illegal instructions | Detect an invalid opcode or sequence number and enter SAFE without side effects. |
+| Do not recover solely by IRQ release | Retain SAFE and the cause after ack, and do not accept new instructions |
+| Confirm repair and recover | Confirm TMR match and scan all RAM words, and return to RUN only upon success |
+| Do not lose simultaneous causes | Hold the OR of TMR errors, timeouts, etc. Retain the IRQ even if it conflicts with ack. |
 
-保護機構を単体で検査した後、機構の組合せと正常機能への副作用を確認します。安全出力・縮退・復帰条件は案件の要求で定め、本教材の0出力や全停止を全製品の正解として流用しません。
+After inspecting the protection mechanism individually, verify the combinations of mechanisms and their side effects on normal functionality. Use the project requirements to define safe outputs, degraded operation, and recovery. The zero output and complete stop in these exercises are specific to their examples.
 
-## 5. クロス条件と独立した期待値
+## 5. Expected values independent of cross conditions
 
-重点は、**故障位置×処理段階×機構の競合**です。全信号の直積にする前に、危険な誤完了・誤復帰が生じる条件を選びます。[クロス項目の選択手順](cross-test-selection-walkthrough.md)へ対応付けられます。
+The focus is on **Fault location × processing stage × mechanism conflict**. Before forming the full signal cross product, select conditions that cause dangerous false completion or false return. Mapped to [Selection procedure for cross items](cross-test-selection-walkthrough.md).
 
-| 重点クロス | 固定して確保する例 |
+| Key cross | Example of fixed allocation |
 | --- | --- |
-| RAM故障×読出し／スクラブ | 13ビット全位置、1／2ビット、最終アドレス、走査の失敗と修復後の成功 |
-| 書込み×修復×注入 | 新しい値が修復で消えないこと、更新後の符号語に反転が適用されること |
-| TMR不一致×修復の有無×継続 | 単発で修復、修復後の再反転、修復停止、設定書換えと復帰拒否 |
-| 期限×kick×commit×ack | kick優先の正常完了、満了優先の取消、同じエッジのIRQセット優先 |
-| SAFE×保守×recover | ackだけ、設定不一致、訂正不能ワードの残存、全走査後の再開 |
-| reset×pending／CHECK | 古い処理を完了へ数えず、メモリ・連番・出力を初期化 |
-| 複数原因×通知 | TMRとウォッチドッグの同時発生で、原因ビットを片方だけにしない |
+| RAM fault × read / scrub | 13-bit all positions, 1/2 bits, final address, scan failure and success after repair |
+| Write × repair × injection | The new value must not be erased by repair, and inversion must be applied to the updated codeword. |
+| TMR inconsistency × presence/absence of repair × continuation | Single repair, post-repair re-inversion, repair stop, configuration rewrite and restoration rejection |
+| Timeout × kick × commit × ack | Normal completion with kick priority, cancellation with expiration priority, IRQ set priority on the same edge |
+| SAFE × maintenance × recover | ack only, configuration mismatch, uncorrectable word remaining, resumption after full scan |
+| reset×pending / CHECK | Do not count old processing as completed, initialize memory, sequential numbers, and output |
+| Multiple causes × notification | If the TMR and watchdog events coincide, set both cause bits. |
 
-生成する入力と期待値が端子幅に収まることも検査します。幅に収まらない刺激と、幅には収まるが禁止されたopcode・連番等を区別し、比較時の切捨てで見かけ上一致することを防ぎます。
+Also verify that the generated inputs and expected values fit within the port widths. Separate stimuli that do not fit the field width from those that fit but contain an invalid opcode or sequence number. This prevents truncation during comparison from hiding a mismatch.
 
-TMRモデルはビットごとの個数、ECCモデルは符号語とのHamming距離を使います。RTLと同じ多数決式やsyndrome更新を写すだけで独立モデルとしません。既知符号語、最小距離、全単一／二重ビットのモデル検査も行います。
+The TMR model uses per-bit counts, and the ECC model uses the Hamming distance with the codeword. Do not make it an independent model by merely copying the same majority logic or syndrome update as the RTL. Also verify models for known codewords, minimum distance, and all single/double bit errors.
 
-## 6. 検出力・カバレッジ・証跡を分ける
+## 6. Separate detection capability, coverage, and evidence.
 
-故障注入は、仕様で定めた異常に対するDUTの反応を評価します。変異は、多数決式・修復・異常優先順位・復帰制御等の実装を意図的に誤らせ、自動チェッカーが検出できるかを評価します。両者で分母・期待結果・合否を共用しません。
+Fault injection evaluates the DUT's response to anomalies defined in the specification. Mutations intentionally cause failures in implementations such as majority voting, repair, error prioritization, and recovery control, and evaluate whether an automated checker can detect them. They do not share denominators, expected results, or pass/fail criteria.
 
-TMRの複数系統故障では、誤った多数決・誤修復・共通原因の未検出も期待結果として観測します。限界ケースの合格を、耐故障の保証範囲へ加えません。
+In TMR multiple-system failures, expected results also include observations of incorrect majority voting, incorrect repair, and undetected common-cause failures. Passing boundary cases is not added to the fault-tolerance guarantee scope.
 
-新2例の機能カバレッジは、合格した通常ケースの`COVER`ログを要求カタログへ照合する方式です。ネイティブcovergroup DB、コードカバレッジ、フォーマル証明とは別です。故障カバレッジや診断網羅率を報告する場合は、故障集合、同値化、注入の成立、検出・誤訂正・未検出・未完了の件数と根拠を別に定めます。
+Functional coverage for the two new examples uses a method of cross-checking the `COVER` logs of passed normal cases against the requirement catalog. The native covergroup DB, code coverage, and formal verification are separate. When reporting fault coverage or diagnostic completeness, separately define the fault set, equivalence, injection validity, and counts and evidence for detection, incorrect correction, undetected, and incomplete cases.
 
-ソース・入力の版、構成、seed、故障箇所・マスク・エッジ、期待値、全状態の比較、受理・commit・取消・reset数、検出・通知・復旧の証跡を残します。[一般化した検証手順](spec-to-verification-method.md)、[機能カバレッジ](functional-coverage.md)、[継続的リグレッション](continuous-regression.md)、[追加記録](../../PROVENANCE.md#aerospace-20261101)へつなげてください。
+Retain evidence of source/input versions, configurations, seeds, fault locations, masks, edges, expected values, comparisons of all states, counts of acceptance, commit, cancellation, and reset, and evidence of detection, notification, and recovery. Connect to [General verification procedure](spec-to-verification-method.md), [Functional coverage](functional-coverage.md), [Continuous regression](continuous-regression.md), and [Additional records](../../PROVENANCE.md#aerospace-20261101).

@@ -1,32 +1,34 @@
-# RISC-VのPMPを、優先順位・アクセス範囲・ロックから検証する
+# Verifying RISC-V PMP priorities, access ranges, and locking
 
-PMP（Physical Memory Protection）は、物理アドレスの領域ごとに読出し・書込み・命令実行を許可する機構です。単に先頭アドレスが領域内にあるかを見るだけでは不十分です。最も番号の小さいエントリーがアクセスの一部に一致したら、そのエントリーでアクセス全体を許可できるかを決めます。後の広い領域で救済したり、Mモードだから境界越えを許可したりすると、保護をすり抜けます。
+[日本語](README.ja.md)
 
-この例は、[RISC-V特権仕様 v20260120のPMP節](https://docs.riscv.org/reference/isa/v20260120/priv/machine.html#_physical_memory_protection)の判定規則を、4エントリーに縮小して実装した教材です。仕様上の実装数は0・16・64であり、4エントリーのこの回路はPMP全体の準拠実装ではありません。[APBのアクセス保護](../local-access-control/README.md)とは異なり、領域の符号化とメモリアクセス全体の包含を扱います。
+RISC-V Physical Memory Protection (PMP) sets read, write, and execute permissions for regions of physical address space. It is insufficient to merely check whether the starting address falls within the region. If the entry with the smallest index partially matches the access, that entry determines whether the entire access is permitted. Remediation by a later, broader region or permitting boundary violations due to M-mode allows protection to be bypassed.
 
-## 回路と期待値
+This example is a teaching material that implements the [PMP section of the RISC-V Privileged Specification v20260120](https://docs.riscv.org/reference/isa/v20260120/priv/machine.html#_physical_memory_protection) decision rules by reducing them to four entries. The specification allows implementation counts of 0, 16, or 64; this circuit with four entries is not a compliant implementation of the entire PMP. Unlike [APB access protection](../local-access-control/README.md), it handles region encoding and inclusion of the entire memory access.
+
+## Circuit and expected results
 
 ```mermaid
 flowchart LR
-  accTitle: PMPのRTLとバイト単位の期待値
-  accDescr: 同じ設定書込みとアクセスをRTLとPythonモデルへ与える。RTLは区間の重なり、モデルはアクセスする各バイトの所属を調べ、許否・一致エントリー・設定状態を比較する。
-  I["設定書込み・物理アクセス"] --> R["RTL：区間の重なりを判定"]
-  I --> P["Python：各バイトが領域内か判定"]
-  R --> C["許否・一致エントリー・設定状態を照合"]
+  accTitle: PMP RTL and byte-level expected values
+  accDescr: Apply the same configuration write and access to the RTL and the Python model. The RTL checks for region overlaps, and the model checks the membership of each accessed byte, comparing allow/deny, match entries, and configuration states.
+  I["Configuration write and physical access"] --> R["RTL: Determine region overlaps"]
+  I --> P["Python: Determine whether each byte is within the region"]
+  R --> C["Cross-check allow/deny, match entries, and configuration states"]
   P --> C
 ```
 
-- OFF・TOR・NA4・NAPOT、4バイトの設定粒度、16／18ビットの物理アドレスを扱います。アクセスは1・2・4バイトで、非整列アクセスも1つの不可分な要求として検査します。
-- TORの下限には、直前のエントリーがOFFでも、そのアドレスレジスタを使います。下限が上限以上の領域は一致しません。
-- R/W/Xと実効特権モードで判定します。未一致はUモードでは拒否、Mモードでは許可します。ロックしていない領域ではMモードの権限チェックを省略しますが、アクセス全体の包含は必要です。
-- Lビットは設定とアドレスをリセットまで固定します。ロックしたTORは、直前のアドレスレジスタも固定します。OFFのエントリーでもロックは有効です。
-- 予約されたR=0,W=1は、Wを0として読み戻すWARL動作を選びました。未実装の物理アドレスビットと設定の予約ビットは0です。アドレス空間を越える要求、未対応のサイズ・アクセス種別は、教材のインターフェースで拒否します。
+- Handles OFF, TOR, NA4, and NAPOT, a 4-byte configuration granularity, and 16/18-bit physical addresses. Accesses are 1, 2, or 4 bytes, and unaligned accesses are checked as a single indivisible request.
+- TOR uses the preceding entry's address register as its lower bound, even if the preceding entry is OFF. Regions where the lower bound is greater than or equal to the upper bound do not match.
+- Determination is made based on R/W/X and the effective privilege mode. Non-matches are denied in U mode and permitted in M mode. In unlocked regions, M mode permission checks are skipped, but inclusion of the entire access is required.
+- The L bit fixes the setting and address until reset. Locked TORs also fix the previous address register. Locking is effective even for OFF entries.
+- For the reserved combination R=0, W=1, this implementation chooses WARL behavior in which W reads back as 0. Unimplemented physical address bits and reserved configuration bits are 0. Requests exceeding the address space and unsupported size/access types are rejected by the tutorial interface.
 
-設定はクロック端で反映し、そのサイクルのアクセスは更新前の設定で判定します。リセットでは全設定をOFF・0にします。[`run.py`](run.py)の期待値はPythonの整数と`range`で領域を表し、アクセスする各バイトの所属から判定します。設定とアドレスの読み戻しも毎サイクル照合するため、拒否後に状態が変わる誤りを見逃しません。
+A configuration write takes effect at the clock edge. An access on that edge uses the old configuration. Reset sets all configurations to OFF and 0. The [`run.py`](run.py) reference uses Python integers and `range` to represent regions, then determines the verdict from the region containing each byte of the access. The checker also compares configuration and address readback every cycle, so it catches a state change after a denied access.
 
-## 実行と検出する誤り
+## Running the example and the faults it detects
 
-リポジトリのルートで、Python 3.10以上とIcarus Verilogを使います。
+At the repository root, use Python 3.10 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-riscv-pmp/run.py
@@ -34,19 +36,19 @@ python3 examples/local-riscv-pmp/run.py --profile nightly
 python3 -m unittest discover -s examples/local-riscv-pmp/tests -v
 ```
 
-構成は`pa16`・`pa18`です。各構成で固定シナリオ、ランダムシナリオ、4変異を実行し、JUnitはsmoke 14件／nightly 18件です。通常ケースで要求する目標は16個です。固定シナリオには、設定の予約ビットと未実装の物理アドレスビットへの書込み、アドレス空間より広いNAPOT（アドレス空間を越える要求の拒否だけが効く）、上下限が等しいTORをまたぐアクセスも含めます。ロックしたTORだけが直前のアドレスを固定することも、ロックなしのTORとロックしたOFF・NA4・NAPOTで確かめます。出力・終了・COUNT・カバレッジ・ソースのハッシュの判定は[共通手順](../local-common/README.md)を使います。
+The configurations are `pa16` and `pa18`. Run fixed scenarios, random scenarios, and 4 mutations for each configuration; JUnit covers 14 smoke tests and 18 nightly tests. The target requirements for normal cases are 16. The fixed scenarios also cover writes to reserved configuration bits and unimplemented physical address bits, a NAPOT region wider than the address space (where only requests extending outside that space are rejected), and an access spanning a TOR entry with equal bounds. The tests also check that only a locked TOR entry makes the preceding address register read-only. They exercise an unlocked TOR entry and locked OFF, NA4, and NAPOT entries. Use [Shared procedure](../local-common/README.md) to determine the output, exit, COUNT, coverage, and source Hash.
 
-| 変異 | 誤り | 検出ラベル |
+| Mutation | Fault | Detection label |
 | --- | --- | --- |
-| 1 | 番号の大きいエントリーを優先する | `PMP_DECISION` |
-| 2 | アクセスの一部だけが一致すれば許可する | `PMP_DECISION` |
-| 3 | ロックした領域でもMモードの権限を無視する | `PMP_DECISION` |
-| 4 | ロックしたTORの直前のアドレスを書き換えられる | `PMP_STATE` |
+| 1 | Prioritize entries with higher numbers. | `PMP_DECISION` |
+| 2 | Allow access if only part of it matches. | `PMP_DECISION` |
+| 3 | Ignores M-mode permissions even in locked regions | `PMP_DECISION` |
+| 4 | The address immediately preceding a locked TOR can be rewritten | `PMP_STATE` |
 
-`--demo-bug 1..4`は通常ケースにも変異を入れ、終了コード1になることを確かめるオプションです。セルフテスト8件には、先頭が領域外でも一部が優先エントリーに掛かるアクセス、OFFのロック、NAPOTの最大範囲、逆転したTOR、上下限が等しいTORをまたぐアクセス（`hi>lo`の判定を外すと失敗することも確かめます）、誤った期待値の拒否、直前のアドレスを固定する条件の誤り5種類が固定シナリオで検出されることを含みます。
+`--demo-bug 1..4` is an option that introduces mutations into normal cases and verifies that the exit code becomes 1. The eight self-tests cover an access whose start is outside the highest-priority region but whose extent overlaps it, locking an OFF entry, the largest NAPOT range, an inverted TOR range, and an access that spans a TOR entry with equal bounds. They also check that removing the `hi>lo` test causes failure, incorrect expectations are rejected, and the fixed scenarios detect all five faults in the conditions that lock the previous address.
 
-2026-11-07に、Python 3.14.7・Icarus Verilog 14.0開発版で2構成のsmoke／nightlyと8セルフテストが成功しました。Verilator 5.052でRTLの全構成・変異0〜4をlintしています。
+On 2026-11-07, two configurations of smoke/nightly tests and eight self-tests succeeded with Python 3.14.7 and the Icarus Verilog 14.0 development version. Linting all RTL configurations and mutations 0–4 with Verilator 5.052.
 
-## 確認範囲
+## Verification scope
 
-独立したPMP判定回路のシミュレーションです。プロセッサのCSR命令、例外発生、MPRVの実効特権計算、PMA、ページング、PMPキャッシュ、Smepmpは含みません。`machine`には実効特権モードを与えます。コアへの組込みやフォーマル証明は、この例では実施していません。コアへの組込みは、[特権モードとPMPの統合の例](../local-riscv-priv/README.md)で扱います。
+This is a simulation of an independent PMP decision circuit. This example excludes the processor's CSR instructions and exception handling, effective-privilege calculation with MPRV, physical memory attributes, paging, a PMP cache, and Smepmp. `machine` provides the effective privilege mode. Integration into the core and formal verification are not performed in this example. Integration into the core is handled in [Example of privilege mode and PMP integration](../local-riscv-priv/README.md).

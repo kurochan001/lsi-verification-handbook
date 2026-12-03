@@ -1,30 +1,32 @@
-# RAMを使う4つの発展教材
+# Four advanced RAM exercises
 
-[RAMのポート比較](../local-ram-ports/README.md)と[非同期画像パイプライン](../local-video-async/README.md)から進む教材です。
+[日本語](README.ja.md)
 
-- [ECC付きRAMの部分書き込み](../local-ecc-rmw/README.md)：訂正した旧ワードへ指定バイトを反映し、ECCを再計算します。
-- [画像のダブルバッファ](../local-video-double-buffer/README.md)：描画と表示を別クロックで動かし、フレーム境界で所有権を渡します。
-- [同期RAM型の非同期FIFO](../local-sync-ram-fifo/README.md)：読出し待ちと先読みを含めて、valid/readyのデータ保持を確認します。
-- [非整列アクセスとエンディアン変換](../local-unaligned-memory/README.md)：ワード境界をまたぐ転送、Byte enable、分割途中のエラーを検証します。
+This material proceeds from [RAM port comparison](../local-ram-ports/README.md) and [Asynchronous image pipeline](../local-video-async/README.md).
 
-リポジトリのルートで次の1コマンドを実行すると、4例をまとめて回帰できます。
+- [Partial write of ECC-equipped RAM](../local-ecc-rmw/README.md): Reflects specified bytes into the corrected old word and recalculates ECC.
+- [Double buffering for images](../local-video-double-buffer/README.md): Runs drawing and display on separate clocks, transferring ownership at frame boundaries.
+- [Asynchronous FIFO with synchronous RAM](../local-sync-ram-fifo/README.md): Verifies valid/ready data retention, including read wait and prefetch.
+- [Unaligned access and endianness conversion](../local-unaligned-memory/README.md): Verifies transfers crossing word boundaries, byte enables, and errors occurring mid-split.
+
+Running the following single command at the repository root allows regressing all four examples together.
 
 ```sh
 python3 tools/run_regression.py --example local-ecc-rmw --example local-video-double-buffer --example local-sync-ram-fifo --example local-unaligned-memory --profile nightly --jobs 2 --out artifacts/memory-integration-nightly
 ```
 
-各例はSystemVerilog RTLと自己判定TBを持ち、Python 3・Icarus Verilog・vvpで実行します。追加Pythonパッケージは不要です。全体ランナーの準備と結果の読み方は[回帰手順](../../tools/REGRESSION.md)を参照してください。
+Each example has SystemVerilog RTL and a self-checking testbench, and runs with Python 3, Icarus Verilog, and vvp. No additional Python packages are required. See [Regression procedure](../../tools/REGRESSION.md) for preparation of the overall runner and how to read the results.
 
-## 共通の判定と証跡
+## Common checks and evidence
 
-[sim.py](sim.py)は[既存の証跡補助](../local-exploration-common/evidence.py)と[プロセス判定](../local-irq-cdc/run.py)を再利用します。各例の回路・期待値は共通化せず、それぞれの教材に置きます。
+[sim.py](sim.py) reuses [Existing evidence aids](../local-exploration-common/evidence.py) and [Process checks](../local-irq-cdc/run.py). The circuits and expected values for each example are not shared; they are placed in their respective lessons.
 
-通常試験は終了コード0、唯一の`RESULT PASS checks=N`、予定件数と一致する唯一の`COUNT steps=N`を要求します。必須目標は成功した通常試験だけから集計します。意図した誤実装は指定した`CHECK_FAIL`と非ゼロ終了、または完了した画像ログに対する独立した画素・タイミング比較の不一致が必要です。ビルド失敗、無関係な異常終了、時間切れ、画像ログの欠落・破損は検出成功にしません。
+Normal tests require exit code 0, a single `RESULT PASS checks=N`, and a single `COUNT steps=N` matching the planned count. Mandatory targets are aggregated only from successful normal tests. Intentional misimplementations require a specified `CHECK_FAIL` and non-zero exit, or a mismatch in independent pixel and timing comparisons against the completed image log. Build failures, unrelated abnormal terminations, timeouts, and missing or corrupted image logs do not constitute detection success.
 
-各例で`--profile smoke|nightly`、`--seed`、`--timeout`、`--iverilog`、`--vvp`、`--waves`、`--out`を使えます。nightlyはseed・seed+1・seed+2を実行します。ECCと非整列アクセスはランダム操作数も増やし、FIFOは転送数を増やします。画像は画像内容と入力bubbleを3 seedで変えます。同じ版・構成・seedで再現できます。
+Each example can use `--profile smoke|nightly`, `--seed`, `--timeout`, `--iverilog`, `--vvp`, `--waves`, and `--out`. nightly runs seed, seed+1, and seed+2. The ECC and unaligned-access cases also increase the number of random operations. The FIFO case increases the number of transfers. Three seeds vary the image content and the gaps between valid input pixels. Reproducible with the same version, configuration, and seed.
 
-出力先には`manifest.json`、ツールの版取得ログ、ビルドログ、ケース別の入力・実行ログ・`result.json`、`coverage.json`、`summary.json`、`junit.xml`を保存します。`--waves`指定時は各ケースに`trace.vcd`を保存します。画像はPPMとCSV、FIFOは占有量CSVも残します。`--out`は新しいディレクトリを指定し、既存の結果を上書きしません。入力・RTL・参照モデル・要求・共有補助のハッシュを記録し、実行中のソース変更を拒否します。
+Saves `manifest.json`, the tool version acquisition log, build log, per-case input and execution logs, `result.json`, `coverage.json`, `summary.json`, and `junit.xml` to the output destination. When `--waves` is specified, `trace.vcd` is saved for each case. Keeps images in PPM and CSV formats, and FIFO occupancy in CSV format. `--out` specifies a new directory and does not overwrite existing results. Records hashes of the input, RTL, reference model, requirements, and shared utilities, and rejects source changes during execution.
 
-4例合計のJUnit判定はsmoke 54件、nightly 84件です。この中には16種類の意図した誤実装、構成別の必須目標、ツールとソースの確認を含みます。回路の操作数や画素数とは別の件数です。
+The total JUnit results for the four examples are 54 smoke tests and 84 nightly tests. This includes 16 types of intentional misimplementations, mandatory targets per configuration, and tool and source verifications. This is a count distinct from the circuit's operands or pixel counts.
 
-4教材と共有補助のセルフテストは合計23件です。既知値のほか、X、誤期待値、画像の改変、破損ログ、欠落波形、無関係な異常終了を拒否することも確認します。実行した版・結果・未確認範囲は[実行記録](../../PROVENANCE.md#memory-integration-four)を参照してください。
+The self-tests for the four teaching materials and shared auxiliaries total 23. In addition to known values, also verify rejection of X, incorrect expected values, image modifications, corrupted logs, missing waveforms, and unrelated abnormal terminations. See [Run record](../../PROVENANCE.md#memory-integration-four) for the revision tested, the results and the scope still unverified.

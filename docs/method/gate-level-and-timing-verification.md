@@ -1,161 +1,165 @@
-# ゲートレベルとタイミングの検証
+# Gate-level and timing verification
 
-RTLの検証が終わった後、合成した回路が同じ動作をし、決めた周波数で動くことを確かめる工程を整理します。lint、合成、等価性検証、ゲートレベルシミュレーション（遅延なし／SDF）、静的タイミング解析（STA）、制約の検証は、それぞれ見るものが違います。1つの手法で他を置き換えることはできません。
+[日本語](gate-level-and-timing-verification.ja.md)
 
-入口は[合成後ネットリストのシミュレーション](../../examples/local-gate-sim/README.md)、[遅延つきのゲートレベルシミュレーション](../../examples/local-gate-timing/README.md)、[OpenSTAの実行例](../../examples/local-sta/README.md)、[FIFOの等価性検証](../../examples/local-equivalence/README.md)です。このリポジトリのセルライブラリは教材用の架空のもので、実際の製造プロセスの値ではありません。
+After RTL verification is complete, organize the process to confirm that the synthesized circuit behaves identically and operates at the specified frequency. Lint, synthesis, equivalence checking, gate-level simulation (without delay / with SDF), static timing analysis (STA), and constraint verification each examine different aspects. No single method can replace the others.
 
-## 1. 手法の分担
+Start with [Post-synthesis netlist simulation](../../examples/local-gate-sim/README.md), [Gate-level simulation with delays](../../examples/local-gate-timing/README.md), [OpenSTA example](../../examples/local-sta/README.md), and [FIFO equivalence checking](../../examples/local-equivalence/README.md). The cell library in this repository is fictional and intended for educational purposes; it does not represent actual manufacturing process values.
+
+## 1. What each method checks
 
 ```mermaid
 flowchart LR
-  accTitle: RTLからネットリストまでの検証の分担
-  accDescr: RTLにlintをかけてから合成する。合成前後は等価性検証で論理の一致を証明する。ネットリストは、遅延なしのゲートレベルシミュレーションで初期値やXの扱いを確かめ、静的タイミング解析で全経路のタイミングを制約の下で解析する。制約そのものは、アサーションや遅延つきのシミュレーションで前提を確かめる。
-  R["RTL"] --> L["lint<br/>合成との食い違いの元"]
-  R --> S["合成"]
-  S --> N["ネットリスト"]
-  R --> E["等価性検証<br/>論理の一致の証明"]
+  accTitle: Verification responsibilities from RTL to netlist
+  accDescr: Run lint on the RTL before synthesis. Prove logical equivalence between pre- and post-synthesis designs using equivalence checking. Use zero-delay gate-level simulation to check initialization and X handling in the netlist, and STA to examine timing on all paths under the selected constraints. Verify the assumptions of the constraints themselves using assertions and simulation with delays.
+  R["RTL"] --> L["Lint<br/>Sources of discrepancies with synthesis"]
+  R --> S["Synthesis"]
+  S --> N["Netlist"]
+  R --> E["Equivalence checking<br/>Prove logical equivalence"]
   N --> E
-  N --> G["ゲートレベルシミュレーション<br/>遅延なし：初期値・X"]
-  N --> T["STA<br/>全経路のタイミング"]
-  C["制約（SDC）"] --> T
+  N --> G["Gate-level simulation<br/>Without delays: initial values and X"]
+  N --> T["STA<br/>Timing on all paths"]
+  C["Constraints (SDC)"] --> T
   T --> D["SDF"]
-  D --> GS["ゲートレベルシミュレーション<br/>SDFつき：制約の前提"]
+  D --> GS["Gate-level simulation<br/>With SDF: assumptions behind the constraints"]
   N --> GS
-  C --> V["制約の検証<br/>例外の前提をRTLで確認"]
+  C --> V["Constraint verification<br/>Check assumptions behind timing exceptions in RTL"]
 ```
 
-| 手法 | 見つけるもの | 見つけられないもの |
+| Method | What it finds | What it cannot find |
 | --- | --- | --- |
-| lint | 合成とシミュレーションで解釈が分かれる書き方（不完全な感度リスト、意図しないラッチ、幅の不一致） | 仕様との食い違い。規則にない書き方 |
-| 等価性検証 | RTLとネットリスト、変更前後のネットリストの論理の違い。全入力について | 比較元（RTL）そのものの誤り。タイミング。対応付けから外した部分 |
-| ゲートレベルシミュレーション（遅延なし） | 初期値への依存、Xの扱いの違い、リセットされない回路、合成の指示の影響、試験回路の接続 | 与えなかった刺激で起きる違い。タイミング |
-| STA | 制約の下での、全経路のセットアップ・ホールド違反。制約のない経路 | 制約そのものの誤り（誤ったフォルスパス・マルチサイクルパス）。非同期の境界の機能 |
-| ゲートレベルシミュレーション（SDFつき） | 誤った例外の指定、クロックの扱いの誤り、リセットの解除やクロックの切替えのタイミング、グリッチ | 刺激が通らなかった経路。STAの代わりにはならない |
-| 制約の検証 | 例外の前提（イネーブルの間隔、設定値が動かないこと）がRTLで成り立つか | 制約に書かれていない前提 |
+| lint | Constructs interpreted differently in synthesis and simulation (incomplete sensitivity lists, unintended latches, width mismatches) | Discrepancies with the specification. Constructs outside the ruleset |
+| Equivalence checking | Logical differences between the RTL and netlist, and between netlists before and after changes. For all inputs. | Errors in the reference (RTL) itself. Timing. Items excluded from the mapping. |
+| Gate-level simulation (without delays). | Dependency on initial values, differences in handling of X, circuits that are not reset, the impact of synthesis directives, and connections of the test circuit | Differences that occur due to stimuli that were not provided. Timing |
+| STA | Setup and hold violations on all paths under constraints. Paths without constraints | Errors in the constraints themselves (incorrect false paths and multi-cycle paths). Functionality at asynchronous boundaries |
+| Gate-level simulation (with SDF) | Incorrect exception specifications, errors in clock handling, timing of reset deassertion and clock switching, and glitches | Paths where stimulus did not propagate. Cannot replace STA. |
+| Constraint verification. | Whether the exception prerequisites (enable interval, fixed setting values) hold in the RTL. | Prerequisites not specified in the constraints. |
 
-## 2. 対象境界を決める
+## 2. Define the verification boundary
 
-| 対象 | 主な確認事項 | このリポジトリの入口 |
+| Target | What to check | Where to start in this repository |
 | --- | --- | --- |
-| 合成前後の論理 | 全入力での一致、対応付け、除外 | [RTLとネットリストの等価性](../../examples/local-lec-netlist/README.md)、[FIFOの等価性](../../examples/local-equivalence/README.md)（RTLどうしの比較） |
-| ネットリストでだけ起きる食い違い | 合成の指示、シミュレーター専用のコード、初期値、実行順への依存 | [合成後ネットリストのシミュレーション](../../examples/local-gate-sim/README.md) |
-| タイミング | セットアップ・ホールド、制約の漏れ、消えた経路 | [OpenSTAの実行例](../../examples/local-sta/README.md)、[モード・コーナー別のSTA](../../examples/local-sta-modes/README.md) |
-| 制約の前提 | マルチサイクルパス、フォルスパス、クロックの遅延 | [遅延つきのゲートレベルシミュレーション](../../examples/local-gate-timing/README.md) |
-| 静的検査 | 警告の分類と除外の台帳 | [共通lint](../../examples/local-lint/README.md)、[lintと警告管理](lint-and-waivers.md) |
-| 試験回路 | スキャンのシフトとキャプチャ、署名 | [内部スキャンとATPG](../../examples/local-scan-atpg/README.md)、[LBIST](../../examples/local-lbist/README.md) |
-| 非同期の境界 | 同期器、リセットの解除 | [非同期検証](asynchronous-verification.md) |
+| Logic before and after synthesis. | Matching, mapping, and exclusion for all inputs. | [RTL-to-netlist equivalence](../../examples/local-lec-netlist/README.md) and [FIFO equivalence](../../examples/local-equivalence/README.md) (RTL-to-RTL comparison) |
+| Discrepancies occurring only in the netlist | Synthesis directives, simulator-specific code, initial values, and dependency on execution order | [Post-synthesis netlist simulation](../../examples/local-gate-sim/README.md) |
+| Timing | Setup and hold checks, missing constraints, and paths that have disappeared | [OpenSTA example](../../examples/local-sta/README.md), [STA across modes and corners](../../examples/local-sta-modes/README.md) |
+| Constraint preconditions | Multi-cycle paths, false paths, and clock delays | [Gate-level simulation with delays](../../examples/local-gate-timing/README.md) |
+| Static checks | Warning classification and exclusion ledger | [Shared lint checks](../../examples/local-lint/README.md), [Lint and warning management](lint-and-waivers.md) |
+| Test circuit | Scan shift and capture, signature | [Internal scan and ATPG](../../examples/local-scan-atpg/README.md), [LBIST](../../examples/local-lbist/README.md) |
+| Asynchronous boundaries | Synchronizers, reset deassertion | [Asynchronous verification](asynchronous-verification.md) |
 
-比較や解析の対象は、次の項目で固定します：RTLの版、合成スクリプトとツールの版、セルライブラリとコーナー、制約ファイル、動作モード（機能、スキャン、低電力）、パラメーターの構成。どれかが変わったら、結果は引き継げません。
+Define each comparison or analysis by RTL revision, synthesis scripts and tool version, cell library and corner, constraints, operating modes (functional, scan, low power), and parameter configuration. If any of them change, the results cannot be carried over.
 
-## 3. 要求へ分解する
+## 3. Break down the requirements
 
-| 要求の領域 | 要求の例 | 確認方法 |
+| Requirement area | Example requirement | How to verify |
 | --- | --- | --- |
-| 論理の一致 | 機能モードで、ネットリストの出力がRTLと全入力・全時刻で一致する | 等価性検証。モードの仮定（スキャンイネーブル＝0など）を明示 |
-| 仮定の妥当性 | モードの仮定を外すと反例が出る（仮定が検査を空にしていない） | 仮定なしの実行と、到達の確認 |
-| 初期値 | リセットの後、初期値に依存せず決まった状態になる | 初期値を取り除いたネットリストのシミュレーション、Xの検査 |
-| Xの扱い | RTLで隠れていたXが、ネットリストで出力へ届かない | ゲートレベルでの全出力のXの検査 |
-| タイミング | 全コーナー・全モードでセットアップとホールドを満たす | モードとコーナーごとのSTA |
-| 制約の網羅 | 制約のない経路、クロックのない端点がない | STAの制約の点検（`check_setup`など） |
-| 例外の根拠 | 各フォルスパス・マルチサイクルパスに、成り立つ理由と確認方法がある | 例外の台帳、RTLのアサーション、SDFつきのシミュレーション |
-| 必須の経路 | 重要な経路が、例外や定数の伝搬で消えていない | 経路の存在の検査 |
-| 同期器 | 同期器の初段のタイミング違反が、後段へXとして広がらない設定になっている | 検査を外すフリップフロップの一覧と、その根拠 |
-| 変更（ECO） | 変える範囲だけが変わり、保つ範囲は一致する | 範囲を分けた等価性検証 |
+| Logical equivalence | In functional mode, the netlist output matches the RTL for all inputs and all time points | Equivalence checking Explicitly state mode assumptions (e.g., scan enable = 0) |
+| Validity of assumptions | Removing a mode assumption produces a counterexample. Check that the original assumptions have not made the check vacuous | Execution without assumptions and confirmation of reachability |
+| Initial values | After reset, the state deterministically resolves without depending on initial values | Simulation of the netlist with initial values removed, checking X |
+| Handling of X | X hidden in RTL does not reach the output in the netlist | Checking X at all outputs at the gate level |
+| Timing | Meeting setup and hold times across all corners and modes | Static timing analysis (STA) per mode and corner |
+| Comprehensive coverage of constraints | No paths without constraints and no endpoints without clocks | Check STA constraints (such as `check_setup`) |
+| Exception rationale | Each false path and multicycle path must have a valid reason and a method to verify it | Exception ledger, RTL assertions, and SDF-annotated simulation |
+| Mandatory paths | Important paths are not eliminated by exceptions or constant propagation | Path existence check |
+| Synchronizers | Configure timing checks so a first-stage synchronizer violation does not propagate an X through subsequent stages | A list of flip-flops with checks removed and the rationale for each. |
+| Engineering Change Order (ECO). | Only the intended behavior changes. The behavior designated for preservation remains equivalent | Equivalence checking with separated scopes. |
 
-## 4. Xの楽観と悲観
+<a id="4-xの楽観と悲観"></a>
 
-RTLとゲートレベルでは、Xの伝わり方が違います。どちらも現実の回路とは一致しません。
+## 4. X optimism and pessimism
 
-| 場面 | RTLのシミュレーション | ゲートレベルのシミュレーション | 実際の回路 |
+The propagation of X differs between RTL and gate-level. Neither matches the actual circuit.
+
+| Scenario | RTL simulation | Gate-level simulation | Actual circuit |
 | --- | --- | --- | --- |
-| `if (x) a = 1; else a = 0;` | elseを実行して0（楽観：Xが消える） | 選択の論理によってはX | 0か1のどちらか |
-| `sel ? d : d`（両方が同じ値） | 式の書き方による | Xになることがある（悲観） | d |
-| リセットのないフリップフロップ | 初期値の指定があればその値 | X | 0か1のどちらか |
-| セットアップ違反 | 起きない | 検査があればX | メタステーブルの後、0か1 |
+| `if (x) a = 1; else a = 0;` | Takes the else branch and yields 0 (X optimism hides the unknown) | X depending on the logic of the selection | Either 0 or 1 |
+| `sel ? d : d` (both have the same value) | Depends on the expression syntax | May become X (pessimistic) | d |
+| Flip-flop without reset | If an initial value is specified, that value | X | Either 0 or 1 |
+| Setup violation | Does not occur | A timing check can produce X | After metastability, 0 or 1 |
 
-- **楽観**（Xが消える）は、RTLで不具合を隠します。リセットされていないレジスタが制御を決めていても、RTLでは動いて見えます。
-- **悲観**（消えるはずのXが広がる）は、ゲートレベルで偽の失敗を作ります。実際には値が決まる回路でも、シミュレーターはXを伝え続けます。
+- **X optimism** can mask a defect in RTL simulation by making an X disappear. Even if an uninitialized register determines control, RTL appears to work.
+- **X pessimism** can produce a spurious gate-level failure when an X propagates even though the outcome is determinate. Even in circuits where values are actually determined, the simulator continues to propagate X.
 
-対策は、片方だけに頼らないことです。RTLではXの検査（アサーション、X伝搬のオプション、フォーマルでの未定義の初期値）を足します。ゲートレベルでは、リセットで全体が既知の値になることを最初に確かめ、悲観による失敗は原因を個別に調べます。初期値を乱数にする方法もありますが、Xの検査の代わりにはなりません。
+The countermeasure is to not rely on just one approach. In RTL, add X checks (assertions, X-propagation options, undefined initial values in formal verification). At the gate level, first verify that the entire design reaches a known value upon reset, and investigate the causes of pessimistic failures individually. Although initial values can be randomized, this does not replace X checks.
 
-### 初期値
+### Initial values
 
-合成後のフリップフロップに初期値があるかどうかは、対象によって違います。FPGAでは多くの場合ビットストリームが初期値を与え、ASICでは与えません。RTLの`initial`や宣言時の初期値に頼った回路は、ASICのネットリストで動かなくなります。[合成後ネットリストの例](../../examples/local-gate-sim/README.md)は、ネットリストから初期値を取り除いて実行し、これを検出します。
+Whether post-synthesis flip-flops have initial values depends on the target. In FPGAs, bitstreams typically provide initial values; in ASICs, they do not. Circuits relying on RTL `initial` or initial values at declaration will not function in ASIC netlists. The [Example of a post-synthesis netlist](../../examples/local-gate-sim/README.md) detects dependence on initialization by running the netlist with initial values removed.
 
-### 同期器とタイミング検査
+### Synchronizers and timing checks
 
-非同期の信号を受ける同期器の初段は、必ずセットアップ・ホールド違反を起こします。タイミング検査がここでXを出すと、後段がすべてXになり、シミュレーションが意味を持たなくなります。そこで、同期器の初段だけ検査を外します（ライブラリの専用セルや、シミュレーターの設定）。外す対象は台帳にし、CDCの構造解析の結果と照合します。外しすぎると、本当の違反も見えなくなります。
+Setup and hold violations are to be expected at the first stage of a synchronizer receiving an asynchronous input. If timing checks output X here, all downstream stages become X, and the simulation loses meaning. Therefore, only the first stage of the synchronizer is excluded from checks (using library-specific cells or simulator settings). The exclusion targets are recorded in the ledger and cross-checked against the results of CDC structural analysis. Over-exclusion causes actual violations to become invisible.
 
-## 5. 重点にするクロス
+## 5. Priority coverage crosses
 
-| クロス | 見つかる誤り |
+| Cross | Errors the test detects |
 | --- | --- |
-| 動作モード × コーナー | 機能モードだけ、片方のコーナーだけの解析 |
-| セットアップ × slow、ホールド × fast | 片方のコーナーでしか見ていない検査 |
-| 例外の指定 × RTLの変更 | RTLを直したのに残った古い例外 |
-| リセットの解除 × クロックの位相 | リカバリ・リムーバルの違反 |
-| 初期値なし × リセット前の出力 | リセット前に外へ出るX |
-| スキャンモード × 機能の経路 | スキャン挿入での機能経路の誤配線 |
+| Operating mode × Corner | Checking only functional mode or only one corner |
+| Setup × Slow, Hold × Fast | Checks observed at only one corner |
+| Exception specification × RTL change | Old exceptions remaining after RTL fix |
+| Reset deassertion × clock phase | Recovery/removal violation |
+| No initial value × output before reset | X propagating out before reset |
+| Scan mode × functional path | Misrouting of functional path during scan insertion |
 
-## 6. 独立した期待値と検出力
+## 6. Independent expectations and detection capability
 
-ゲートレベルシミュレーションの期待値は、RTLの検証と同じものを使います。同じテストベンチ・同じ期待値でRTLとネットリストを実行し、ネットリストでだけ失敗するものを探します。テストベンチは、内部の信号や特定のサイクル数に頼らず、ポートだけで判定できる形にしておきます。
+Use the same expectations for gate-level simulation as for RTL verification. Run the RTL and netlist with the same testbench and expectations, and look for failures that occur only in the netlist. Design the testbench to determine the verdict from ports without relying on internal signals or a particular cycle count.
 
-STAは期待値を持ちません。代わりに、「違反があれば報告する」ことを負例で確かめます。
+STA has no expected response vector. Use a negative case to establish that the flow reports violations when they are present.
 
-| 負例 | 期待する報告 |
+| Negative case | Expected report |
 | --- | --- |
-| 周期を縮める | セットアップ違反 |
-| クロックに遅延を入れる | ホールド違反 |
-| 制約を1つ消す | 制約のない端点 |
-| 過剰なフォルスパスを入れる | 必須の経路の消失 |
-| RTLを変えてマルチサイクルパスの前提を崩す | STAは合格。SDFつきのシミュレーションと、正しい制約でのSTAが失敗 |
-| ネットリストの1ゲートを変える | 等価性検証の反例 |
-| 等価性検証のモードの仮定を外す | 反例（仮定が効いていることの確認） |
+| Shorten the period | Setup violation |
+| Insert delay into the clock | Hold violation |
+| Remove one constraint | Endpoint without constraints |
+| Insert excessive false paths | Disappearance of a required path |
+| Modify the RTL to break the multi-cycle path assumption | STA passes. SDF-based simulation and STA with correct constraints fail |
+| Change one gate in the netlist | Counterexample from equivalence checking |
+| Remove the functional-mode assumption from the equivalence check | Counterexample (confirming that assumptions are active) |
 
-[遅延つきの例](../../examples/local-gate-timing/README.md)は、STAが合格し、遅延なしのシミュレーションも合格し、SDFをつけたときだけ失敗する誤りを3種類示します。それぞれについて、正しい制約ならSTAが違反を報告することも確かめています。
+[Example with delays](../../examples/local-gate-timing/README.md) shows three errors that pass STA, pass delay-free simulation, but fail only when SDF is applied. For each, we also verify that STA reports violations with correct constraints.
 
-## 7. 既存の実行例との対応
+## 7. Related runnable examples
 
-| 項目 | 実行例 | 範囲 |
+| Item | Runnable example | Scope |
 | --- | --- | --- |
-| lintと除外の台帳 | [共通lint](../../examples/local-lint/README.md) | Verilatorのlint。全例のRTL |
-| RTLどうしの等価性 | [FIFOの等価性](../../examples/local-equivalence/README.md) | SBYのmiter方式。合成後のネットリストは比較していない |
-| RTLとネットリストの等価性 | [合成・スキャン挿入・ECO後の比較](../../examples/local-lec-netlist/README.md) | 機能モードの仮定、誤りがあるフリップフロップの特定 |
-| ネットリストでだけ見える論理の食い違い | [合成後ネットリストのシミュレーション](../../examples/local-gate-sim/README.md) | 遅延なし。4種類の誤り |
-| SDFの遅延とタイミング検査 | [遅延つきのゲートレベルシミュレーション](../../examples/local-gate-timing/README.md) | 1コーナー。検査はセルモデルが行う |
-| STA | [OpenSTAの実行例](../../examples/local-sta/README.md) | 架空のLiberty。理想クロック。配線の寄生なし |
-| モード・コーナー別のSTA | [機能／スキャンとslow／fastの4通り](../../examples/local-sta-modes/README.md) | モード別の制約とsetup／hold。架空のLiberty |
-| スキャンと故障の検出 | [内部スキャンとATPG](../../examples/local-scan-atpg/README.md)、[LBIST](../../examples/local-lbist/README.md) | 手で書いたスキャン回路。縮退故障 |
-| 遷移故障 | [launch-on-capture](../../examples/local-transition-fault/README.md) | 実速度と低速の捕捉をSDFつきで比較 |
-| CDC／RDCの構造解析 | [交差の列挙と分類](../../examples/local-cdc-structural/README.md) | Yosysネットリストから抽出する限定したルール |
-| 活動率からの電力見積り | [VCDとOpenSTA](../../examples/local-power-estimate/README.md) | 架空のライブラリを使い、クロックゲートの効果を比較 |
-| 自動生成した変異の等価性 | [MCYによる検出力の比較](../../examples/local-auto-mutation/README.md) | 変異がもとの回路と等価かどうかの判定 |
-| 接続の証明 | [接続性のフォーマル検査](../../examples/local-connectivity/README.md) | SoCの配線 |
+| Lint and waiver register | [Shared lint checks](../../examples/local-lint/README.md) | Verilator lint RTL for all examples |
+| RTL equivalence | [FIFO equivalence](../../examples/local-equivalence/README.md) | SBY miter method Netlist after synthesis was not compared |
+| RTL-to-netlist equivalence | [Comparison after synthesis, scan insertion, and ECO](../../examples/local-lec-netlist/README.md) | Assumptions for functional mode, identification of erroneous flip-flops |
+| Logic discrepancies visible only in the netlist | [Post-synthesis netlist simulation](../../examples/local-gate-sim/README.md) | No delays. Four types of errors |
+| SDF delays and timing checks | [Gate-level simulation with delays](../../examples/local-gate-timing/README.md) | One corner. Checks are performed by cell models |
+| STA | [OpenSTA example](../../examples/local-sta/README.md) | Synthetic Liberty library. Ideal clock. No wiring parasitics |
+| STA across modes and corners | [Four combinations: functional/scan and slow/fast](../../examples/local-sta-modes/README.md) | Constraints and setup/hold per mode Synthetic Liberty library |
+| Scan and fault detection | [Internal scan and ATPG](../../examples/local-scan-atpg/README.md), [LBIST](../../examples/local-lbist/README.md) | Hand-written scan circuit Stuck-at faults |
+| Transition fault | [launch-on-capture](../../examples/local-transition-fault/README.md) | Compare at-speed and slow capture with SDF back-annotation |
+| Structural CDC/RDC analysis | [Enumeration and classification of crossings](../../examples/local-cdc-structural/README.md) | A limited set of rules extracts crossings from a Yosys netlist |
+| Estimate power from switching activity | [VCD and OpenSTA](../../examples/local-power-estimate/README.md) | Comparing the effects of clock gating using a synthetic library |
+| Equivalence of automatically generated mutations | [Comparison of detection capability by MCY](../../examples/local-auto-mutation/README.md) | Judgment of whether a mutation is equivalent to the original circuit |
+| Proof of connectivity | [Formal verification of connectivity](../../examples/local-connectivity/README.md) | SoC wiring |
 
-### まだ例がない項目
+### Items without examples
 
-| 項目 | 内容 | 状態 |
+| Item | Description | State |
 | --- | --- | --- |
-| Libertyの値の出所 | トランジスタレベルの回路から遅延・セットアップ・ホールドを測る | [実行例あり](../../examples/local-liberty-vs-spice/README.md)。回路とモデルカードは架空で、既存の教材用Libertyとは桁の比較に留める |
+| Source of Liberty values | Measure delay, setup, and hold from transistor-level circuits | [Runnable example available](../../examples/local-liberty-vs-spice/README.md). The circuit and model cards are fictional; comparisons with existing instructional Liberty libraries are limited to orders of magnitude |
 
-## 8. 製品で追加する確認
+## 8. Additional checks for a production implementation
 
-| 追加する確認 | 内容 |
+| Additional checks | Description |
 | --- | --- |
-| 実際のライブラリとコーナー | プロセス・電圧・温度の全コーナー、ばらつきの扱い（OCVなど） |
-| 配置配線後 | 配線の寄生を含むSTA、クロックツリー、信号の品質 |
-| 等価性検証の網羅 | 合成、スキャン挿入、クロックゲーティング、低電力要素の挿入、配置配線、ECOの各段。未証明の点を残さない |
-| 静的なCDC・RDC | 専用ツールによる構造と制約の整合 |
-| ゲートレベルシミュレーションの範囲 | リセットと起動、クロックの切替え、試験モード、非同期の境界、例外を指定した経路。目的ごとに選ぶ |
-| 制約の品質 | 例外の台帳とレビュー、制約どうしの矛盾、モード間の整合 |
-| 製造試験 | ATPGのパターンのシミュレーション、検出率、実速度の試験（[DFTの検証](dft-verification.md)） |
-| 物理検証 | DRC、LVS、電源の解析、信頼性 |
+| Actual libraries and corners | Handling of all process-voltage-temperature (PVT) corners and variations (such as OCV) |
+| Post-place-and-route | STA including wiring parasitics, clock tree, and signal quality |
+| Equivalence checking coverage | Each stage: synthesis, scan insertion, clock gating, low-power element insertion, placement and routing, and ECO Leave no unproven points |
+| Static CDC and RDC | Structural and constraint consistency using dedicated tools |
+| Scope of gate-level simulation | Reset and startup, clock switching, test modes, asynchronous boundaries, and paths with specified exceptions Select according to purpose |
+| Constraint quality | Exception ledger and review, contradictions among constraints, consistency across modes |
+| Manufacturing test | Simulate ATPG patterns, measure fault detection, and conduct at-speed testing ([DFT verification](dft-verification.md)) |
+| Physical verification | DRC, LVS, power analysis, reliability |
 
-## 9. 参考にした一次資料
+## 9. Primary sources
 
-- IEEE Std 1800（SystemVerilog）：Xの伝搬の規則、`specify`とタイミング検査。IEEE Std 1497（SDF）：遅延とタイミング検査の受渡しの形式。どちらも本文は引用していません。
-- [OpenSTA](https://github.com/parallaxsw/OpenSTA)：このリポジトリで使うSTAのツールと、そのコマンドの説明。
-- [Yosysの文書](https://yosyshq.readthedocs.io/projects/yosys/en/latest/)：合成と、等価性検証のコマンド。[EQY](https://yosyshq.readthedocs.io/projects/eqy/en/latest/quickstart.html)：等価性検証の分割と照合。
-- [検証計画の抜けの点検](verification-gap-review.md)：等価性（SCOPE-EQUIVALENCE）と物理（SCOPE-PHYSICAL）の位置付け。
-- [合成向けRTLの記述](synthesizable-rtl-guidelines.md)：合成とシミュレーションの食い違いを避ける書き方。
+- IEEE Std 1800 (SystemVerilog): X propagation rules, `specify` and timing checks. IEEE Std 1497 (SDF): Format for the handoff of delays and timing checks. This guide does not quote the text of either standard.
+- [OpenSTA](https://github.com/parallaxsw/OpenSTA): The STA tool used in this repository and its command descriptions.
+- [Yosys documentation](https://yosyshq.readthedocs.io/projects/yosys/en/latest/): Commands for synthesis and equivalence checking. [EQY](https://yosyshq.readthedocs.io/projects/eqy/en/latest/quickstart.html): Partitioning and cross-checking for equivalence checking.
+- [Checking for gaps in the verification plan](verification-gap-review.md) identifies the scope of equivalence (SCOPE-EQUIVALENCE) and physical verification (SCOPE-PHYSICAL).
+- [RTL description for synthesis](synthesizable-rtl-guidelines.md): Writing style to avoid discrepancies between synthesis and simulation.

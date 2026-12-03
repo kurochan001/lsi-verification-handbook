@@ -1,121 +1,123 @@
-# 多サイクル除算器を、32ビットはシミュレーション、縮めた幅はフォーマルで確かめる
+# Verifying a multi-cycle divider with 32-bit simulation and reduced-width proofs
 
-CPUの除算命令で使う、1ビットずつ商を求める多サイクルの除算器の教材です。誤りが出やすいのは、0除算や符号付きオーバーフローの特別な結果、剰余の符号、短い経路で終える条件の境目、処理の取消しと完了が重なるサイクルです。32ビットの乱数でこれらに当たることはほとんどありません。例えば、被除数と除数の絶対値が等しくなる確率は約2^-32です。この例では、32ビットと8ビットを境界値とランダム刺激のシミュレーションで、4ビットと8ビットをフォーマル検証で、すべての入力について確かめます。
+[日本語](README.ja.md)
 
-## 特別な場合は1サイクル、それ以外はWステップ
+This is a teaching example of a multi-cycle divider that computes the quotient one bit at a time, used in CPU division instructions. Errors are likely to occur in special results such as division by zero, signed overflow, the sign of the remainder, the boundary condition for ending with a short path, and cycles where processing cancellation and completion overlap. It is rare for 32-bit random numbers to hit these cases. For example, the probability that the absolute values of the dividend and divisor become equal is approximately 2^-32. In this example, 32-bit and 8-bit designs are verified via simulation with boundary values and random stimuli, while 4-bit and 8-bit designs are verified via formal verification for all inputs.
+
+## Special cases take 1 cycle; otherwise, W steps.
 
 ```mermaid
 flowchart LR
-  accTitle: 多サイクル除算器の処理の流れ
-  accDescr: 受理した除算が0除算、符号付きオーバーフロー、被除数の絶対値が除数より小さい場合のどれかなら、次のサイクルに結果を出す。それ以外は絶対値でWステップの引き戻し法を行い、最後に符号を付けて出す。結果は受け取られるまで保持する。取消しとリセットは処理中の除算と未読の結果を捨てる。
-  I["受理：被除数・除数・符号の有無"] --> C{"0除算・オーバーフロー・<br/>絶対値が除数より小さい"}
-  C -->|はい| O["次のサイクルに結果"]
-  C -->|いいえ| S["絶対値でWステップの引き戻し法<br/>1ステップで商を1ビット"]
-  S --> G["商と剰余に符号を付ける"]
+  accTitle: Processing flow of the multi-cycle divider
+  accDescr: If the accepted division is division by zero, signed overflow, or the case where the absolute value of the dividend is smaller than the divisor, the result is output in the next cycle. Otherwise, perform the W-step restoring method on the absolute value, then apply the sign at the end. The result is held until it is received. Cancellation and reset discard the ongoing division and unread results.
+  I["Acceptance: dividend, divisor, and presence or absence of sign"] --> C{"Division by zero, overflow, and <br/> absolute value smaller than the divisor"}
+  C -->|Yes| O["Result in the next cycle"]
+  C -->|No| S["W-step restoring method on the absolute value <br/>one step shifts the quotient by one bit"]
+  S --> G["Apply signs to the quotient and remainder"]
   G --> O
-  O --> H["受け取られるまで保持"]
-  F["flush・リセット"] -.->|処理中と未読の結果を捨てる| S
+  O --> H["Hold until received"]
+  F["Flush and reset"] -.->|Discard in-progress and unread results| S
   F -.-> H
 ```
 
-## 仕様
+## Specification
 
-結果はRISC-Vの[M拡張の除算命令](https://github.com/riscv/riscv-isa-manual/blob/main/src/unpriv/m-st-ext.adoc)（Division Operations）の定義に合わせます。
+Results conform to the definition in the RISC-V [M-extension division instructions](https://github.com/riscv/riscv-isa-manual/blob/main/src/unpriv/m-st-ext.adoc) (Division Operations).
 
-| 条件 | 商 | 剰余 | 受理から結果まで |
+| Condition | Quotient | Remainder | From acceptance to result |
 | --- | --- | --- | --- |
-| 除数が0 | 全ビット1 | 被除数 | 1サイクル |
-| 符号付きで、最小値÷-1（オーバーフロー） | 被除数 | 0 | 1サイクル |
-| 被除数の絶対値が除数の絶対値より小さい | 0 | 被除数 | 1サイクル |
-| それ以外 | 0の方向へ切り捨て | 被除数と同じ符号 | W+1サイクル |
+| Divisor is 0 | All bits are 1 | Dividend | 1 cycle |
+| Signed, minimum value ÷ -1 (overflow) | Dividend | 0 | 1 cycle |
+| The absolute value of the dividend is smaller than the absolute value of the divisor | 0 | Dividend | 1 cycle |
+| Otherwise | Round toward zero | Same sign as the dividend | W+1 cycles |
 
-商を0の方向へ切り捨て、剰余に被除数の符号を付けるので、例えば次のようになります。
+The quotient is truncated toward zero and the remainder takes the sign of the dividend, for example as follows:
 
-| 被除数 | 除数 | 商 | 剰余 |
+| Dividend | Divisor | Quotient | Remainder |
 | --- | --- | --- | --- |
 | 7 | -2 | -3 | 1 |
 | -7 | 2 | -3 | -1 |
 | -7 | -2 | 3 | -1 |
 
-- **受理**：`in_valid && in_ready`で受理します。`in_ready`は、処理中でなく、未読の結果がなく、`flush`が0のときだけ1です。
-- **結果**：`out_valid`の間、`out_ready`が来るまで商と剰余を保持します。
-- **取消し**：`flush`は、処理中の除算と未読の結果を捨てます。最後のステップと同じサイクルに来た場合も、取消しを優先します。
-- **リセット**：同期リセットで、処理中の除算と結果を捨てます。
+- **Acceptance**: Accepted by `in_valid && in_ready`. `in_ready` is 1 only when processing is not in progress, there is no unread result, and `flush` is 0.
+- **Result**: Hold the quotient and remainder until `out_ready` arrives during `out_valid`.
+- **Cancellation**: `flush` discards the in-progress division and unread results. Cancellation still takes priority when it arrives in the same cycle as the final step.
+- **Reset**: With synchronous reset, discard the ongoing division and its result.
 
-## 2つの方法の分担
+## Sharing between the two methods
 
-| 方法 | 幅 | 範囲 | 確かめること |
+| Method | Width | Scope | What to check |
 | --- | --- | --- | --- |
-| シミュレーション（[`run.py`](run.py)） | 32・8ビット | 境界値の全組合せと、ランダム刺激 | 実際の幅での結果・遅延・保持・取消し |
-| フォーマル（[`formal.py`](formal.py)） | 4・8ビット | すべての被除数・除数・入力の列 | `/`・`%`演算子と特別な場合の結果との一致、遅延、保持、取消し |
+| Simulation ([`run.py`](run.py)) | 32 and 8 bits | All combinations of boundary values and random stimuli | Results, latency, hold, and cancellation at actual widths |
+| Formal ([`formal.py`](formal.py)) | 4- and 8-bit | All dividend, divisor, and input columns | Matching of `/` and `%` operators with results for special cases, delay, hold, and cancellation |
 
-RTLは幅`W`をパラメーターに持つ1つのコードです。8ビットの証明は、幅によらない誤り（符号の扱い、短い経路の条件、取消しの優先順位）を、すべての入力について除きます。ただし、32ビットの正しさを証明したことにはなりません。カウンターの幅や最小値の定数のように、幅で変わる部分の誤りは、32ビットのシミュレーションで確かめます。
+The RTL is a single code with width `W` as a parameter. The eight-bit proof rules out width-independent errors in sign handling, short-path conditions, and cancellation priority for every eight-bit input. However, it does not prove correctness for 32 bits. Errors in width-dependent parts, such as counter width and minimum-value constants, are verified with 32-bit simulation.
 
-## シミュレーション
+## Simulation
 
-Pythonの期待値は、仕様の文章どおりに、0除算・オーバーフロー・0方向への切り捨て・剰余の符号を書いたものです。RTLの引き戻し法は使いません。サイクル単位のモデルが、受理・遅延・保持・取消しを表します。
+The Python expected values are written according to the specification text, covering division by zero, overflow, truncation toward zero, and the sign of the remainder. The reference calculation does not use the RTL’s restoring algorithm. The cycle-level model represents acceptance, delay, hold, and cancellation.
 
-テストベンチは毎サイクル、`in_ready`・`out_valid`、保持中の値、有効な結果を照合します。受理時に被除数と除数の種類を記録し、その結果を照合した時点で目標に加算します。取消しは、受理からのサイクル数で、途中か、最後のステップか、未読の結果かを区別します。
+The testbench cross-checks `in_ready`, `out_valid`, held values, and valid results every cycle. Record the dividend and divisor categories when the request is accepted. Credit the target only when the corresponding result is checked. Cancellation is distinguished by the number of cycles since acceptance, whether it is intermediate, the final step, or an unread result.
 
-固定シナリオは次の順に実行します。
+The fixed scenario executes in the following order.
 
-1. 符号付き・符号なしのそれぞれで、10個の境界値（0、1、2、3、7、最大値、最小値、最小値+1、-2、-1）の全組合せ
-2. 絶対値が等しい組、剰余の符号が分かれる組、符号なしで最上位ビットが1の組
-3. 結果を3サイクル待たせる場合（W+1サイクルの除算と1サイクルの除算）
-4. 受理後1〜W+1サイクルのすべての時点での取消し、未読の結果の取消し
-5. 処理中のリセット
+1. All combinations of 10 boundary values (0, 1, 2, 3, 7, maximum value, minimum value, minimum value + 1, -2, -1) for both signed and unsigned types.
+2. Pairs with equal absolute values, pairs where the remainder signs differ, and pairs where the most significant bit is 1 in unsigned representation.
+3. When delaying the result by 3 cycles (division with W+1 cycles and division with 1 cycle).
+4. Cancellation at all points from 1 to W+1 cycles after acceptance, and cancellation of unread results
+5. Reset during processing
 
-ランダム刺激は、30%を境界値、10%を絶対値の等しい組にし、待たせるサイクル数、取消し、まれなリセットを混ぜます。[要求カタログ](requirements.json)は4要求・16目標です。両構成とも、固定シナリオだけで16目標に達します。
+Random stimuli mix boundary values (30%), pairs with equal absolute values (10%), waiting cycles, cancellations, and rare resets. [Requirements catalog](requirements.json) lists 4 requirements and 16 targets. Both configurations reach 16 goals with fixed scenarios only.
 
-## フォーマル検証
+## Formal verification
 
-[`divider.sv`](rtl/divider.sv)の`ifdef FORMAL`の中に、受理した被除数と除数を保持する記録と性質を書いています。期待値は、Verilogの`/`・`%`演算子に、0除算の場合を加えたものです。符号付きのオーバーフローは、`/`の結果が幅で切り詰められて最小値になり、`%`は0になるので、仕様と一致します。
+In `ifdef FORMAL` of [`divider.sv`](rtl/divider.sv), records and properties holding the accepted dividend and divisor are written. The expected values are the Verilog `/` and `%` operators, including the case of division by zero. Signed overflow matches the specification: `/` results are truncated to the width and become the minimum value, while `%` becomes 0.
 
-| 性質 | 内容 |
+| Properties | Description |
 | --- | --- |
-| `ap_quotient`・`ap_remainder` | 結果が有効な間、商と剰余が期待値と一致する |
-| `ap_latency` | 結果は受理から1サイクル（特別な場合）かW+1サイクル後に出る |
-| `ap_completion` | 取消しもリセットもなければ、受理した除算の結果が、上の時点に必ず出る |
-| `ap_hold` | 待たされている間、結果を保持する |
-| `ap_flush`・`ap_reset` | 取消しとリセットの次のサイクルは、処理中でも未読でもない |
-| `ai_partial`ほか5つ | 処理中の部分剰余と部分商、除数、符号、経過サイクル、未完了の除算と処理中の状態の関係（補助不変条件） |
+| `ap_quotient` and `ap_remainder` | While the result is valid, the quotient and remainder match the expected values |
+| `ap_latency` | The result appears 1 cycle (special case) or W+1 cycles after acceptance |
+| `ap_completion` | Without cancellation or reset, the result of the accepted division will definitely appear at the above point |
+| `ap_hold` | While waiting, hold the result |
+| `ap_flush` and `ap_reset` | On the cycle after cancellation or reset, no division is in progress and no unread result remains. |
+| `ai_partial` and 5 others | Relationship between the partial remainder and partial quotient during processing, divisor, sign, elapsed cycles, unfinished division, and current state (auxiliary invariant) |
 
-### 補助不変条件と帰納法の深さ
+### Auxiliary invariant and induction depth
 
-k-inductionの帰納ステップは、任意の状態から始まってkサイクル続けて性質が成り立つ列なら、次のサイクルでも成り立つことを示します。任意の状態には、どの除算からも到達しない途中の部分剰余も含まれます。これを除く方法は2つあります。1つは、処理中の値の関係を補助不変条件として書くことです。この例では、`ai_partial`が「処理済みの上位ビットを除数で割った商と余りが、部分商と部分剰余に一致し、残りの下位ビットが`quo`の上位に残っている」ことを表します。もう1つは、帰納法の深さを1回の除算より長くすることです。そうすると、到達しない途中の状態は、仮定した区間の中で必ず誤った結果を出して矛盾します。
+The k-induction inductive step shows that if a property holds for a sequence of k cycles starting from any state, it also holds in the next cycle. Any state includes intermediate partial remainders that are not reachable from any division. There are two ways to exclude these. One is to write the relationship between the values being processed as an auxiliary invariant. In this example, `ai_partial` indicates that the quotient and remainder obtained by dividing the processed upper bits by the divisor match the partial quotient and partial remainder, and the remaining lower bits are left in the upper part of `quo`. The other is to set the induction depth longer than a single division. In that case, unreachable intermediate states will inevitably produce incorrect results within the assumed interval, leading to a contradiction.
 
-| 幅 | 補助不変条件 | 帰納法が閉じる最小の深さ | 証明の時間 |
+| Width | Auxiliary invariant | Minimum depth at which induction closes | Proof time |
 | --- | --- | --- | --- |
-| 4 | なし | 7 | 1秒未満 |
-| 8 | なし | 11 | 約25秒 |
-| 8 | あり | 2 | 約10秒 |
-| 16 | なし（深さ18） | 10分以内に終わらない | － |
-| 16 | あり（深さ2） | 10分以内に終わらない | － |
+| 4 | None | 7 | Less than 1 second |
+| 8 | None | 11 | Approximately 25 seconds |
+| 8 | Present | 2 | Approximately 10 seconds |
+| 16 | None (depth 18) | Does not complete within 10 minutes | － |
+| 16 | Yes (depth 2) | Does not complete within 10 minutes | － |
 
-補助不変条件がない場合、最小の深さはW+3で、幅とともに伸びます。結果が出ることを示すには、結果の時点から受理の時点までさかのぼる必要があるためです。補助不変条件があれば深さは2で済みますが、乗算を含む条件はソルバーに重く、16ビットではどちらの方法も10分以内に終わりませんでした（16ビットは`ap_completion`を加える前の版で測定）。これが、幅を縮めて証明し、32ビットをシミュレーションで確かめる理由です。
+Without auxiliary invariants, the minimum depth is W+3, which grows with the width. This is because to demonstrate that a result is produced, it is necessary to backtrack from the result point to the acceptance point. With auxiliary invariants, the depth can be kept at 2, but conditions involving multiplication are heavy on the solver; for 16-bit, neither method completed within 10 minutes (measured in the version before adding `ap_completion`). This is why the width is reduced for proof and 32-bit is verified by simulation.
 
-回帰の証明は、補助不変条件を入れたうえで深さ12にしています。ベースケースが8ビットの除算1回を丸ごと含むので、`--demo-bug`で誤りを入れた回路は、帰納法のUNKNOWNではなく、具体的な反例を持つFAILになります。
+The regression proof uses a depth of 12 with auxiliary invariants included. Since the base case fully includes one 8-bit division, the circuit with `--demo-bug` injected errors becomes FAIL with a concrete counterexample rather than UNKNOWN for induction.
 
-### タスク
+### Task
 
-各構成6タスク、計12件のJUnitです。
+Six tasks per configuration, totaling 12 JUnit tests.
 
-- `divider-proof`：15個のassertを深さ12のk-inductionで証明します。
-- `scenario-cover`：0除算、オーバーフロー、絶対値が等しく符号が異なる組、負の被除数と正の除数で剰余が0でない組、符号なしで両方の最上位ビットが1、3サイクル続く保持、最後のステップでの取消しの7目標に到達することを確認します。
-- 4種類の変異：深さ16のBMCで、予定したassertの反例を要求します。
+- `divider-proof`: Proves 15 assertions using k-induction at depth 12.
+- `scenario-cover`: Check seven coverage goals: division by zero, overflow, equal magnitudes with opposite signs, a negative dividend and positive divisor with nonzero remainder, unsigned operands with both most significant bits set to 1, holding for three consecutive cycles, and cancellation at the final step.
+- Four types of mutations: require counterexamples for scheduled assertions using BMC with depth 16.
 
-## 意図的な誤実装
+## Deliberate implementation faults
 
-| 番号 | 誤実装 | シミュレーションの検出ラベル | フォーマルの反例 |
+| ID | Faulty implementation | Simulation detection label | Formal counterexamples |
 | --- | --- | --- | --- |
-| 1 | 0除算の商を0にする | `DIV_DATA` | `ap_quotient` |
-| 2 | 剰余に、被除数ではなく商の符号を付ける | `DIV_DATA` | `ap_remainder` |
-| 3 | 絶対値が等しい場合も1サイクルで終える | `DIV_CONTROL` | `ap_latency`（商と剰余も同時に破れる） |
-| 4 | 最後のステップと同時の取消しより、完了を優先する | `DIV_CONTROL` | `ap_flush` |
+| 1 | Set the quotient of zero division to 0 | `DIV_DATA` | `ap_quotient` |
+| 2 | Assign the sign of the quotient, not the dividend, to the remainder | `DIV_DATA` | `ap_remainder` |
+| 3 | Complete in 1 cycle even when absolute values are equal | `DIV_CONTROL` | `ap_latency` (quotient and remainder both fail simultaneously) |
+| 4 | Prioritize completion over cancellation occurring simultaneously with the last step | `DIV_CONTROL` | `ap_flush` |
 
-seed 17〜19の200除算のランダム刺激だけで実行すると、変異1〜3はどのseedでも検出できます。変異3を検出できるのは、ランダム刺激の10%を絶対値の等しい組にしているからです。変異4は、32ビットではどのseedでも検出できず、8ビットでも1つのseedでしか検出できません。取消しが最後のステップにちょうど重なる必要があるためです。セルフテストで、32ビットのランダム刺激に最後のステップでの取消しが含まれないことを確かめています。フォーマルは、8ビットで11ステップ目の反例として見つけます。
+With only the 200 random division operations per seed, each of seeds 17 through 19 detects mutations 1 through 3. Mutation 3 can be detected because 10% of the random stimuli are pairs with equal absolute values. None of the tested seeds detected mutation 4 at 32 bits. Only one tested seed detected it at 8 bits. This is because the cancellation must overlap exactly with the last step. In the self-test, it is confirmed that the cancellation at the last step is not included in the 32-bit random stimuli. Formal verification finds it as a counterexample at the 11th step in 8-bit.
 
-## 実行
+## Run the example
 
 ```sh
 python3 examples/local-divider/run.py --out artifacts/divider
@@ -125,10 +127,10 @@ python3 examples/local-divider/formal.py
 python3 -m unittest discover -s examples/local-divider/tests -v
 ```
 
-シミュレーションは[共通手順](../local-common/README.md)を使い、構成は`w32`と`w8`です。smokeは200除算×1 seed、nightlyは2000除算×3 seedを固定シナリオとは別に実行します。JUnitは各構成7／9件、全体14／18件です。フォーマルは[共通フォーマル手順](../local-formal-common/README.md)を使い、構成は`w4`と`w8`、12件のJUnitです。セルフテストは8件です。
+Simulation uses [Shared procedure](../local-common/README.md), and the configurations are `w32` and `w8`. Smoke tests run 200 divisions × 1 seed, and nightly tests run 2000 divisions × 3 seeds, in addition to the fixed scenarios. JUnit has 7/9 cases per configuration and 14/18 cases overall. Formal uses [Shared formal verification procedure](../local-formal-common/README.md), configurations use `w4` and `w8`, and there are 12 JUnit cases. There are 8 self-tests.
 
-## 確認範囲
+## Verification scope
 
-2026-10-31に、Python 3.14.7、Icarus Verilog 14.0開発版で、両構成のsmoke／nightly、16目標、4種類の変異、セルフテスト8件が成功しました。同じ日に、YoWASP版Yosys・SBY・Z3（共通フォーマル手順の固定版）で、フォーマルの12タスクが成功しました。8ビットの証明に約30秒、全体で約1分半かかりました。証明のタスクに4種類の変異を入れると、どれもFAILになりました。結果を出さずに捨てる誤り（両方とも負の除算で`out_valid`を立てない）も、`ap_completion`と`ai_pending`の反例でFAILになることを確かめています。Verilator 5.052の`--lint-only -Wall`では、W=4・8・32、変異0〜4のどれでも警告はありません。
+On 2026-10-31, with Python 3.14.7 and Icarus Verilog 14.0 development version, smoke/nightly runs for both configurations, 16 targets, 4 types of mutations, and 8 self-tests succeeded. On the same day, with the YoWASP version of Yosys, SBY, and Z3 (a fixed version of the common formal procedure), 12 formal tasks succeeded. The 8-bit proof took about 30 seconds, and the entire run took about a minute and a half. Introducing four types of mutations into proof tasks caused all of them to fail. A mutation drops the result when both operands are negative by leaving `out_valid` low. Both `ap_completion` and `ai_pending` fail with a counterexample. With Verilator 5.052 `--lint-only -Wall`, there are no warnings for W=4, 8, or 32, or for any mutation from 0 to 4.
 
-引き戻し法の1ビットずつの除算だけを扱います。SRTなどの高基数の除算、先頭の0の数による早期終了、乗算器との共用、面積・動作周波数は扱いません。フォーマルの証明は4ビットと8ビットについてのもので、16ビット以上は10分以内に完了しませんでした。
+This example covers only restoring division, one bit at a time. This example does not cover high-radix division such as SRT, early termination using a leading-zero count, sharing logic with a multiplier, area, or operating frequency. Formal proofs are for 4-bit and 8-bit cases; 16-bit and larger cases did not complete within 10 minutes.

@@ -1,46 +1,48 @@
-# RTLとngspiceによるRC電圧制御のコシミュレーション
+# RC voltage control co-simulation with RTL and ngspice
 
-実際のngspice共有ライブラリーでRC回路を過渡解析し、Verilator上のRTL制御器へ電圧を戻す閉ループ例です。RTLの出力でSPICE側の電圧源を変え、その結果を次の制御入力に反映します。[検証手順](../../docs/method/spice-cosimulation.md)、[C++参照モデルの例](../local-cpp-reference/README.md)も参照してください。
+[日本語](README.ja.md)
 
-## 回路と接続
+This is a closed-loop example that performs transient analysis of an RC circuit in the actual ngspice shared library and feeds the voltage back to the RTL controller on Verilator. The SPICE-side voltage source is changed by the RTL output, and the result is reflected in the next control input. Also see [Verification procedure](../../docs/method/spice-cosimulation.md) and [C++ reference model example](../local-cpp-reference/README.md).
+
+## Circuit connection
 
 ```mermaid
 flowchart LR
-  accTitle: SPICEとRTLの閉ループ接続
-  accDescr: RTLの駆動出力を外部電圧源に渡し、ngspiceで解析したRC電圧を理想ADCで量子化してRTLへ戻す。
-  RTL["RTLヒステリシス制御器"] -->|"drive"| DAC["C++の理想DAC接続"]
-  DAC -->|"外部電圧源コールバック"| RC["実ngspiceのR・C回路"]
-  RC -->|"採用済み解析点の電圧"| ADC["C++の理想ADC接続"]
-  ADC -->|"adcコード"| RTL
-  RC --> CHECK["独立したRC解析解と照合"]
-  RTL --> CTRL["制御規則と時刻・件数を照合"]
+  accTitle: Closed-loop connection between SPICE and RTL
+  accDescr: The RTL drive output is passed to an external voltage source, and the RC voltage analyzed by ngspice is quantized by an ideal ADC and fed back to the RTL.
+  RTL["RTL hysteresis controller"] -->|&quot,drive&quot,| DAC["Ideal DAC connection in C++"]
+  DAC -->|&quot,External voltage source callback&quot,| RC["Real ngspice R-C circuit"]
+  RC -->|&quot,Voltage at the accepted solution point&quot,| ADC["Ideal ADC connection in C++"]
+  ADC -->|&quot,ADC code&quot,| RTL
+  RC --> CHECK["Cross-check with independent RC analytical solution"]
+  RTL --> CTRL["Cross-check control rules for timing and counts"]
 ```
 
-[plant.cir.in](plant.cir.in)が回路テンプレートです。`drive`が1なら電圧源を指定電源電圧へ、0なら0Vへ接続し、抵抗を介してコンデンサーを充放電します。制御器はADCコードが下限以下ならON、上限以上ならOFF、中間なら前状態を保持します。リセットまたはenable=0でOFFです。
+[plant.cir.in](plant.cir.in) is the circuit template. If `drive` is 1, connect the voltage source to the specified supply voltage; if 0, connect to 0 V, and charge/discharge the capacitor through the resistor. The controller turns ON if the ADC code is at or below the lower limit, turns OFF if it is at or above the upper limit, and holds the previous state if in between. It is OFF during reset or when enable=0.
 
-![Vdrive・Rplant・CplantのRC回路と、filtered電圧をADCからRTLへ戻す接続](../../docs/figures/spice-rc-loop.svg)
+![Connection of the RC circuit of Vdrive, Rplant, and Cplant, and the filtered voltage returned from the ADC to the RTL](../../docs/figures/spice-rc-loop.svg)
 
-実線は`plant.cir.in`のノード接続、破線はC++接続部の観測・制御です。`filtered`の電圧を読む理想ADCは、負荷やサンプル窓を持つ実ADCの回路モデルではありません。R・Cの値は下表の構成ごとに与えます。
+Solid lines indicate node connections of `plant.cir.in`; dashed lines indicate observation and control of the C++ connection points. The ideal ADC reading the voltage of `filtered` is not a circuit model of a real ADC with load or sampling window effects. R and C values are provided for each configuration in the table below.
 
-| 構成 | ADC | R | C | 時定数 |
+| Configuration | ADC | R | C | Time constant |
 | --- | --- | --- | --- | --- |
-| `adc8-rc100us` | 8ビット | 1kΩ | 100nF | 100µs |
-| `adc10-rc200us` | 10ビット | 2kΩ | 100nF | 200µs |
+| `adc8-rc100us` | 8 bits | 1kΩ | 100nF | 100µs |
+| `adc10-rc200us` | 10 bits | 2kΩ | 100nF | 200µs |
 
-制御クロックは10µs周期、ADC基準は3.3Vです。ADCは0〜基準電圧へクランプして最近接整数へ丸めます。DACは理想電圧源で、接続点の電圧はSPICEの解から観測します。
+The control clock has a 10µs period, and the ADC reference is 3.3V. The ADC clamps to 0 to the reference voltage and rounds to the nearest integer. The DAC is an ideal voltage source, and the voltage at the connection point is observed from the SPICE solution.
 
-## 時刻の契約
+## Time contract
 
-`ngSpice_SetBkpt`で全デジタル境界を登録します。SPICEの適応刻みで採用された解析点をコールバックで受け取り、境界Tで電圧を観測→ADC化→RTL立上り→Tより後の駆動値を更新、の順で進めます。時刻Tの電圧を同じTの新しい駆動値から作る処理にはしません。
+Register all digital boundaries with `ngSpice_SetBkpt`. A callback receives each analysis point accepted by the adaptive SPICE solver. At boundary T, sample the voltage, convert it to an ADC code, apply the RTL rising edge, and then update the drive value for times after T. Do not process the voltage at time T by creating it from the new drive value at the same time T.
 
-デジタルのリセット中も、SPICEの解析とコンデンサーの状態は継続します。リセット時にアナログ電圧を強制的に0へ置き換えません。同期APIを使い、1試験につき1プロセス・1ライブラリーで実行します。
+Even during digital reset, SPICE analysis and capacitor states continue. Do not forcibly replace analog voltages with 0 at reset. Use the synchronous API and run one process and one library per test.
 
-## 環境と実行
+## Environment and execution
 
-Verilator 5.052、C++17、Python 3.10以上、makeに加え、[固定版ngspiceの導入](../../tools/ENVIRONMENT.md#ngspiceとspice協調例)を行います。LinuxとmacOSを対象にします。
+Install Verilator 5.052, a C++17 compiler, Python 3.10 or later, and make. Follow [Installation of the fixed ngspice version](../../tools/ENVIRONMENT.md#ngspice-and-the-spice-co-simulation-example) to install ngspice. Target Linux and macOS.
 
 ```sh
-# 初回のみ。ソース版・互換パッチ・各ビルド段階を記録する
+# Only on the first run. Record the source version, compatible patches, and each build stage.
 python3 tools/setup_ngspice.py --jobs 2 --out artifacts/toolchains/ngspice
 export PATH="$PWD/artifacts/toolchains/ngspice/install/bin:$PATH"
 
@@ -48,29 +50,29 @@ python3 examples/local-spice-cosim/run.py --profile smoke --out artifacts/spice-
 python3 examples/local-spice-cosim/run.py --profile nightly --out artifacts/spice-nightly
 python3 -m unittest discover -s examples/local-spice-cosim/tests -v
 
-# 共通の実行・証跡集約へ接続する
+# Connect to common execution and evidence aggregation.
 python3 tools/run_regression.py --example local-spice-cosim --profile nightly \
   --tool-bin artifacts/toolchains/ngspice/install/bin --out artifacts/spice-campaign
 ```
 
-macOSではAutotoolsとHomebrew版Bison・FlexのPATH設定も必要です。詳しくは環境手順を参照してください。`--ngspice-config`で別配置、`--cxx`・`--verilator`で実行ファイルを指定できます。出力先は毎回新しくします。
+On macOS, PATH settings for Autotools and Homebrew versions of Bison and Flex are also required. For details, refer to the environment setup procedure. `--ngspice-config` allows separate placement, and `--cxx` and `--verilator` allow specifying executable files. Use a new output directory for each run.
 
-ngspice 47の初期化抑止APIに対する[互換パッチ](../../tools/patches/README.md)を適用します。元コードとパッチのハッシュを照合し、設定ファイルの抑止と実際のRC解析を診断します。既存のngspiceやユーザー設定ファイルは変更しません。
+Applies [Compatibility patch](../../tools/patches/README.md) to the initialization suppression API in ngspice 47. Cross-checks the hashes of the original code and the patch, and diagnoses the suppression in the configuration file and the actual RC analysis. Does not modify existing ngspice or user configuration files.
 
-## 検査と合格条件
+## Inspection and pass criteria
 
-通常の閉ループ、enable停止とリセット、電源電圧変更、上下限変更、ランダム制御を実行します。ランダム試験はsmokeで192観測点×1 seed、nightlyで640観測点×3 seedです。固定試験も省略しません。
+Execute normal closed loop, enable stop and reset, power supply voltage change, upper and lower limit change, and random control. Random tests are 192 observation points × 1 seed for smoke, and 640 observation points × 3 seeds for nightly. Fixed tests are not omitted.
 
-- 全ての採用済みアナログ解析点を、区間ごとのRC解析解と比較します。電圧の絶対許容誤差は0.2mVです。
-- 最大解析刻みは制御周期の1/20、積分法はGearです。デジタル境界との時刻一致は1ps以内を要求します。
-- DACの実電圧、ADCコード、RTLの制御出力をそれぞれ照合します。
-- 予定観測点・リセット指定点・enable無効点・駆動値更新の件数を照合し、余分な解析終了や境界の取りこぼしを防ぎます。
-- [5要求・15目標](requirements.json)を構成ごとに全達成します。RTL2種類、回路定数、ADC接続、DAC接続の意図した不具合を、それぞれ予定した検査で検出します。
+- All adopted analog analysis points are cross-checked against the RC analysis solution for each interval. The absolute tolerance for voltage is 0.2 mV.
+- The maximum analysis step is 1/20 of the control period, and the integration method is Gear. Timing at the digital boundary must agree within 1 ps.
+- Cross-check the DAC actual voltage, ADC code, and RTL control output respectively.
+- Cross-check the counts of planned observation points, reset specification points, enable-disabled points, and drive-value update points to prevent premature analysis termination and missed boundary conditions.
+- Fully achieve [5 requirements and 15 targets](requirements.json) for each configuration. Detect the intended defects in two RTL types, circuit constants, ADC connections, and DAC connections using the planned checks, respectively.
 
-smokeは25、nightlyは29判定です。`checks`と`COUNT samples`はデジタル境界で検査を完了した観測点数です。`resets`はリセットを指定した観測点数で、パルス数とは異なります。`disabled`はenable無効点数、`updates`は駆動値の更新指定数です。実際のアナログ解析点数・電圧源の問合せ数・最大誤差は`metrics.json`へ保存します。
+Smoke tests have 25 judgments; nightly tests have 29 judgments. `checks` and `COUNT samples` are the counts of observation points where checks were completed at the digital boundary. `resets` is the count of observation points with reset specifications and differs from the pulse count. `disabled` is the count of enable-disabled points; `updates` is the count of drive-value update specifications. Actual analog analysis points, voltage source query counts, and maximum error are saved to `metrics.json`.
 
-## 証跡と範囲
+## Trace and scope
 
-各試験のVCDはRTL信号、CSVはSPICE電圧・解析解・DAC電圧・ADC・制御出力・時刻を記録します。`clock_edge=1`がデジタルの観測点で、0はアナログの解析点です。`vectors/構成/試験/plant.cir`には実際に与えた回路、`vectors.txt`には制御入力を保存します。ビルド・実行・カバレッジ・JUnitとともに、`ngspice-source.json`で実ライブラリー・APIヘッダー・版・パッチを照合します。
+Each test's VCD records RTL signals, and CSV records SPICE voltage, analysis solution, DAC voltage, ADC, control output, and time. `clock_edge=1` indicates digital observation points, and 0 indicates analog analysis points. Save the circuit actually supplied in `vectors/configuration/test/plant.cir` and the control inputs in `vectors.txt`. Along with build, execution, coverage, and JUnit, `ngspice-source.json` cross-checks the actual library, API headers, version, and patch.
 
-対象は理想R・C、理想ADC／DAC接続とデジタル制御の協調です。PDKのトランジスター、スイッチング電源段、雑音・ジッター・メタステーブル・PVT・実装遅延は含めていません。Verilog-AMSの言語機能を検証する例でもありません。到達目標は手続き型の機能記録で、RTLコードカバレッジとは別です。
+The target is the coordination among ideal R and C, ideal ADC/DAC interfaces, and digital control. PDK transistors, switching power supply stages, noise, jitter, metastability, PVT, and implementation delays are not included. It is not an example that verifies Verilog-AMS language features. The reachability goal is procedural functional recording, which is separate from RTL code coverage.
