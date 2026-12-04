@@ -48,6 +48,13 @@ def number(value):
     return type(value) in (int, float) and math.isfinite(value)
 
 
+def constraint_matches(constraint):
+    """nextpnr keeps the clock constraint as a whole number of picoseconds and reports it back as a
+    frequency: 12 MHz (83333.33 ps) is stored as 83333 ps and reported as 12.00004768 MHz. Compare
+    the periods, and accept a difference below one picosecond."""
+    return number(constraint) and constraint > 0 and abs(1e6 / constraint - 1e6 / FREQUENCY) < 1.0
+
+
 def implementation_ok(data):
     """Do not accept missing clocks or missing resource data as timing success."""
     if not isinstance(data, dict):
@@ -60,7 +67,7 @@ def implementation_ok(data):
             return False
         achieved, constraint = values.get('achieved'), values.get('constraint')
         if not (number(achieved) and number(constraint)
-                and math.isclose(constraint, FREQUENCY, rel_tol=1e-6)
+                and constraint_matches(constraint)
                 and achieved >= constraint):
             return False
     if not isinstance(utilization, dict) or not utilization:

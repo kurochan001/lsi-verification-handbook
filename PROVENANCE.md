@@ -2984,3 +2984,13 @@ The known [Internal error of CORDIC](docs/case-study-kirimasim/README.md#cordic-
 - Full self-test suite: 212 of 219 groups passed, across 2,513 tests. All seven failing groups (I2C open-drain, Liberty versus SPICE, power-on reset, PWM and SPICE, SAR ADC, SPICE cosimulation, and SPICE regression) failed because `lsi-ngspice-config` was missing. It could not be built because this working environment cannot connect to the ngspice source (SourceForge). The inputs for these seven groups have not been changed this time.
 
 The work environment could not reach the official Accellera UVM and ngspice sources, so we did not run the UVM examples or the full nightly suite locally. Verification is performed with Affected and Nightly (Nightly is halted until the UVM acquisition above is fixed).
+
+<a id="fpga-constraint-picoseconds-20261204"></a>
+
+## Compare the FPGA clock constraint as a period (2026-12-04)
+
+FPGA verification (`fpga.yml`) had failed four place-and-route checks on every run since it was added on December 3. Place and route itself succeeded in all four, with achieved frequencies of 62 to 65 MHz. The check script (`tools/run_fpga.py`) was at fault. nextpnr keeps a clock constraint as a whole number of picoseconds, so it rounds 12 MHz (83,333.33 ps) to 83,333 ps and reports `12.00004768 MHz`. The check compared that value with 12 MHz at a relative tolerance of 1e-6 and treated the correct constraint as a mismatch.
+
+The reported value in the CI evidence corresponds to 83,333.00 ps. The check now compares periods and accepts a difference below 1 ps. New tests pass the value that CI actually reported, and reject constraints two or more picoseconds away, 12.1 MHz, 11.9 MHz, zero, a negative value and NaN. The pinned OSS CAD Suite is not installed locally, so place and route and bitstream generation were not run here. The four bitstream steps, which the failing check had stopped until now, will run for the first time in the next FPGA verification.
+
+Checks run: the FPGA tests, document inspection (1,245 checks), `check_tb_races.py` (206 testbenches, no race candidates), and the full self-test suite (219 groups, 2,531 tests, no skips).

@@ -45,6 +45,17 @@ class FPGAReportTests(unittest.TestCase):
             bad['utilization']['ICESTORM_LC']['used'] = used
             self.assertFalse(F.implementation_ok(bad))
 
+    def test_constraint_is_compared_at_the_picosecond_that_the_tool_keeps(self):
+        # The constraint that nextpnr reported in CI: 12 MHz rounded to 83333 ps.
+        reported = dict(fmax={'CLK$SB_IO_IN_$glb_clk': dict(achieved=64.80461883544922, constraint=12.00004768371582)},
+                        utilization={'ICESTORM_LC': dict(used=51, available=5280)})
+        self.assertTrue(F.implementation_ok(reported))
+        for constraint in (12.0, 12.00004768371582, 1e6 / 83334):
+            self.assertTrue(F.constraint_matches(constraint), constraint)
+        # A period two picoseconds or more away is another constraint, not rounding.
+        for constraint in (1e6 / 83331, 1e6 / 83336, 12.1, 11.9, 24.0, 0, -12.0, float('nan'), True):
+            self.assertFalse(F.constraint_matches(constraint), constraint)
+
     def test_plan_has_both_variants_and_two_seeds_without_hardware(self):
         checks = F.plan()
         self.assertEqual(len(checks), 26)

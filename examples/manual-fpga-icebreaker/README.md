@@ -25,7 +25,7 @@ If the pinned tools are already installed, omit the first line. Choose a new out
 | RTL and post-mapping functional simulation | For the correct design and mutant 7, check the expected green/red indication, reset, restart, and retention of the completed result |
 | Fault detection | Check that applying the correct-design expectation to mutant 7 produces the intended LED mismatch and a nonzero exit for both RTL and post-mapping simulation |
 | FPGA synthesis | Synthesis and structural checks pass for both configurations and produce netlists |
-| Place and route | Two configurations, each with seeds 1 and 17. Use the JSON report to check the 12 MHz CLK constraint, achieved frequency, logic cell use, and device resource limits |
+| Place and route | Two configurations, each with seeds 1 and 17. Use the JSON report to check the 12 MHz CLK constraint, achieved frequency, logic cell use, and device resource limits nextpnr keeps the constraint as a whole number of picoseconds and reports 12 MHz as 83,333 ps (12.00004768 MHz), so the constraint is compared as a period, within 1 ps. |
 | Bitstream | icepack succeeds for all four configurations and produces nonempty files. Record their SHA-256 hashes |
 | Evidence | Check the pinned tool versions and file contents before and after execution, input hashes, all 26 planned and completed checks, JSON, and JUnit |
 
