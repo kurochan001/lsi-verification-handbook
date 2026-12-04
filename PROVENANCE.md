@@ -2994,3 +2994,24 @@ FPGA verification (`fpga.yml`) had failed four place-and-route checks on every r
 The reported value in the CI evidence corresponds to 83,333.00 ps. The check now compares periods and accepts a difference below 1 ps. New tests pass the value that CI actually reported, and reject constraints two or more picoseconds away, 12.1 MHz, 11.9 MHz, zero, a negative value and NaN. The pinned OSS CAD Suite is not installed locally, so place and route and bitstream generation were not run here. The four bitstream steps, which the failing check had stopped until now, will run for the first time in the next FPGA verification.
 
 Checks run: the FPGA tests, document inspection (1,245 checks), `check_tb_races.py` (206 testbenches, no race candidates), and the full self-test suite (219 groups, 2,531 tests, no skips).
+
+<a id="kirimasim-binary-identity-20261205"></a>
+
+## Stop hashing the kirimasim binary at every tool start (2026-12-05)
+
+Since December 3, `local-apb-irq-coverage` had reached its 900-second job limit in Kirimasim latest, after 767 of its 822 simulations. The run over all examples had also grown from about 1,800 seconds to 3,342 seconds. Dividing each example's added time by its number of kirimasim starts gave a median of 0.54 seconds per start across 165 examples, the same whatever the length of the simulation.
+
+The adapter in this repository (`tools/run_kirimasim_examples.py`) was the cause. Each time it started kirimasim in place of `iverilog` or `vvp`, it read the whole binary and computed its SHA-256 again. From commit `7f4f3dba` on December 3, kirimasim builds the Z3 constraint solver by default, and the debug build that CI uses (the `dev` preset) grew from 508 MB to 1.08 GB, mostly debug information. Hashing took about twice as long. kirimasim's own start-up became only about one millisecond slower. This is not a kirimasim bug, so no issue was filed. On macOS the binary is 58 MB, so the slowdown did not show there.
+
+The adapter now works as follows.
+
+- The copy of the binary in the output directory is made read-only, and its SHA-256 is computed once at the start.
+- At each tool start, the adapter compares the device, inode, size and modification time. Replacing or rewriting the file changes at least one of them.
+- When the campaign ends, the adapter compares both the identity and the SHA-256. This also catches a rewrite that restores the size and modification time. The documents already described this as checking the SHA-256 before and after execution.
+- The hash is computed one mebibyte at a time instead of reading 1 GB into memory at once.
+
+Tests check that the binary becomes read-only, that a rewrite changing the size is caught at a tool start, that a rewrite restoring the size and modification time is caught when the campaign ends, and that replacing the file is caught at a tool start.
+
+In an Ubuntu 24.04 virtual machine (aarch64, g++ 13.3.0), the latest kirimasim (`56bf484f`, debug build with Z3) ran `local-apb-irq-coverage` and `local-ram-ports` through the adapter before and after the change. The verdicts (2 of 2 pass), 45 lowerings, 846 simulations and the exit codes (843 zeros and 48 ones) were the same. `local-apb-irq-coverage` went from 522.3 to 59.4 seconds, and `local-ram-ports` from 27.4 to 3.3 seconds.
+
+Checks run: document inspection (1,245 checks), `check_tb_races.py` (206 testbenches, no race candidates), and the full self-test suite (219 groups, 2,532 tests, no skips). CORDIC still fails until kirimasim issue #144 is fixed. In the UVM check of Kirimasim latest, the UVM library parses, and lowering `local-uvm` stops at the unsupported `virtual interface class property`.

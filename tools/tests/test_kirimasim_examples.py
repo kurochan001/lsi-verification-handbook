@@ -71,7 +71,8 @@ class KirimasimExamplesTests(unittest.TestCase):
             binary, source, recipe = [base / name for name in ('engine', 'tb.sv', 'sim.vvp')]
             binary.write_bytes(b'engine-v1')
             source.write_text('module tb; endmodule\n')
-            config = dict(binary=str(binary), binary_sha256=K.digest(binary))
+            config = K.binary_config(binary)
+            self.assertEqual(binary.stat().st_mode & 0o777, 0o555)
             data = dict(format='kirimasim-source-recipe-v1', binary_sha256=K.digest(binary),
                         source_sha256={str(source): K.digest(source)})
             recipe.write_text(json.dumps(data))
@@ -79,9 +80,35 @@ class KirimasimExamplesTests(unittest.TestCase):
             source.write_text('module changed; endmodule\n')
             with self.assertRaisesRegex(ValueError, 'source changed'):
                 K.verify_recipe(recipe, config)
-            binary.write_bytes(b'engine-v2')
+            source.write_text('module tb; endmodule\n')
+            self.assertEqual(K.verify_recipe(recipe, config), data)
+            binary.chmod(0o755)
+            binary.write_bytes(b'engine-v2-rebuilt')
             with self.assertRaisesRegex(ValueError, 'binary changed'):
                 K.verify_recipe(recipe, config)
+            self.assertTrue(K.binary_changed(config))
+
+    def test_a_rewrite_that_keeps_the_identity_is_caught_when_the_campaign_ends(self):
+        with tempfile.TemporaryDirectory() as temp:
+            binary = Path(temp) / 'engine'
+            binary.write_bytes(b'engine-v1')
+            config = K.binary_config(binary)
+            self.assertFalse(K.binary_changed(config))
+            K.check_binary(config)
+            # Same size, same inode and the modification time put back: only the full hash differs.
+            mtime = binary.stat().st_mtime_ns
+            binary.chmod(0o755)
+            binary.write_bytes(b'engine-v2')
+            os.utime(binary, ns=(mtime, mtime))
+            K.check_binary(config)
+            self.assertTrue(K.binary_changed(config))
+            # Replacing the file gives it a new inode, which each tool start notices.
+            replacement = Path(temp) / 'replacement'
+            replacement.write_bytes(b'engine-v1')
+            os.utime(replacement, ns=(mtime, mtime))
+            os.replace(replacement, binary)
+            with self.assertRaisesRegex(ValueError, 'binary changed'):
+                K.check_binary(config)
 
     def test_crash_timeout_and_unsupported_never_count_as_detection(self):
         lower = dict(phase='lower', returncode=0)

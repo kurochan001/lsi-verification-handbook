@@ -28,7 +28,41 @@ WATCHDOG_MARGIN = 5
 
 
 def digest(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    # Read in blocks: Python 3.10 has no hashlib.file_digest, and the binary is over 1 GB.
+    sha = hashlib.sha256()
+    with open(path, "rb") as stream:
+        while block := stream.read(1 << 20):
+            sha.update(block)
+    return sha.hexdigest()
+
+
+def identity(path):
+    """Device, inode, size and modification time: cheap enough to check at every tool start."""
+    status = os.stat(path)
+    return [status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns]
+
+
+def binary_config(binary):
+    """Freeze the private copy of kirimasim and record what each tool start compares.
+
+    A debug build with Z3 is over 1 GB. Hashing it at each of the thousands of
+    tool starts cost about half a second each, so the full SHA-256 is taken once
+    here and again by binary_changed() when the campaign ends; a tool start
+    compares the identity only. Replacing or rewriting the read-only copy
+    changes its inode, size or modification time.
+    """
+    Path(binary).chmod(0o555)
+    return dict(binary=str(binary), binary_sha256=digest(binary), binary_identity=identity(binary))
+
+
+def check_binary(config):
+    if identity(config["binary"]) != config["binary_identity"]:
+        raise ValueError("kirimasim binary changed")
+
+
+def binary_changed(config):
+    """The full check when the campaign ends, which also catches what an identity cannot."""
+    return identity(config["binary"]) != config["binary_identity"] or digest(config["binary"]) != config["binary_sha256"]
 
 
 def write(path, value):
@@ -133,8 +167,9 @@ def verify_recipe(recipe, config):
     data = json.loads(Path(recipe).read_text())
     if data.get("format") != "kirimasim-source-recipe-v1":
         raise ValueError("not a kirimasim source recipe")
-    if data["binary_sha256"] != config["binary_sha256"] or digest(config["binary"]) != config["binary_sha256"]:
+    if data["binary_sha256"] != config["binary_sha256"]:
         raise ValueError("kirimasim binary changed")
+    check_binary(config)
     for name, expected in data["source_sha256"].items():
         if digest(name) != expected:
             raise ValueError("source changed after lowering: " + name)
@@ -148,8 +183,7 @@ def adapter(mode, argv):
         print(config["version"])
         return 0
     if mode == "compile":
-        if digest(config["binary"]) != config["binary_sha256"]:
-            raise ValueError("kirimasim binary changed")
+        check_binary(config)
         top, output, parameters, sources = parse_compile(argv)
         if output.exists():
             output.unlink()
@@ -229,8 +263,7 @@ def run(a):
     version = subprocess.check_output([binary, "--version"], text=True, timeout=30).strip()
     inputs = snapshot_inputs()
     hashes = {str(p.relative_to(ROOT)): digest(p) for p in inputs}
-    config = dict(binary=str(binary), binary_sha256=digest(binary), version=version,
-                  events=str(events), timeout=a.command_timeout)
+    config = dict(binary_config(binary), version=version, events=str(events), timeout=a.command_timeout)
     write(a.out / "adapter.json", config)
     env = dict(os.environ, KIRIMASIM_ADAPTER_CONFIG=str(a.out / "adapter.json"))
     for name, mode in (("iverilog", "compile"), ("vvp", "run")):
@@ -267,7 +300,7 @@ def run(a):
     changed = [name for name, value in hashes.items() if not (ROOT / name).is_file() or digest(ROOT / name) != value]
     if snapshot_inputs() != inputs:
         changed.append("source inventory")
-    if digest(binary) != config["binary_sha256"]:
+    if binary_changed(config):
         changed.append("kirimasim binary")
     complete = summary.get("complete") is True and len(rows) == summary["planned"]
     # The overall audit also covers events whose cwd belongs to no planned job.
