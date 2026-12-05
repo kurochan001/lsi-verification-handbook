@@ -79,3 +79,5 @@ gh run list --workflow nightly.yml --limit 5
 SoCLibの例では`systemc-source.json`も保存し、実際にリンクした静的ライブラリー・使用ヘッダー・設定コマンドのハッシュを全体集約時に再照合します。SoCLibのCABAモデルの検証結果と、SystemVerilog RTLのlint・コードカバレッジは別に扱います。
 
 C++参照モデルとSPICE協調も全例の計画に含めます。ngspiceは固定ソースと互換パッチから別キャッシュへ構築し、実APIのRC解析で診断します。`ngspice-source.json`、実行時の回路、CSV、数値誤差、ビルドコマンドも保存します。文書だけの更新では、この回路検証を新たに実行したと数えません。
+
+混載シミュレーションの例のため、kirimasim・kirimasim-amsのブリッジ・kirimaspiceを固定コミットから別キャッシュへ構築します。キャッシュのキーにはSuiteSparseの版を含めます。復元した場合も構築した場合も、全ファイルのSHA-256の照合と、ブリッジを通したRC回路の実行で診断してから使います。例の実行では`kirimasim-ams-source.json`を保存し、集計時に導入先を再照合します。

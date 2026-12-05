@@ -137,6 +137,29 @@ full環境へ組み込む際は`setup_environment.py --profile full --ngspice-ho
 
 ngspice本体と各ライセンスは外部の出力先へ保持し、バイナリーをGit管理には含めません。元コードを含む互換差分のModified BSD表示は[ngspice-47-LICENSE](patches/ngspice-47-LICENSE)へ保持しています。
 
+## kirimasim-amsと混載シミュレーションの例
+
+[SPICE回路で閉じたSAR型ADCの例](../examples/local-ams-sar-adc/README.ja.md)には、[kirimaspice](https://github.com/kurochan001/kirimaspice)のC API、[kirimasim-ams](https://github.com/kurochan001/kirimasim-ams)のVPIブリッジ、[kirimasim](https://github.com/kurochan001/kirimasim)の実行ファイルの3つを組み合わせて構築します。[kirimasim_ams.json](kirimasim_ams.json)には、kirimasim-amsのCIの固定版ジョブが一緒に構築・試験している3つのコミットを固定しています。Icarus Verilogはリポジトリの固定版を使います。
+
+kirimaspiceには、C++23のコンパイラー、CMake、Ninja、SuiteSparse（KLU）が必要です。kirimasimにはzlibとbzip2も必要です。
+
+```sh
+# Linux（Ubuntu 24.04）
+sudo apt-get install -y cmake g++ ninja-build libsuitesparse-dev zlib1g-dev libbz2-dev
+# macOS
+brew install cmake ninja suite-sparse
+
+python3 tools/setup_kirimasim_ams.py --jobs 4 --out artifacts/toolchains/kirimasim-ams
+python3 tools/setup_kirimasim_ams.py --check artifacts/toolchains/kirimasim-ams/install \
+  --out artifacts/kirimasim-ams-recheck
+```
+
+macOSでは、CMakeがSuiteSparseを見つけられるよう、構築スクリプトがHomebrewの配置先を渡します。別の場所は`--cmake-prefix`で指定します。ソースの取得にはネットワークが必要です。kirimasimのリリース構築は、2コアで20分以上かかることがあります。
+
+構築スクリプトは、取得した各コミットを照合し、kirimaspiceのC API、kirimasim、ブリッジを構築します。実行ファイル、ブリッジ、ライブラリー、ヘッダー、3つのライセンスを`install/`へ集めます。`install/bin/lsi-kirimasim-ams-config --prefix`で配置先を、`--version`で3つのコミットを確認できます。`install/share/lsi-kirimasim-ams/build.json`に全ファイルのSHA-256を記録し、欠落・変更・追加があれば検査は失敗します。診断では、ブリッジを読み込んだkirimasimでRC回路を解き、指数関数の応答と比べます。
+
+導入先は、ライブラリーの絶対パスを保持します。移動せず、構築し直してください。`run_regression.py`には`--tool-bin .../install/bin`を追加します。例を単独で実行する場合は、そのディレクトリーを`PATH`へ追加します。
+
 ## RISC-Vの公開の試験プログラム
 
 [公開の試験プログラムの例](../examples/local-riscv-official-tests/README.ja.md)は、riscv-testsとriscv-test-envの固定コミットのアーカイブを取得し、SHA-256を[固定情報](../examples/local-riscv-official-tests/riscv_tests.json)と照合します。取得物はリポジトリへ転載せず、`artifacts/`以下に置きます。

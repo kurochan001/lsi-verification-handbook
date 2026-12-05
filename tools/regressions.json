@@ -2843,6 +2843,20 @@
       ]
     },
     {
+      "id": "local-ams-sar-adc",
+      "script": "examples/local-ams-sar-adc/run.py",
+      "kind": "simulation",
+      "profile": true,
+      "options": [
+        "timeout"
+      ],
+      "tools": [
+        "iverilog",
+        "vvp",
+        "lsi-kirimasim-ams-config"
+      ]
+    },
+    {
       "id": "local-spice-regression",
       "script": "examples/local-spice-regression/run.py",
       "tools": [

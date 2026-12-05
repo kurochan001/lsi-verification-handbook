@@ -138,7 +138,7 @@ In [LiteDRAM exercise](../../examples/reference-litedram/README.md#small-exercis
 
 In [NVDLA I/O correction example](../../examples/reference-nvdla/README.md#defects-and-correction-examples-in-output-file-processing), we reproduced issues where comparisons were missed due to C++ harness output file processing and I/O failures were overlooked. After the methods were extracted, all eight checks using alternate bus responses and injected I/O failures passed. It records the scope of fix diffs and unit verification, rather than building and running the entire RTL, arithmetic C model, or upstream.
 
-Full upstream UVM, CPU ISS comparison, HPDcache testbench construction and execution, OpenTitan chip simulation, and coverage convergence and sign-off are unverified. The 13 reference examples are reading guides and manual exercises for real projects. The unified runner counts only local examples in its 228 registry entries and 194 root jobs.
+Full upstream UVM, CPU ISS comparison, HPDcache testbench construction and execution, OpenTitan chip simulation, and coverage convergence and sign-off are unverified. The 13 reference examples are reading guides and manual exercises for real projects. The unified runner counts only local examples in its 229 registry entries and 195 root jobs.
 
 Acquisition, exercise, documentation review, and audit of existing regressions for the fixed version are consolidated in [Run record](../../PROVENANCE.md#upstream-dv-20261103).
 

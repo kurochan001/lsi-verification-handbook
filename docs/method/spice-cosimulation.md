@@ -71,3 +71,14 @@ Five examples use a pinned version of ngspice. All model cards and Liberty files
 | [I²C open-drain signaling and sampling time](../../examples/local-i2c-open-drain/README.md) | Does the bus voltage rise through the pull-up resistance and bus capacitance in time for RTL sampling? | Cross-check the SDA voltage against the exponential equation for each interval, pass the time it exceeds the threshold to the RTL, and compare the captured value |
 
 All five examples fail if analysis does not finish or converge, a measurement cannot be taken, or a measured value is nonfinite. Since ngspice may return exit code 0 even for terminated transient analyses, do not judge based on the return value alone; examine the final time and messages Re-solve with different solver settings (maximum step, integration method, `reltol`) and verify that the results fall within the tolerance
+
+## Closing the loop inside the HDL run with a VPI bridge
+
+The examples above advance the analog side and the RTL in separate steps: C++ or Python decides when each side runs, and values pass between them at clock boundaries. [The SAR ADC closed through a SPICE circuit](../../examples/local-ams-sar-adc/README.md) takes a different route. The [kirimasim-ams](https://github.com/kurochan001/kirimasim-ams) VPI bridge runs a [kirimaspice](https://github.com/kurochan001/kirimaspice) transient analysis inside the HDL simulator, so the HDL scheduler decides the order of events.
+
+- **Time**: The analog side advances one fixed step ahead of the HDL. When a D/A input changes before that step ends, the bridge rolls the step back, solves up to the change and goes on with the new value. An A/D crossing reaches the HDL after its own delay. The `+ams_stats` line counts the synchronizations, the replays and any late A/D value.
+- **Connection**: The circuit and the HDL meet only at named objects in one scope: one-bit D/A inputs, A/D outputs written to a `reg`, `real` variables that drive sources and `real` variables that receive node voltages. Name and width errors are found when the run starts.
+- **Ending and errors**: The analog stop time ends the HDL run. After a bridge error the host may still exit with 0, so the runner reads the log for the bridge's diagnostic.
+- **Hosts**: The bridge uses only standard VPI, so the same testbench and circuit run on kirimasim and on Icarus Verilog. Bit-for-bit agreement between the two hosts separates scheduling differences from circuit results.
+
+Expected values still come from closed forms that do not read the netlist. The fixed step and the backward Euler step after each corner set the voltage tolerances. The example derives them from the step and the time constants.

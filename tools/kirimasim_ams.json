@@ -1,0 +1,19 @@
+{
+  "note": "The three revisions that the pinned job of kirimasim-ams CI builds and tests together.",
+  "kirimaspice": {
+    "repository": "https://github.com/kurochan001/kirimaspice.git",
+    "commit": "9b1e2595dd03f95deba0005839f45b2773d34fa6",
+    "license": "LICENSE"
+  },
+  "kirimasim": {
+    "repository": "https://github.com/kurochan001/kirimasim.git",
+    "commit": "e8812898f6c5c79d6980780c5b34fc8a03e0989f",
+    "version": "kirimasim 0.4.0 (commit e8812898f6c5)",
+    "license": "LICENSE"
+  },
+  "kirimasim-ams": {
+    "repository": "https://github.com/kurochan001/kirimasim-ams.git",
+    "commit": "260469a415dc99b44c72abb8c00a5cfd3186140d",
+    "license": "LICENSE"
+  }
+}

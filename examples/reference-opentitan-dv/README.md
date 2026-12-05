@@ -193,4 +193,4 @@ The copy retains the upstream copyright notice and LICENSE and NOTICE files. The
 
 Obtained the fixed version, reviewed the UART plan and code, and confirmed the small exercise of the planning tool mentioned above. The extraction results of custom testpoints, actual test results, functional coverage, and the OpenTitan verification stage are handled separately.
 
-Full UVM for IP/SoC, software execution with Verilator, coverage closure, and sign-off were not executed this time. The integrated nightly run excludes this exercise from its 228 registry entries and 194 root jobs.
+Full UVM for IP/SoC, software execution with Verilator, coverage closure, and sign-off were not executed this time. The integrated nightly run excludes this exercise from its 229 registry entries and 195 root jobs.

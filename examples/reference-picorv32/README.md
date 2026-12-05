@@ -172,6 +172,6 @@ Python-side pass/fail is checked with explicit conditional branching. Python `as
 
 This is a manual exercise using a small incremental program on the native bus. Full ISA, IRQ, PCPI, AXI4-Lite/Wishbone, ISS comparison, formal verification, and coverage closure are not performed this time. Distinguish from the results of full UVM DV verification.
 
-Keep the [COPYING](https://github.com/YosysHQ/picorv32/blob/ef203c2b0a3fb793280f5114941416c425c5b461/COPYING) in the CPU core and the public domain notice at the beginning of the simple testbench as is. Upstream source and generated binaries stay outside this repository. The exercise is separate from the integrated nightly run’s 228 registry entries and 194 root jobs.
+Keep the [COPYING](https://github.com/YosysHQ/picorv32/blob/ef203c2b0a3fb793280f5114941416c425c5b461/COPYING) in the CPU core and the public domain notice at the beginning of the simple testbench as is. Upstream source and generated binaries stay outside this repository. The exercise is separate from the integrated nightly run’s 229 registry entries and 195 root jobs.
 
 Proceed to [Small RISC-V ISS comparison](../local-riscv-iss/README.md), [CV32 series](../reference-core-v-verif/README.md), and [Automating manual verification assertions](../../docs/method/assertion-based-regression.md), adding broader requirements, configurations, and pass/fail conditions.

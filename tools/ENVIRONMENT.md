@@ -145,6 +145,31 @@ Use `setup_environment.py --profile full --ngspice-home .../install` to include 
 
 The ngspice binaries and licenses stay in the external output directory. Git does not track the binaries. [ngspice-47-LICENSE](patches/ngspice-47-LICENSE) preserves the Modified BSD notice for the compatibility patch, which includes original source code.
 
+<a id="kirimasim-amsと混載シミュレーションの例"></a>
+
+## kirimasim-ams and the mixed-signal example
+
+[The SAR ADC closed through a SPICE circuit](../examples/local-ams-sar-adc/README.md) needs three projects built together: [kirimaspice](https://github.com/kurochan001/kirimaspice)'s C API, the [kirimasim-ams](https://github.com/kurochan001/kirimasim-ams) VPI bridge and the [kirimasim](https://github.com/kurochan001/kirimasim) executable. [kirimasim_ams.json](kirimasim_ams.json) pins the three commits that the pinned job of kirimasim-ams CI builds and tests together. Icarus Verilog is the repository's pinned build.
+
+kirimaspice needs a C++23 compiler, CMake, Ninja and SuiteSparse (KLU). kirimasim also needs zlib and bzip2.
+
+```sh
+# Linux (Ubuntu 24.04)
+sudo apt-get install -y cmake g++ ninja-build libsuitesparse-dev zlib1g-dev libbz2-dev
+# macOS
+brew install cmake ninja suite-sparse
+
+python3 tools/setup_kirimasim_ams.py --jobs 4 --out artifacts/toolchains/kirimasim-ams
+python3 tools/setup_kirimasim_ams.py --check artifacts/toolchains/kirimasim-ams/install \
+  --out artifacts/kirimasim-ams-recheck
+```
+
+On macOS, setup passes Homebrew's prefix to CMake so that it finds SuiteSparse. Use `--cmake-prefix` to name another location. Fetching the sources requires network access. A release build of kirimasim can take 20 minutes or more on two cores.
+
+Setup checks each fetched commit, builds kirimaspice's C API, kirimasim and the bridge, and copies the executable, the bridge, the library, the header and the three licenses into `install/`. `install/bin/lsi-kirimasim-ams-config --prefix` prints the installation directory and `--version` prints the three commits. `install/share/lsi-kirimasim-ams/build.json` records the SHA-256 of every file. A missing, changed or added file fails the check. The diagnostic runs kirimasim with the bridge on an RC circuit and compares the result with the exponential response.
+
+The installation keeps the absolute paths of its libraries. Build it again instead of moving it. Add `--tool-bin .../install/bin` to `run_regression.py`, or put that directory on `PATH` for the example alone.
+
 <a id="risc-vの公開の試験プログラム"></a>
 
 ## Public RISC-V test programs

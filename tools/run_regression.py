@@ -125,6 +125,7 @@ def plan_inputs(args,jobs,root=ROOT):
     if any('--oss-home' in j['command'] for j in jobs):paths += [root/'tools/oss_cad.py',root/'tools/oss_cad.json']
     if any(j.get('example')=='local-vci-soclib' for j in jobs):paths += [root/'tools/systemc.py',root/'tools/environment.json']
     if any(j.get('example')=='local-spice-cosim' for j in jobs):paths += [root/'tools/ngspice.py',root/'tools/ngspice.json',root/'tools/patches/ngspice-47-init.patch']
+    if any(j.get('example')=='local-ams-sar-adc' for j in jobs):paths += [root/'tools/kirimasim_ams.py',root/'tools/kirimasim_ams.json']
     return paths
 
 
@@ -278,6 +279,11 @@ def inspect_output(directory,entry,entries,root=ROOT,profile=None,configuration=
     if ngspice_snapshots:
         spec=importlib.util.spec_from_file_location('regression_ngspice',Path(__file__).resolve().parent/'ngspice.py');ngspice=importlib.util.module_from_spec(spec);spec.loader.exec_module(ngspice)
         for snapshot in ngspice_snapshots:ngspice.verify(json.loads(snapshot.read_text()))
+    ams_snapshots=list(directory.rglob('kirimasim-ams-source.json'))
+    if 'lsi-kirimasim-ams-config' in entry.get('tools',[]) and not ams_snapshots:raise ValueError('missing kirimasim-ams source snapshot')
+    if ams_snapshots:
+        spec=importlib.util.spec_from_file_location('regression_kirimasim_ams',Path(__file__).resolve().parent/'kirimasim_ams.py');ams=importlib.util.module_from_spec(spec);spec.loader.exec_module(ams)
+        for snapshot in ams_snapshots:ams.verify(json.loads(snapshot.read_text()))
     if count==0:raise ValueError('missing source manifest')
     return dict(junit=len(cases),source_hashes=count)
 

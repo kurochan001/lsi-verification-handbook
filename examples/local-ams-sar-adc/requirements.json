@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "revision": 1,
+  "requirements": [
+    {
+      "id": "SAR-SEQUENCE",
+      "summary": "Closed through the circuit, a conversion is one sample cycle and one trial per bit from the most significant bit; each trial keeps or drops its bit as the comparator decides, and the code may be all zeros or all ones.",
+      "goals": [
+        "sar/keep",
+        "sar/drop",
+        "sar/all-zeros",
+        "sar/all-ones"
+      ]
+    },
+    {
+      "id": "SAR-HANDSHAKE",
+      "summary": "A start is taken only while ready, a start held during a conversion is ignored, reset abandons a conversion, and the held input follows the source until the sampling switch opens and ignores it afterwards.",
+      "goals": [
+        "start/idle-gap",
+        "start/back-to-back",
+        "start/held-while-busy",
+        "reset/mid-conversion",
+        "input/change-after-sample",
+        "input/track-until-sample-end"
+      ]
+    },
+    {
+      "id": "LOOP-CODES",
+      "summary": "At the settled clock the closed loop gives every code, the ideal code on both sides of every threshold, and the end codes for inputs beyond the reference range.",
+      "goals": [
+        "loop/every-code",
+        "loop/threshold-below",
+        "loop/threshold-above",
+        "loop/clamp-low",
+        "loop/clamp-high"
+      ]
+    },
+    {
+      "id": "WAVEFORMS",
+      "summary": "The DAC output and the held input that the bridge records follow the closed-form RC responses within the stated tolerance, and are closer still at the instants that form the comparator answers.",
+      "goals": [
+        "wave/dac",
+        "wave/hold",
+        "wave/decisions"
+      ]
+    },
+    {
+      "id": "SETTLING",
+      "summary": "At a clock too fast for the DAC to settle, the circuit gives the codes that the settling model predicts, some of which differ from the ideal codes, and an expectation that assumes settled voltages is caught at the comparator.",
+      "goals": [
+        "settling/predicted-codes",
+        "settling/differs-from-ideal",
+        "settling/ideal-model-detected"
+      ]
+    },
+    {
+      "id": "HOSTS",
+      "summary": "kirimasim and Icarus Verilog, each loading the same bridge, record the same pins, the same voltages to the bit and the same number of synchronizations at both clocks.",
+      "goals": [
+        "hosts/slow",
+        "hosts/fast"
+      ]
+    },
+    {
+      "id": "BRIDGE",
+      "summary": "No A/D value reaches the HDL late, and a broken netlist fails on both hosts through the bridge's diagnostic even when the host exits with status 0.",
+      "goals": [
+        "bridge/no-late-deposits",
+        "bridge/error-kirimasim",
+        "bridge/error-icarus"
+      ]
+    }
+  ]
+}

@@ -3007,3 +3007,19 @@ Kirimasim latestでは、12月3日から`local-apb-irq-coverage`が900秒のジ�
 Ubuntu 24.04（aarch64、g++ 13.3.0）の仮想環境で、最新のkirimasim（`56bf484f`、Z3入りのDebug構成）を使い、修正前と修正後のアダプターで`local-apb-irq-coverage`と`local-ram-ports`を実行しました。判定（2/2合格）、lowering 45回、シミュレーション846回、終了コードの内訳（0が843回、1が48回）は同じでした。所要時間は`local-apb-irq-coverage`が522.3秒から59.4秒、`local-ram-ports`が27.4秒から3.3秒になりました。
 
 確認したのは、文書検査（1,245項目）、`check_tb_races.py`（206テストベンチ・候補0件）、全セルフテスト（219グループ・2,532件、skipなし）です。CORDICは、kirimasimの#144が未修正のため引き続き失敗します。Kirimasim latestのUVMの確認では、UVMライブラリの解析は通過し、`local-uvm`のloweringは`virtual interface class property`が未対応でした。
+
+<a id="kirimasim-ams-sar-adc-20261205"></a>
+
+## kirimasim-amsでSPICE回路と閉じるSAR型ADC（2026-12-05）
+
+[新しい例](examples/local-ams-sar-adc/README.ja.md)では、実数モデルの例のSAR論理を、kirimasim-amsのVPIブリッジで、1回のHDLの実行の中でkirimaspiceの回路と閉じます。kirimasimとIcarus Verilogの両方で実行し、2つのホストの結果をビット単位で照合します。回路（標本化スイッチ、保持容量、負荷付きの抵抗DAC、比較器）とその値は、すべてこのリポジトリのために書いたものです。期待するコードと電圧は、ネットリストを読まない`model.py`の閉じた式から求めます。
+
+`tools/setup_kirimasim_ams.py`は、`tools/kirimasim_ams.json`の3つのコミットから、kirimaspiceのC API、kirimasim、ブリッジを構築します。これらは、kirimasim-amsのCIの固定版ジョブが一緒に試験しているコミットです（kirimasim 0.4.0）。導入した全ファイルのSHA-256を記録し、ブリッジを通したRC回路の実行で診断します。AffectedとNightlyは、SuiteSparseの版をキーに含む別キャッシュへ構築し、使う前に照合して`--tool-bin`へ加えます。登録表は1項目増え、229登録項目・195ルートジョブになりました。
+
+ケースの規模を決める途中で、ブリッジを使うとkirimasimの実行時間が長さの2乗で増えることが分かりました。時間刻みごとにコールバックを1つ登録するだけの最小のVPIプラグインで、kirimasim 0.4.0でも最新の`main`（0.5.0、`8053b96f`）でも再現しました。原因は、作成済みのVPIハンドルすべてを線形に探す処理で、[kirimasim #198](https://github.com/kurochan001/kirimasim/issues/198)として登録しました。最新の`main`では、VPIで値を書くたびに、それまでに登録したすべてのコールバックも調べることが分かり、同じIssueに追記しました。結果は同じで、固定ケース全体はIcarusで2.3秒、kirimasim 0.4.0で1,418秒、`main`で728秒かかりました。修正されるまでは、kirimasimではしきい値の15変換と4 nsのクロックを、Icarusでは全体を実行します。
+
+kirimasim-amsには3つの所見を登録しました。0.1 nsの刻みと1 psの単位では、確定した点の約3分の1が`.tran`の格子より1 ps後になります。丸めで1 psの境目を数ulp越えた1歩に、ほぼ1 psの2歩目が足されるためです。kirimaspiceはその1歩も数えるので、点の数の約78%でITL5に達します（[#1](https://github.com/kurochan001/kirimasim-ams/issues/1)）。そのときブリッジは`transient step failed; rollback before retry`としか報告しません（[#2](https://github.com/kurochan001/kirimasim-ams/issues/2)）。上で述べたkirimasimの遅さも、ブリッジの速度の案内に書く価値があります（[#3](https://github.com/kurochan001/kirimasim-ams/issues/3)）。この例は`.options itl5`を点の数の10倍にし、各判定をその時刻からアナログの1歩以内の記録と比べるので、どちらも結果を変えません。
+
+結果：macOS arm64で、smoke（24件）とnightly（26件）が合格しました。20 nsの192変換はすべて理想のコードになりました。4 nsで使った53個の入力はすべて予測どおりのコードになり、そのうち22個は理想のコードと異なります。2つのホストで、ピン、電圧の記録、同期の回数がすべて一致しました。生成するネットリストに入れた7つの誤りは、すべて検出しました。この例はまだLinuxで実行していません。次のAffectedで初めてLinuxで構築します。
+
+確認したのは、最後の変更後の例の自己テストとsmoke、文書検査（1,245項目）、`check_tb_races.py`（207テストベンチ・候補0件）、全セルフテスト（220グループ・2,553件、skipなし）です。Kirimasim latest（0.4.1、`81e6e9f21cc4`）のUVMの確認では、UVMライブラリの解析は通過し、`local-uvm`のloweringは引き続き`virtual interface class property`が未対応でした。

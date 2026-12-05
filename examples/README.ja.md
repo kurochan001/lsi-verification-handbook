@@ -264,6 +264,7 @@ DFTの題材は、[スキャン・ATPG・MBIST・LBIST・JTAGの検証手順](..
 | [中央揃えPWMからのADC起動](local-pwm-adc/README.ja.md) | 上りの比較位置でだけ起動、周期境界での設定反映、0／100%、ADCの結果待ちとoverrun | Icarus＋Python |
 | [PWM・RCとADCの取り込み時刻](local-pwm-spice/README.ja.md) | 同じPWMの充放電、ngspiceと解析解の比較、異なる時刻でのADC取り込み、電圧と変換コードの照合 | Icarus＋Python＋ngspice |
 | [SAR型ADCの実数モデルの妥当性確認](local-rnm-sar-adc/README.ja.md) | SAR論理のRTLと容量DAC・比較器の実数モデル。厳密な計算とngspiceの両方と比べ、使ってよいクロック周期を求める。容量の不一致による欠落コード、速いクロックの整定不足はngspiceだけに現れる | Icarus＋Python＋ngspice |
+| [SAR型ADCをkirimasim-amsでSPICE回路と閉じる](local-ams-sar-adc/README.ja.md) | SAR論理のRTLを、VPIブリッジで1回のHDL実行の中でkirimaspiceの回路と閉じる。整定するクロックでの全コードとしきい値、記録した電圧と閉じた式の比較、整定しない速いクロックで予測したコード、kirimasimとIcarusの結果のビット一致 | kirimasim／Icarus＋kirimasim-ams＋kirimaspice |
 | [SPICEの回帰の自動判定](local-spice-regression/README.ja.md) | RC・インバーター・リングオシレーターを、解析値・記録した範囲・コーナーの順序・seedを固定したモンテカルロの受容域で判定。収束の失敗・時間切れ・測定の欠落は不合格 | Python＋ngspice |
 | [LibertyとSPICEの対応付け](local-liberty-vs-spice/README.ja.md) | トランジスタで組んだDフリップフロップのCLK→Q・セットアップ・ホールドを二分探索で測り、Libertyの表と、遷移時間・負荷への依存を示す | Python＋ngspice |
 | [電源の立上りとパワーオンリセット](local-por-sequence/README.ja.md) | 電源のランプ・瞬時低下・再投入をngspiceで解き、検出出力のイベントをRTLへ渡して、リセットの同期解除と初期化の順序を確かめる | Icarus＋Python＋ngspice |
@@ -442,7 +443,7 @@ lint・等価性検証・ゲートレベルシミュレーション・STAの分�
 | [NVDLA](reference-nvdla/README.ja.md) | AIアクセラレーターのトレース、入力・重み・レジスター・割り込み、出力メモリー比較 | `nvdlav1`を読解し、I/O修正をC++単体8条件で確認。RTL・演算Cモデルは未実行 |
 | [Caliptra](reference-caliptra/README.ja.md) | 暗号・鍵管理IP、SHA-512の期待ベクトル・予測器・比較器、zeroizeと機能カバレッジ | 固定ソース・接続・商用VIPを含む依存を確認。RTL・UVM・セキュリティ評価は未実施 |
 
-13件は上流を読む参照例で、下記の228登録項目・194ルートジョブへ加算しません。手動演習では、OpenTitanの計画メタデータ、PicoRV32の限定したプログラムのRTL実行、LiteDRAMの6テストのMigenシミュレーションを扱います。NVDLAはI/O修正のC++単体8条件も確認しています。上流フルDVの成功やカバレッジ収束へ読み替えません。
+13件は上流を読む参照例で、下記の229登録項目・195ルートジョブへ加算しません。手動演習では、OpenTitanの計画メタデータ、PicoRV32の限定したプログラムのRTL実行、LiteDRAMの6テストのMigenシミュレーションを扱います。NVDLAはI/O修正のC++単体8条件も確認しています。上流フルDVの成功やカバレッジ収束へ読み替えません。
 
 ## 集計と実行記録
 
@@ -452,7 +453,7 @@ lint・等価性検証・ゲートレベルシミュレーション・STAの分�
 
 [全例の統合ランナー](../tools/REGRESSION.ja.md)は、記載構成の行列と集約の親子関係を登録表から読み込みます。UVM移行例はpassive・activeの両モードを別々に起動し、選択した範囲と判定を記録します。
 
-現在の統合計画は、228登録項目・194ルートジョブです。nightly対応の個別例に加え、集約8本、フォーマル27例、固定計画の共通lint・STAを含みます。[登録表](../tools/regressions.json)の種別で数えると、`formal`は子タスク1行を含めて28行、`aggregate`は共通lintの2行を含めて10行です。従来のSBY証明例の計画は23構成・182タスクです。MCYが各候補に対して実行する等価性証明は別集計です。
+現在の統合計画は、229登録項目・195ルートジョブです。nightly対応の個別例に加え、集約8本、フォーマル27例、固定計画の共通lint・STAを含みます。[登録表](../tools/regressions.json)の種別で数えると、`formal`は子タスク1行を含めて28行、`aggregate`は共通lintの2行を含めて10行です。従来のSBY証明例の計画は23構成・182タスクです。MCYが各候補に対して実行する等価性証明は別集計です。
 
 共通シミュレーションランナーとは別に数える例と、共通ランナーの件数のうち最近加えた例の内訳を下表に示します。JUnit件数は各例が出力する件数です。
 
@@ -477,6 +478,7 @@ lint・等価性検証・ゲートレベルシミュレーション・STAの分�
 | [SPICE協調](local-spice-cosim/README.ja.md) | 25 | 29 | C++・SPICEの共通処理 |
 | [PWM・RCとADCの取り込み時刻](local-pwm-spice/README.ja.md) | 15 | 19 | 独自（実行処理はRAM教材の共通処理の`sim.py`を再利用） |
 | [SAR型ADCの実数モデル](local-rnm-sar-adc/README.ja.md) | 47 | 51 | 独自（実行処理はRAM教材の共通処理の`sim.py`を再利用） |
+| [SPICE回路と閉じるSAR型ADC](local-ams-sar-adc/README.ja.md) | 24 | 26 | 独自（証跡は[探索用の共通処理](local-exploration-common/README.ja.md)） |
 | [SPICEの回帰の自動判定](local-spice-regression/README.ja.md) | 32 | 34 | 独自（証跡は探索用の共通処理） |
 | [LibertyとSPICEの対応付け](local-liberty-vs-spice/README.ja.md) | 31 | 35 | 独自（証跡は探索用の共通処理） |
 | [電源の立上りとパワーオンリセット](local-por-sequence/README.ja.md) | 57 | 65 | 独自（証跡は探索用の共通処理） |

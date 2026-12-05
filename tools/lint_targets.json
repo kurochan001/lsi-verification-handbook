@@ -9564,6 +9564,13 @@
         "local-lin/lin_responder/OS=16"
       ],
       "reason": "各RTLモジュールを検証例のパラメーターで検査する。"
+    },
+    "local-ams-sar-adc": {
+      "scope": "shared-dut",
+      "targets": [
+        "local-rnm-sar-adc/sar_logic/default"
+      ],
+      "reason": "local-rnm-sar-adcのSARロジックを再利用。testbenchとkirimaspiceの回路はrun.pyの実行で確認"
     }
   },
   "blackbox_sources": {

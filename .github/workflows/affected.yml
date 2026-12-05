@@ -57,6 +57,7 @@ jobs:
           python tools/select_regression.py --base "$CHANGE_BASE" --out artifacts/ci/selection
           python -c 'import json,os; d=json.load(open("artifacts/ci/selection/selection.json")); open(os.environ["GITHUB_OUTPUT"],"a").write("jobs="+str(len(d["selected_jobs"]))+"\n")'
       - name: Native build prerequisites
+        id: prerequisites
         if: steps.selection.outputs.jobs != '0'
         timeout-minutes: 10
         run: |
@@ -65,7 +66,9 @@ jobs:
           fi
           lsi_apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
           sudo apt-get "${lsi_apt_options[@]}" update --error-on=any
-          sudo apt-get "${lsi_apt_options[@]}" install -y autoconf automake bison cmake flex g++ gcc gperf help2man libeigen3-dev libfl-dev libtool llvm make ninja-build perl tcl-dev zlib1g-dev swig
+          sudo apt-get "${lsi_apt_options[@]}" install -y autoconf automake bison cmake flex g++ gcc gperf help2man libbz2-dev libeigen3-dev libfl-dev libsuitesparse-dev libtool llvm make ninja-build perl tcl-dev zlib1g-dev swig
+          # kirimaspice links against SuiteSparse, so its version is part of the toolchain cache key.
+          echo "suitesparse=$(dpkg-query -W -f='${Version}' libsuitesparse-dev | tr -c 'A-Za-z0-9._+\n-' _)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         if: steps.selection.outputs.jobs != '0'
         id: native
@@ -93,6 +96,25 @@ jobs:
       - name: Build pinned ngspice shared library
         if: steps.selection.outputs.jobs != '0' && steps.ngspice.outputs.cache-hit != 'true'
         run: python tools/setup_ngspice.py --jobs 2 --out artifacts/ci-ngspice
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.selection.outputs.jobs != '0'
+        id: kirimasim-ams
+        with:
+          path: artifacts/ci-kirimasim-ams/install
+          key: kirimasim-ams-${{ runner.os }}-${{ runner.arch }}-suitesparse-${{ steps.prerequisites.outputs.suitesparse }}-${{ hashFiles('tools/kirimasim_ams.json', 'tools/setup_kirimasim_ams.py', 'tools/kirimasim_ams.py') }}
+      - name: Build pinned kirimasim, kirimasim-ams and kirimaspice
+        if: steps.selection.outputs.jobs != '0' && steps.kirimasim-ams.outputs.cache-hit != 'true'
+        run: python tools/setup_kirimasim_ams.py --jobs 2 --out artifacts/ci-kirimasim-ams
+      # A restored cache is checked file by file and with a real bridge run before any example uses it.
+      - name: Diagnose the kirimasim-ams toolchain
+        if: steps.selection.outputs.jobs != '0'
+        run: python tools/setup_kirimasim_ams.py --check artifacts/ci-kirimasim-ams/install --out artifacts/ci/kirimasim-ams-check
+      - name: Save diagnosed kirimasim-ams toolchain
+        if: steps.selection.outputs.jobs != '0' && steps.kirimasim-ams.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: artifacts/ci-kirimasim-ams/install
+          key: ${{ steps.kirimasim-ams.outputs.cache-primary-key }}
       - name: Fetch the pinned RISC-V tests
         if: steps.selection.outputs.jobs != '0'
         run: python examples/local-riscv-official-tests/setup_riscv_tests.py --out artifacts/toolchains/riscv-tests
@@ -136,13 +158,14 @@ jobs:
           --tool-bin "$PWD/artifacts/ci-native/install/bin"
           --tool-bin "$PWD/artifacts/ci-env/formal/bin"
           --tool-bin "$PWD/artifacts/ci-ngspice/install/bin"
+          --tool-bin "$PWD/artifacts/ci-kirimasim-ams/install/bin"
       # The selected jobs do not run the runners' own tests; a push that only changes a test would otherwise wait for Nightly.
       - name: All local selftests, without skips
         if: ${{ !cancelled() && steps.selection.outputs.jobs != '0' }}
         env:
           COCOTB_PYTHON: ${{ github.workspace }}/artifacts/ci-env/python/bin/python
         run: |
-          export PATH="$PWD/artifacts/ci-native/install/bin:$PWD/artifacts/ci-env/formal/bin:$PWD/artifacts/ci-ngspice/install/bin:$PATH"
+          export PATH="$PWD/artifacts/ci-native/install/bin:$PWD/artifacts/ci-env/formal/bin:$PWD/artifacts/ci-ngspice/install/bin:$PWD/artifacts/ci-kirimasim-ams/install/bin:$PATH"
           artifacts/ci-env/python/bin/python tools/run_selftests.py --jobs 2 --timeout 600 --out artifacts/ci/selftests
       - name: Preserve results, including failures
         if: always()
@@ -175,6 +198,7 @@ jobs:
             artifacts/ci/**/oss-source.json
             artifacts/ci/**/systemc-source.json
             artifacts/ci/**/ngspice-source.json
+            artifacts/ci/**/kirimasim-ams-source.json
             artifacts/ci/**/metrics.json
             artifacts/ci/**/builds.json
             artifacts/ci/**/build.json

@@ -10,6 +10,7 @@
 | [`setup_environment.py`](setup_environment.py)／[`check_environment.py`](check_environment.py) | [環境の一括準備と診断](ENVIRONMENT.ja.md)。docs・smoke・fullを選び、版・import・コンパイル・UVMを確認する。 |
 | [`build_native.py`](build_native.py) | [固定コミットからのネイティブツール構築](ENVIRONMENT.ja.md#2-os側の依存を用意する)。CIでも同じソース版を使う。 |
 | [`setup_oss_cad.py`](setup_oss_cad.py)／[`setup_ngspice.py`](setup_ngspice.py) | [OSS CAD Suiteの固定版](ENVIRONMENT.ja.md#oss-cad-suiteの固定版)の取得と照合、[ngspice共有ライブラリー](ENVIRONMENT.ja.md#ngspiceとspice協調例)の構築と照合。どちらも`--check`で既存の導入先だけを確かめられる。 |
+| [`setup_kirimasim_ams.py`](setup_kirimasim_ams.py) | 混載シミュレーションの例で使う[kirimasim・kirimasim-amsのブリッジ・kirimaspice](ENVIRONMENT.ja.md#kirimasim-amsと混載シミュレーションの例)を固定コミットで構築し照合する。`--check`で既存の導入先だけを確かめられる。 |
 | [`run_selftests.py`](run_selftests.py) | [グループ別セルフテスト](QUALITY.ja.md#セルフテスト)。未実行・空・skip・失敗を拒否し、JSON・JUnitを保存する。 |
 | [`verification_plan.py`](verification_plan.py) | [検証項目表と実行証跡の照合](../docs/method/verification-plan-automation.ja.md)。出典・要求・項目・構成・実績・版を確認する。 |
 | [`check_tb_races.py`](check_tb_races.py) | テストベンチの実行順の競合を探す。クロック同期ブロックがブロッキング代入した信号を、同じエッジで別の場所が読む形をテキスト検索で見つける。全数は保証しない。`tools/tests`の中で毎回実行する。 |

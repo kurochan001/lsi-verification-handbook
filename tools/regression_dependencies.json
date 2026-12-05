@@ -42,6 +42,11 @@
     "examples/local-ai-review/proposals.json",
     "examples/local-ai-review/run.py",
     "examples/local-ai-review/tests/test_review.py",
+    "examples/local-ams-sar-adc/model.py",
+    "examples/local-ams-sar-adc/requirements.json",
+    "examples/local-ams-sar-adc/run.py",
+    "examples/local-ams-sar-adc/tb/ams_sar_tb.sv",
+    "examples/local-ams-sar-adc/tests/test_example.py",
     "examples/local-apb-irq-coverage/model.json",
     "examples/local-apb-irq-coverage/model.py",
     "examples/local-apb-irq-coverage/run.py",
@@ -1638,6 +1643,10 @@
     "local-ai-review": [
       "local-failure-triage",
       "local-irq-cdc"
+    ],
+    "local-ams-sar-adc": [
+      "local-exploration-common",
+      "local-rnm-sar-adc"
     ],
     "local-apb": [
       "local-irq-cdc"

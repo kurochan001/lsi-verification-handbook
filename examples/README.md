@@ -290,6 +290,7 @@ Automotive designs need reliability throughout the operating environment and ser
 | [ADC triggering from center-aligned PWM](local-pwm-adc/README.md) | Triggers only at the compare point on the rising count, applies settings at the period boundary, and checks 0% and 100% duty, waits for ADC results, and overrun | Icarus＋Python |
 | [PWM, the RC filter, and ADC sampling time](local-pwm-spice/README.md) | Charging and discharging under the same PWM, comparing ngspice against the analytical solution, sampling the ADC at different times, and checking voltages and output codes | Icarus＋Python＋ngspice |
 | [Validating a real-number model of a SAR ADC](local-rnm-sar-adc/README.md) | SAR control RTL with real-number models of the capacitive DAC and comparator. Compares with exact calculations and ngspice to establish valid clock periods. Only ngspice reveals missing codes from capacitor mismatch and incomplete settling at fast clock rates | Icarus＋Python＋ngspice |
+| [Closing a SAR ADC through a SPICE circuit with kirimasim-ams](local-ams-sar-adc/README.md) | The SAR control RTL closed through a kirimaspice circuit by a VPI bridge in one HDL run. Every code and threshold at a settled clock, the recorded voltages against closed forms, the codes predicted at a clock too fast to settle, and the same results bit for bit on kirimasim and Icarus | kirimasim / Icarus＋kirimasim-ams＋kirimaspice |
 | [Automated pass/fail checks for SPICE regressions](local-spice-regression/README.md) | Checks an RC circuit, inverter, and ring oscillator using analytical values, recorded ranges, corner ordering, and an acceptance interval for fixed-seed Monte Carlo runs. Convergence failure, timeout, or a missing measurement fails the check | Python＋ngspice |
 | [Relating Liberty timing to SPICE](local-liberty-vs-spice/README.md) | Measures clock-to-Q delay, setup, and hold for a transistor-level D flip-flop using binary search and shows how the Liberty tables depend on transition time and load | Python＋ngspice |
 | [Supply ramp and power-on reset](local-por-sequence/README.md) | Solves supply ramps, brief dips, and power cycling with ngspice, then passes detector output events to RTL to check synchronized reset release and initialization order | Icarus＋Python＋ngspice |
@@ -482,7 +483,7 @@ These 13 references connect the small runnable examples to real project verifica
 | [NVDLA](reference-nvdla/README.md) | AI accelerator traces, inputs, weights, registers, interrupts, and output memory comparison | Reviewed `nvdlav1` and checked the I/O fix under eight standalone C++ conditions. The RTL and computational C model were not run |
 | [Caliptra](reference-caliptra/README.md) | Cryptography and key management IP, SHA-512 expected vectors, predictor and comparator, zeroize, and functional coverage | Reviewed the pinned sources, connections, and dependencies including commercial VIP. RTL, UVM, and security evaluation were not run |
 
-The 13 guides to upstream projects are separate from the 228 registry entries and 194 root jobs listed below. The manual exercises cover OpenTitan plan metadata, RTL execution of a limited PicoRV32 program, and six LiteDRAM tests in Migen simulation. For NVDLA, eight standalone C++ conditions also check the I/O fix. These results do not establish success or coverage closure for upstream full DV.
+The 13 guides to upstream projects are separate from the 229 registry entries and 195 root jobs listed below. The manual exercises cover OpenTitan plan metadata, RTL execution of a limited PicoRV32 program, and six LiteDRAM tests in Migen simulation. For NVDLA, eight standalone C++ conditions also check the I/O fix. These results do not establish success or coverage closure for upstream full DV.
 
 <a id="集計と実行記録"></a>
 
@@ -494,7 +495,7 @@ For run counts and historical results, see each example's run record and [PROVEN
 
 [Integrated regression runner](../tools/REGRESSION.md) reads the documented configuration matrices and aggregate parent–child relationships from the registry. The UVM migration example launches passive and active modes separately and records the selected scope and its verdicts.
 
-The current integrated regression plan has 228 registry entries and 194 root jobs. In addition to individual examples that support nightly, the plan includes eight aggregates, 27 formal examples, and the fixed common lint and STA checks. By type in [Registry](../tools/regressions.json), `formal` has 28 rows including one child task, and `aggregate` has ten rows including two for common lint. The existing SBY proof examples plan 23 configurations and 182 tasks. Equivalence proofs run by MCY for individual candidates have a separate count.
+The current integrated regression plan has 229 registry entries and 195 root jobs. In addition to individual examples that support nightly, the plan includes eight aggregates, 27 formal examples, and the fixed common lint and STA checks. By type in [Registry](../tools/regressions.json), `formal` has 28 rows including one child task, and `aggregate` has ten rows including two for common lint. The existing SBY proof examples plan 23 configurations and 182 tasks. Equivalence proofs run by MCY for individual candidates have a separate count.
 
 The table lists examples counted separately from the shared simulation runner, followed by a breakdown of recent additions already included in its totals. JUnit counts are the cases each example emits.
 
@@ -519,6 +520,7 @@ The table lists examples counted separately from the shared simulation runner, f
 | [SPICE co-simulation](local-spice-cosim/README.md) | 25 | 29 | Shared C++ and SPICE utilities |
 | [PWM, the RC filter, and ADC sampling time](local-pwm-spice/README.md) | 15 | 19 | Dedicated runner that reuses `sim.py` from the shared RAM exercise utilities |
 | [Real-number model of a SAR ADC](local-rnm-sar-adc/README.md) | 47 | 51 | Dedicated runner that reuses `sim.py` from the shared RAM exercise utilities |
+| [SAR ADC closed through a SPICE circuit](local-ams-sar-adc/README.md) | 24 | 26 | Dedicated runner, with evidence from [Shared exploration utilities](local-exploration-common/README.md) |
 | [Automated pass/fail checks for SPICE regressions](local-spice-regression/README.md) | 32 | 34 | Custom implementation (shared utilities capture search evidence) |
 | [Relating Liberty timing to SPICE](local-liberty-vs-spice/README.md) | 31 | 35 | Custom implementation (shared utilities capture search evidence) |
 | [Supply ramp and power-on reset](local-por-sequence/README.md) | 57 | 65 | Custom implementation (shared utilities capture search evidence) |
