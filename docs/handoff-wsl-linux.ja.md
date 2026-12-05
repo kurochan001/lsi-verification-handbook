@@ -258,6 +258,6 @@ Claude Codeのメモリーは別のマシンへ引き継がれないので、こ
 - 長い作業の途中で、pushせずにローカルでコミットするのは構いません。
 - pushには`gh auth login`と`gh auth setup-git`が必要です。
 - kirimasimのバグと思われるものを見つけたら、確認を待たずに[kirimasimのテンプレート](https://github.com/kurochan001/kirimasim/blob/main/.github/ISSUE_TEMPLATE/bug_report.yml)でBug Issueを発行し、番号を報告します。先に、既存のIssueとの重複、最新の`main`での最小例の再現、テストベンチ側の競合でないことを確かめます。テンプレートの投稿方針に従い、商用シミュレータの出力、規格の本文、非公開のパスは載せません。
-- kirimasimに関わる作業では、Kirimasim latestのSummaryの先頭でUVMの確認結果を見て、進んでいたら[UVM例の実行](case-study-kirimasim/README.ja.md#kirimasimがuvmに対応したら)を提案します。メールなどの通知はありません。2026-12-05時点（0.5.0）では、LinuxとmacOSのビルドはどちらも解析が通り、`local-uvm`のloweringはメンバーに既定値を持つ構造体のキューで止まります（UVMの`src/reg/uvm_reg_map.svh:2058`）。
+- kirimasimに関わる作業では、Kirimasim latestのSummaryの先頭でUVMの確認結果を見て、進んでいたら[UVM例の実行](case-study-kirimasim/README.ja.md#kirimasimがuvmに対応したら)を提案します。メールなどの通知はありません。2026-12-06時点（0.5.0）では、LinuxとmacOSのビルドはどちらも解析が通り、`local-uvm`のloweringはメンバーに既定値を持つ構造体のキューで止まります（UVMの`src/reg/uvm_reg_map.svh:2058`、kirimasim #203で依頼済み）。対応したら、アダプターの`uvm`スイートでUVMの例を実行できます。
 
 [レビューの未解決の項目](../PROVENANCE.ja.md#repository-review-20261107)は、この確認の範囲に含めません。

@@ -137,7 +137,7 @@ The number of configurations in the table below is the number of jobs deployed b
 
 ## 3. Connection with existing runners
 
-Added [`run_kirimasim_examples.py`](../../tools/run_kirimasim_examples.py). Icarus's compile and execute interface is accepted, and kirimasim is launched as the entity. The pass criteria for DUT, stimulus generation, expected values, checker, and coverage are common.
+Added [`run_kirimasim_examples.py`](../../tools/run_kirimasim_examples.py). Icarus's compile and execute interface is accepted, and kirimasim is launched as the entity. The pass criteria for DUT, stimulus generation, expected values, checker, and coverage are common. Since 2026-12-06, its `uvm` suite also takes the Verilator builds of the UVM examples ([Running the UVM examples](#running-the-uvm-examples)).
 
 ```mermaid
 flowchart TD
@@ -292,37 +292,67 @@ UVM_HOME=/path/to/1800.2-2020.3.2
 
 ### When kirimasim supports UVM
 
-When kirimasim can execute UVM, we will also execute the UVM examples in this repository. The status as of 2026-12-05 is as follows. Results can vary with the build environment.
+When kirimasim can execute UVM, we will also execute the UVM examples in this repository. The status as of 2026-12-06 is as follows. Results can vary with the build environment.
 
 | Build | kirimasim | Analysis of the UVM library | `local-uvm` lowering |
 | --- | --- | --- | --- |
-| Linux, GCC 13.3.0, `dev` preset (Kirimasim latest) | [`0cb468e7494e`](https://github.com/kurochan001/kirimasim/commit/0cb468e7494e8a8dfd80c7e2dd0d0d5090a39960) (0.5.0) | Pass | Stop at UVM's `src/reg/uvm_reg_map.svh:2058` (a queue of structures with member defaults is unsupported) |
-| macOS, AppleClang 21, `release` preset | [`29bbb7a667f4`](https://github.com/kurochan001/kirimasim/commit/29bbb7a667f4acb19d91b78af6fec61b77ce0842) (0.5.0) | Pass | Stop at the same place |
+| Linux, GCC 13.3.0, `dev` preset (Kirimasim latest) | [`88ce928ca991`](https://github.com/kurochan001/kirimasim/commit/88ce928ca991c9c0e82a066a012fa4c34df3cf8c) (0.5.0) | Pass | Stop at UVM's `src/reg/uvm_reg_map.svh:2058` (a queue of structures with member defaults is unsupported) |
+| macOS, AppleClang 21, `release` preset | [`88ce928ca991`](https://github.com/kurochan001/kirimasim/commit/88ce928ca991c9c0e82a066a012fa4c34df3cf8c) (0.5.0) | Pass | Stop at the same place |
 
-The Linux build initially stopped at `uvm_apb_pkg.sv:69` This was an issue with the testbench in this repository The argument name at `bus2reg` was `item`, which differed from `bus_item` in the original UVM declaration An overriding virtual method must use the same argument names (IEEE 1800, 8.20). Kirimasim’s diagnostic is correct. Verilator does not reject this difference, so it was not noticed until now The argument name was corrected on 2026-11-07
+kirimasim's own UVM results use Accellera UVM 2020.3.1, while this repository pins 1800.2-2020.3.2. In 2020.3.2, the register-layer structure `uvm_reg_bus_op` gives its `data` member a default value (`data=0` in `src/reg/uvm_reg_item.svh`), and `uvm_reg_map` keeps a queue of these structures (`uvm_reg_bus_op accesses[$];`). 2020.3.1 has no default there. kirimasim does not support containers of structures with member defaults yet, so every design that imports `uvm_pkg` from 2020.3.2 stops at this line. A top with only `import uvm_pkg::*;` and `run_test()` stops there too. We asked for the construct in [#203](https://github.com/kurochan001/kirimasim/issues/203). Only the first error is reported, so more problems may surface once it is supported.
 
-The stop point has moved as kirimasim gained features. On 2026-11-07 it was UVM's `local uvm_object m_extensions[uvm_object_wrapper];` (`src/base/uvm_policy.svh:51`), because associative arrays were not implemented yet. On 2026-12-05, 0.4.1 stopped at a class property of a virtual interface type (`src/base/uvm_resource.svh:60`). From 0.5.0 it stops at `uvm_reg_bus_op accesses[$];` in the register layer. This is a queue of `uvm_reg_bus_op` structures, which give their `data` member a default value (`data=0` in `src/reg/uvm_reg_item.svh`). `local-uvm` uses the register layer through its adapter, so it needs this construct. Only the first error is reported, so more problems may surface once it is supported. Proceed in the following order.
+The Linux build initially stopped at `uvm_apb_pkg.sv:69`. This was an issue with the testbench in this repository: the argument name of `bus2reg` was `item`, which differed from `bus_item` in the original UVM declaration. An overriding virtual method must use the same argument names (IEEE 1800, 8.20). kirimasim's diagnostic is correct. Verilator does not reject this difference, so it was not noticed until then. The argument name was corrected on 2026-11-07.
+
+The stop point has moved as kirimasim gained features. On 2026-11-07 it was UVM's `local uvm_object m_extensions[uvm_object_wrapper];` (`src/base/uvm_policy.svh:51`), because associative arrays were not implemented yet. On 2026-12-05, 0.4.1 stopped at a class property of a virtual interface type (`src/base/uvm_resource.svh:60`). From 0.5.0 it stops at the register-layer queue above. Proceed in the following order.
 
 1. **Start determination:** In the Linux build, verify that the UVM check command above terminates with exit code 0. The Summary of each [Kirimasim latest](../../tools/CI.md#latest-kirimasim) execution starts with the UVM library analysis and the lowering result of `local-uvm`. This does not affect the pass/fail of the selected configuration. The macOS build stopped at [#110](https://github.com/kurochan001/kirimasim/issues/110) until it was fixed on 2026-11-28, and it now reaches the same point as Linux.
-2. **Execution preparation:** The UVM examples are run with a procedure for Verilator, so extend the [adapter](../../tools/run_kirimasim_examples.py).
+2. **Execution preparation:** Done on 2026-12-06. The `uvm` suite of the [adapter](../../tools/run_kirimasim_examples.py) stands in for Verilator. See [Running the UVM examples](#running-the-uvm-examples).
 3. **First example:** Start with `local-uvm`, which uses no concurrent assertions, `covergroup` or DPI.
-4. **Scope expansion:** Add examples from the table below once all the features they need are supported. [#111](https://github.com/kurochan001/kirimasim/issues/111), closed on 2026-12-04, added a first subset of clocked `assert property` and `cover property`. Whether it covers the concurrent assertions of these examples has not been checked.
+4. **Scope expansion:** Add examples from the table below once all the features they need are supported. [#111](https://github.com/kurochan001/kirimasim/issues/111), closed on 2026-12-04, added a first subset of clocked `assert property` and `cover property`.
 5. **Judgment:** Use the existing plan and pass criteria without relaxing them.
 
-The table shows results of searching source files in each example's directory.
+The first two columns show results of searching the source files in each example's directory. The last column is a trial with UVM 2020.3.1 in place of the pinned library, explained below. **It is not a record of passing.**
 
-| Example | Concurrent assertions | `covergroup` or DPI |
-| --- | --- | --- |
-| [`local-uvm`](../../examples/local-uvm/README.md) | None | None |
-| [`local-generated-ral`](../../examples/local-generated-ral/README.md) | None | None |
-| [`local-register-spec`](../../examples/local-register-spec/README.md) | None | None |
-| [`local-uvm-random`](../../examples/local-uvm-random/README.md) | None | Present |
-| [`local-uvm-hierarchy`](../../examples/local-uvm-hierarchy/README.md) | Present | None |
-| [`local-uvm-multiclock`](../../examples/local-uvm-multiclock/README.md) | Present | None |
-| [`local-uvm-outstanding`](../../examples/local-uvm-outstanding/README.md) | Present | None |
-| [`local-uvm-coordination`](../../examples/local-uvm-coordination/README.md) | Present | Present |
-| [`local-uvm-migration`](../../examples/local-uvm-migration/README.md) | Present | Present |
-| [`local-mxfp4`](../../examples/local-mxfp4/README.md) | Present | Present |
+| Example | Concurrent assertions | `covergroup` or DPI | Trial with UVM 2020.3.1 (2026-12-06) |
+| --- | --- | --- | --- |
+| [`local-uvm`](../../examples/local-uvm/README.md) | None | None | All 13 checks passed |
+| [`local-generated-ral`](../../examples/local-generated-ral/README.md) | None | None | All 15 checks passed |
+| [`local-register-spec`](../../examples/local-register-spec/README.md) | None | None | All 17 checks passed |
+| [`local-uvm-layering`](../../examples/local-uvm-layering/README.md) | None | None | Lowering stops: `container receiver in an array class property` is unsupported |
+| [`local-uvm-random`](../../examples/local-uvm-random/README.md) | None | Present | Stops at the check of covergroup bins, which the coverage file does not name ([#205](https://github.com/kurochan001/kirimasim/issues/205)) |
+| [`local-uvm-reg-sequences`](../../examples/local-uvm-reg-sequences/README.md) | None | Present | Lowering stops: `dependency observation or pattern formatting with class objects` is unsupported |
+| [`local-uvm-hierarchy`](../../examples/local-uvm-hierarchy/README.md) | Present | None | All 16 checks passed |
+| [`local-uvm-multiclock`](../../examples/local-uvm-multiclock/README.md) | Present | None | Lowering ends in an internal error ([#202](https://github.com/kurochan001/kirimasim/issues/202)) |
+| [`local-uvm-outstanding`](../../examples/local-uvm-outstanding/README.md) | Present | None | Lowering stops: `runtime selection in a sampled operand` is unsupported |
+| [`local-uvm-reactive`](../../examples/local-uvm-reactive/README.md) | Present | None | All 20 checks passed |
+| [`local-uvm-coordination`](../../examples/local-uvm-coordination/README.md) | Present | Present | Stops at the check of covergroup bins, as `local-uvm-random` does |
+| [`local-uvm-migration`](../../examples/local-uvm-migration/README.md) | Present | Present | All 25 checks passed |
+
+Until 2026-12-06 this table listed [`local-mxfp4`](../../examples/local-mxfp4/README.md) and lacked `local-uvm-layering`, `local-uvm-reactive` and `local-uvm-reg-sequences`. `local-mxfp4` does not use the UVM library, because the UVM environment of its source was not imported. The table now lists the registered examples that take the UVM library.
+
+The trial took UVM 2020.3.1 from [kirimasim-uvm-tests](https://github.com/kurochan001/kirimasim-uvm-tests) and changed only its version string to 2020.3.2 in a scratch copy, because the runners check that string. For `local-uvm-reactive`, the copy also took the rule of 2020.3.2 that a sequence whose parent process ends while the test is ending is killed without the `SEQPRTZMB` warning. 2020.3.1 warns there, and the runner rejects unexpected warnings. The runners were started directly with the adapter's commands, because `run_regression.py` accepts only the pinned library. The trial found two things in kirimasim's coverage file, [#204](https://github.com/kurochan001/kirimasim/issues/204) (embedded covergroups are not named) and #205. It also found that the runner of `local-uvm-migration` accepted only Icarus's spelling of the VCD timescale, `1ps`. IEEE 1800-2023 21.7.2.1 writes the number and the unit as two tokens, as kirimasim does (`1 ps`). The runner now accepts both and still requires 1 ps.
+
+#### Running the UVM examples
+
+`run_kirimasim_examples.py --suite uvm` selects the registered UVM examples built with Verilator: 12 examples and 13 jobs in the smoke plan. It puts a `verilator` command in front of them that runs kirimasim, next to the `iverilog` and `vvp` commands of the icarus suite. `run_regression.py` checks the library against the [pinned source inventory](../../tools/uvm-source-sha256.json), as it does for Verilator. `--rdl-python` is passed on for `local-generated-ral`, which generates its register model with PeakRDL.
+
+```sh
+python3 tools/run_kirimasim_examples.py --suite uvm \
+  --kirimasim /path/to/kirimasim --uvm-home /path/to/1800.2-2020.3.2 \
+  --rdl-python /path/to/python-with-peakrdl --out artifacts/kirimasim-uvm
+```
+
+| Operation for Verilator | What the adapter does |
+| --- | --- |
+| `verilator --binary`, or `--cc --exe --build` with a C++ main | Saves the SIR with `--dump-sir=1` and leaves `V<top>`. This script checks the binary, the sources, the C++ main and the SIR by SHA-256, then runs the SIR with `--load-sir` and the same plusargs and working directory |
+| `--timing`, `--trace`, `--assert`, `--coverage-user`, `-Wno-fatal`, `-j` | Passes nothing on. kirimasim always runs delays, `$dumpvars`, assertions and cover statements, and warnings do not stop it |
+| `-I`, `+define+`, `--top-module`, `--timescale` | Passes them on. Without `--timescale`, files without `` `timescale `` get 1ns/1ps, as in the icarus suite |
+| C++ main | Accepts only the harnesses of `local-uvm-random` and `local-generated-ral`. Like them, `V<top>` exits with 2 if the events run out before `$finish` |
+| `coverage.dat`, which the harness of `local-uvm-random` writes | Writes it from kirimasim's coverage file. Each `cover property` gets its label, file, line and nonvacuous successes. Covergroup bins are left out, because that file identifies them by ordinal. A vacuous success or a `cover sequence` ends the run with an error |
+| `verilator --version` | Returns "kirimasim adapter (verilator interface; not Verilator)" and the version of kirimasim |
+| Other options and other C++ files | Rejects them |
+
+On 2026-12-06 the uvm suite with the pinned library and kirimasim `88ce928ca991` on macOS passed 0 of 13 jobs. All 13 builds stopped at lowering at the register-layer queue above. The parts of `local-register-spec` and `local-uvm-migration` that use Icarus ran through the icarus suite's commands. The adapter's own checks are in the [tool self-test](../../tools/tests/test_kirimasim_examples.py).
 
 ### Interpretation of this result
 

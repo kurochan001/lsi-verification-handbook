@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Run the registered pure-Icarus examples through an explicit kirimasim adapter.
+"""Run registered examples through an explicit kirimasim adapter.
 
-The adapter preserves the original runners and their verdicts. Its .vvp files
-are JSON recipes, not executable Icarus images; SIR is only lowering evidence.
+The adapter preserves the original runners and their verdicts. The icarus suite
+takes the pure-Icarus examples: their .vvp files are JSON recipes, not
+executable Icarus images, and SIR is only lowering evidence. The uvm suite takes
+the UVM examples, which build with Verilator: there the build saves the SIR and
+the "binary" it leaves is a script that checks the saved design and runs it.
 """
 import argparse
 from collections import Counter
@@ -25,6 +28,22 @@ PARAM_TOP = "kirimasim_parameters"
 # Each outer watchdog outlives the one inside it, so a timeout is still recorded
 # as an event and buffered output is still flushed before the runner kills us.
 WATCHDOG_MARGIN = 5
+LOWERING_NOTE = "KIRIMASIM_ADAPTER: lowering only; SIR is not a saved simulation image"
+SOURCE_RECIPE = "kirimasim-source-recipe-v1"
+VERILATED_RECIPE = "kirimasim-verilated-recipe-v1"
+# Verilator build options that need nothing passed on, because kirimasim does
+# this anyway: it runs delays and waits (--timing), $dumpvars (--trace),
+# assertions (--assert) and cover statements (--coverage-user), and warnings do
+# not stop it (-Wno-fatal). --binary and --cc --exe --build choose the main.
+VERILATOR_FLAGS = ("--binary", "--cc", "--exe", "--build", "--timing", "--trace",
+                   "--assert", "--coverage-user", "-Wno-fatal")
+# The C++ mains that the UVM runners build. Both run until $finish and return 2
+# if the events run out first; the first one then also writes coverage.dat.
+HARNESSES = {"examples/local-uvm-random/sim_main.cpp": dict(coverage=True),
+             "examples/local-generated-ral/sim_main.cpp": dict(coverage=False)}
+# Other tools that the UVM examples use outside the simulator stay what they are.
+UVM_TOOLS = {"verilator", "make", "c++", "cc", "iverilog", "vvp", "z3"}
+SIR_HEAD = re.compile(rb"sir 1 design\{timePrecision=-?\d+;sources=\[")
 
 
 def digest(path):
@@ -133,7 +152,14 @@ def source_command(binary, top, sources, overrides, timeout):
             *map(str, sources), str(overrides)]
 
 
-def native(command, phase, recipe, config):
+def native(command, phase, recipe, config, note=LOWERING_NOTE, finish=None):
+    """Start kirimasim once and record the start as an event.
+
+    finish(event, code), when given, runs after a start that ended by itself. It
+    may add to the event and returns the exit code to report; if it fails, the
+    event records the error and the code is 2. The event keeps the reported code,
+    which the audit reads, and kirimasim's own code when that differs.
+    """
     event = dict(phase=phase, recipe=str(recipe), cwd=str(Path.cwd()), command=command,
                  adapter_sha256=digest(__file__), returncode=None, error=None)
     try:
@@ -147,26 +173,37 @@ def native(command, phase, recipe, config):
     except OSError as exc:
         event.update(returncode=127, error=str(exc))
         stdout, stderr = b"", str(exc).encode()
+    code = event["returncode"]
+    code = code if code >= 0 else 128 - code
+    if finish is not None and event["error"] is None:
+        own = code
+        try:
+            code = finish(event, code)
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+            event["error"] = "adapter: " + str(exc)
+            stderr += ("\nKIRIMASIM_ADAPTER_ERROR: " + str(exc) + "\n").encode()
+            code = 2
+        if code != own:
+            event.update(returncode=code, kirimasim_returncode=event["returncode"])
     diagnostic = stderr.decode(errors="replace")
     event["unsupported"] = re.findall(r"error: unsupported: ([^\n]+)", diagnostic)
     event["diagnostic"] = diagnostic[-6000:]
     write(Path(config["events"]) / (uuid.uuid4().hex + ".json"), event)
     if phase == "lower":
         recipe.with_suffix(".sir").write_bytes(stdout)
-        print("KIRIMASIM_ADAPTER: lowering only; SIR is not a saved simulation image", flush=True)
+        print(note, flush=True)
     else:
         sys.stdout.buffer.write(stdout)
         sys.stdout.buffer.flush()
     sys.stderr.buffer.write(stderr)
     sys.stderr.buffer.flush()
-    code = event["returncode"]
-    return code if code >= 0 else 128 - code
+    return code
 
 
-def verify_recipe(recipe, config):
+def verify_recipe(recipe, config, kind=SOURCE_RECIPE):
     data = json.loads(Path(recipe).read_text())
-    if data.get("format") != "kirimasim-source-recipe-v1":
-        raise ValueError("not a kirimasim source recipe")
+    if data.get("format") != kind:
+        raise ValueError("not a " + kind + " recipe")
     if data["binary_sha256"] != config["binary_sha256"]:
         raise ValueError("kirimasim binary changed")
     check_binary(config)
@@ -176,12 +213,238 @@ def verify_recipe(recipe, config):
     return data
 
 
+def parse_verilator(argv):
+    """Accept only the Verilator builds of the UVM example runners.
+
+    VERILATOR_FLAGS lists the options that need nothing passed on. A C++ main is
+    accepted only if it is one of HARNESSES, whose behaviour run_verilated()
+    reproduces. Without --timescale, files without `timescale get 1ns/1ps, as in
+    the icarus suite and the UVM check.
+    """
+    top = mdir = timescale = harness = None
+    flags = set()
+    includes, defines, sources = [], [], []
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg in ("--top-module", "--Mdir", "-j", "--timescale"):
+            i += 1
+            if i == len(argv):
+                raise ValueError("missing argument for " + arg)
+            value = argv[i]
+            if arg == "-j":
+                if not value.isdigit():
+                    raise ValueError("-j takes a count")
+            elif arg == "--top-module":
+                if top is not None:
+                    raise ValueError("multiple top selections")
+                top = value
+            elif arg == "--Mdir":
+                if mdir is not None:
+                    raise ValueError("multiple output directories")
+                mdir = Path(value).absolute()
+            else:
+                if timescale is not None or not re.fullmatch(r"(1|10|100)(s|ms|us|ns|ps|fs)/(1|10|100)(s|ms|us|ns|ps|fs)", value):
+                    raise ValueError("one timescale such as 1ns/1ps is accepted: " + value)
+                timescale = value
+        elif arg in VERILATOR_FLAGS:
+            if arg in flags:
+                raise ValueError("duplicate option: " + arg)
+            flags.add(arg)
+        elif arg.startswith("-I"):
+            if not arg[2:] or not Path(arg[2:]).is_dir():
+                raise ValueError("missing include directory: " + arg)
+            includes.append("-I" + str(Path(arg[2:]).absolute()))
+        elif arg.startswith("+define+"):
+            if not re.fullmatch(r"\+define\+[A-Za-z_]\w*(=[\w.]*)?", arg):
+                raise ValueError("unsupported define: " + arg)
+            defines.append(arg)
+        elif arg.startswith(("-", "+")):
+            raise ValueError("unsupported Verilator option: " + arg)
+        else:
+            path = Path(arg).absolute()
+            if path.suffix == ".cpp":
+                real = path.resolve()
+                name = str(real.relative_to(ROOT)) if real.is_relative_to(ROOT) else None
+                if name not in HARNESSES or harness is not None:
+                    raise ValueError("not a known C++ harness: " + arg)
+                harness = name
+            elif path.suffix in (".sv", ".v") and path.is_file():
+                if path in sources:
+                    raise ValueError("duplicate source: " + arg)
+                sources.append(path)
+            else:
+                raise ValueError("missing/non-Verilog source: " + arg)
+        i += 1
+    harnessed = {"--cc", "--exe", "--build"}
+    if not ("--binary" in flags and not flags & harnessed and harness is None or
+            "--binary" not in flags and harnessed <= flags and harness is not None):
+        raise ValueError("give --binary, or --cc --exe --build with a known C++ harness")
+    if not top or not re.fullmatch(r"[A-Za-z_]\w*", top) or mdir is None or not sources:
+        raise ValueError("one top, --Mdir and Verilog sources are required")
+    return dict(top=top, mdir=mdir, timescale=timescale or "1ns/1ps", includes=includes,
+                defines=defines, sources=sources, harness=harness)
+
+
+def build_verilated(argv, config):
+    """Lower the sources and leave a V<top> that runs the saved SIR, as Verilator leaves a binary."""
+    check_binary(config)
+    spec = parse_verilator(argv)
+    spec["mdir"].mkdir(parents=True, exist_ok=True)
+    executable = spec["mdir"] / ("V" + spec["top"])
+    recipe = spec["mdir"] / ("V" + spec["top"] + ".kirimasim.json")
+    sir = recipe.with_suffix(".sir")
+    for path in (executable, recipe, sir):
+        if path.exists():
+            path.unlink()
+    command = [config["binary"], "--top=" + spec["top"], "--timescale=" + spec["timescale"],
+               *spec["includes"], *spec["defines"], *map(str, spec["sources"])]
+    code = native([*command, "--dump-sir=1"], "lower", recipe, config,
+                  note="KIRIMASIM_ADAPTER: SIR saved; V" + spec["top"] + " runs it")
+    if code != 0:
+        return code
+    if not sir.stat().st_size:
+        raise ValueError("empty lowered SIR")
+    inputs = [*spec["sources"], sir] + ([ROOT / spec["harness"]] if spec["harness"] else [])
+    write(recipe, dict(format=VERILATED_RECIPE, binary_sha256=config["binary_sha256"],
+                       command=[config["binary"], "--load-sir=" + str(sir), "--seed=0", "--stop=error",
+                                "--max-wall-time=" + str(math.ceil(config["timeout"]))],
+                       harness=spec["harness"], sir=str(sir), cwd=str(Path.cwd()),
+                       source_sha256={str(p): digest(p) for p in inputs}))
+    write_shim(executable, "verilated", arguments=[recipe])
+    return 0
+
+
+def sir_string(data, i):
+    """Decode the quoted string at data[i]; None if data ends inside it."""
+    out = bytearray()
+    i += 1
+    while i < len(data):
+        byte = data[i]
+        if byte == 0x22:
+            return out.decode("utf-8", "surrogateescape"), i + 1
+        if byte != 0x5C:
+            out.append(byte)
+            i += 1
+        elif i + 1 < len(data) and data[i + 1] in (0x22, 0x5C):
+            out.append(data[i + 1])
+            i += 2
+        elif i + 3 <= len(data):
+            if not re.fullmatch(rb"[0-9a-f]{2}", data[i + 1:i + 3]):
+                raise ValueError("bad escape in SIR string")
+            out.append(int(data[i + 1:i + 3], 16))
+            i += 3
+        else:
+            return None
+    return None
+
+
+def sir_sources(path):
+    """The source-name table at the head of a canonical format-1 SIR file."""
+    data = b""
+    with open(path, "rb") as stream:
+        while True:
+            chunk = stream.read(1 << 20)
+            data += chunk
+            head = SIR_HEAD.match(data)
+            if head is None and len(data) > 256:
+                raise ValueError("not a canonical format-1 SIR file")
+            if head is not None:
+                names, i = [], head.end()
+                while i < len(data):
+                    if data[i] == 0x5D and not names:
+                        return names
+                    if data[i] != 0x22:
+                        raise ValueError("malformed SIR source table")
+                    parsed = sir_string(data, i)
+                    if parsed is None:
+                        break
+                    names.append(parsed[0])
+                    i = parsed[1]
+                    if i < len(data) and data[i] == 0x5D:
+                        return names
+                    if i < len(data):
+                        if data[i] != 0x2C:
+                            raise ValueError("malformed SIR source table")
+                        i += 1
+            if not chunk:
+                raise ValueError("SIR ends inside its source table")
+
+
+def verilator_coverage(path, sir, cwd):
+    """Write the cover statements of a kirimasim coverage file as Verilator coverage records.
+
+    Only what kirimasim names is written: each cover property with its label,
+    file, line and nonvacuous successes. Covergroup bins are left out, because
+    the file identifies them by ordinal and not by name; a comment line says so.
+    """
+    data = json.loads(Path(path).read_text())
+    if data.get("schema") != "kirimasim.coverage/1":
+        raise ValueError("unexpected coverage schema")
+    sources = sir_sources(sir)
+    lines = ["# SystemC::Coverage-3",
+             "# Written by the kirimasim adapter from " + Path(path).name + ": cover properties only; "
+             "covergroup bins are left out because that file identifies them by ordinal, not by name"]
+    for row in data["directives"]:
+        if row["kind"] != "cover-property":
+            raise ValueError("a " + row["kind"] + " row has no Verilator coverage record")
+        if row["vacuous"]:
+            raise ValueError("vacuous successes of " + row["name"] + " have no Verilator coverage record")
+        index, line, column = row["source"]
+        fields = dict(t="user", f=str((Path(cwd) / sources[index]).resolve()), l=str(line), n=str(column),
+                      o=row["name"].rsplit(".", 1)[-1], h="TOP." + row["name"])
+        if any(c in value for value in fields.values() for c in "'\x01\x02\n"):
+            raise ValueError("a name cannot be written as a Verilator coverage record")
+        lines.append("C '" + "".join("\x01" + k + "\x02" + v for k, v in fields.items()) + "' " +
+                     str(int(row["successes"])))
+    return "\n".join(lines) + "\n", dict(cover_properties=len(data["directives"]), bins_left_out=len(data["points"]))
+
+
+def harness_code(harness, code, end_reason):
+    """What a known C++ harness returns: 2 when the events ran out before $finish."""
+    return 2 if harness is not None and code == 0 and end_reason == "quiescent" else code
+
+
+def run_verilated(argv, config):
+    if not argv or any(not arg.startswith("+") for arg in argv[1:]):
+        raise ValueError("a verilated run takes its recipe followed by plusargs")
+    recipe = Path(argv[0]).absolute()
+    data = verify_recipe(recipe, config, VERILATED_RECIPE)
+    harness = HARNESSES[data["harness"]] if data["harness"] else None
+    cwd = Path.cwd()
+    result, coverage, records = cwd / "kirimasim-result.json", cwd / "kirimasim-coverage.json", cwd / "coverage.dat"
+    # Like the harness, leave no coverage.dat from an earlier run behind.
+    for path in (result, coverage, *([records] if harness and harness["coverage"] else [])):
+        if path.exists():
+            path.unlink()
+    command = [*data["command"], "--result=" + str(result)]
+    if harness and harness["coverage"]:
+        command.append("--coverage=" + str(coverage))
+
+    def finish(event, code):
+        event["harness"] = data["harness"]
+        event["end_reason"] = json.loads(result.read_text())["end"]["reason"] if result.is_file() else None
+        reported = harness_code(harness, code, event["end_reason"])
+        if reported != code:
+            print("KIRIMASIM_ADAPTER: events ran out before $finish; the harness returns 2", file=sys.stderr)
+        elif code == 0 and harness and harness["coverage"]:
+            text, event["coverage"] = verilator_coverage(coverage, data["sir"], data["cwd"])
+            records.write_text(text)
+        return reported
+    return native([*command, *argv[1:]], "run", recipe, config, finish=finish)
+
+
 def adapter(mode, argv):
     config = json.loads(Path(os.environ["KIRIMASIM_ADAPTER_CONFIG"]).read_text())
-    if argv == ["-V"]:
-        print("kirimasim adapter (" + mode + " interface; not Icarus Verilog)")
+    if argv == (["--version"] if mode == "verilator" else ["-V"]):
+        print("kirimasim adapter (" + mode + " interface; not " +
+              ("Verilator" if mode == "verilator" else "Icarus Verilog") + ")")
         print(config["version"])
         return 0
+    if mode == "verilator":
+        return build_verilated(argv, config)
+    if mode == "verilated":
+        return run_verilated(argv, config)
     if mode == "compile":
         check_binary(config)
         top, output, parameters, sources = parse_compile(argv)
@@ -206,12 +469,21 @@ def adapter(mode, argv):
     return native([*data["command"], *argv[1:]], "run", recipe, config)
 
 
-def selected_entries(registry, names):
-    eligible = {e["id"]: e for e in registry["examples"]
-                if e["kind"] == "simulation" and set(e["tools"]) == {"iverilog", "vvp"}}
-    if names and set(names) - eligible.keys():
-        raise ValueError("only registered pure-Icarus simulation examples can be selected")
-    return sorted(set(names or eligible))
+def eligible(entry, suite):
+    """The icarus suite takes pure-Icarus simulations, the uvm suite the UVM examples built with Verilator."""
+    if entry["kind"] != "simulation":
+        return False
+    tools = set(entry["tools"])
+    if suite == "icarus":
+        return tools == {"iverilog", "vvp"}
+    return "uvm-home" in entry.get("options", []) and "verilator" in tools and tools <= UVM_TOOLS
+
+
+def selected_entries(registry, names, suite="icarus"):
+    examples = {e["id"] for e in registry["examples"] if eligible(e, suite)}
+    if names and set(names) - examples:
+        raise ValueError("only registered simulation examples of the " + suite + " suite can be selected")
+    return sorted(set(names or examples))
 
 
 def audit_events(events):
@@ -233,19 +505,19 @@ def snapshot_inputs():
                   for p in (ROOT / base).rglob("*")
                   if p.is_file() and not any(x in p.parts for x in
                   ("node_modules", "__pycache__")) and p.suffix in
-                  (".py", ".sv", ".v", ".json", ".hex", ".txt"))
+                  (".py", ".sv", ".svh", ".v", ".cpp", ".json", ".hex", ".txt"))
 
 
-def write_shim(path, mode, python=sys.executable):
+def write_shim(path, mode, python=sys.executable, arguments=()):
     # A shebang cannot hold an interpreter path with spaces, so go through sh.
-    command = [python, str(Path(__file__).resolve()), "--adapter-" + mode]
+    command = [python, str(Path(__file__).resolve()), "--adapter-" + mode, *map(str, arguments)]
     Path(path).write_text("#!/bin/sh\nexec " + shlex.join(command) + ' "$@"\n')
     Path(path).chmod(0o755)
 
 
-def selection_plan(registry, names=None):
+def selection_plan(registry, names=None, suite="icarus"):
     """Selected examples and the number of jobs their configuration matrices expand to."""
-    selected = selected_entries(registry, names)
+    selected = selected_entries(registry, names, suite)
     entries = {e["id"]: e for e in registry["examples"]}
     jobs = sum(math.prod(len(values) for values in (entries[name].get("matrix") or {}).values()) for name in selected)
     return dict(examples=selected, selected_examples=len(selected), planned=jobs)
@@ -253,7 +525,7 @@ def selection_plan(registry, names=None):
 
 def run(a):
     registry = json.loads((ROOT / "tools/regressions.json").read_text())
-    selected = selected_entries(registry, a.example)
+    selected = selected_entries(registry, a.example, a.suite)
     a.out.mkdir(parents=True, exist_ok=False)
     binary = a.out / "bin/kirimasim"
     binary.parent.mkdir()
@@ -266,7 +538,7 @@ def run(a):
     config = dict(binary_config(binary), version=version, events=str(events), timeout=a.command_timeout)
     write(a.out / "adapter.json", config)
     env = dict(os.environ, KIRIMASIM_ADAPTER_CONFIG=str(a.out / "adapter.json"))
-    for name, mode in (("iverilog", "compile"), ("vvp", "run")):
+    for name, mode in (("iverilog", "compile"), ("vvp", "run"), ("verilator", "verilator")):
         write_shim(binary.parent / name, mode)
     command = [sys.executable, str(ROOT / "tools/run_regression.py"),
                "--suite", "simulation", "--profile", a.profile, "--seed", str(a.seed),
@@ -274,9 +546,14 @@ def run(a):
                "--command-timeout", str(a.command_timeout + 2 * WATCHDOG_MARGIN),
                "--child-timeout", str(a.job_timeout),
                "--tool-bin", str(binary.parent), "--out", str(a.out / "campaign")]
+    if a.suite == "uvm":
+        # run_regression checks the library against the pinned source inventory.
+        command += ["--uvm-home", str(a.uvm_home)]
+    if a.rdl_python is not None:
+        command += ["--rdl-python", str(a.rdl_python)]
     for name in selected:
         command += ["--example", name]
-    write(a.out / "manifest.json", dict(created_at=datetime.now(timezone.utc).isoformat(),
+    write(a.out / "manifest.json", dict(created_at=datetime.now(timezone.utc).isoformat(), suite=a.suite,
           command=command, selected=selected, source_sha256=hashes, tool=config))
     # Let the regression runner stop its job sessions and save its summary first.
     process = subprocess.Popen(command, env=env)
@@ -307,7 +584,7 @@ def run(a):
     native_audit = audit_events(recorded)
     success = (complete and not changed and returncode == 0 and native_audit["success"] and
                all(r["success"] for r in rows))
-    report = dict(success=success, complete=complete, profile=a.profile, seed=a.seed,
+    report = dict(success=success, complete=complete, suite=a.suite, profile=a.profile, seed=a.seed,
                   selected_examples=len(selected), planned=summary["planned"],
                   passed=sum(r["success"] for r in rows), source_changes=changed,
                   native=native_audit, results=rows,
@@ -320,12 +597,17 @@ def run(a):
 
 def main():
     try:
-        if len(sys.argv) > 1 and sys.argv[1] in ("--adapter-compile", "--adapter-run"):
+        if len(sys.argv) > 1 and sys.argv[1] in ("--adapter-compile", "--adapter-run",
+                                                  "--adapter-verilator", "--adapter-verilated"):
             return adapter(sys.argv[1].removeprefix("--adapter-"), sys.argv[2:])
         p = argparse.ArgumentParser(description=__doc__)
         p.add_argument("--list", action="store_true", help="print the selected examples and the number of jobs, run nothing")
         p.add_argument("--kirimasim", type=Path)
         p.add_argument("--out", type=Path)
+        p.add_argument("--suite", choices=("icarus", "uvm"), default="icarus",
+                       help="icarus: pure-Icarus examples; uvm: UVM examples built with Verilator")
+        p.add_argument("--uvm-home", type=Path, help="the pinned UVM library, required by the uvm suite")
+        p.add_argument("--rdl-python", type=Path, help="passed on to run_regression.py")
         p.add_argument("--example", action="append")
         p.add_argument("--profile", choices=("smoke", "nightly"), default="smoke")
         p.add_argument("--seed", type=int, default=17)
@@ -335,7 +617,7 @@ def main():
         a = p.parse_args()
         if a.list:
             registry = json.loads((ROOT / "tools/regressions.json").read_text())
-            print(json.dumps(selection_plan(registry, a.example), indent=2))
+            print(json.dumps(selection_plan(registry, a.example, a.suite), indent=2))
             return 0
         if a.kirimasim is None or a.out is None:
             p.error("--kirimasim and --out are required unless --list is given")
@@ -344,6 +626,10 @@ def main():
         if a.out.exists() or not a.kirimasim.is_file() or not 1 <= a.jobs <= 16 or not 0 <= a.seed <= 2**31 - 4 or any(
                 not math.isfinite(x) or x <= 0 for x in (a.command_timeout, a.job_timeout)):
             p.error("existing kirimasim, fresh --out, jobs 1..16, valid seed and finite positive timeouts required")
+        if (a.suite == "uvm") != (a.uvm_home is not None) or a.uvm_home and not (a.uvm_home / "src/uvm_pkg.sv").is_file():
+            p.error("the uvm suite, and only it, takes --uvm-home with src/uvm_pkg.sv")
+        if a.uvm_home is not None:
+            a.uvm_home = a.uvm_home.resolve()
         return run(a)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         print("KIRIMASIM_ADAPTER_ERROR:", exc, file=sys.stderr)

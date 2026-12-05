@@ -1,5 +1,7 @@
 """Keep the simulator bridge strict about parameters, provenance and failures."""
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -135,6 +137,177 @@ class KirimasimExamplesTests(unittest.TestCase):
                   dict(phase='run', returncode=1)]
         self.assertEqual(K.returncode_counts(events), {'0': 2, '1': 1})
         self.assertEqual(K.returncode_counts(events, 'run'), {'0': 1, '1': 1})
+
+
+HARNESS = K.ROOT / 'examples/local-uvm-random/sim_main.cpp'
+# A stand-in for kirimasim: it saves a one-line SIR, and a run writes the result
+# and coverage files it is asked for. +HANG=1 ends quiescent, +FAIL=1 exits 1.
+FAKE_ENGINE = r'''#!/usr/bin/env python3
+import json, sys
+args = sys.argv[1:]
+if "--dump-sir=1" in args:
+    print('sir 1 design{timePrecision=-12;sources=["tb.sv"];}')
+    sys.exit(0)
+options = dict(a.split("=", 1) for a in args if a.startswith("--") and "=" in a)
+plus = [a for a in args if a.startswith("+")]
+json.dump({"end": {"reason": "quiescent" if "+HANG=1" in plus else "finish"}}, open(options["--result"], "w"))
+if "--coverage" in options:
+    json.dump({"schema": "kirimasim.coverage/1", "points": [{}], "directives": [
+        {"kind": "cover-property", "name": "top.cp_hit", "source": [0, 5, 3],
+         "attempts": 9, "successes": 2, "vacuous": 0}]}, open(options["--coverage"], "w"))
+print("RAN", " ".join(plus))
+sys.exit(1 if "+FAIL=1" in plus else 0)
+'''
+
+
+def records(text):
+    """Read coverage records the way the UVM runners do."""
+    found = []
+    for line in text.splitlines():
+        if not line or line.startswith('#'):
+            continue
+        match = re.fullmatch(r"C '([^']*)' (\d+)", line)
+        found.append((dict(p.split('\x02', 1) for p in match[1].split('\x01') if p), int(match[2])))
+    return found
+
+
+class KirimasimVerilatorTests(unittest.TestCase):
+    """The uvm suite stands in for Verilator without loosening what the runners check."""
+
+    def build_argv(self, base, *extra):
+        (base / 'inc').mkdir(exist_ok=True)
+        (base / 'tb.sv').write_text('module top; endmodule\n')
+        return ['--top-module', 'top', '--Mdir', str(base / 'build'), '-I' + str(base / 'inc'),
+                '+define+UVM_NO_DPI', '--timing', '--trace', '--assert', '-Wno-fatal', '-j', '4',
+                str(base / 'tb.sv'), *extra]
+
+    def test_only_the_builds_of_the_uvm_runners_are_accepted(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            binary = self.build_argv(base, '--binary')
+            spec = K.parse_verilator(binary)
+            self.assertEqual((spec['top'], spec['harness'], spec['timescale']), ('top', None, '1ns/1ps'))
+            harnessed = self.build_argv(base, '--cc', '--exe', '--build', '--coverage-user', str(HARNESS))
+            self.assertEqual(K.parse_verilator(harnessed)['harness'], 'examples/local-uvm-random/sim_main.cpp')
+            self.assertEqual(K.parse_verilator(binary + ['--timescale', '1ps/1ps'])['timescale'], '1ps/1ps')
+            (base / 'main.cpp').write_text('int main(){return 0;}\n')
+            for argv in (binary + ['--lint-only'], binary + ['-GDEPTH=2'], binary + ['--x-assign', 'fast'],
+                         binary + ['+incdir+' + temp], binary + ['+define+A;B'], binary + [str(base / 'tb.sv')],
+                         binary + ['--top-module', 'other'], binary + ['--timescale', '2ns/1ps'],
+                         binary + [str(HARNESS)], binary + ['--cc'],
+                         self.build_argv(base, '--cc', '--exe', '--build'),
+                         self.build_argv(base, '--cc', '--exe', '--build', str(base / 'main.cpp')),
+                         self.build_argv(base, '--cc', '--build', str(HARNESS)),
+                         [a for a in binary if not a.startswith('--Mdir') and a != str(base / 'build')]):
+                with self.subTest(argv=argv[-2:]), self.assertRaises(ValueError):
+                    K.parse_verilator(argv)
+
+    def test_the_uvm_suite_takes_only_uvm_examples_built_with_verilator(self):
+        registry = dict(examples=[
+            dict(id='uvm', kind='simulation', options=['uvm-home'], tools=['c++', 'make', 'verilator']),
+            dict(id='uvm-icarus', kind='simulation', options=['uvm-home'], tools=['verilator', 'iverilog', 'vvp', 'z3']),
+            dict(id='plain', kind='simulation', options=[], tools=['verilator', 'make', 'c++']),
+            dict(id='formal', kind='simulation', options=['uvm-home'], tools=['verilator', 'sby']),
+            dict(id='all', kind='aggregate', options=['uvm-home'], tools=[]),
+            dict(id='fifo', kind='simulation', tools=['iverilog', 'vvp'])])
+        self.assertEqual(K.selected_entries(registry, None, 'uvm'), ['uvm', 'uvm-icarus'])
+        self.assertEqual(K.selected_entries(registry, None), ['fifo'])
+        with self.assertRaises(ValueError):
+            K.selected_entries(registry, ['plain'], 'uvm')
+        real = K.selected_entries(json.loads((K.ROOT / 'tools/regressions.json').read_text()), None, 'uvm')
+        self.assertIn('local-uvm', real)
+        self.assertNotIn('local-mxfp4', real)
+
+    def test_the_sir_source_table_is_read_across_escapes_and_chunks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            sir = Path(temp) / 'design.sir'
+            long_name = 'd/' + 'x' * (1 << 20) + '.sv'
+            sir.write_bytes(b'sir 1 design{timePrecision=-12;sources=["a.sv","q\\"\\\\b.sv","t\\09c.sv","' +
+                            long_name.encode() + b'"];x=1;}\n')
+            self.assertEqual(K.sir_sources(sir), ['a.sv', 'q"\\b.sv', 't\tc.sv', long_name])
+            sir.write_bytes(b'sir 1 design{timePrecision=-12;sources=[];}\n')
+            self.assertEqual(K.sir_sources(sir), [])
+            for bad in (b'; sir format 0\n', b'sir 1 design{timePrecision=-12;sources=["a.sv"',
+                        b'sir 1 design{timePrecision=-12;sources=["a\\zz"];}'):
+                with self.subTest(bad=bad):
+                    sir.write_bytes(bad)
+                    with self.assertRaises(ValueError):
+                        K.sir_sources(sir)
+
+    def test_coverage_records_carry_only_named_cover_properties(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            sir, coverage = base / 'd.sir', base / 'c.json'
+            sir.write_bytes(b'sir 1 design{timePrecision=-12;sources=["x.sv","tb/top.sv"];}\n')
+            row = dict(kind='cover-property', name='top.cp_a', source=[1, 10, 3], attempts=7, successes=4, vacuous=0)
+            document = dict(schema='kirimasim.coverage/1', points=[{}, {}], directives=[row])
+            coverage.write_text(json.dumps(document))
+            text, summary = K.verilator_coverage(coverage, sir, base / 'build')
+            self.assertEqual(summary, dict(cover_properties=1, bins_left_out=2))
+            self.assertIn('covergroup bins are left out', text)
+            [(meta, count)] = records(text)
+            self.assertEqual((meta['t'], meta['o'], meta['h'], count), ('user', 'cp_a', 'TOP.top.cp_a', 4))
+            self.assertEqual(Path(meta['f']), (base / 'build/tb/top.sv').resolve())
+            for changed in (dict(schema='other'), dict(directives=[dict(row, vacuous=1)]),
+                            dict(directives=[dict(row, kind='cover-sequence', matches=1)]),
+                            dict(directives=[dict(row, name="top.it's")])):
+                with self.subTest(changed=changed):
+                    coverage.write_text(json.dumps(dict(document, **changed)))
+                    with self.assertRaises((ValueError, KeyError)):
+                        K.verilator_coverage(coverage, sir, base)
+
+    def test_a_known_harness_returns_2_when_the_events_run_out(self):
+        self.assertEqual(K.harness_code('h', 0, 'quiescent'), 2)
+        self.assertEqual(K.harness_code('h', 0, 'finish'), 0)
+        self.assertEqual(K.harness_code('h', 1, 'quiescent'), 1)
+        self.assertEqual(K.harness_code(None, 0, 'quiescent'), 0)
+
+    def test_build_and_run_through_the_left_binary(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            engine = base / 'engine'
+            engine.write_text(FAKE_ENGINE)
+            (base / 'events').mkdir()
+            config = dict(K.binary_config(engine), version='engine-v1', events=str(base / 'events'), timeout=30)
+            (base / 'adapter.json').write_text(json.dumps(config))
+            env = dict(os.environ, KIRIMASIM_ADAPTER_CONFIG=str(base / 'adapter.json'))
+            previous = os.getcwd()
+            os.chdir(base)
+            try:
+                for argv in (self.build_argv(base, '--cc', '--exe', '--build', '--coverage-user', str(HARNESS)),
+                             self.build_argv(base, '--binary')):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(K.build_verilated(argv, config), 0)
+                    harnessed = '--cc' in argv
+                    case = base / ('case-h' if harnessed else 'case-b')
+                    case.mkdir()
+
+                    def run(*plusargs):
+                        return subprocess.run([base / 'build/Vtop', *plusargs], cwd=case, env=env,
+                                              capture_output=True, text=True, timeout=60)
+                    done = run('+SEED=3')
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertIn('RAN +SEED=3', done.stdout)
+                    if harnessed:
+                        [(meta, count)] = records((case / 'coverage.dat').read_text())
+                        self.assertEqual((meta['h'], count, Path(meta['f'])), ('TOP.top.cp_hit', 2, (base / 'tb.sv').resolve()))
+                    else:
+                        self.assertFalse((case / 'coverage.dat').exists())
+                    self.assertEqual(run('+FAIL=1').returncode, 1)
+                    self.assertFalse((case / 'coverage.dat').exists())
+                    self.assertEqual(run('+HANG=1').returncode, 2 if harnessed else 0)
+                    self.assertFalse((case / 'coverage.dat').exists())
+                    self.assertEqual(run('-x').returncode, 2)
+                events = [json.loads(p.read_text()) for p in (base / 'events').glob('*.json')]
+                self.assertEqual(K.returncode_counts(events), {'0': 5, '1': 2, '2': 1})
+                self.assertEqual(sorted(e.get('end_reason') for e in events if e['phase'] == 'run'),
+                                 ['finish'] * 4 + ['quiescent'] * 2)
+                (base / 'tb.sv').write_text('module top; initial $finish; endmodule\n')
+                changed = run('+SEED=3')
+                self.assertEqual(changed.returncode, 2)
+                self.assertIn('source changed', changed.stderr)
+            finally:
+                os.chdir(previous)
 
 
 def native(lowering, simulations, abnormal=0):

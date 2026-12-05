@@ -3053,3 +3053,36 @@ kirimasimは、基本層のクラスのプロパティでは止まらなくな�
 loweringは今も終了コード2で終わるので、[kirimasimがUVMに対応したら](docs/case-study-kirimasim/README.ja.md#kirimasimがuvmに対応したら)の開始の条件（UVMの確認が終了コード0で終わること）はまだ満たしていません。UVMの例はkirimasimで実行していません。2026-11-07時点の状況を示していたその節の表は、この結果に更新しました。最新の`main`（`29bbb7a667f4`、AppleClang 21、`release`プリセット）のmacOSのビルドも、[#110](https://github.com/kurochan001/kirimasim/issues/110)が修正されたので、ライブラリーの解析が通り、同じ箇所で止まります。同じ節には、[#111](https://github.com/kurochan001/kirimasim/issues/111)で並行アサーションの最初の範囲が実装されたこと（これらの例ではまだ試していないこと）も書き、handoffの案内も新しい停止箇所に直しました。0.5.0での2回の実行では、どちらも166個の例のうち165個が合格し、失敗は既知のCORDIC（kirimasim #144）だけでした。
 
 確認したのは、上のmacOSのビルドでのUVMの確認、文書検査（1,245項目）、`check_tb_races.py`（207テストベンチ・候補0件）、全セルフテスト（220グループ・2,555件、skipなし）です。
+
+<a id="kirimasim-uvm-adapter-20261206"></a>
+
+## UVMの例のkirimasim用アダプターと、UVM 2020.3.1での試行（2026-12-06）
+
+kirimasimのREADMEにUVMを実行できるとあるので、最新の`main`（`88ce928ca991`、0.5.0）でUVMの例を試しました。macOSのビルド（AppleClang 21、`release`プリセット）と、Kirimasim latestのLinuxのビルドを使いました。
+
+LinuxのKirimasim latest（GCC 13.3.0、2026-12-05 22:28 UTCに手動で起動した実行）でも、UVMの確認の結果はmacOSと同じでした。そのsmokeでは166個の例のうち165個が合格し、失敗は既知のCORDIC（kirimasim #144）だけでした。
+
+固定版のUVM 1800.2-2020.3.2では、kirimasimはまだどの例も実行できません。`uvm_pkg`をimportする設計はすべて、loweringで`src/reg/uvm_reg_map.svh:2058`で止まります。`import uvm_pkg::*;`と`run_test()`だけのトップでも止まります。この行は`uvm_reg_bus_op accesses[$];`というキューで、その構造体は2020.3.2では`data`に既定値を与え、2020.3.1では与えていません。kirimasimのUVMの結果は2020.3.1で確かめたものです。kirimasimの設計メモでは、メンバーに既定値を持つ構造体のコンテナは未対応のままとされているので、kirimasim [#203](https://github.com/kurochan001/kirimasim/issues/203)で対応を依頼しました。
+
+[アダプター](tools/run_kirimasim_examples.py)に`uvm`スイートを加えました。[kirimasimがUVMに対応したら](docs/case-study-kirimasim/README.ja.md#kirimasimがuvmに対応したら)の手順2です。登録済みのUVM例12個（13ジョブ）を選び、Verilatorの代わりを務めます。ビルドはSIRを保存し、残した`V<top>`が保存した設計を確かめてから実行します。既知のC++ハーネス2つの動作も再現します。`$finish`の前に事象が尽きたときの終了コード2も含みます。一方のハーネスが書く網羅データベースは、kirimasimの網羅ファイルから、`cover property`文の分だけ書きます。固定版のライブラリでは、macOSでこのスイートは13ジョブ中0ジョブが合格でした。13件のビルドはすべて上の行で止まりました。
+
+合格の記録ではない試行として、kirimasim-uvm-testsのUVM 2020.3.1を作業用にコピーし、版の文字列を2020.3.2にして使いました。`run_regression.py`は固定版のライブラリしか受け付けないので、ランナーはアダプターのコマンドを使って直接起動しました。
+
+| 結果 | 例 |
+| --- | --- |
+| すべての判定が通過 | `local-uvm`（13）、`local-generated-ral`（15）、`local-register-spec`（17）、`local-uvm-hierarchy`（16）、`local-uvm-migration`（25）、`local-uvm-reactive`（20） |
+| covergroupのbinの判定で停止。kirimasimの網羅ファイルはbinを序数で表す | `local-uvm-random`、`local-uvm-coordination` |
+| loweringが内部エラーで終了 | `local-uvm-multiclock` |
+| loweringが未対応の構文を報告 | `local-uvm-outstanding`、`local-uvm-layering`、`local-uvm-reg-sequences` |
+
+`local-uvm-reactive`では、2020.3.2の規則も取り入れました。テストの終了処理中に親が終わったシーケンスは、`SEQPRTZMB`の警告を出さずに止める、という規則です。取り入れないと、2020.3.1は最後に1回警告し、ランナーはその警告を不合格にします。
+
+試行から、次の変更と報告をしました。
+
+- kirimasim [#202](https://github.com/kurochan001/kirimasim/issues/202)（不具合）：インスタンスの無いインターフェースの仮想インターフェースを仮想メソッドで使うと、loweringが内部エラーで終わる。`local-uvm-multiclock`は、`local-uvm`のパッケージを1つのクラスのためにコンパイルし、そのインターフェースはインスタンス化していない。
+- kirimasim [#204](https://github.com/kurochan001/kirimasim/issues/204)（不具合）：網羅ファイルが、クラスに埋め込んだcovergroupすべてにクラスの名前を付ける。
+- kirimasim [#205](https://github.com/kurochan001/kirimasim/issues/205)（要望）：網羅ファイルの各binに名前を付けてほしい。
+- `local-uvm-migration`のランナーは、VCDのtimescaleをIcarusの書き方`1ps`でしか受け付けていませんでした。IEEE 1800-2023の21.7.2.1は数と単位を2つの字句として書き、kirimasimもそう書きます。ランナーは両方を受け付けるようにしました。1 psであることは今も求めます。
+- 事例の文書のUVM例の表を、UVMライブラリを受け取る12例の一覧にしました。それまでは、ライブラリを使わない`local-mxfp4`が載っていて、3例が抜けていました。handoffの案内も新しい状況にしました。
+
+確認したのは、アダプターのセルフテスト（27件）、固定版のライブラリでのmacOSのuvmスイート、文書検査（1,245項目）、`check_tb_races.py`（207テストベンチ・候補0件）、全セルフテスト（222グループ・2,561件、skipなし）です。

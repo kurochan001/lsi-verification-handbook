@@ -3061,3 +3061,36 @@ kirimasim no longer stops at the class property in the base layer. The new stop 
 Lowering still ends with exit status 2, so the condition for starting in [When kirimasim supports UVM](docs/case-study-kirimasim/README.md#when-kirimasim-supports-uvm), a UVM check that ends with exit status 0, is not met yet. The UVM examples were not run on kirimasim. The table in that section, which showed the status as of 2026-11-07, now shows these results. A macOS build of the latest `main` (`29bbb7a667f4`, AppleClang 21, `release` preset) also parses the library and stops at the same place, now that [#110](https://github.com/kurochan001/kirimasim/issues/110) is fixed. The same section now notes that [#111](https://github.com/kurochan001/kirimasim/issues/111) added a first subset of concurrent assertions, untested with these examples, and the handoff guide gives the new stop point. In both runs on 0.5.0, 165 of 166 examples passed, and the only failure was the known CORDIC failure (kirimasim #144).
 
 Checks run: the UVM check on the macOS build above, document inspection (1,245 checks), `check_tb_races.py` (207 testbenches, no race candidates), and the full self-test suite (220 groups, 2,555 tests, no skips).
+
+<a id="kirimasim-uvm-adapter-20261206"></a>
+
+## The UVM examples get a kirimasim adapter, and a trial with UVM 2020.3.1 (2026-12-06)
+
+kirimasim's README says it runs UVM, so the UVM examples were tried on the latest `main` (`88ce928ca991`, 0.5.0). The run used a macOS build (AppleClang 21, `release` preset) and the Linux build of Kirimasim latest.
+
+Kirimasim latest on Linux (GCC 13.3.0, run of 2026-12-05 22:28 UTC, started by hand) gave the same UVM check result as macOS. Its smoke run passed 165 of 166 examples; the only failure was the known CORDIC failure (kirimasim #144).
+
+With the pinned UVM 1800.2-2020.3.2, kirimasim cannot run any of them yet. Every design that imports `uvm_pkg` stops at lowering at `src/reg/uvm_reg_map.svh:2058`, even a top with only `import uvm_pkg::*;` and `run_test()`. That line is the queue `uvm_reg_bus_op accesses[$];`, whose structure gives `data` a default value in 2020.3.2 but not in 2020.3.1. kirimasim's UVM results use 2020.3.1. A design note of kirimasim keeps containers of structures with member defaults unsupported, so it was requested in kirimasim [#203](https://github.com/kurochan001/kirimasim/issues/203).
+
+The [adapter](tools/run_kirimasim_examples.py) gained a `uvm` suite, step 2 of [When kirimasim supports UVM](docs/case-study-kirimasim/README.md#when-kirimasim-supports-uvm). It selects the 12 registered UVM examples (13 jobs) and stands in for Verilator. The build saves the SIR, and the `V<top>` it leaves checks the saved design and runs it. Two known C++ harnesses are reproduced, including exit status 2 when the events run out before `$finish`. The coverage database of one harness is written from kirimasim's coverage file, for `cover property` statements only. With the pinned library the suite passed 0 of 13 jobs on macOS: all 13 builds stopped at the line above.
+
+A trial, which is not a record of passing, used UVM 2020.3.1 from kirimasim-uvm-tests in a scratch copy whose version string said 2020.3.2. The runners were started directly with the adapter's commands, because `run_regression.py` accepts only the pinned library.
+
+| Result | Examples |
+| --- | --- |
+| Every check passed | `local-uvm` (13), `local-generated-ral` (15), `local-register-spec` (17), `local-uvm-hierarchy` (16), `local-uvm-migration` (25), `local-uvm-reactive` (20) |
+| Stops at the check of covergroup bins, which kirimasim's coverage file identifies by ordinal | `local-uvm-random`, `local-uvm-coordination` |
+| Lowering ends in an internal error | `local-uvm-multiclock` |
+| Lowering reports an unsupported construct | `local-uvm-outstanding`, `local-uvm-layering`, `local-uvm-reg-sequences` |
+
+For `local-uvm-reactive`, the copy also took the rule of 2020.3.2 that a sequence whose parent ends while the test is ending is killed without the `SEQPRTZMB` warning. Without it, 2020.3.1 warns once at the end, and the runner rejects the warning.
+
+The trial led to these changes and reports:
+
+- kirimasim [#202](https://github.com/kurochan001/kirimasim/issues/202) (bug): a virtual method that uses a virtual interface whose interface has no instance ends lowering in an internal error. `local-uvm-multiclock` compiles the package of `local-uvm` for one class without instantiating its interface.
+- kirimasim [#204](https://github.com/kurochan001/kirimasim/issues/204) (bug): the coverage file gives every embedded covergroup of a class the class's name.
+- kirimasim [#205](https://github.com/kurochan001/kirimasim/issues/205) (request): name each bin in the coverage file.
+- The runner of `local-uvm-migration` accepted only Icarus's spelling `1ps` of the VCD timescale. IEEE 1800-2023 21.7.2.1 writes the number and the unit as two tokens, as kirimasim does. The runner now accepts both and still requires 1 ps.
+- The table of UVM examples in the case study now lists the 12 examples that take the UVM library. It had listed `local-mxfp4`, which does not use the library, and lacked three. The handoff guides give the new status.
+
+Checks run: the adapter's self-test (27 tests), the uvm suite on macOS with the pinned library, document inspection (1,245 checks), `check_tb_races.py` (207 testbenches, no race candidates), and the full self-test suite (222 groups, 2,561 tests, no skips).

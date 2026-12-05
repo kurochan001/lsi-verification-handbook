@@ -84,7 +84,9 @@ def legacy_trace(path, cycles):
     body = False
     stamp = None
     raw = path.read_text()
-    if "$timescale 1ps $end" not in " ".join(raw.split()):
+    # IEEE 1800-2023 21.7.2.1 writes the number and the unit as two tokens
+    # ("1 ps"); Icarus writes them together ("1ps"). Both say 1 ps.
+    if not re.search(r"\$timescale\s+1\s*ps\s+\$end", raw):
         raise ValueError("unexpected legacy VCD timescale")
     for line in raw.splitlines():
         line = line.strip()

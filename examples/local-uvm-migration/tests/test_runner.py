@@ -69,13 +69,17 @@ class MigrationEvidenceTests(unittest.TestCase):
         path.write_text(self.waveform("1"))
         records = M.legacy_trace(path, 1)
         self.assertEqual(records[0][10:14], [0, 0, 1, 0])
+        # The standard writes the timescale as two tokens, over several lines.
+        path.write_text(self.waveform("1").replace("$timescale 1ps $end", "$timescale\n\t1 ps\n$end"))
+        self.assertEqual(M.legacy_trace(path, 1), records)
         result = M.compare_traces([[0] * 14], records)
         self.assertEqual(result["first_differences"][0]["field"], "config_after")
 
     def test_legacy_waveform_rejects_unknown_missing_and_truncated_evidence(self):
         path = self.directory / "wave.vcd"
         for bad in (self.waveform("x"), self.waveform().replace("$var wire 32 K config_value $end\n", ""),
-                    self.waveform().replace("#16000\n", ""), self.waveform().replace("1ps", "1ns")):
+                    self.waveform().replace("#16000\n", ""), self.waveform().replace("1ps", "1ns"),
+                    self.waveform().replace("1ps", "10 ps"), self.waveform().replace("1ps", "1 ns")):
             path.write_text(bad)
             with self.assertRaises(ValueError):
                 M.legacy_trace(path, 1)
