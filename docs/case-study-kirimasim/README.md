@@ -292,26 +292,26 @@ UVM_HOME=/path/to/1800.2-2020.3.2
 
 ### When kirimasim supports UVM
 
-When kirimasim can execute UVM, we will also execute the UVM examples in this repository. The status as of 2026-11-07 is as follows. Results vary depending on the build environment.
+When kirimasim can execute UVM, we will also execute the UVM examples in this repository. The status as of 2026-12-05 is as follows. Results can vary with the build environment.
 
 | Build | kirimasim | Analysis of the UVM library | `local-uvm` lowering |
 | --- | --- | --- | --- |
-| Linux, GCC 13.3.0 | [`97d5b0001e7c`](https://github.com/kurochan001/kirimasim/commit/97d5b0001e7ca759ae8f928c6217690a119d1700) | Pass | Stop at UVM's `src/base/uvm_policy.svh:51` (associative arrays unsupported) |
-| macOS, AppleClang 21 | [`4bb954f2b205`](https://github.com/kurochan001/kirimasim/commit/4bb954f2b205eba7797db6849cc1ccf5f12f3726) | Stop at [#110](https://github.com/kurochan001/kirimasim/issues/110) | Stop at #110 |
+| Linux, GCC 13.3.0, `dev` preset (Kirimasim latest) | [`0cb468e7494e`](https://github.com/kurochan001/kirimasim/commit/0cb468e7494e8a8dfd80c7e2dd0d0d5090a39960) (0.5.0) | Pass | Stop at UVM's `src/reg/uvm_reg_map.svh:2058` (a queue of structures with member defaults is unsupported) |
+| macOS, AppleClang 21, `release` preset | [`29bbb7a667f4`](https://github.com/kurochan001/kirimasim/commit/29bbb7a667f4acb19d91b78af6fec61b77ce0842) (0.5.0) | Pass | Stop at the same place |
 
 The Linux build initially stopped at `uvm_apb_pkg.sv:69` This was an issue with the testbench in this repository The argument name at `bus2reg` was `item`, which differed from `bus_item` in the original UVM declaration An overriding virtual method must use the same argument names (IEEE 1800, 8.20). Kirimasim’s diagnostic is correct. Verilator does not reject this difference, so it was not noticed until now The argument name was corrected on 2026-11-07
 
-The current stop point is UVM's `local uvm_object m_extensions[uvm_object_wrapper];`. kirimasim does not yet implement associative arrays, and [Status of correspondence](https://github.com/kurochan001/kirimasim/blob/97d5b0001e7ca759ae8f928c6217690a119d1700/docs/P1_SUPPORT.ja.md) lists them as unsupported. This is a documented limitation. Associative arrays are also used in other UVM files. Only the first error is reported, so it is unclear whether more problems would surface after the associative array issue is resolved. Proceed to the next step.
+The stop point has moved as kirimasim gained features. On 2026-11-07 it was UVM's `local uvm_object m_extensions[uvm_object_wrapper];` (`src/base/uvm_policy.svh:51`), because associative arrays were not implemented yet. On 2026-12-05, 0.4.1 stopped at a class property of a virtual interface type (`src/base/uvm_resource.svh:60`). From 0.5.0 it stops at `uvm_reg_bus_op accesses[$];` in the register layer. This is a queue of `uvm_reg_bus_op` structures, which give their `data` member a default value (`data=0` in `src/reg/uvm_reg_item.svh`). `local-uvm` uses the register layer through its adapter, so it needs this construct. Only the first error is reported, so more problems may surface once it is supported. Proceed in the following order.
 
-1. **Start determination:** In the Linux build, verify that the UVM check command above terminates with exit code 0. The Summary of each [Kirimasim latest](../../tools/CI.md#latest-kirimasim) execution starts with the UVM library analysis and the lowering result of `local-uvm`. This does not affect the pass/fail of the selected configuration. To test on macOS, resolution of #110 is also required.
-2. The **Execution preparation:** UVM example is an execution procedure for Verilator, so [Adapter](../../tools/run_kirimasim_examples.py) is extended.
-3. Start with **First example:** simultaneous assertions, `covergroup`, and `local-uvm` that do not use DPI.
-4. Add examples from the table under **Scope expansion:** that have all required features. Simultaneous assertions also require [#111](https://github.com/kurochan001/kirimasim/issues/111).
+1. **Start determination:** In the Linux build, verify that the UVM check command above terminates with exit code 0. The Summary of each [Kirimasim latest](../../tools/CI.md#latest-kirimasim) execution starts with the UVM library analysis and the lowering result of `local-uvm`. This does not affect the pass/fail of the selected configuration. The macOS build stopped at [#110](https://github.com/kurochan001/kirimasim/issues/110) until it was fixed on 2026-11-28, and it now reaches the same point as Linux.
+2. **Execution preparation:** The UVM examples are run with a procedure for Verilator, so extend the [adapter](../../tools/run_kirimasim_examples.py).
+3. **First example:** Start with `local-uvm`, which uses no concurrent assertions, `covergroup` or DPI.
+4. **Scope expansion:** Add examples from the table below once all the features they need are supported. [#111](https://github.com/kurochan001/kirimasim/issues/111), closed on 2026-12-04, added a first subset of clocked `assert property` and `cover property`. Whether it covers the concurrent assertions of these examples has not been checked.
 5. **Judgment:** Use the existing plan and pass criteria without relaxing them.
 
 The table shows results of searching source files in each example's directory.
 
-| Example | Simultaneous assertions | `covergroup` or DPI |
+| Example | Concurrent assertions | `covergroup` or DPI |
 | --- | --- | --- |
 | [`local-uvm`](../../examples/local-uvm/README.md) | None | None |
 | [`local-generated-ral`](../../examples/local-generated-ral/README.md) | None | None |

@@ -3043,3 +3043,21 @@ On the push of the kirimasim-ams example, Affected failed while preparing the en
 Tests check that `--fetch` writes nothing when an HTML page arrives and writes the archive when the hash matches, and that in all three workflows the cache is restored before the download, saved only on a miss, and used by the step that prepares UVM. Removing `--uvm-archive` from Affected, or saving in Kirimasim latest after a failed download, makes the workflow test fail.
 
 Checks run: a download of the archive with `--fetch` and its extraction with `--archive` (SHA-256 matched), the workflow tests (41 tests), document inspection (1,245 checks), `check_tb_races.py` (207 testbenches, no race candidates), and the full self-test suite (220 groups, 2,555 tests, no skips).
+
+<a id="kirimasim-uvm-progress-20261205"></a>
+
+## kirimasim gets further through UVM (2026-12-05)
+
+Each Kirimasim latest run checks whether kirimasim can process the pinned UVM 1800.2-2020.3.2. The check reports only and does not decide the run. The three runs on 2026-12-05 were all built on Linux with GCC 13.3.0.
+
+| Run (UTC) | kirimasim | UVM library parse | First unsupported construct when lowering `local-uvm` |
+| --- | --- | --- | --- |
+| 01:42, scheduled | 0.4.1 (`81e6e9f21cc4`) | Pass | `virtual interface class property`, at `src/base/uvm_resource.svh:60` |
+| 13:21, push of `922548f` | 0.5.0 (`d244de0d75ea`) | Pass | `container of unpacked structures with member defaults`, at `src/reg/uvm_reg_map.svh:2058` |
+| 15:15, push of `af02053` | 0.5.0 (`0cb468e7494e`) | Pass | Same as the row above |
+
+kirimasim no longer stops at the class property in the base layer. The new stop is in the register layer. `accesses[$]` there is a queue of `uvm_reg_bus_op` structures, and `uvm_reg_bus_op` gives its `data` member a default value (`data=0` in `src/reg/uvm_reg_item.svh`). `local-uvm` uses the register layer through its adapter (`apb_adapter extends uvm_reg_adapter`), so it cannot run until this construct is supported.
+
+Lowering still ends with exit status 2, so the condition for starting in [When kirimasim supports UVM](docs/case-study-kirimasim/README.md#when-kirimasim-supports-uvm), a UVM check that ends with exit status 0, is not met yet. The UVM examples were not run on kirimasim. The table in that section, which showed the status as of 2026-11-07, now shows these results. A macOS build of the latest `main` (`29bbb7a667f4`, AppleClang 21, `release` preset) also parses the library and stops at the same place, now that [#110](https://github.com/kurochan001/kirimasim/issues/110) is fixed. The same section now notes that [#111](https://github.com/kurochan001/kirimasim/issues/111) added a first subset of concurrent assertions, untested with these examples, and the handoff guide gives the new stop point. In both runs on 0.5.0, 165 of 166 examples passed, and the only failure was the known CORDIC failure (kirimasim #144).
+
+Checks run: the UVM check on the macOS build above, document inspection (1,245 checks), `check_tb_races.py` (207 testbenches, no race candidates), and the full self-test suite (220 groups, 2,555 tests, no skips).

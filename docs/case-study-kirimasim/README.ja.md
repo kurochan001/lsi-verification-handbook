@@ -278,26 +278,26 @@ UVM_HOME=/path/to/1800.2-2020.3.2
 
 ### kirimasimがUVMに対応したら
 
-kirimasimがUVMを実行できるようになったら、このリポジトリのUVM例も実行します。2026-11-07時点の状況は次のとおりです。結果はビルド環境で変わります。
+kirimasimがUVMを実行できるようになったら、このリポジトリのUVM例も実行します。2026-12-05時点の状況は次のとおりです。結果はビルド環境で変わることがあります。
 
 | ビルド | kirimasim | UVMライブラリの解析 | `local-uvm`のlowering |
 | --- | --- | --- | --- |
-| Linux、GCC 13.3.0 | [`97d5b0001e7c`](https://github.com/kurochan001/kirimasim/commit/97d5b0001e7ca759ae8f928c6217690a119d1700) | 通過 | UVMの`src/base/uvm_policy.svh:51`で停止（連想配列が未対応） |
-| macOS、AppleClang 21 | [`4bb954f2b205`](https://github.com/kurochan001/kirimasim/commit/4bb954f2b205eba7797db6849cc1ccf5f12f3726) | [#110](https://github.com/kurochan001/kirimasim/issues/110)で停止 | #110で停止 |
+| Linux、GCC 13.3.0、`dev`プリセット（Kirimasim latest） | [`0cb468e7494e`](https://github.com/kurochan001/kirimasim/commit/0cb468e7494e8a8dfd80c7e2dd0d0d5090a39960)（0.5.0） | 通過 | UVMの`src/reg/uvm_reg_map.svh:2058`で停止（メンバーに既定値を持つ構造体のキューが未対応） |
+| macOS、AppleClang 21、`release`プリセット | [`29bbb7a667f4`](https://github.com/kurochan001/kirimasim/commit/29bbb7a667f4acb19d91b78af6fec61b77ce0842)（0.5.0） | 通過 | 同じ箇所で停止 |
 
 Linuxのビルドは、最初は`uvm_apb_pkg.sv:69`で止まりました。これはこのリポジトリのテストベンチの問題でした。`bus2reg`の引数名が`item`で、UVMの元の宣言の`bus_item`と違っていました。仮想メソッドを上書きするときは引数名も同じにする必要があり（IEEE 1800の8.20）、kirimasimのバグではありません。Verilatorはこの違いを拒否しないので、今まで気づきませんでした。2026-11-07に引数名を直しました。
 
-今の停止箇所は、UVMの`local uvm_object m_extensions[uvm_object_wrapper];`です。kirimasimは連想配列をまだ実装しておらず、[対応状況の文書](https://github.com/kurochan001/kirimasim/blob/97d5b0001e7ca759ae8f928c6217690a119d1700/docs/P1_SUPPORT.ja.md)にも未対応と書かれているので、バグではありません。UVMのほかのファイルでも連想配列を使っています。エラーは最初の1件だけ報告されるので、連想配列の先に別の問題があるかは分かりません。次の順に進めます。
+停止箇所は、kirimasimの機能が増えるにつれて先へ進んでいます。2026-11-07には、連想配列が未実装だったため、UVMの`local uvm_object m_extensions[uvm_object_wrapper];`（`src/base/uvm_policy.svh:51`）で止まりました。2026-12-05の0.4.1は、仮想インターフェース型のクラスのプロパティ（`src/base/uvm_resource.svh:60`）で止まりました。0.5.0からは、レジスター層の`uvm_reg_bus_op accesses[$];`で止まります。これは`uvm_reg_bus_op`構造体のキューで、この構造体は`data`メンバーに既定値を与えています（`src/reg/uvm_reg_item.svh`の`data=0`）。`local-uvm`はアダプターを通してレジスター層を使うので、この構文が必要です。エラーは最初の1件だけ報告されるので、対応した後に別の問題が出る可能性があります。次の順に進めます。
 
-1. **開始の判断：** Linuxのビルドで、上のUVMの確認コマンドが終了コード0になることを確かめます。[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)の各実行のSummaryの先頭に、UVMライブラリの解析と`local-uvm`のloweringの結果が出ます。選択した構成の合否には影響しません。macOSで試すには、#110の解決も必要です。
+1. **開始の判断：** Linuxのビルドで、上のUVMの確認コマンドが終了コード0になることを確かめます。[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)の各実行のSummaryの先頭に、UVMライブラリの解析と`local-uvm`のloweringの結果が出ます。選択した構成の合否には影響しません。macOSのビルドは[#110](https://github.com/kurochan001/kirimasim/issues/110)で止まっていましたが、2026-11-28に修正され、今はLinuxと同じ箇所まで進みます。
 2. **実行の準備：** UVMの例はVerilator向けの実行手順なので、[アダプター](../../tools/run_kirimasim_examples.py)を拡張します。
-3. **最初の例：** 同時アサーション、`covergroup`、DPIを使っていない`local-uvm`から始めます。
-4. **対象の拡大：** 下の表で、必要な機能がそろった例から増やします。同時アサーションには[#111](https://github.com/kurochan001/kirimasim/issues/111)も必要です。
+3. **最初の例：** 並行アサーション、`covergroup`、DPIを使っていない`local-uvm`から始めます。
+4. **対象の拡大：** 下の表で、必要な機能がそろった例から増やします。2026-12-04に閉じた[#111](https://github.com/kurochan001/kirimasim/issues/111)で、クロック付きの`assert property`と`cover property`の最初の範囲が実装されました。これらの例の並行アサーションがその範囲に入るかは、まだ確かめていません。
 5. **判定：** 既存の計画と判定をそのまま使い、緩めません。
 
 表は、各例のディレクトリーのソースを検索した結果です。
 
-| 例 | 同時アサーション | `covergroup`またはDPI |
+| 例 | 並行アサーション | `covergroup`またはDPI |
 | --- | --- | --- |
 | [`local-uvm`](../../examples/local-uvm/README.ja.md) | なし | なし |
 | [`local-generated-ral`](../../examples/local-generated-ral/README.ja.md) | なし | なし |

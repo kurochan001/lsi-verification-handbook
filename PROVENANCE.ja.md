@@ -3035,3 +3035,21 @@ kirimasim-amsの例のpushで、Affectedは例を実行する前の環境の準�
 試験では、HTMLページを受け取ったとき`--fetch`が何も書かないこと、ハッシュが一致すればアーカイブを書くことを確かめます。3つのワークフローで、キャッシュの復元が取得より前にあること、ない場合だけ保存すること、UVMを準備する段階がそれを使うことも確かめます。Affectedから`--uvm-archive`を外す変更と、Kirimasim latestで取得の失敗後に保存する変更は、ワークフローの試験で失敗することを確かめました。
 
 確認したのは、`--fetch`によるアーカイブの取得と`--archive`による展開（SHA-256一致）、ワークフローの試験（41件）、文書検査（1,245項目）、`check_tb_races.py`（207テストベンチ・候補0件）、全セルフテスト（220グループ・2,555件、skipなし）です。
+
+<a id="kirimasim-uvm-progress-20261205"></a>
+
+## kirimasimのUVMの処理が先へ進んだ（2026-12-05）
+
+Kirimasim latestは実行のたびに、固定版のUVM 1800.2-2020.3.2をkirimasimが処理できるかを確かめます。この確認は報告するだけで、実行の合否は決めません。2026-12-05の3回の実行は、どれもLinuxのGCC 13.3.0で構築しています。
+
+| 実行（UTC） | kirimasim | UVMライブラリーの解析 | `local-uvm`のloweringで最初に出た未対応の構文 |
+| --- | --- | --- | --- |
+| 01:42、定期実行 | 0.4.1（`81e6e9f21cc4`） | 通過 | `virtual interface class property`、`src/base/uvm_resource.svh:60` |
+| 13:21、`922548f`のpush | 0.5.0（`d244de0d75ea`） | 通過 | `container of unpacked structures with member defaults`、`src/reg/uvm_reg_map.svh:2058` |
+| 15:15、`af02053`のpush | 0.5.0（`0cb468e7494e`） | 通過 | 上の行と同じ |
+
+kirimasimは、基本層のクラスのプロパティでは止まらなくなりました。新しく止まった箇所はレジスター層です。そこの`accesses[$]`は`uvm_reg_bus_op`構造体のキューで、`uvm_reg_bus_op`は`data`メンバーに既定値を与えています（`src/reg/uvm_reg_item.svh`の`data=0`）。`local-uvm`はアダプター（`apb_adapter extends uvm_reg_adapter`）を通してレジスター層を使うので、この構文に対応するまでは実行できません。
+
+loweringは今も終了コード2で終わるので、[kirimasimがUVMに対応したら](docs/case-study-kirimasim/README.ja.md#kirimasimがuvmに対応したら)の開始の条件（UVMの確認が終了コード0で終わること）はまだ満たしていません。UVMの例はkirimasimで実行していません。2026-11-07時点の状況を示していたその節の表は、この結果に更新しました。最新の`main`（`29bbb7a667f4`、AppleClang 21、`release`プリセット）のmacOSのビルドも、[#110](https://github.com/kurochan001/kirimasim/issues/110)が修正されたので、ライブラリーの解析が通り、同じ箇所で止まります。同じ節には、[#111](https://github.com/kurochan001/kirimasim/issues/111)で並行アサーションの最初の範囲が実装されたこと（これらの例ではまだ試していないこと）も書き、handoffの案内も新しい停止箇所に直しました。0.5.0での2回の実行では、どちらも166個の例のうち165個が合格し、失敗は既知のCORDIC（kirimasim #144）だけでした。
+
+確認したのは、上のmacOSのビルドでのUVMの確認、文書検査（1,245項目）、`check_tb_races.py`（207テストベンチ・候補0件）、全セルフテスト（220グループ・2,555件、skipなし）です。
