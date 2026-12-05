@@ -51,7 +51,7 @@ python3 examples/local-uvm/run.py \
   --out artifacts/uvm-apb
 ```
 
-Setup verifies [Accellera's official archive](https://www.accellera.org/images/downloads/standards/uvm/1800.2-2020.3.2%20Release.gz) against SHA-256 `4664ac015f23c72106dd785906aa874d70932ea63f74b85de1e32fa5339c15eb` before extracting it. Existing output directories are preserved. The previously obtained archive can be passed via `--archive` (verification is the same). If verification fails, it displays the Hash, byte count, and initial format of the received content. Leave the library LICENSE, NOTICE, and DEVIATIONS as distributed and verify them at use. No external code is reprinted in this repository.
+Setup verifies [Accellera's official archive](https://www.accellera.org/images/downloads/standards/uvm/1800.2-2020.3.2%20Release.gz) against SHA-256 `4664ac015f23c72106dd785906aa874d70932ea63f74b85de1e32fa5339c15eb` before extracting it. Existing output directories are preserved. The previously obtained archive can be passed via `--archive` (verification is the same). `--fetch <file>` only downloads the archive and writes it to a new file once its SHA-256 matches, which CI uses to keep it in a cache. If verification fails, it displays the Hash, byte count, and initial format of the received content. Leave the library LICENSE, NOTICE, and DEVIATIONS as distributed and verify them at use. No external code is reprinted in this repository.
 
 ## Regression testing and evidence
 

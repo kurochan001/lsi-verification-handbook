@@ -118,9 +118,26 @@ jobs:
       - name: Fetch the pinned RISC-V tests
         if: steps.selection.outputs.jobs != '0'
         run: python examples/local-riscv-official-tests/setup_riscv_tests.py --out artifacts/toolchains/riscv-tests
+      # The Accellera site sometimes answers with an HTML page instead of the archive.
+      # The archive is downloaded once, checked against its pinned SHA-256, and kept in a cache.
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.selection.outputs.jobs != '0'
+        id: uvm
+        with:
+          path: artifacts/ci-uvm
+          key: uvm-archive-${{ hashFiles('examples/local-uvm/setup_uvm.py') }}
+      - name: Download the pinned UVM archive
+        if: steps.selection.outputs.jobs != '0' && steps.uvm.outputs.cache-hit != 'true'
+        run: python examples/local-uvm/setup_uvm.py --fetch artifacts/ci-uvm/uvm.tar.gz
+      - name: Save the checked UVM archive
+        if: steps.selection.outputs.jobs != '0' && steps.uvm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: artifacts/ci-uvm
+          key: ${{ steps.uvm.outputs.cache-primary-key }}
       - name: Prepare and diagnose full environment
         if: steps.selection.outputs.jobs != '0'
-        run: python tools/setup_environment.py --profile full --tool-bin "$PWD/artifacts/ci-native/install/bin" --oss-home "$PWD/artifacts/ci-oss/oss-cad-suite" --ngspice-home "$PWD/artifacts/ci-ngspice/install" --out artifacts/ci-env
+        run: python tools/setup_environment.py --profile full --tool-bin "$PWD/artifacts/ci-native/install/bin" --oss-home "$PWD/artifacts/ci-oss/oss-cad-suite" --ngspice-home "$PWD/artifacts/ci-ngspice/install" --uvm-archive "$PWD/artifacts/ci-uvm/uvm.tar.gz" --out artifacts/ci-env
       - name: Save diagnosed native tools before verification
         if: steps.selection.outputs.jobs != '0' && steps.native.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5

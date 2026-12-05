@@ -46,4 +46,19 @@ class SetupTests(unittest.TestCase):
             self.assertIn('archive SHA256 mismatch',r.stderr)
             self.assertIn('37 bytes, starts as html',r.stderr)
             self.assertFalse((Path(tmp)/'uvm').exists())
+    def test_fetch_keeps_only_an_archive_with_the_pinned_hash(self):
+        import contextlib,hashlib,importlib.util,io,tempfile
+        from unittest import mock
+        spec=importlib.util.spec_from_file_location('setup_uvm',Path(P.__file__).parent/'setup_uvm.py');S=importlib.util.module_from_spec(spec);spec.loader.exec_module(S)
+        class Response(io.BytesIO):
+            status=200;headers={'Content-Type':'application/x-gzip'}
+        good=b'\x1f\x8b fixture archive'
+        with tempfile.TemporaryDirectory() as tmp:
+            for body,kept in ((b'<!DOCTYPE html><html>challenge</html>',False),(good,True)):
+                target=Path(tmp)/str(kept)/'uvm.tar.gz'
+                with mock.patch.object(S,'SHA256',hashlib.sha256(good).hexdigest()),mock.patch.object(S.urllib.request,'urlopen',lambda url,timeout,body=body:Response(body)),mock.patch.object(sys,'argv',['setup_uvm.py','--fetch',str(target)]),contextlib.redirect_stdout(io.StringIO()):
+                    if kept:S.main();self.assertEqual(target.read_bytes(),good)
+                    else:
+                        with self.assertRaisesRegex(ValueError,'starts as html'):S.main()
+                        self.assertFalse(target.exists())
 if __name__=='__main__':unittest.main()

@@ -335,7 +335,7 @@ class WorkflowTests(unittest.TestCase):
                 uploads=[]
                 for step in job['steps']:
                     # Only the UVM signpost may fail softly: it reports and never gates.
-                    if (name,step.get('name')) not in {('kirimasim','Prepare the pinned UVM for the parse check'),('kirimasim','Check whether kirimasim can process UVM yet')}:
+                    if (name,step.get('name')) not in {('kirimasim','Download the pinned UVM archive'),('kirimasim','Save the checked UVM archive'),('kirimasim','Prepare the pinned UVM for the parse check'),('kirimasim','Check whether kirimasim can process UVM yet')}:
                         self.assertNotIn('continue-on-error',step)
                     if 'uses' in step:self.assertRegex(step['uses'],r'^[^@]+@[a-f0-9]{40}$')
                     if step.get('uses','').startswith('actions/upload-artifact@'):uploads.append(step)
@@ -462,6 +462,29 @@ class WorkflowTests(unittest.TestCase):
             r=subprocess.run(['bash','-e','-c',step['run']],cwd=root,env=env,capture_output=True,text=True);self.assertEqual(r.returncode,0,r.stderr)
             text=page.read_text();self.assertEqual(text,r.stdout);self.assertEqual(text,(out/'results.md').read_text())
             self.assertIn('**0／1 FAIL**',text);self.assertIn('crashed（異常終了1回）',text);self.assertIn('(https://github.example/o/r/tree/'+'f'*40+'/examples/fifo/README.ja.md)',text)
+    def test_uvm_archive_is_downloaded_once_checked_and_reused_from_a_cache(self):
+        import yaml
+        for name,job,consumer in (('affected','affected','Prepare and diagnose full environment'),('nightly','full','Prepare and diagnose full environment'),('kirimasim','smoke','Prepare the pinned UVM for the parse check')):
+            with self.subTest(workflow=name):
+                workflow=yaml.load((ROOT/f'.github/workflows/{name}.yml').read_text(),Loader=yaml.BaseLoader)
+                steps=workflow['jobs'][job]['steps'];names=[s.get('name') for s in steps]
+                restore=next(s for s in steps if s.get('id')=='uvm')
+                download=next(s for s in steps if s.get('name')=='Download the pinned UVM archive')
+                save=next(s for s in steps if s.get('name')=='Save the checked UVM archive')
+                self.assertTrue(restore['uses'].startswith('actions/cache/restore@'))
+                self.assertEqual(restore['with'],dict(path='artifacts/ci-uvm',key="uvm-archive-${{ hashFiles('examples/local-uvm/setup_uvm.py') }}"))
+                # The download writes only an archive whose SHA-256 matched, and only a miss downloads or saves.
+                self.assertIn('setup_uvm.py --fetch artifacts/ci-uvm/uvm.tar.gz',download['run'])
+                self.assertIn("steps.uvm.outputs.cache-hit != 'true'",download['if'])
+                self.assertTrue(save['uses'].startswith('actions/cache/save@'))
+                self.assertEqual(save['with'],dict(path='artifacts/ci-uvm',key='${{ steps.uvm.outputs.cache-primary-key }}'))
+                self.assertIn("steps.uvm.outputs.cache-hit != 'true'",save['if'])
+                self.assertLess(steps.index(restore),steps.index(download))
+                self.assertLess(steps.index(download),steps.index(save))
+                self.assertLess(steps.index(save),names.index(consumer))
+                self.assertIn('artifacts/ci-uvm/uvm.tar.gz',next(s for s in steps if s.get('name')==consumer)['run'])
+        kirimasim=self.kirimasim_steps()
+        self.assertIn("steps.uvm-download.outcome == 'success'",next(s for s in kirimasim if s.get('name')=='Save the checked UVM archive')['if'])
     def test_kirimasim_uvm_check_reports_without_deciding_the_run(self):
         import yaml
         workflow=yaml.load((ROOT/'.github/workflows/kirimasim.yml').read_text(),Loader=yaml.BaseLoader)
@@ -475,7 +498,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertLess(names.index(check['name']),names.index('Run the pure-Icarus examples on kirimasim'))
         self.assertNotIn('if',next(s for s in steps if s.get('name')=='Run the pure-Icarus examples on kirimasim'))
         self.assertIn('artifacts/ci/kirimasim-uvm/**',next(s for s in steps if s.get('name')=='Preserve results, including failures')['with']['path'])
-        self.assertIn('--out artifacts/kirimasim-uvm-source',prepare['run'])
+        self.assertIn('--archive artifacts/ci-uvm/uvm.tar.gz --out artifacts/kirimasim-uvm-source',prepare['run'])
         self.assertIn('artifacts/kirimasim-uvm-source/1800.2-2020.3.2',check['run'])
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);binary=root/'artifacts/kirimasim-tool/kirimasim';binary.parent.mkdir(parents=True)

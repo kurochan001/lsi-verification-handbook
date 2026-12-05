@@ -49,7 +49,7 @@ python3 examples/local-uvm/run.py \
   --out artifacts/uvm-apb
 ```
 
-セットアップは[Accelleraの公式アーカイブ](https://www.accellera.org/images/downloads/standards/uvm/1800.2-2020.3.2%20Release.gz)のSHA-256 `4664ac015f23c72106dd785906aa874d70932ea63f74b85de1e32fa5339c15eb`を照合して展開します。既存出力先は上書きしません。先に取得したアーカイブは`--archive`で渡せます（照合は同じです）。照合に失敗すると、受け取った内容のハッシュ・バイト数・先頭の形式を表示します。ライブラリのLICENSE・NOTICE・DEVIATIONSは配布物のまま残し、利用時に確認してください。本リポジトリへ外部コードは転載していません。
+セットアップは[Accelleraの公式アーカイブ](https://www.accellera.org/images/downloads/standards/uvm/1800.2-2020.3.2%20Release.gz)のSHA-256 `4664ac015f23c72106dd785906aa874d70932ea63f74b85de1e32fa5339c15eb`を照合して展開します。既存出力先は上書きしません。先に取得したアーカイブは`--archive`で渡せます（照合は同じです）。`--fetch <ファイル>`はアーカイブを取得するだけで、SHA-256が一致したときに新しいファイルへ書きます。CIはこれでアーカイブをキャッシュに保存します。照合に失敗すると、受け取った内容のハッシュ・バイト数・先頭の形式を表示します。ライブラリのLICENSE・NOTICE・DEVIATIONSは配布物のまま残し、利用時に確認してください。本リポジトリへ外部コードは転載していません。
 
 ## リグレッションと証跡
 

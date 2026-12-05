@@ -3031,3 +3031,15 @@ Three findings went to kirimasim-ams. With a 0.1 ns step and 1 ps ticks, about a
 Results: smoke (24 tests) and nightly (26 tests) passed on macOS arm64. All 192 conversions at 20 ns gave the ideal codes. All 53 kept inputs at 4 ns gave the predicted codes, 22 of which differ from the ideal codes. The two hosts agreed in every pin, every voltage record and every synchronization count. Seven faults planted in the generated netlist were all detected. The example has not yet run on Linux; the next Affected run will build the toolchain there for the first time.
 
 Checks run: the example's self-tests and smoke after the last change, document inspection (1,245 checks), `check_tb_races.py` (207 testbenches, no race candidates), and the full self-test suite (220 groups, 2,553 tests, no skips). In the UVM check of Kirimasim latest (0.4.1, `81e6e9f21cc4`), the UVM library parses, and lowering `local-uvm` still stops at the unsupported `virtual interface class property`.
+
+<a id="uvm-archive-cache-20261205"></a>
+
+## Keep the checked UVM archive in a CI cache (2026-12-05)
+
+On the push of the kirimasim-ams example, Affected failed while preparing the environment, before any example ran. The Accellera site had answered the UVM download with a 12,113-byte HTML page instead of the archive, and `setup_uvm.py` rejected it by its SHA-256. Kirimasim latest downloaded the archive correctly at about the same time, and a download from a workstation afterwards matched the pinned SHA-256, so the page was a passing refusal rather than a changed archive. The same failure had been seen before; the only response then was to show what was received.
+
+`setup_uvm.py --fetch <file>` now only downloads the archive and writes it to a new file once its SHA-256 matches. Affected, Nightly and Kirimasim latest restore the archive from a cache keyed by the hash of `setup_uvm.py`, which holds the pinned SHA-256. On a miss they download and save it. The setup always reads it through `--archive`, which checks the SHA-256 again before extracting. In Kirimasim latest the UVM steps stay a signpost: a failed download is not saved and does not decide the run.
+
+Tests check that `--fetch` writes nothing when an HTML page arrives and writes the archive when the hash matches, and that in all three workflows the cache is restored before the download, saved only on a miss, and used by the step that prepares UVM. Removing `--uvm-archive` from Affected, or saving in Kirimasim latest after a failed download, makes the workflow test fail.
+
+Checks run: a download of the archive with `--fetch` and its extraction with `--archive` (SHA-256 matched), the workflow tests (41 tests), document inspection (1,245 checks), `check_tb_races.py` (207 testbenches, no race candidates), and the full self-test suite (220 groups, 2,555 tests, no skips).
