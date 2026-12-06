@@ -37,7 +37,7 @@ Nightlyの文書検査、全セルフテスト、全例の実行は、環境の�
 
 各実行のSummaryには、[`kirimasim_results.py`](kirimasim_results.py)で作った例ごとの表を出します。記録した結果は[実行結果の一覧](../docs/case-study-kirimasim/results.ja.md)にまとめています。
 
-Summaryの先頭には、kirimasimがUVMを処理できるかの確認も出します。[`kirimasim_uvm_check.py`](kirimasim_uvm_check.py)が、固定版のUVMライブラリの解析と`local-uvm`のloweringを試します。選択した構成の合否には影響せず、UVMの取得に失敗しても「未実行」と表示するだけです。`local-uvm`のloweringが通ると案内を出すので、[UVM例の実行](../docs/case-study-kirimasim/README.ja.md#kirimasimがuvmに対応したら)を検討します。解析はLinuxのビルドで毎回通るので、案内の条件にしていません。通過してもメールなどの通知はなく、Summaryと実行の注釈に出るだけです。
+Summaryの先頭には、kirimasimがUVMを処理できるかの確認も出します。[`kirimasim_uvm_check.py`](kirimasim_uvm_check.py)が、固定版のUVMライブラリの解析と`local-uvm`のloweringを試します。選択した構成の合否には影響せず、UVMの取得に失敗しても「未実行」と表示するだけです。`local-uvm`のloweringが通ると案内を出すので、[kirimasimがUVMに対応したら](../docs/case-study-kirimasim/README.ja.md#kirimasimがuvmに対応したら)に沿って進めます。UVMの例は、[UVMの例を実行する](../docs/case-study-kirimasim/README.ja.md#uvmの例を実行する)のとおり、アダプターの`uvm`スイートで手元で実行します。このワークフローでは実行しません。解析はLinuxのビルドで毎回通るので、案内の条件にしていません。通過してもメールなどの通知はなく、Summaryと実行の注釈に出るだけです。
 
 kirimasimへのコミットそのものでは起動しません。kirimasimのpushごとに動かすには、kirimasim側にワークフローとトークンを追加する必要があります。
 

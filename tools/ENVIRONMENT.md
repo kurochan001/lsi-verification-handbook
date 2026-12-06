@@ -149,7 +149,7 @@ The ngspice binaries and licenses stay in the external output directory. Git doe
 
 ## kirimasim-ams and the mixed-signal example
 
-[The SAR ADC closed through a SPICE circuit](../examples/local-ams-sar-adc/README.md) needs three projects built together: [kirimaspice](https://github.com/kurochan001/kirimaspice)'s C API, the [kirimasim-ams](https://github.com/kurochan001/kirimasim-ams) VPI bridge and the [kirimasim](https://github.com/kurochan001/kirimasim) executable. [kirimasim_ams.json](kirimasim_ams.json) pins the three commits that the pinned job of kirimasim-ams CI builds and tests together. Icarus Verilog is the repository's pinned build.
+[The SAR ADC closed through a SPICE circuit](../examples/local-ams-sar-adc/README.md) needs three projects built together: [kirimaspice](https://github.com/kurochan001/kirimaspice)'s C API, the [kirimasim-ams](https://github.com/kurochan001/kirimasim-ams) VPI bridge and the [kirimasim](https://github.com/kurochan001/kirimasim) executable. [kirimasim_ams.json](kirimasim_ams.json) pins the three commits that the pinned job of kirimasim-ams CI built and tested together when the example was added on 2026-12-05. That job has since moved to newer commits, as the example's [verification scope](../examples/local-ams-sar-adc/README.md#verification-scope-and-limitations) notes. Icarus Verilog is the repository's pinned build.
 
 kirimaspice needs a C++23 compiler, CMake, Ninja and SuiteSparse (KLU). kirimasim also needs zlib and bzip2.
 

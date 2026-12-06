@@ -3094,3 +3094,45 @@ The trial led to these changes and reports:
 - The table of UVM examples in the case study now lists the 12 examples that take the UVM library. It had listed `local-mxfp4`, which does not use the library, and lacked three. The handoff guides give the new status.
 
 Checks run: the adapter's self-test (27 tests), the uvm suite on macOS with the pinned library, document inspection (1,245 checks), `check_tb_races.py` (207 testbenches, no race candidates), and the full self-test suite (222 groups, 2,561 tests, no skips).
+
+<a id="kirimasim-adapter-review-20261206"></a>
+
+## Review of the UVM adapter and a documentation refresh (2026-12-06)
+
+A review of the [`uvm` suite](tools/run_kirimasim_examples.py) found these problems, and the adapter now handles each one:
+
+| Finding | Effect before the fix | Now |
+| --- | --- | --- |
+| kirimasim exited with 0 but wrote no result file, or one with an unknown end reason | `V<top>` returned 0. The coverage harness also wrote `coverage.dat`, so the run could count as a normal end | `V<top>` records an error and returns 2 |
+| The coverage file was not a JSON object, or a cover name was not a string | The adapter stopped with a Python exception and exit status 1, which the audit reads as an expected `$fatal`. No event was written | The event records the error, and the exit status is 2 |
+| A source index of -1, or a count given as a number with a fraction, a Boolean or a string | Accepted. Index -1 named the last source file | Rejected |
+| Files without `` `timescale `` | Got 1ns/1ps. Verilator gives them 1ps/1ps, so the `#1` and `#2` in `local-uvm`'s package lasted 1,000 times longer | Get 1ps/1ps |
+| `local-uvm-reg-sequences` builds with `--binary --coverage-user` | No `coverage.dat` was written. Verilator's `--binary` main writes it at either end | Written as Verilator does |
+| A comment said that iverilog and vvp stay what they are | Both go through kirimasim in the uvm suite too | The comment says so |
+
+The last three could only make a run fail, never pass. The adapter's self-test now has 28 tests. The new tests check the lowering arguments, `--load-sir`, a missing result file and the `--binary` coverage file. Putting back each of six defects made at least one test fail: the missing-result case, the timescale, the `--binary` coverage, the negative index, a dropped `--load-sir` and dropped defines.
+
+The trial with UVM 2020.3.1 was run again with the fixed adapter, and every result was the same:
+
+- Six examples passed every check.
+- `local-uvm-random` and `local-uvm-coordination` stopped at the covergroup bins.
+- The same three unsupported constructs stopped `local-uvm-layering`, `local-uvm-outstanding` and `local-uvm-reg-sequences`.
+- `local-uvm-multiclock` ended in the internal error of kirimasim #202.
+
+With the pinned library the uvm suite again passed 0 of 13 jobs.
+
+The documents now give the state as of 2026-12-06:
+
+- **README, roadmap item 5:** this still gave the UVM status of 2026-11-07. It now gives the stop at the register-layer queue (kirimasim #203), the `uvm` suite and the trial.
+- **Case study:**
+  - The AXI4 file-name limitation [#74](https://github.com/kurochan001/kirimasim/issues/74) was fixed on 2026-11-28. On 2026-12-06, kirimasim 0.5.0 (`88ce928ca991`) accepted a `reg [2047:0]` file name in `$dumpfile`, `$fopen` and `$value$plusargs`. The testbench keeps `string`.
+  - The case study and the CORDIC README now say that CORDIC still stops on 0.5.0 with the same SIR verifier error (#144). An adapter run on macOS reproduced the error.
+  - The registry count is now 229.
+- **SAR ADC README and the environment guide:**
+  - kirimasim-ams fixed [#1](https://github.com/kurochan001/kirimasim-ams/issues/1) after the pinned commit (`b2d99281`).
+  - The pinned job of kirimasim-ams CI moved to kirimasim 0.5.0 and kirimaspice `60c52d5` later on 2026-12-05.
+  - This example still uses the earlier set and has not been run with the new one.
+- **Handoff guide:** the plan counts are updated. Document checks are still 1,245, and the self-test suite has 222 groups.
+- **CI guide:** it now links the new section on running the UVM examples.
+
+Checks run: the adapter's self-test (28 tests), the trial and the pinned uvm suite above, document inspection (1,245 checks), `check_tb_races.py` (207 testbenches, no race candidates), and the full self-test suite (222 groups, 2,562 tests, no skips).

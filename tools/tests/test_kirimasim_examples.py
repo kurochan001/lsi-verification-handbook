@@ -1,4 +1,5 @@
 """Keep the simulator bridge strict about parameters, provenance and failures."""
+from collections import Counter
 import contextlib
 import importlib.util
 import io
@@ -146,11 +147,15 @@ FAKE_ENGINE = r'''#!/usr/bin/env python3
 import json, sys
 args = sys.argv[1:]
 if "--dump-sir=1" in args:
+    json.dump(args, open("lowered.json", "w"))
     print('sir 1 design{timePrecision=-12;sources=["tb.sv"];}')
     sys.exit(0)
 options = dict(a.split("=", 1) for a in args if a.startswith("--") and "=" in a)
 plus = [a for a in args if a.startswith("+")]
-json.dump({"end": {"reason": "quiescent" if "+HANG=1" in plus else "finish"}}, open(options["--result"], "w"))
+if "--load-sir" not in options or any(a.endswith(".sv") for a in args):
+    sys.exit(3)
+if "+NORESULT=1" not in plus:
+    json.dump({"end": {"reason": "quiescent" if "+HANG=1" in plus else "finish"}}, open(options["--result"], "w"))
 if "--coverage" in options:
     json.dump({"schema": "kirimasim.coverage/1", "points": [{}], "directives": [
         {"kind": "cover-property", "name": "top.cp_hit", "source": [0, 5, 3],
@@ -186,10 +191,14 @@ class KirimasimVerilatorTests(unittest.TestCase):
             base = Path(temp)
             binary = self.build_argv(base, '--binary')
             spec = K.parse_verilator(binary)
-            self.assertEqual((spec['top'], spec['harness'], spec['timescale']), ('top', None, '1ns/1ps'))
+            # Verilator's default timescale is 1ps/1ps.
+            self.assertEqual((spec['top'], spec['harness'], spec['timescale'], spec['coverage']),
+                             ('top', None, '1ps/1ps', False))
+            self.assertTrue(K.parse_verilator(binary + ['--coverage-user'])['coverage'])
             harnessed = self.build_argv(base, '--cc', '--exe', '--build', '--coverage-user', str(HARNESS))
             self.assertEqual(K.parse_verilator(harnessed)['harness'], 'examples/local-uvm-random/sim_main.cpp')
-            self.assertEqual(K.parse_verilator(binary + ['--timescale', '1ps/1ps'])['timescale'], '1ps/1ps')
+            self.assertTrue(K.parse_verilator(harnessed)['coverage'])
+            self.assertEqual(K.parse_verilator(binary + ['--timescale', '1ns/1ps'])['timescale'], '1ns/1ps')
             (base / 'main.cpp').write_text('int main(){return 0;}\n')
             for argv in (binary + ['--lint-only'], binary + ['-GDEPTH=2'], binary + ['--x-assign', 'fast'],
                          binary + ['+incdir+' + temp], binary + ['+define+A;B'], binary + [str(base / 'tb.sv')],
@@ -250,17 +259,32 @@ class KirimasimVerilatorTests(unittest.TestCase):
             self.assertEqual(Path(meta['f']), (base / 'build/tb/top.sv').resolve())
             for changed in (dict(schema='other'), dict(directives=[dict(row, vacuous=1)]),
                             dict(directives=[dict(row, kind='cover-sequence', matches=1)]),
-                            dict(directives=[dict(row, name="top.it's")])):
+                            dict(directives=[dict(row, name="top.it's")]), dict(directives=[dict(row, name=7)]),
+                            dict(directives=[dict(row, source=[-1, 10, 3])]),
+                            dict(directives=[dict(row, source=[2, 10, 3])]),
+                            dict(directives=[dict(row, source=[True, 10, 3])]),
+                            dict(directives=[dict(row, successes='4')]), dict(directives=[dict(row, successes=4.0)]),
+                            dict(directives=[dict(row, successes=-1)]), dict(directives=[dict(row, vacuous=False)])):
                 with self.subTest(changed=changed):
                     coverage.write_text(json.dumps(dict(document, **changed)))
                     with self.assertRaises((ValueError, KeyError)):
                         K.verilator_coverage(coverage, sir, base)
+            coverage.write_text('[]')
+            with self.assertRaises(ValueError):
+                K.verilator_coverage(coverage, sir, base)
 
     def test_a_known_harness_returns_2_when_the_events_run_out(self):
-        self.assertEqual(K.harness_code('h', 0, 'quiescent'), 2)
-        self.assertEqual(K.harness_code('h', 0, 'finish'), 0)
-        self.assertEqual(K.harness_code('h', 1, 'quiescent'), 1)
-        self.assertEqual(K.harness_code(None, 0, 'quiescent'), 0)
+        self.assertEqual(K.verilated_code(True, 0, 'quiescent'), 2)
+        self.assertEqual(K.verilated_code(True, 0, 'finish'), 0)
+        self.assertEqual(K.verilated_code(True, 1, 'quiescent'), 1)
+        self.assertEqual(K.verilated_code(True, 1, None), 1)
+        self.assertEqual(K.verilated_code(False, 0, 'quiescent'), 0)
+
+    def test_exit_0_without_a_known_end_is_an_error(self):
+        for harnessed in (True, False):
+            for reason in (None, 'time-limit', 'stop'):
+                with self.subTest(harnessed=harnessed, reason=reason), self.assertRaises(ValueError):
+                    K.verilated_code(harnessed, 0, reason)
 
     def test_build_and_run_through_the_left_binary(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -274,34 +298,56 @@ class KirimasimVerilatorTests(unittest.TestCase):
             previous = os.getcwd()
             os.chdir(base)
             try:
-                for argv in (self.build_argv(base, '--cc', '--exe', '--build', '--coverage-user', str(HARNESS)),
-                             self.build_argv(base, '--binary')):
+                builds = (('harness', '--cc', '--exe', '--build', '--coverage-user', str(HARNESS)),
+                          ('binary-coverage', '--binary', '--coverage-user'), ('binary', '--binary'))
+                for name, *extra in builds:
+                    argv = self.build_argv(base, *extra)
                     with contextlib.redirect_stdout(io.StringIO()):
                         self.assertEqual(K.build_verilated(argv, config), 0)
-                    harnessed = '--cc' in argv
-                    case = base / ('case-h' if harnessed else 'case-b')
+                    lowered = json.loads((base / 'lowered.json').read_text())
+                    for part in ('--top=top', '--timescale=1ps/1ps', '-I' + str(base / 'inc'),
+                                 '+define+UVM_NO_DPI', str(base / 'tb.sv')):
+                        self.assertIn(part, lowered)
+                    harnessed, covered = name == 'harness', name != 'binary'
+                    case = base / ('case-' + name)
                     case.mkdir()
 
                     def run(*plusargs):
                         return subprocess.run([base / 'build/Vtop', *plusargs], cwd=case, env=env,
                                               capture_output=True, text=True, timeout=60)
+
+                    def check_records():
+                        [(meta, count)] = records((case / 'coverage.dat').read_text())
+                        self.assertEqual((meta['h'], count, Path(meta['f'])), ('TOP.top.cp_hit', 2, (base / 'tb.sv').resolve()))
                     done = run('+SEED=3')
                     self.assertEqual(done.returncode, 0, done.stderr)
                     self.assertIn('RAN +SEED=3', done.stdout)
-                    if harnessed:
-                        [(meta, count)] = records((case / 'coverage.dat').read_text())
-                        self.assertEqual((meta['h'], count, Path(meta['f'])), ('TOP.top.cp_hit', 2, (base / 'tb.sv').resolve()))
+                    if covered:
+                        check_records()
                     else:
                         self.assertFalse((case / 'coverage.dat').exists())
                     self.assertEqual(run('+FAIL=1').returncode, 1)
                     self.assertFalse((case / 'coverage.dat').exists())
+                    # The harness returns 2 without coverage; the --binary main returns 0 and writes it.
                     self.assertEqual(run('+HANG=1').returncode, 2 if harnessed else 0)
+                    if covered and not harnessed:
+                        check_records()
+                    else:
+                        self.assertFalse((case / 'coverage.dat').exists())
+                    missing = run('+NORESULT=1')
+                    self.assertEqual(missing.returncode, 2)
+                    self.assertIn('without a result', missing.stderr)
                     self.assertFalse((case / 'coverage.dat').exists())
                     self.assertEqual(run('-x').returncode, 2)
                 events = [json.loads(p.read_text()) for p in (base / 'events').glob('*.json')]
-                self.assertEqual(K.returncode_counts(events), {'0': 5, '1': 2, '2': 1})
-                self.assertEqual(sorted(e.get('end_reason') for e in events if e['phase'] == 'run'),
-                                 ['finish'] * 4 + ['quiescent'] * 2)
+                self.assertEqual(K.returncode_counts(events), {'0': 8, '1': 3, '2': 4})
+                runs = [e for e in events if e['phase'] == 'run']
+                self.assertEqual(Counter(e.get('end_reason') for e in runs),
+                                 Counter({'finish': 6, 'quiescent': 3, None: 3}))
+                # A run without a result is recorded as abnormal, with kirimasim's own 0 kept.
+                self.assertEqual([(e['returncode'], e['kirimasim_returncode']) for e in runs if e['error']],
+                                 [(2, 0)] * 3)
+                self.assertFalse(K.audit_events(runs)['success'])
                 (base / 'tb.sv').write_text('module top; initial $finish; endmodule\n')
                 changed = run('+SEED=3')
                 self.assertEqual(changed.returncode, 2)

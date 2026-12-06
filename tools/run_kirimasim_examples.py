@@ -38,10 +38,13 @@ VERILATED_RECIPE = "kirimasim-verilated-recipe-v1"
 VERILATOR_FLAGS = ("--binary", "--cc", "--exe", "--build", "--timing", "--trace",
                    "--assert", "--coverage-user", "-Wno-fatal")
 # The C++ mains that the UVM runners build. Both run until $finish and return 2
-# if the events run out first; the first one then also writes coverage.dat.
+# if the events run out first; the first one writes coverage.dat after $finish.
+# Verilator's own --binary main returns 0 either way and, built with
+# --coverage-user, writes coverage.dat either way.
 HARNESSES = {"examples/local-uvm-random/sim_main.cpp": dict(coverage=True),
              "examples/local-generated-ral/sim_main.cpp": dict(coverage=False)}
-# Other tools that the UVM examples use outside the simulator stay what they are.
+# The tools a UVM example may use. make, the C++ compiler and z3 stay what they
+# are; iverilog and vvp, like verilator, are kirimasim through the shims.
 UVM_TOOLS = {"verilator", "make", "c++", "cc", "iverilog", "vvp", "z3"}
 SIR_HEAD = re.compile(rb"sir 1 design\{timePrecision=-?\d+;sources=\[")
 
@@ -179,7 +182,7 @@ def native(command, phase, recipe, config, note=LOWERING_NOTE, finish=None):
         own = code
         try:
             code = finish(event, code)
-        except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
             event["error"] = "adapter: " + str(exc)
             stderr += ("\nKIRIMASIM_ADAPTER_ERROR: " + str(exc) + "\n").encode()
             code = 2
@@ -218,8 +221,8 @@ def parse_verilator(argv):
 
     VERILATOR_FLAGS lists the options that need nothing passed on. A C++ main is
     accepted only if it is one of HARNESSES, whose behaviour run_verilated()
-    reproduces. Without --timescale, files without `timescale get 1ns/1ps, as in
-    the icarus suite and the UVM check.
+    reproduces. Without --timescale, files without `timescale get 1ps/1ps, as
+    they do in Verilator.
     """
     top = mdir = timescale = harness = None
     flags = set()
@@ -282,8 +285,9 @@ def parse_verilator(argv):
         raise ValueError("give --binary, or --cc --exe --build with a known C++ harness")
     if not top or not re.fullmatch(r"[A-Za-z_]\w*", top) or mdir is None or not sources:
         raise ValueError("one top, --Mdir and Verilog sources are required")
-    return dict(top=top, mdir=mdir, timescale=timescale or "1ns/1ps", includes=includes,
-                defines=defines, sources=sources, harness=harness)
+    coverage = HARNESSES[harness]["coverage"] if harness else "--coverage-user" in flags
+    return dict(top=top, mdir=mdir, timescale=timescale or "1ps/1ps", includes=includes,
+                defines=defines, sources=sources, harness=harness, coverage=coverage)
 
 
 def build_verilated(argv, config):
@@ -309,7 +313,7 @@ def build_verilated(argv, config):
     write(recipe, dict(format=VERILATED_RECIPE, binary_sha256=config["binary_sha256"],
                        command=[config["binary"], "--load-sir=" + str(sir), "--seed=0", "--stop=error",
                                 "--max-wall-time=" + str(math.ceil(config["timeout"]))],
-                       harness=spec["harness"], sir=str(sir), cwd=str(Path.cwd()),
+                       harness=spec["harness"], coverage=spec["coverage"], sir=str(sir), cwd=str(Path.cwd()),
                        source_sha256={str(p): digest(p) for p in inputs}))
     write_shim(executable, "verilated", arguments=[recipe])
     return 0
@@ -379,7 +383,7 @@ def verilator_coverage(path, sir, cwd):
     the file identifies them by ordinal and not by name; a comment line says so.
     """
     data = json.loads(Path(path).read_text())
-    if data.get("schema") != "kirimasim.coverage/1":
+    if not isinstance(data, dict) or data.get("schema") != "kirimasim.coverage/1":
         raise ValueError("unexpected coverage schema")
     sources = sir_sources(sir)
     lines = ["# SystemC::Coverage-3",
@@ -387,22 +391,34 @@ def verilator_coverage(path, sir, cwd):
              "covergroup bins are left out because that file identifies them by ordinal, not by name"]
     for row in data["directives"]:
         if row["kind"] != "cover-property":
-            raise ValueError("a " + row["kind"] + " row has no Verilator coverage record")
+            raise ValueError("a " + str(row["kind"]) + " row has no Verilator coverage record")
+        index, line, column = row["source"]
+        if (any(type(v) is not int or v < 0 for v in (index, line, column, row["successes"], row["vacuous"])) or
+                index >= len(sources) or not isinstance(row["name"], str)):
+            raise ValueError("malformed coverage row")
         if row["vacuous"]:
             raise ValueError("vacuous successes of " + row["name"] + " have no Verilator coverage record")
-        index, line, column = row["source"]
         fields = dict(t="user", f=str((Path(cwd) / sources[index]).resolve()), l=str(line), n=str(column),
                       o=row["name"].rsplit(".", 1)[-1], h="TOP." + row["name"])
         if any(c in value for value in fields.values() for c in "'\x01\x02\n"):
             raise ValueError("a name cannot be written as a Verilator coverage record")
         lines.append("C '" + "".join("\x01" + k + "\x02" + v for k, v in fields.items()) + "' " +
-                     str(int(row["successes"])))
+                     str(row["successes"]))
     return "\n".join(lines) + "\n", dict(cover_properties=len(data["directives"]), bins_left_out=len(data["points"]))
 
 
-def harness_code(harness, code, end_reason):
-    """What a known C++ harness returns: 2 when the events ran out before $finish."""
-    return 2 if harness is not None and code == 0 and end_reason == "quiescent" else code
+def verilated_code(harnessed, code, end_reason):
+    """What V<top> returns for kirimasim's exit code and the end reason in its result.
+
+    Exit code 0 needs a result that ended by $finish or because the events ran
+    out; anything else is an adapter error. Verilator's --binary main returns 0
+    either way, a known C++ harness 2 when the events ran out first.
+    """
+    if code != 0:
+        return code
+    if end_reason not in ("finish", "quiescent"):
+        raise ValueError("kirimasim exited with 0 without a result that ended by $finish or quiescence")
+    return 2 if harnessed and end_reason == "quiescent" else 0
 
 
 def run_verilated(argv, config):
@@ -410,24 +426,23 @@ def run_verilated(argv, config):
         raise ValueError("a verilated run takes its recipe followed by plusargs")
     recipe = Path(argv[0]).absolute()
     data = verify_recipe(recipe, config, VERILATED_RECIPE)
-    harness = HARNESSES[data["harness"]] if data["harness"] else None
     cwd = Path.cwd()
     result, coverage, records = cwd / "kirimasim-result.json", cwd / "kirimasim-coverage.json", cwd / "coverage.dat"
-    # Like the harness, leave no coverage.dat from an earlier run behind.
-    for path in (result, coverage, *([records] if harness and harness["coverage"] else [])):
+    # Like the Verilator build, leave no coverage.dat from an earlier run behind.
+    for path in (result, coverage, *([records] if data["coverage"] else [])):
         if path.exists():
             path.unlink()
     command = [*data["command"], "--result=" + str(result)]
-    if harness and harness["coverage"]:
+    if data["coverage"]:
         command.append("--coverage=" + str(coverage))
 
     def finish(event, code):
         event["harness"] = data["harness"]
         event["end_reason"] = json.loads(result.read_text())["end"]["reason"] if result.is_file() else None
-        reported = harness_code(harness, code, event["end_reason"])
+        reported = verilated_code(data["harness"] is not None, code, event["end_reason"])
         if reported != code:
             print("KIRIMASIM_ADAPTER: events ran out before $finish; the harness returns 2", file=sys.stderr)
-        elif code == 0 and harness and harness["coverage"]:
+        elif code == 0 and data["coverage"]:
             text, event["coverage"] = verilator_coverage(coverage, data["sir"], data["cwd"])
             records.write_text(text)
         return reported
@@ -631,7 +646,7 @@ def main():
         if a.uvm_home is not None:
             a.uvm_home = a.uvm_home.resolve()
         return run(a)
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
         print("KIRIMASIM_ADAPTER_ERROR:", exc, file=sys.stderr)
         return 2
 

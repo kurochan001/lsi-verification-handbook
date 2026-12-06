@@ -139,7 +139,7 @@ ngspice本体と各ライセンスは外部の出力先へ保持し、バイナ�
 
 ## kirimasim-amsと混載シミュレーションの例
 
-[SPICE回路で閉じたSAR型ADCの例](../examples/local-ams-sar-adc/README.ja.md)には、[kirimaspice](https://github.com/kurochan001/kirimaspice)のC API、[kirimasim-ams](https://github.com/kurochan001/kirimasim-ams)のVPIブリッジ、[kirimasim](https://github.com/kurochan001/kirimasim)の実行ファイルの3つを組み合わせて構築します。[kirimasim_ams.json](kirimasim_ams.json)には、kirimasim-amsのCIの固定版ジョブが一緒に構築・試験している3つのコミットを固定しています。Icarus Verilogはリポジトリの固定版を使います。
+[SPICE回路で閉じたSAR型ADCの例](../examples/local-ams-sar-adc/README.ja.md)には、[kirimaspice](https://github.com/kurochan001/kirimaspice)のC API、[kirimasim-ams](https://github.com/kurochan001/kirimasim-ams)のVPIブリッジ、[kirimasim](https://github.com/kurochan001/kirimasim)の実行ファイルの3つを組み合わせて構築します。[kirimasim_ams.json](kirimasim_ams.json)には、2026-12-05にこの例を加えたとき、kirimasim-amsのCIの固定版ジョブが一緒に構築・試験していた3つのコミットを固定しています。そのジョブはその後、新しいコミットに移りました。例の[検証の範囲と限界](../examples/local-ams-sar-adc/README.ja.md#検証の範囲と限界)を参照してください。Icarus Verilogはリポジトリの固定版を使います。
 
 kirimaspiceには、C++23のコンパイラー、CMake、Ninja、SuiteSparse（KLU）が必要です。kirimasimにはzlibとbzip2も必要です。
 

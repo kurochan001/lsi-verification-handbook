@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-2026-11-29時点の登録表は228項目で、自動選択する計画は139例・166構成です。`python3 tools/run_kirimasim_examples.py --list`が、選択する例と構成数を表示します。以下の80例・107ジョブは2026-11-03の実測記録であり、その後に加えた例（LBIST、RAM、PLL・ADC・PWMなど）のkirimasimでの実行結果を含みません。追加した例の結果は、毎日の[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)で確かめます。Icarusでの確認は、各例のREADMEと[由来](../../PROVENANCE.ja.md)を参照してください。
+2026-12-06時点の登録表は229項目で、自動選択する計画は139例・166構成です。`uvm`スイートは、これとは別にUVMの例12個（13ジョブ）を選びます。kirimasimはこれらをまだ実行できません。`python3 tools/run_kirimasim_examples.py --list`が、選択する例と構成数を表示します。以下の80例・107ジョブは2026-11-03の実測記録であり、その後に加えた例（LBIST、RAM、PLL・ADC・PWMなど）のkirimasimでの実行結果を含みません。追加した例の結果は、毎日の[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)で確かめます。Icarusでの確認は、各例のREADMEと[由来](../../PROVENANCE.ja.md)を参照してください。
 
 2026-11-03に、このリポジトリのIcarus向け検証例を[kirimasim](https://github.com/kurochan001/kirimasim)で実行し、テストベンチ2件の修正後、80例・107構成のsmokeがすべてPASSしました。対象、実行方法、移植時に見つけた問題、確認できない範囲を記録します。これは教材側の回路とチェッカーを使った互換性確認であり、SystemVerilog全体への適合性評価ではありません。その後の版を含む[実行結果の一覧](results.ja.md)は、別のページにまとめています。
 
@@ -174,7 +174,7 @@ kirimasimは1段階でソースを処理・実行するため、次の違いを�
 
 ファイル名の宣言を`string vectors,wave;`へ変更しました。入力ファイル、波形出力先、回路への刺激、比較内容は同じです。
 
-この拒否は、kirimasimのフロントエンドslangの既知の制限です（[#74](https://github.com/kurochan001/kirimasim/issues/74)）。#74によれば元の書き方も規格で許されるので、テストベンチの誤りの修正ではなく、この制限を避けるための変更です。packed配列でファイル名を持つ例は、他にありません。
+この拒否は、kirimasimのフロントエンドslangの既知の制限でした（[#74](https://github.com/kurochan001/kirimasim/issues/74)）。#74によれば元の書き方も規格で許されるので、テストベンチの誤りの修正ではなく、この制限を避けるための変更です。#74は2026-11-28に修正されました。2026-12-06には、kirimasim 0.5.0（`88ce928ca991`）が、`reg [2047:0]`のファイル名を`$dumpfile`・`$fopen`・`$value$plusargs`で受け付けました。テストベンチは、ここで使うどのシミュレーターも受け付ける`string`のままにしています。packed配列でファイル名を持つ例は、他にありません。
 
 ### 幅変換：テストベンチ内の同一エッジの競合
 
@@ -202,7 +202,7 @@ kirimasimとIcarusのどちらでも合格し、両者の出力も一致して�
 
 ### CORDIC：generateの中の定数の分岐（kirimasimの#144）
 
-2026-11-21に加えた[CORDICの例](../../examples/local-cordic/README.ja.md)は、Kirimasim latest（`cd1bdfafc49e`）でビルドの段階で止まりました。反復の段は、generateのループの中で、genvarで選んだ配列の要素へ書く`always_ff`です。そのプロセスに、定数で偽になる`if`の分岐（意図的な誤実装を選ぶ条件）があると、kirimasimの内部の検査が「書込みの集合の外へ書いている」という内部エラーを出します。条件が変数の場合や、generateを使わずに同じプロセスを書き並べた場合は動きます。規格で許される書き方で、Icarus Verilog 14.0とVerilator 5.052は正しく動くので、最小例を作って最新の`main`で再現し、[#144](https://github.com/kurochan001/kirimasim/issues/144)として報告しました。この例のRTLは書き換えていません。同じ日に加えたほかのIcarusだけで動く11例は、手元でビルドした同じコミットのkirimasimで、11／11とも合格しました。
+2026-11-21に加えた[CORDICの例](../../examples/local-cordic/README.ja.md)は、Kirimasim latest（`cd1bdfafc49e`）でビルドの段階で止まりました。反復の段は、generateのループの中で、genvarで選んだ配列の要素へ書く`always_ff`です。そのプロセスに、定数で偽になる`if`の分岐（意図的な誤実装を選ぶ条件）があると、kirimasimの内部の検査が「書込みの集合の外へ書いている」という内部エラーを出します。条件が変数の場合や、generateを使わずに同じプロセスを書き並べた場合は動きます。規格で許される書き方で、Icarus Verilog 14.0とVerilator 5.052は正しく動くので、最小例を作って最新の`main`で再現し、[#144](https://github.com/kurochan001/kirimasim/issues/144)として報告しました。この例のRTLは書き換えていません。同じ日に加えたほかのIcarusだけで動く11例は、手元でビルドした同じコミットのkirimasimで、11／11とも合格しました。2026-12-06にも、kirimasim 0.5.0（`88ce928ca991`）は同じエラーで止まりました。2026-12-05のKirimasim latestの実行でも、不合格はこの例だけでした。
 
 ## 5. 再実行する
 
@@ -331,10 +331,10 @@ python3 tools/run_kirimasim_examples.py --suite uvm \
 | Verilatorへの操作 | このアダプターでの扱い |
 | --- | --- |
 | `verilator --binary`、またはC++のmainを付けた`--cc --exe --build` | `--dump-sir=1`でSIRを保存し、`V<top>`を残します。このスクリプトは、バイナリー・ソース・C++のmain・SIRをSHA-256で確かめてから、同じplusargと作業ディレクトリーで、SIRを`--load-sir`で実行します |
-| `--timing`、`--trace`、`--assert`、`--coverage-user`、`-Wno-fatal`、`-j` | 何も引き渡しません。kirimasimは、遅延、`$dumpvars`、アサーション、cover文を常に実行し、警告では止まりません |
-| `-I`、`+define+`、`--top-module`、`--timescale` | 引き渡します。`--timescale`が無いときは、icarusスイートと同じく、`` `timescale ``の無いファイルを1ns/1psにします |
-| C++のmain | `local-uvm-random`と`local-generated-ral`のハーネスだけを受け付けます。これらと同じく、`$finish`の前に事象が尽きると`V<top>`は終了コード2を返します |
-| `local-uvm-random`のハーネスが書く`coverage.dat` | kirimasimの網羅ファイルから書きます。各`cover property`に、ラベル、ファイル、行、空でない成功の回数を書きます。covergroupのbinは書きません。網羅ファイルがbinを序数で表し、名前で表さないからです。空成功や`cover sequence`があると、エラーで実行を終えます |
+| `--timing`、`--trace`、`--assert`、`--coverage-user`、`-Wno-fatal`、`-j` | 何も引き渡しません。kirimasimは、遅延、`$dumpvars`、アサーション、cover文を常に実行し、警告では止まりません。`--coverage-user`は、`coverage.dat`を書くかどうかだけを決めます |
+| `-I`、`+define+`、`--top-module`、`--timescale` | 引き渡します。`--timescale`が無いときは、Verilatorと同じく、`` `timescale ``の無いファイルを1ps/1psにします |
+| 実行の終わり | C++のmainは`local-uvm-random`と`local-generated-ral`のハーネスだけを受け付けます。これらと同じく、`$finish`の前に事象が尽きると`V<top>`は終了コード2を返します。ハーネスが無いときは、Verilatorの`--binary`のmainと同じく、どちらでも0を返します。kirimasimが0で終わっても、結果ファイルが`$finish`か事象切れで終わったと示していなければ、`V<top>`はエラーを記録して2を返します |
+| `local-uvm-random`のハーネスが`$finish`の後に書く`coverage.dat`と、`--coverage-user`を付けた`--binary`のビルドがどちらの終わり方でも書く`coverage.dat` | kirimasimの網羅ファイルから書きます。各`cover property`に、ラベル、ファイル、行、空でない成功の回数を書きます。covergroupのbinは書きません。網羅ファイルがbinを序数で表し、名前で表さないからです。空成功や`cover sequence`があると、エラーで実行を終えます |
 | `verilator --version` | 「kirimasim adapter (verilator interface; not Verilator)」とkirimasimの版を返します |
 | ほかのオプションとC++ファイル | 拒否します |
 

@@ -33,7 +33,7 @@ flowchart LR
 
 The bridge connects objects in the testbench scope by name. One-bit D/A inputs (`d5`..`d0` and `sample`) enter the circuit through digital-to-analog bridges. The comparator's analog-to-digital output is written to the `reg above`. `+ams_drive=Vin:vin_v` makes the `real` variable drive the input source, and `+ams_probe` writes two node voltages into `real` variables. kirimasim has no command-line parameter override, so the clock period and the SAR logic mutation are macros (`AMS_PERIOD_PS`, `AMS_MUTATION`), defined in the same way for both hosts.
 
-kirimaspice stops a transient after ITL5 steps, 100,000 by default, and the pinned bridge adds a short step for many points ([kirimasim-ams #1](https://github.com/kurochan001/kirimasim-ams/issues/1)). A nightly random run here has about 730,000 points, so `model.py` sets `.options itl5` to ten times the number of points plus 1,000. When the limit is reached, the bridge reports only `transient step failed; rollback before retry`, and the cause is in kirimaspice's own log line ([kirimasim-ams #2](https://github.com/kurochan001/kirimasim-ams/issues/2)).
+kirimaspice stops a transient after ITL5 steps, 100,000 by default, and the pinned bridge adds a short step for many points ([kirimasim-ams #1](https://github.com/kurochan001/kirimasim-ams/issues/1), fixed after the pinned commit by [`b2d99281`](https://github.com/kurochan001/kirimasim-ams/commit/b2d9928158e9d717b6c866d868867bf2fbf34a09)). A nightly random run here has about 730,000 points, so `model.py` sets `.options itl5` to ten times the number of points plus 1,000. When the limit is reached, the bridge reports only `transient step failed; rollback before retry`, and the cause is in kirimaspice's own log line ([kirimasim-ams #2](https://github.com/kurochan001/kirimasim-ams/issues/2)).
 
 | Value | Setting |
 | --- | --- |
@@ -60,7 +60,7 @@ The bridge records every committed analog point, so the example compares about 6
 
 - **Every record (2.13 mV)**: After a corner, where a pin or the input changes, the solver takes one backward Euler step and then trapezoidal steps. The first step is off by about (h/τ)²/2 of the jump, which is 0.125% here. The largest jump is the input range including the outside points (1.124 V). With a factor of 1.5, plus a 20 µV floor, the bound is 2.13 mV.
 - **Records that form an answer**: The last corner before a decision is the falling edge, half a cycle minus the comparator delay earlier. The startup error decays by e^(−age/τ) until then. The bound is 38 µV at 20 ns and 1.02 mV at 4 ns, both below the 2 mV margin.
-- **Record time**: The bridge rounds the time an analog step reaches up to a whole tick (1 ps). A record for a decision instant can therefore carry the next tick. The pinned bridge does this even to a point on the `.tran` grid when rounding puts it just past a tick ([kirimasim-ams #1](https://github.com/kurochan001/kirimasim-ams/issues/1)). The example compares the records within one analog step of each decision instant, each with the closed form at its own tick.
+- **Record time**: The bridge rounds the time an analog step reaches up to a whole tick (1 ps). A record for a decision instant can therefore carry the next tick. The pinned bridge does this even to a point on the `.tran` grid when rounding puts it just past a tick ([kirimasim-ams #1](https://github.com/kurochan001/kirimasim-ams/issues/1), fixed after the pinned commit). The example compares the records within one analog step of each decision instant, each with the closed form at its own tick.
 
 The measured worst differences are 1.16 mV for the DAC and 1.22 mV for the held input over all records. At the decision instants the worst difference is 0.06 µV at 20 ns and 82 µV at 4 ns.
 
@@ -149,7 +149,7 @@ The seven SAR logic mutations of the real-number model example are each detected
 - **Circuit simplification**: The switches and the comparator are ideal. The model omits charge injection, clock feedthrough, noise, comparator offset and metastability. The reference and the input are ideal sources.
 - **Fixed time step**: The analog side uses a fixed step of 0.1 ns, as the bridge requires. The example does not check other integration settings.
 - **Inputs at a threshold** are not compared. Every compared decision keeps a margin of 1/8 step.
-- **Pinned versions**: The toolchain uses the commits that the pinned job of kirimasim-ams CI tests together, including kirimasim 0.4.0. That job tests Icarus 13.0 with a patch; this example uses the repository's Icarus 14.0 development version, which gave the same results on the bridge's own SAR test.
+- **Pinned versions**: The toolchain uses the commits that the pinned job of kirimasim-ams CI tested together when this example was added, including kirimasim 0.4.0. Later on 2026-12-05 that job moved to kirimasim 0.5.0 and kirimaspice `60c52d5`, and the bridge fixed #1. This example has not been run with those commits yet. That job tests Icarus 13.0 with a patch; this example uses the repository's Icarus 14.0 development version, which gave the same results on the bridge's own SAR test.
 - **kirimasim coverage** is limited by #198, as described above.
 
 ## Verification record

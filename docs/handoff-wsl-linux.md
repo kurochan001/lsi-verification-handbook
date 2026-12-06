@@ -184,7 +184,7 @@ print('kirimasim success', k['success'], k['passed'], '/', k['planned'], k['nati
 PY
 ```
 
-The macOS results are as follows. The counts should not depend on the OS; if they differ, investigate the cause. The table shows values as of 2026-11-07 `05e957f`. Examples were added afterward, so the count increases in the current main. As of 2026-11-21, the plan is 589 document checks, 204 self-test groups and 2,402 items, 191 jobs for all examples, and 152 kirimasim configurations. When comparing, use the [Provenance and revision history](../PROVENANCE.md) record of the same commit.
+The macOS results are as follows. The counts should not depend on the OS; if they differ, investigate the cause. The table shows values as of 2026-11-07 `05e957f`. Examples were added afterward, so the count increases in the current main. As of 2026-12-06, the plan is 1,245 document checks, 222 self-test groups and 2,562 items, 195 jobs for all examples, and 166 kirimasim configurations, plus 13 jobs in the kirimasim `uvm` suite. When comparing, use the [Provenance and revision history](../PROVENANCE.md) record of the same commit.
 
 | Checks | macOS results |
 | --- | --- |
