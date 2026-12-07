@@ -531,6 +531,22 @@ Each teaching example has a defined scope. For example, the AXI exercises addres
 - For confidential specifications, first establish the permitted AI environment and scope of use.
 - AI review still requires a human approver. Record the responsible reviewer and method in the register and report.
 
+## The kirimasim series
+
+This repository is part of the kirimasim series. [kirimasim's README](https://github.com/kurochan001/kirimasim#related-repositories) shows how the repositories relate, and [Revisions run together](https://github.com/kurochan001/kirimasim/blob/main/docs/COMPATIBILITY.md) lists the revisions that have been run with each other. The [security policy](SECURITY.md) says how to report a vulnerability, and the [handoff of 2026-12-07](docs/notes/claude-code-handoff-2026-12-07.md) lists what the review of the series left here.
+
+| Repository | What it is |
+| --- | --- |
+| [kirimasim](https://github.com/kurochan001/kirimasim) | The SystemVerilog simulator |
+| [kirimasim-tests](https://github.com/kurochan001/kirimasim-tests) | Conformance tests of IEEE 1800-2023 for simulators |
+| [kirimasim-uvm-tests](https://github.com/kurochan001/kirimasim-uvm-tests) | Conformance tests of IEEE 1800.2-2020 (UVM) for simulators |
+| [kirimasim-regress](https://github.com/kurochan001/kirimasim-regress) | Regression testing from a verification plan, with Excel reports |
+| [kirimaspice](https://github.com/kurochan001/kirimaspice) | The sister project: a SPICE circuit simulator |
+| [kirimasim-ams](https://github.com/kurochan001/kirimasim-ams) | The VPI bridge for mixed-signal simulation with kirimaspice |
+| [kirimasim-fmi](https://github.com/kurochan001/kirimasim-fmi) | An FMI 3 co-simulation master |
+| [lsi-verification-handbook](https://github.com/kurochan001/lsi-verification-handbook) | A handbook of LSI verification whose runnable examples also check kirimasim (this repository) |
+| [kurochan001/slang](https://github.com/kurochan001/slang) | The fork of slang that kirimasim builds its front end from |
+
 ## License
 
 Original documentation and code in this repository, and documents and tools copied and adapted from kirimasim-tests, are licensed under the Apache License 2.0 with LLVM Exceptions (`Apache-2.0 WITH LLVM-exception`). See [LICENSE](LICENSE). See [PROVENANCE.md](PROVENANCE.md) for the original sources and revision history. The [Files imported for the MXFP4 example](examples/local-mxfp4/upstream/) came from a private repository by the same author and use the same license.
