@@ -124,6 +124,14 @@ class ReplayTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.replay(*bad)
 
+    def test_unknown_read_data_is_ignored_on_a_write_and_refused_on_a_read(self):
+        # What a four-state simulator prints for the first write to a memory word.
+        first_write = 'REGLOG BUS age=3 w=1 addr=44 wdata=dead rdata=xxxxxxxx err=0 ev=0'
+        self.replay(first_write, self.bus(6, 0, 0x44, 0, 0xdead))
+        for shown in ('xxxxxxxx', 'xxxxdead', 'zzzzzzzz', 'Xead'):
+            with self.assertRaisesRegex(ValueError, 'unknown bits'):
+                self.replay(first_write, f'REGLOG BUS age=6 w=0 addr=44 wdata=0 rdata={shown} err=0 ev=0')
+
     def test_malformed_or_unordered_records_are_rejected(self):
         for lines in ([self.bus(6, 0, 0x00, 0, 0xa5), self.bus(6, 0, 0x00, 0, 0xa5)], ['REGLOG BUS age=x'], ['REGLOG EVT age=3 ev=0'], ['STAGE t']):
             with self.assertRaises(ValueError):

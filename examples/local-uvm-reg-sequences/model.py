@@ -89,7 +89,7 @@ def totals(plan):
     return dict(reads=reads, writes=writes, errors=errors)
 
 
-BUS = re.compile(r'REGLOG BUS age=(\d+) w=([01]) addr=([0-9a-f]+) wdata=([0-9a-f]+) rdata=([0-9a-f]+) err=([01]) ev=([0-9a-f])')
+BUS = re.compile(r'REGLOG BUS age=(\d+) w=([01]) addr=([0-9a-f]+) wdata=([0-9a-f]+) rdata=([0-9a-fxzXZ]+) err=([01]) ev=([0-9a-f])')
 EVENT = re.compile(r'REGLOG EVT age=(\d+) ev=([0-9a-f])')
 POKE = re.compile(r'REGLOG POKE target=([01]) value=([0-9a-f]+)')
 STAGE = re.compile(r'STAGE (\w+)')
@@ -142,7 +142,8 @@ def replay(log):
         m = BUS.fullmatch(line)
         if not m:
             raise ValueError(f'line {number}: malformed log record')
-        age, write, address, wdata, rdata, error, ev = int(m[1]), int(m[2]), int(m[3], 16), int(m[4], 16), int(m[5], 16), int(m[6]), int(m[7], 16)
+        age, write, address, wdata, error, ev = int(m[1]), int(m[2]), int(m[3], 16), int(m[4], 16), int(m[6]), int(m[7], 16)
+        rdata = None if re.search('[xzXZ]', m[5]) else int(m[5], 16)
         if state is None or stage is None or age <= last_age:
             raise ValueError(f'line {number}: access outside a stage or out of order')
         last_age = age
@@ -160,6 +161,9 @@ def replay(log):
         else:
             expected = {0x00: state['ctrl'], 0x04: ID_VALUE, 0x08: age & 0xff, 0x0c: state['irq'], 0x10: state['scratch']}.get(address, 0)
         # Read data is only meaningful on a read; the value shown during a write is ignored.
+        # A four-state simulator shows unknown bits there until the memory word has been written.
+        if not write and rdata is None:
+            raise ValueError(f'line {number}: {address:#x} returned unknown bits, {m[5]}')
         if not write and rdata != expected:
             raise ValueError(f'line {number}: {address:#x} returned {rdata:#x}, expected {expected:#x}')
         clear = 0

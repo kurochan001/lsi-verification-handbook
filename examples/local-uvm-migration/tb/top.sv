@@ -64,7 +64,8 @@ module top;
   initial begin: legacy_reader
     int fd,fields,r,s,e,w,a,event_bits,seen;
     bit [31:0] data;
-    uvm_event done_event=uvm_event_pool::get_global("legacy_replay_complete");
+    uvm_event done_event;
+    done_event=uvm_event_pool::get_global("legacy_replay_complete");
     if($test$plusargs("ACTIVE_REPLAY")) disable legacy_reader;
     wait(control.start_replay);
     fd=$fopen(vectors,"r");if(!fd) $fatal(1,"cannot read replay vectors");
