@@ -361,6 +361,11 @@
     "examples/local-dpi-model/tb/dpi_tb.sv",
     "examples/local-dpi-model/tb/file_tb.sv",
     "examples/local-dpi-model/tests/test_dpi_model.py",
+    "examples/local-dram-burst/requirements.json",
+    "examples/local-dram-burst/rtl/dram_burst_controller.sv",
+    "examples/local-dram-burst/run.py",
+    "examples/local-dram-burst/tb/dram_burst_tb.sv",
+    "examples/local-dram-burst/tests/test_example.py",
     "examples/local-dram/requirements.json",
     "examples/local-dram/rtl/dram_controller.sv",
     "examples/local-dram/run.py",
@@ -1483,6 +1488,7 @@
       "local-dma-ownership",
       "local-dpi-model",
       "local-dram",
+      "local-dram-burst",
       "local-dsp",
       "local-e2e-guard",
       "local-ecc",
@@ -1869,6 +1875,9 @@
       "local-exploration-common"
     ],
     "local-dram": [
+      "local-common"
+    ],
+    "local-dram-burst": [
       "local-common"
     ],
     "local-dsp": [

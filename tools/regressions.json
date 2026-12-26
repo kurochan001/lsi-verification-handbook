@@ -754,6 +754,19 @@
       ]
     },
     {
+      "id": "local-dram-burst",
+      "script": "examples/local-dram-burst/run.py",
+      "kind": "simulation",
+      "profile": true,
+      "options": [
+        "timeout"
+      ],
+      "tools": [
+        "iverilog",
+        "vvp"
+      ]
+    },
+    {
       "id": "local-dsp",
       "script": "examples/local-dsp/run.py",
       "kind": "simulation",

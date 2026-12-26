@@ -147,4 +147,4 @@ flowchart LR
 
 activeモードでは、従来の診断に加え、RAL処理を省略した場合の`MIG_RAL_COMPLETION`と、RALの読戻し期待値を誤らせた場合の`MIG_RAL_READBACK`も確認します。smokeはwait=1のJUnit 27件、nightlyはwait=0／1／3のJUnit 97件です。passiveの25件／91件とは別に集計します。
 
-active追加後の実行確認は[2026-10-31の追加記録](../../PROVENANCE.ja.md#verification-workflow-expansion-20261031)を参照してください。
+active追加後の実行確認は[2026-10-31の追加記録](../../PROVENANCE.ja.md#verification-workflow-expansion-20261031)を参照してください。2026-12-26に、`top.sv`の宣言を1つ変えました。静的な変数に、`static`キーワードを付けずに値を与えていたためです。実行の結果は[その日の記録](../../PROVENANCE.ja.md#dram-and-status-20261226)にあります。

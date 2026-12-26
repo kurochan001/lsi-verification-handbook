@@ -28,7 +28,7 @@ MBISTの回路そのものは論理回路なので、機能検証の対象です
 | 誤りの訂正 | 符号化、1ビットの訂正、2ビットの検出、スクラブ | [ECC](../../examples/local-ecc/README.ja.md)、[ECCメモリ](../../examples/local-ecc-memory/README.ja.md) |
 | 自己試験 | マーチ試験の順序、故障の検出、結果の報告 | [MBIST](../../examples/local-mbist/README.ja.md) |
 | キャッシュ | ヒットとミス、書戻し、無効化、一貫性 | [キャッシュとDMA](../../examples/local-cache-dma/README.ja.md)、[キャッシュコヒーレンシ](../../examples/local-cache-coherence/README.ja.md) |
-| DRAMの制御 | コマンドの間隔、行の管理、リフレッシュ | [DRAMコマンド制御](../../examples/local-dram/README.ja.md) |
+| DRAMの制御 | コマンドの間隔、行の管理、リフレッシュ、起動 | [DRAMコマンド制御](../../examples/local-dram/README.ja.md)、[初期化・モードレジスタ・バースト](../../examples/local-dram-burst/README.ja.md)。手順は[DRAMコントローラーの検証](dram-verification.ja.md) |
 | FIFO | 満杯と空、同時の読み書き、非同期、同期読出しRAMの遅れ | [FIFO](../../examples/local-fifo/README.ja.md)、[非同期FIFO](../../examples/local-async-fifo/README.ja.md)、[同期RAM型非同期FIFO](../../examples/local-sync-ram-fifo/README.ja.md) |
 | 複数の利用者 | 同じ番地への複数マスターのアクセスの順序 | [同一番地の競合](../../examples/local-memory-order/README.ja.md) |
 
@@ -99,7 +99,7 @@ RAMのマクロを使う設計では、最初にマクロの契約を表にし�
 | MBIST | [MBIST](../../examples/local-mbist/README.ja.md) | March C−。デジタルな故障の注入 |
 | メモリの修復 | [予備の行・列とヒューズ](../../examples/local-memory-repair/README.ja.md) | 割当、修復不能の判定、ヒューズの再読込み、修復後の再試験 |
 | キャッシュ | [キャッシュとDMA](../../examples/local-cache-dma/README.ja.md)、[キャッシュコヒーレンシ](../../examples/local-cache-coherence/README.ja.md) | 見える値、2クライアントの一貫性 |
-| DRAM | [DRAMコマンド制御](../../examples/local-dram/README.ja.md) | サイクル単位の教材用の間隔。PHYは対象外 |
+| DRAM | [DRAMコマンド制御](../../examples/local-dram/README.ja.md)、[初期化・モードレジスタ・バースト](../../examples/local-dram-burst/README.ja.md) | サイクル単位の教材用の間隔。PHYは対象外 |
 | FIFO | [FIFO](../../examples/local-fifo/README.ja.md)、[FIFOのフォーマル](../../examples/local-fifo-formal/README.ja.md)、[FIFOの等価性](../../examples/local-equivalence/README.ja.md) | ランダム、証明、実装の比較 |
 | 非同期FIFO | [非同期FIFO](../../examples/local-async-fifo/README.ja.md)、[同期RAM型非同期FIFO](../../examples/local-sync-ram-fifo/README.ja.md) | クロック比・位相、同期読出しRAM |
 | 画像のバッファ | [ダブルバッファ](../../examples/local-video-double-buffer/README.ja.md)、[ラインバッファ](../../examples/local-conv-window/README.ja.md) | 別クロックの描画と表示、端と角 |
@@ -113,11 +113,11 @@ RAMのマクロを使う設計では、最初にマクロの契約を表にし�
 
 | 項目 | 内容 | 状態 |
 | --- | --- | --- |
-| データの完全性のフォーマル証明 | 任意の1データを追跡して、欠落・重複・順序・内容を非有界に証明 | 未着手 |
+| データの完全性のフォーマル証明 | 任意の1データを追跡して、欠落・重複・順序・内容を非有界に証明 | [実行例あり](../../examples/local-formal-data-integrity/README.ja.md)。同期FIFO、AXI4-StreamのFIFO、小さな幅変換の3つ |
 | バッファ管理 | 連結リスト型の複数キューとフリーリストの保存則 | [実行例あり](../../examples/local-buffer-manager/README.ja.md)。非有界の証明は4バッファだけ |
 | 一度だけ書ける記憶 | 書込み後のロック、多数決、書込み中の電源断 | [実行例あり](../../examples/local-otp-fuse/README.ja.md)。書込みのパルスは全か無か |
 | 独立クロックのデュアルポート | 2つのクロックでの同じ番地のアクセスの窓 | 未着手 |
-| DRAMの初期化とバースト | 初期化の順序、モードレジスタ、バースト、追加の間隔の制約 | 未着手 |
+| DRAMの初期化とバースト | 初期化の順序、モードレジスタ、バースト、追加の間隔の制約 | [実行例あり](../../examples/local-dram-burst/README.ja.md)。PHYとの境界、複数ポートなどの残りは[DRAMコントローラーの検証](dram-verification.ja.md#まだ例がない項目)にある |
 
 ## 7. 製品で追加する確認
 
@@ -129,7 +129,7 @@ RAMのマクロを使う設計では、最初にマクロの契約を表にし�
 | ソフトエラー | 故障率、スクラブの周期、複数ビットの反転、インターリーブ |
 | タイミングと電源 | マクロのセットアップ・ホールド、電源の投入順、保持モード |
 | 性能 | 帯域、遅れ、キャッシュのヒット率（実際の負荷で） |
-| DRAMのインターフェース | PHY、トレーニング、信号の品質、規格（JEDEC）への適合 |
+| DRAMのインターフェース | PHY、トレーニング、信号の品質、規格（JEDEC）への適合（[DRAMコントローラーの検証](dram-verification.ja.md)） |
 
 ## 8. 参考にした一次資料
 

@@ -152,7 +152,7 @@ In open-source projects, [Reference example of PULP AXI](../../examples/referenc
 
 | Additional checks | Description |
 | --- | --- |
-| Verification IP | Application of verification IP (VIP) with full standard functionality and protocol checkers. Consistency of configured features to be used |
+| Verification IP | Application of verification IP (VIP) with full standard functionality and protocol checkers. Consistency of configured features to be used ([steps for bringing it in](dram-verification.md#6-bring-in-external-verification-ip)) |
 | Configuration matrix | Data width, address width, ID width, maximum in-flight limit, presence or absence of optional signals |
 | Consistency with the connected peer | Cross-checking the table of features implemented on both sides Absence of features used by only one side |
 | Performance | Bandwidth, latency, arbitration fairness, and behavior under saturation ([Performance monitor](../../examples/local-performance-monitor/README.md)) |

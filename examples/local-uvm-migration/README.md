@@ -149,4 +149,4 @@ Comparison of the 14 old and new items is within the playback interval of saved 
 
 In active mode, in addition to conventional diagnostics, verify `MIG_RAL_COMPLETION` when RAL processing is omitted, and `MIG_RAL_READBACK` when the RAL readback expected value is made incorrect. Smoke tests consist of 27 JUnit tests with wait=1; nightly tests consist of 97 JUnit tests with wait=0/1/3. Count separately from the 25 passive and 91 passive items.
 
-For execution confirmation after adding active, refer to [Additional record on 2026-10-31](../../PROVENANCE.md#verification-workflow-expansion-20261031).
+For execution confirmation after adding active, refer to [Additional record on 2026-10-31](../../PROVENANCE.md#verification-workflow-expansion-20261031). On 2026-12-26 one declaration of `top.sv` changed, because it gave a static variable a value without the keyword `static`. The [record of that day](../../PROVENANCE.md#dram-and-status-20261226) has the runs.

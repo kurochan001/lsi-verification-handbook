@@ -67,7 +67,7 @@ On 2026-10-31, smoke/nightly for both configurations, 7 self-tests, Verilator li
 
 ## Verification scope
 
-Timing values are instructional settings in clock cycles and do not represent compliance with specific SDRAM/DDR devices. Initialization sequences, mode registers, bursts, additional constraints such as tRTP, tCCD, tRRD, and tFAW, read/write direction changes, DQS, PHY, training, retention failures, temperature, self-refresh, and actual signal quality are out of scope. Connecting to actual devices requires additional circuits and verification in accordance with their specifications.
+Timing values are instructional settings in clock cycles and do not represent compliance with specific SDRAM/DDR devices. Initialization sequences, mode registers, bursts, additional constraints such as tRTP, tCCD, tRRD, and tFAW, read/write direction changes, DQS, PHY, training, retention failures, temperature, self-refresh, and actual signal quality are out of scope. The next example, [DRAM start-up, mode registers and bursts](../local-dram-burst/README.md), covers initialization, mode registers, bursts and the constraints between banks. Connecting to actual devices requires additional circuits and verification in accordance with their specifications.
 
 ## Native functional coverage
 

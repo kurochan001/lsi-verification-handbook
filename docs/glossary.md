@@ -56,6 +56,7 @@ Hitting a coverage target and passing its checker are two different observations
 - [Line coding and signal processing](#24-line-coding-and-signal-processing)
 - [Security and functional safety](#25-security-and-functional-safety)
 - [Reuse, prototyping and verification management](#26-reuse-prototyping-and-verification-management)
+- [DRAM and memory subsystems](#27-dram-and-memory-subsystems)
 - [Terminology references](#terminology-references)
 
 <a id="1-基本用語"></a>
@@ -655,6 +656,25 @@ These terms cover reuse of test intent, observation on prototypes and silicon, a
 | Closure metrics / flaky results / escaped defects | Closure metrics track progress toward finishing verification. Flakiness means the same plan alternates between passing and failing. An escape is a defect discovered after verification. [Procedure](method/verification-metrics-and-closure.md) |
 
 See [Hardware/software integration verification guide](method/hw-sw-integration-verification.md), [Prototyping and post-silicon validation](method/prototyping-and-post-silicon.md) and [Verification metrics and closure](method/verification-metrics-and-closure.md).
+
+<a id="27-dramとメモリサブシステム"></a>
+
+## 27. DRAM and memory subsystems
+
+These terms cover DRAM controllers and memory subsystems with a PHY and start-up software. The names of the limits are those commonly used for DDR SDRAM. The device specification defines their values.
+
+| Term | Meaning and verification checks |
+| --- | --- |
+| Bank / row / row hit and row conflict | An independent part of a DRAM / the line of storage of which each bank can open one at a time / access to the row that is open, or to another row, which requires closing the first. Check the bank state at each command. [Runnable example](../examples/local-dram/README.md) |
+| ACT / PRE / REF | Commands that open a row, close it, and periodically restore the stored data. ACT needs a closed bank. REF needs all banks closed. [Runnable example](../examples/local-dram/README.md) |
+| Bank group (tCCD_S, tCCD_L and others) | A set of banks. The spacing of consecutive commands is shorter between different groups (_S) and longer within one group (_L). Test both combinations down to the exact limit. [Runnable example](../examples/local-dram-burst/README.md) |
+| tRCD, tRP, tRAS, tFAW and others | The minimum spacing between two commands. tFAW runs from an ACT to the fourth ACT after it. Judge by differences of absolute time, and test the check with a sequence that breaks the limit by one clock. [Runnable example](../examples/local-dram-burst/README.md) |
+| Mode register / CL and CWL | Settings written to the device during start-up / the clocks from a read or write command to the first data. If the device model obeys its own values, a mismatch with the controller becomes a data error. [Runnable example](../examples/local-dram-burst/README.md) |
+| DFI / PHY / training | The interface specification between controller and PHY / the circuit that produces the signals at the pins / the procedure that aligns the time at which data is captured. This repository has no runnable example. [Guide](method/dram-verification.md#1-define-the-verification-boundary) |
+| Address map | The rule that divides a bus address into bank, row and column. If writes and reads use the same wrong map, the data still looks correct, so compare the location of each command with the specification. [Runnable example](../examples/local-dram-burst/README.md) |
+| Judging rules, data and progress | A way to check a circuit for which more than one command sequence is correct. It separates the rules for spacing and state, the values read, and completion within a deadline. [Guide](method/dram-verification.md#2-judge-rules-data-and-progress-separately) |
+
+See [Verifying DRAM controllers and memory subsystems](method/dram-verification.md) and [Verifying memories](method/memory-verification.md).
 
 <a id="表記の参考資料"></a>
 

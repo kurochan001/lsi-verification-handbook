@@ -88,7 +88,7 @@ LSIの仕様から検証を計画し、刺激・観測・期待値の比較・�
 | バスプロトコルを検証する | [共通の観点とプロトコルごとの対応表](docs/method/bus-protocol-verification.ja.md)／[未対応の機能の一覧](docs/method/bus-protocol-verification.ja.md#実行例が扱っていない機能) |
 | 割り込みを検証する | [発生源から請求・完了・CPUの受付までの手順](docs/method/interrupt-verification.ja.md)／[PLIC風のコントローラー](examples/local-plic/README.ja.md)／[mtime・mtimecmpと32ビットでの更新手順](examples/local-clint/README.ja.md)／[優先度付き割り込み](examples/local-priority-irq/README.ja.md)／[APB＋割り込み](examples/local-apb-irq/README.ja.md) |
 | 非同期境界を検証する | [非同期検証の手順](docs/method/asynchronous-verification.ja.md)／[ネットリストからの構造解析](examples/local-cdc-structural/README.ja.md)／[リコンバージェンス](docs/method/asynchronous-verification.ja.md#reconvergence)／[非同期FIFO](docs/method/asynchronous-verification.ja.md#async-fifo) |
-| メモリとその周辺を検証する | [機能検証と製造故障の検査の分け方](docs/method/memory-verification.ja.md)／[ECCメモリ](examples/local-ecc-memory/README.ja.md)／[MBIST](examples/local-mbist/README.ja.md)／[予備の行・列による修復](examples/local-memory-repair/README.ja.md) |
+| メモリとその周辺を検証する | [機能検証と製造故障の検査の分け方](docs/method/memory-verification.ja.md)／[DRAMコントローラーとメモリサブシステム](docs/method/dram-verification.ja.md)／[ECCメモリ](examples/local-ecc-memory/README.ja.md)／[MBIST](examples/local-mbist/README.ja.md)／[予備の行・列による修復](examples/local-memory-repair/README.ja.md) |
 | 演算回路を検証する | [ビット一致・許容誤差・統計の使い分け](docs/method/arithmetic-datapath-verification.ja.md)／[固定小数点FIR](examples/local-dsp/README.ja.md)／[除算器](examples/local-divider/README.ja.md)／[浮動小数点の加算器](examples/local-fp-adder/README.ja.md) |
 | ハードウェアとソフトウェアを結合して検証する | [レジスタ仕様からドライバー・SoCまで](docs/method/hw-sw-integration-verification.ja.md)／[SystemRDLからの生成](examples/local-register-spec/README.ja.md)／[Cドライバ](examples/local-c-driver/README.ja.md) |
 | 合成後の回路とタイミングを確かめる | [lint・等価性・ゲートレベル・STAの分担](docs/method/gate-level-and-timing-verification.ja.md)／[合成後ネットリスト](examples/local-gate-sim/README.ja.md)／[SDFの遅延つき](examples/local-gate-timing/README.ja.md)／[OpenSTA](examples/local-sta/README.ja.md)／[RTLとネットリストの等価性](examples/local-lec-netlist/README.ja.md)／[モード・コーナー別のSTA](examples/local-sta-modes/README.ja.md) |
@@ -333,6 +333,7 @@ AIは、要求の整理、テスト・アサーション案の作成、未達や
 | [割り込み](docs/method/interrupt-verification.ja.md) | 発生源の形、保留と消去、許可とマスク、優先順位と請求・完了、CPUの受付、ドライバーの更新手順、つなぎ目の競合 |
 | <a id="dmaメモリ順序制御"></a>[DMA・メモリ・順序制御](examples/README.ja.md#dmaメモリ順序制御) | DMA、DRAM、キャッシュ、コヒーレンシ、可視性と順序、フェンスのリトマス試験、IOMMU風の変換、シリアルフラッシュ、連結リストのバッファ管理 |
 | [メモリ](docs/method/memory-verification.ja.md) | RAMのポートと衝突、Byte enable、ECCとスクラブ、MBIST、キャッシュ、DRAM、FIFO。機能検証と製造故障の検査の区別 |
+| [DRAMコントローラーとメモリサブシステム](docs/method/dram-verification.ja.md) | 規則・データ・進行に分けた判定、普通の検査では見えない誤り、外部の検証用IPの組込み、起動ソフトウェアの共有、性能、フォーマルの分担 |
 | [非同期検証（CDC/RDC）](docs/method/asynchronous-verification.ja.md) | 同期構造、リコンバージェンス、複数ビット・パルス転送、非同期FIFO、リセット交差、遅延注入と物理制約 |
 | [DFT・製造テスト](docs/method/dft-verification.ja.md) | 内部スキャン・ATPG、MBIST、LBISTのPRPG・MISRとエイリアシング、JTAG、テストモードと復帰 |
 | <a id="cdcクロックリセット低電力"></a>[CDC・クロック・リセット・低電力](examples/README.ja.md#cdcクロックリセット低電力) | 非同期転送、クロック停止・切替、リセット、隔離・保持・復帰 |
@@ -500,13 +501,14 @@ SystemVerilogの言語規格を仕様書として、要求の抽出、既存テ�
 2. **ツールの汎用化**：[項目表と実行結果の照合](docs/method/verification-plan-automation.ja.md)を起点に、要求の抽出・照合案の提案・承認・統合も、規格の節構成やkirimasim-testsの配置から切り離していきます。既存の照合キットと新しい実績照合ツールは、対象と役割を分けて扱います。
 3. **実際の開発案件での試行**：小規模なIP（レジスタブロックと1つのバスインターフェース）で検証手順を一通り実施し、要求の抽出漏れ、要求とテストの対応付け案の採用率、検出した不具合、仕様上の課題、故障注入時の検出率、工数を評価します。
 4. **テンプレートの実案件への適用**：検証領域の適用範囲、サインオフ、[不具合票](docs/templates/verification-issue.ja.md)、[AIへの依頼・採否](docs/templates/ai-verification-request.ja.md)の雛形を、実際の担当・構成・証跡へ対応付けて見直します。手順書の台帳例と記録の雛形は運用案であり、現行の照合キットが対応済みの汎用形式ではありません。
-5. **kirimasimでのUVM例の実行**：今の[kirimasimでの実行](docs/case-study-kirimasim/results.ja.md)は、UVMを使わない例が対象です。現在の自動選択計画は139例・166構成です（`python3 tools/run_kirimasim_examples.py --list`で確認できます）。過去の記録は80例・107構成の実測で、その後に加えた例の結果は毎日の実行で確かめています。UVMの例は`python3 tools/run_kirimasim_examples.py --suite uvm`で実行する準備ができていて、手順は[この進め方](docs/case-study-kirimasim/README.ja.md#kirimasimがuvmに対応したら)にあります。2026-12-06時点（kirimasim 0.5.0）では、LinuxとmacOSのビルドはどちらも固定版のUVMの解析が通り、その次のloweringで、レジスター層のメンバーに既定値を持つ構造体のキューで止まります（[#203](https://github.com/kurochan001/kirimasim/issues/203)）。この既定値の無いUVM 2020.3.1での試行では、UVMの例12個のうち6個がすべての判定を通りました。今の状況は、[毎日の実行](tools/CI.ja.md#kirimasimの最新版)のSummaryで確認できます。
+5. **kirimasimでのUVM例の実行**：今の[kirimasimでの実行](docs/case-study-kirimasim/results.ja.md)は、UVMを使わない例が対象です。現在の自動選択計画は140例・167構成です（`python3 tools/run_kirimasim_examples.py --list`で確認できます）。過去の記録は80例・107構成の実測で、その後に加えた例の結果は毎日の実行で確かめています。UVMの例は`python3 tools/run_kirimasim_examples.py --suite uvm`で実行する準備ができていて、手順は[この進め方](docs/case-study-kirimasim/README.ja.md#kirimasimがuvmに対応したら)にあります。2026-12-26時点（kirimasim 0.7.3）では、Linuxでの毎日の実行で、固定版のUVMの解析とloweringが通ります。UVM 2020.3.1での試行では、UVMの例12個のうち9個がすべての判定を通りました。残りの3個は、covergroupのbinを読む所で止まります（[#205](https://github.com/kurochan001/kirimasim/issues/205)）。次は、固定版での実行です（[Issue 5](https://github.com/kurochan001/lsi-verification-handbook/issues/5)）。今の状況は、[毎日の実行](tools/CI.ja.md#kirimasimの最新版)のSummaryで確認できます。
+6. **メモリコントローラーとメモリサブシステム**：[DRAMの検証](docs/method/dram-verification.ja.md)が、コマンドのレベルでのコントローラーの検証を扱います。[バンクグループと重なるバーストを持つ例](examples/local-dram-burst/README.ja.md)もあります。PHYとの境界、複数ポートの調停、入れ替えられる検証用IPを持つUVM環境には、まだ例がありません（Issue [2](https://github.com/kurochan001/lsi-verification-handbook/issues/2)、[3](https://github.com/kurochan001/lsi-verification-handbook/issues/3)、[4](https://github.com/kurochan001/lsi-verification-handbook/issues/4)）。手引きの中で「未着手」のまま残る項目は、[Issue 6](https://github.com/kurochan001/lsi-verification-handbook/issues/6)にまとめました。
 
 ### 注意
 
 各例は教材として対象を限定しています。例えば、AXIの例で規格全体への適合、論理CDCモデルで物理的なメタスタビリティ、架空LibertyのSTAで実チップのタイミングを確認したとは扱いません。製品へ適用する際は、仕様・構成と必要な解析・試験を追加して判断します。
 
-- RTLの書き方は、Icarus・Verilator・Yosysで同じソースを読めることを優先しています。多くのRTLは`reg`と`always @(posedge ...)`で書き、`always_ff`は一部だけです。RTLには遅延がないので、`` `timescale``はテストベンチには必ず書き、RTLでは一部（253ファイル中27）にしか書いていません。`` `default_nettype none``も使わず、暗黙のネットはVerilatorのlintで確認します。製品のコーディング規約の見本ではありません。
+- RTLの書き方は、Icarus・Verilator・Yosysで同じソースを読めることを優先しています。多くのRTLは`reg`と`always @(posedge ...)`で書き、`always_ff`は一部だけです。RTLには遅延がないので、`` `timescale``はテストベンチには必ず書き、RTLでは一部（254ファイル中27）にしか書いていません。`` `default_nettype none``も使わず、暗黙のネットはVerilatorのlintで確認します。製品のコーディング規約の見本ではありません。
 - 規格や仕様書の本文は、このリポジトリに入れません。要求は自分の言葉で整理し、出典の版・節・段落を明記します。
 - 機密の仕様書を扱う場合は、AIを使える環境と範囲を先に決めます。
 - AIによるレビューは、人の承認ではありません。台帳と報告に、担当者と方法を明記します。

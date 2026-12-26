@@ -30,6 +30,7 @@
 | C++の参照モデル | 同じ入力でRTLとモデルを比べる | [C++参照モデルとFIR](../../examples/local-cpp-reference/README.ja.md) |
 | ROMから起動するSoC | CPU・バス・周辺回路・割り込みハンドラー | [画像処理SoC](../../examples/local-image-soc/README.ja.md)、[ネットワークSoC](../../examples/local-network-soc/README.ja.md) |
 | アドレスマップと配線 | デコード、別名、未割当、割り込みの集約、接続 | [アドレスマップ](../../examples/local-address-map/README.ja.md)、[接続性の証明](../../examples/local-connectivity/README.ja.md) |
+| メモリの起動 | モードレジスタ、制限値、起動の手順をソフトウェアが進める | [DRAMコントローラーの検証手順](dram-verification.ja.md#7-起動のソフトウェアをブロックとチップトップで共有する) |
 | DMAとメモリの見え方 | 所有権、完了の返却、キャッシュとの関係 | [DMA所有権](../../examples/local-dma-ownership/README.ja.md)、[キャッシュとDMA](../../examples/local-cache-dma/README.ja.md) |
 | 幅のあるカウンターの読出し | 64ビットの値を32ビットのバスから一貫して読む | [64ビットカウンター](../../examples/local-counter-snapshot/README.ja.md) |
 
@@ -145,8 +146,8 @@ flowchart LR
 | 項目 | 内容 | 状態 |
 | --- | --- | --- |
 | DPI-Cによる参照モデルの接続 | Cのモデルを SystemVerilogのテストベンチへ直接つなぐ | [実行例あり](../../examples/local-dpi-model/README.ja.md)。4値のシミュレーターでのXの受渡しは未実行 |
-| レジスタのフォーマル検査 | 仕様からフィールド属性ごとの性質を生成して証明 | 未着手 |
-| RALの組込みシーケンス | リセット値、ビットごとの書込み、アクセスの試験と、その除外 | 未着手 |
+| レジスタのフォーマル検査 | 仕様からフィールド属性ごとの性質を生成して証明 | [実行例あり](../../examples/local-register-formal/README.ja.md)。SystemRDLから性質を生成し、生成器の誤りは手で書いた期待表で見つける |
+| RALの組込みシーケンス | リセット値、ビットごとの書込み、アクセスの試験と、その除外 | [実行例あり](../../examples/local-uvm-reg-sequences/README.ja.md)。組込みシーケンスが見つける不具合と見つけない不具合を分ける |
 | トランザクションレベルの仮想プラットフォーム | 同じドライバーをTLMのモデルとRTLで実行して比べる | [実行例あり](../../examples/local-tlm-platform/README.ja.md)。TLMの時間は意図して粗い |
 | シナリオの再利用 | 1つのシナリオのモデルから、ブロック単体の刺激とSoC上のCの試験を生成 | [実行例あり](../../examples/local-portable-scenario/README.ja.md)。SoC側はCではなく命令列。PSSの言語は実行しない |
 | セキュアブート | ROMによるイメージの検証 | [実行例あり](../../examples/local-secure-boot/README.ja.md)。誤ったROMでもハードウェアの門が止めることを確かめる |

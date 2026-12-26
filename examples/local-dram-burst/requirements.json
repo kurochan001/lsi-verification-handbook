@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "revision": 1,
+  "requirements": [
+    {
+      "id": "DRAM-START",
+      "goals": [
+        "init/order",
+        "limit/power",
+        "limit/xpr",
+        "limit/mrd",
+        "limit/mod",
+        "limit/zq"
+      ]
+    },
+    {
+      "id": "DRAM-BANK",
+      "goals": [
+        "row/closed",
+        "row/hit",
+        "row/conflict",
+        "bank/ahead",
+        "limit/rcd",
+        "limit/rp",
+        "limit/ras",
+        "limit/rtp",
+        "limit/wr"
+      ]
+    },
+    {
+      "id": "DRAM-GROUP",
+      "goals": [
+        "limit/rrd-s",
+        "limit/rrd-l",
+        "limit/faw",
+        "limit/ccd-s",
+        "limit/ccd-l",
+        "limit/wtr-s",
+        "limit/wtr-l"
+      ]
+    },
+    {
+      "id": "DRAM-DATA",
+      "goals": [
+        "mask/none",
+        "mask/part",
+        "mask/all",
+        "limit/rtw"
+      ]
+    },
+    {
+      "id": "DRAM-REFRESH",
+      "goals": [
+        "refresh/close-all",
+        "refresh/with-requests",
+        "refresh/quiet",
+        "refresh/held-response",
+        "refresh/eight",
+        "limit/rfc"
+      ]
+    },
+    {
+      "id": "DRAM-FLOW",
+      "goals": [
+        "queue/full",
+        "response/hold",
+        "response/full"
+      ]
+    },
+    {
+      "id": "DRAM-RESET",
+      "goals": [
+        "reset/start-up",
+        "reset/traffic"
+      ]
+    }
+  ]
+}

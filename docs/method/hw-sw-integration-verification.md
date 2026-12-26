@@ -30,6 +30,7 @@ Block-level verification involves the testbench operating registers in an ideal 
 | C++ reference model | Comparing RTL and the model with the same inputs | [C++ reference model and FIR](../../examples/local-cpp-reference/README.md) |
 | SoC booting from ROM | CPU, bus, peripheral circuits, and interrupt handlers | [Image-processing SoC](../../examples/local-image-soc/README.md), [Network SoC](../../examples/local-network-soc/README.md) |
 | Address map and wiring | Decoding, aliases, unmapped addresses, interrupt aggregation, and connections | [Address map](../../examples/local-address-map/README.md), [Proof of connectivity](../../examples/local-connectivity/README.md) |
+| Memory start-up | Software drives the mode registers, the limits and the start-up procedure | [DRAM controller verification guide](dram-verification.md#7-share-the-start-up-software-between-the-block-and-the-chip-top) |
 | DMA and memory visibility | Ownership, completion return, and relationship with cache | [DMA ownership](../../examples/local-dma-ownership/README.md), [Cache and DMA](../../examples/local-cache-dma/README.md) |
 | Reading a wide counter | Consistently reading a 64-bit value from a 32-bit bus | [64-bit counter](../../examples/local-counter-snapshot/README.md) |
 
@@ -145,8 +146,8 @@ This repository executes the top two stages (C on the host and RTL simulation). 
 | Item | Description | State |
 | --- | --- | --- |
 | Connecting the reference model via DPI-C | Connecting the C model directly to the SystemVerilog testbench | [Runnable example available](../../examples/local-dpi-model/README.md). Passing X through a four-state simulator has not been exercised. |
-| Formal verification of registers | Generate properties per field attribute from the specification and prove them | Not started |
-| Embedded RAL sequences | Tests for reset values, bit-level writes, and accesses, and their exclusions | Not started |
+| Formal verification of registers | Generate properties per field attribute from the specification and prove them | [Runnable example available](../../examples/local-register-formal/README.md). Generates properties from SystemRDL and finds generator errors with a hand-written table of expectations |
+| Embedded RAL sequences | Tests for reset values, bit-level writes, and accesses, and their exclusions | [Runnable example available](../../examples/local-uvm-reg-sequences/README.md). Separates the defects that the built-in sequences find from those they miss |
 | Transaction-level virtual platform | Run the same driver on the TLM model and RTL and compare | [Runnable example available](../../examples/local-tlm-platform/README.md). TLM time is intentionally coarse |
 | Scenario reuse | Generate block-level stimuli and SoC-level C tests from a single scenario model | [Runnable example available](../../examples/local-portable-scenario/README.md). The SoC side is an instruction stream, not C. Does not execute the PSS language |
 | Secure boot | Verify the image via ROM. | [Runnable example available](../../examples/local-secure-boot/README.md). Confirm that hardware gates stop even an incorrect ROM. |

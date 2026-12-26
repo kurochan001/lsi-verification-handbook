@@ -86,6 +86,7 @@ Use this diagram to identify the next question. Even when comparisons pass, chec
 - [Security and functional safety: code distance, information flow, fault injection denominators, health tests, timing, zeroization, and secure boot](#39-security-and-functional-safety)
 - [SoCs, reuse, prototyping, and verification management: reusing test intent, virtual platforms, latency, hardware failures, conservation properties, rate limiting, and closure](#40-socs-reuse-prototyping-and-verification-management)
 - [Interrupts and automotive buses: checking interrupt lines, updating mtimecmp, and LIN breaks and checksums](#41-interrupts-and-automotive-buses)
+- [DRAM and memory subsystems: expected command sequences, address maps, and external verification IP](#42-dram-and-memory-subsystems)
 
 <a id="1-導入と適用範囲"></a>
 
@@ -1087,3 +1088,19 @@ Yes, that can happen. Writing the low half before the high half can temporarily 
 ### Q186. Does a valid LIN checksum establish correct header reception?
 
 No. The checksum protects only the response. For the header, check break duration, the sync byte, and the two parity bits of the protected ID separately. A data byte of 0x00 can hold the bus dominant for up to nine bits, so the break threshold must be longer. Checksum type also depends on the ID. Diagnostic frames with IDs 0x3C and 0x3D use the classic checksum. [LIN example](../examples/local-lin/README.md) includes directed tests for the boundary between 10 and 11 dominant bits, parity errors, and an ID belonging to another node. It also checks that reception resumes at the next break after an error.
+
+<a id="42-dramとメモリサブシステム"></a>
+
+## 42. DRAM and memory subsystems
+
+### Q187. Is an expected command sequence the wrong way to verify a DRAM controller?
+
+It works for a circuit that handles one request at a time in a fixed order. The [DRAM command control example](../examples/local-dram/README.md) has this form. For a circuit that looks ahead or reorders, more than one command sequence satisfies the specification. If one of them becomes the expectation, each change of the scheduler changes the expectation too, and the reference model tends to become a copy of the RTL. Judge three things separately: the rules for spacing and state, the data that is read, and progress within a deadline. The [start-up, mode register and burst example](../examples/local-dram-burst/README.md) runs checks of this form.
+
+### Q188. If every written value reads back correctly, is the address map correct?
+
+Not necessarily. If writes and reads use the same wrong map, the values still read back correctly. A self-test of the [start-up, mode register and burst example](../examples/local-dram-burst/README.md) swaps two bank bits and shows that the circuit passes every scenario when only the data is compared. Compare the bank, row and column of each command with the map in the specification, or write the device memory directly and read it through the bus. Formal verification can also show that the map is one to one.
+
+### Q189. Does verification IP for the DRAM take over the verification of the controller?
+
+No. Verification IP checks the rules as the device sees them. Your own address map, the priority between ports, the performance targets, the start-up software and the connections inside the chip need checks of their own. When you bring the IP in, compare its limits with the table in the specification, break each rule that it claims to check, and confirm that it reports each one. Also confirm that its reports count toward the verdict of the environment. See [Bring in external verification IP](method/dram-verification.md#6-bring-in-external-verification-ip).

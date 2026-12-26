@@ -189,7 +189,7 @@ There are 16 self-tests, which do not use a simulator. The checks cover plan rep
 - Delays in interrupt processing are counted by the number of transfers. The upper limit of time (clock counts) has not been verified.
 - The DUT is a fictional circuit for educational purposes. The example excludes reset during execution, a bus that delays `ack`, and multiple interrupt lines. The frame length is 8 bits, and frames exceeding 255 bytes have not been tested.
 - Functional coverage consists of 12 targets judged from logs rather than covergroup.
-- Not executed in kirimasim. Because UVM is used, it is not included in the automatic selection of examples that run solely on Icarus.
+- Because UVM is used, this example is not included in the automatic selection of examples that run solely on Icarus. A trial on 2026-12-26 with kirimasim 0.7.3 passed every check with UVM 2020.3.1. It has not been run there with the pinned library ([status](../../docs/case-study-kirimasim/README.md#when-kirimasim-supports-uvm)).
 
 ## 10. Verification record
 

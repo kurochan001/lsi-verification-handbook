@@ -194,7 +194,7 @@ The output directory saves `manifest.json`, `summary.json`, `junit.xml`, build l
 - The backdoor test does not exercise DPI access through the HDL path. The custom backdoor covers two registers. It provides no memory access.
 - The four types of 'misses' are the results of this circuit and this sequence. For example, mutation 5 would be found if there were a step to read CTRL after bit-bashing. Which errors are missed depends on the register order and values.
 - The expected value of the reference model's STATUS depends on the cycle number recorded by the monitor.
-- This example has not been run with either kirimasim or Icarus Verilog. Requires the UVM class library; this example is Verilator-only.
+- This example needs the UVM class library and is built with Verilator. It does not run on Icarus Verilog. On 2026-12-26 a trial with kirimasim 0.7.3 and UVM 2020.3.1 ran every case. The runs that read covergroup bins stopped at that check, because the coverage file does not name the bins ([status](../../docs/case-study-kirimasim/README.md#when-kirimasim-supports-uvm)).
 
 ## Verification record
 
@@ -206,6 +206,8 @@ Confirmed on 2026-11-21 with macOS arm64, Python 3.13, Verilator 5.052, and Acce
 - The RTL has no warnings from `verilator --lint-only -Wall` for all mutations 0 through 9.
 - In preliminary small trials, it was confirmed that the covergroup within the class and `force` and `release` via the interface work with the fixed version of Verilator.
 - This example has not been run on Linux.
+
+On 2026-12-26 the reference model changed. A four-state simulator shows unknown read data during the first write to a memory word. The model now ignores it on a write and still refuses it on a read. With the new test, 16 self-tests pass. The [record of that day](../../PROVENANCE.md#dram-and-status-20261226) has the runs.
 
 ## Reference materials
 

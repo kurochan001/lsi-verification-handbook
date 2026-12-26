@@ -3135,3 +3135,44 @@ LinuxのKirimasim latest（GCC 13.3.0、2026-12-05 22:28 UTCに手動で起動�
 - **CIの案内：** UVMの例を実行する新しい節へのリンクを加えました。
 
 確認したのは、アダプターのセルフテスト（28件）、上の試行と固定版でのuvmスイート、文書検査（1,245項目）、`check_tb_races.py`（207テストベンチ・候補0件）、全セルフテスト（222グループ・2,562件、skipなし）です。
+
+<a id="dram-and-status-20261226"></a>
+
+## DRAMコントローラーの例と手引きの追加、kirimasimでのUVMの状況（2026-12-26）
+
+DRAMコントローラーとメモリサブシステムの検証に足りないものがないか、手引き、例、登録表を調べました。
+
+| 見つかったこと | 対応 |
+| --- | --- |
+| DRAMの例は1つだけで、要求を1つずつ、決まったコマンドの列で処理するものだった。初期化、モードレジスタ、バースト、バンクグループ、書込みマスクの例がなかった | [初期化・モードレジスタ・バースト](examples/local-dram-burst/README.ja.md)を加えた。先読みするコントローラー、自分のモードレジスタに従うデバイスモデル、規則・データ・進行の検査 |
+| DRAMコントローラー全体を扱う手引きがなかった | [DRAMコントローラーとメモリサブシステムの検証](docs/method/dram-verification.ja.md)、用語8件、FAQ 3件を加えた |
+| PHYとの境界、複数ポート、入れ替えられる検証用IPを持つUVM環境の例がない | Issue [2](https://github.com/kurochan001/lsi-verification-handbook/issues/2)、[3](https://github.com/kurochan001/lsi-verification-handbook/issues/3)、[4](https://github.com/kurochan001/lsi-verification-handbook/issues/4)として登録した |
+| 未着手の項目が、手引きの表の中にしかなかった | Issue [6](https://github.com/kurochan001/lsi-verification-handbook/issues/6)にまとめた |
+| 例があるのに「未着手」のままの行が3つあった（データの完全性のフォーマル証明、レジスタのフォーマル検査、組込みのレジスタシーケンス） | 直した |
+| [例の一覧](examples/README.ja.md)にある共通ランナーの合計が、以前の状態のままだった | 登録表から数え直した。115例・244構成、JUnitはsmokeで2,202件、nightlyで2,748件 |
+| kirimasimでのUVMの状況が2026-12-06時点のままだった | 下のとおり更新した。固定版のライブラリでの実行は、Issue [5](https://github.com/kurochan001/lsi-verification-handbook/issues/5)で追う |
+
+新しい例は、このリポジトリのために書いたものです。ほかのプロジェクトのコードは使っていません。間隔の値は規格のものではなく、JEDECとDFIの文書の本文は参照していません。
+
+### kirimasimでのUVM
+
+[2026-12-25の毎日の実行](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/51863770868)では、固定版のUVM 2020.3.2の解析とloweringが通ります。2026-12-06の試行を、Linux x86-64向けのkirimasim 0.7.3のリリースと、UVM 2020.3.1の作業用コピーでやり直しました。UVMの例12個のうち9個が、すべての判定を通りました。`local-uvm-random`、`local-uvm-coordination`、`local-uvm-reg-sequences`が止まるのは、covergroupのbinを読む所だけです（[kirimasim #205](https://github.com/kurochan001/kirimasim/issues/205)）。表は[ケーススタディ](docs/case-study-kirimasim/README.ja.md#kirimasimがuvmに対応したら)にあります。この試行から、2か所を変えました。
+
+- `examples/local-uvm-migration/tb/top.sv`：`initial`ブロックの変数に、IEEE 1800-2023の6.21が求める`static`キーワードを付けずに、宣言の中で値を与えていました。kirimasim 0.7.3はエラーを出し、Verilatorは出しません。値は、宣言とは別の文で代入するようにしました。
+- `examples/local-uvm-reg-sequences/model.py`：4値のシミュレータでは、メモリのワードへの最初の書込みの間、読出しデータが不定に見えます。参照モデルはこれを拒否していました。書込みのときは無視し、読出しのときは専用のメッセージで拒否するようにしました。テストを1件加えました。
+
+#144が閉じられるまでkirimasimで止まっていたCORDICは、0.7.3で合格しました。
+
+### 確認したこと
+
+Linux x86-64、Python 3.13の環境で確認しました。
+
+- `local-dram-burst`：固定版のIcarus（`ca6b8d37`）で、smoke（JUnit 26件）とnightly（30件）が合格しました。どちらの構成も37目標をすべて満たし、変異10種類は、どちらの構成でも予定のラベルで検出しました。smokeはkirimasim 0.7.3でも合格しました。
+- 新しいRTLのlintは、2構成とも、Verilator 5.053の開発版で警告がありません。リポジトリ全体のlintは固定版が要るため、実行していません。
+- 文書検査（1,257項目）と`check_tb_races.py`（208テストベンチ・候補0件）が合格しました。
+- セルフテストは、223グループのうち188が成功しました。ツール、`local-common`、コードを変えた例を含みます。残りの35は、この環境に無いツール（YoWASP、ngspice、OpenSTA、cocotb、PeakRDL、固定版のVerilator）が必要で、CIに任せます。
+
+### 確認していないこと
+
+- 固定版のVerilator 5.052とUVM 2020.3.2は、この作業の環境では使えませんでした。変更したUVMの例2つは、Verilator 5.053の開発版と、UVM 2020.3.1の作業用コピーで実行しました。`local-uvm-migration`は、2つのモードとも合格しました（25件と27件）。`local-uvm-reg-sequences`は、covergroupのbinの名前の判定で不合格になりました。新しいVerilatorでの既知の違い（[Issue 1](https://github.com/kurochan001/lsi-verification-handbook/issues/1)）で、ほかのケースは合格しました。
+- macOSと、登録表全体のnightlyは実行していません。

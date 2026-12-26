@@ -3136,3 +3136,44 @@ The documents now give the state as of 2026-12-06:
 - **CI guide:** it now links the new section on running the UVM examples.
 
 Checks run: the adapter's self-test (28 tests), the trial and the pinned uvm suite above, document inspection (1,245 checks), `check_tb_races.py` (207 testbenches, no race candidates), and the full self-test suite (222 groups, 2,562 tests, no skips).
+
+<a id="dram-and-status-20261226"></a>
+
+## A DRAM controller example, a DRAM guide and the status of UVM on kirimasim (2026-12-26)
+
+The guides, the examples and the registry were checked for what they lack for the verification of DRAM controllers and memory subsystems.
+
+| Finding | What was done |
+| --- | --- |
+| The only DRAM example handled one request at a time with a fixed command sequence. Start-up, mode registers, bursts, bank groups and write masks had no example | Added [start-up, mode registers and bursts](examples/local-dram-burst/README.md): a controller that looks ahead, a device model that obeys its own mode registers, and checks of rules, data and progress |
+| No guide covered a DRAM controller as a whole | Added [Verifying DRAM controllers and memory subsystems](docs/method/dram-verification.md), 8 glossary terms and 3 FAQ entries |
+| The PHY boundary, several ports, and a UVM environment with an exchangeable verification IP have no example | Filed as issues [2](https://github.com/kurochan001/lsi-verification-handbook/issues/2), [3](https://github.com/kurochan001/lsi-verification-handbook/issues/3) and [4](https://github.com/kurochan001/lsi-verification-handbook/issues/4) |
+| Open items stood only in the tables of the guides | Collected in issue [6](https://github.com/kurochan001/lsi-verification-handbook/issues/6) |
+| Three rows said "not started" although the examples exist: the formal proof of data integrity, the formal checks of registers, and the built-in register sequences | Corrected |
+| The totals of the shared runner in the [examples index](examples/README.md) were those of an earlier state | Recomputed from the registry: 115 examples, 244 configurations, and 2,202 and 2,748 JUnit tests for smoke and nightly |
+| The status of UVM on kirimasim dated from 2026-12-06 | Updated, see below. Issue [5](https://github.com/kurochan001/lsi-verification-handbook/issues/5) asks for a run with the pinned library |
+
+The new example was written for this repository. No code of other projects was used. Its limits are not those of a standard, and the texts of the JEDEC and DFI documents were not consulted.
+
+### UVM on kirimasim
+
+The [daily run of 2026-12-25](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/51863770868) parses and lowers the pinned UVM 2020.3.2. The trial of 2026-12-06 was repeated with the release archive of kirimasim 0.7.3 for Linux x86-64 and a scratch copy of UVM 2020.3.1. Nine of the 12 UVM examples passed every check. `local-uvm-random`, `local-uvm-coordination` and `local-uvm-reg-sequences` stopped only where covergroup bins are read ([kirimasim #205](https://github.com/kurochan001/kirimasim/issues/205)). The [case study](docs/case-study-kirimasim/README.md#when-kirimasim-supports-uvm) has the table. The trial led to two changes:
+
+- `examples/local-uvm-migration/tb/top.sv`: a variable of an `initial` block got its value in the declaration, without the keyword `static` that IEEE 1800-2023 6.21 asks for. kirimasim 0.7.3 reports an error, Verilator does not. The value is now assigned in a statement of its own.
+- `examples/local-uvm-reg-sequences/model.py`: the reference model refused the unknown read data that a four-state simulator shows during the first write to a memory word. It now ignores them on a write, and refuses unknown bits on a read with a message of its own. A test was added.
+
+CORDIC, which stopped on kirimasim until #144 was closed, passed with 0.7.3.
+
+### Checks run
+
+In a Linux x86-64 environment with Python 3.13:
+
+- `local-dram-burst` with the pinned Icarus (`ca6b8d37`): smoke (26 JUnit tests) and nightly (30) passed. Both configurations reached all 37 goals, and each of the 10 mutations was detected in both with the planned label. Smoke also passed with kirimasim 0.7.3.
+- The two lint configurations of the new RTL gave no warning with a development version of Verilator 5.053. The lint run of the whole repository needs the pinned version and was not made.
+- Document inspection (1,257 checks) and `check_tb_races.py` (208 testbenches, no race candidates).
+- Self-tests: 188 of the 223 groups passed, among them the tools, `local-common` and the examples whose code changed. The other 35 need tools that this environment lacked (YoWASP, ngspice, OpenSTA, cocotb, PeakRDL, the pinned Verilator). They are left to CI.
+
+### Not checked
+
+- The pinned Verilator 5.052 and the pinned UVM 2020.3.2 were not available in the environment of these changes. The two changed UVM examples were run with a development version of Verilator 5.053 and the scratch copy of UVM 2020.3.1. `local-uvm-migration` passed in both modes (25 and 27 tests). `local-uvm-reg-sequences` failed at the names of covergroup bins, the known difference of newer Verilator versions in [issue 1](https://github.com/kurochan001/lsi-verification-handbook/issues/1), and passed its other cases.
+- macOS, and a nightly run of the whole registry.

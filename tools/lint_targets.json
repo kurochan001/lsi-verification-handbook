@@ -60,6 +60,7 @@
     "examples/local-dma-ownership/rtl/owned_ring.sv",
     "examples/local-dma/rtl/apb_dma.sv",
     "examples/local-dpi-model/rtl/packet_sum.sv",
+    "examples/local-dram-burst/rtl/dram_burst_controller.sv",
     "examples/local-dram/rtl/dram_controller.sv",
     "examples/local-dsp/rtl/fir2.sv",
     "examples/local-e2e-guard/rtl/e2e_guard.sv",
@@ -2067,6 +2068,47 @@
       },
       "sources": [
         "examples/local-dram/rtl/dram_controller.sv"
+      ]
+    },
+    {
+      "id": "local-dram-burst/dram_burst_controller/default",
+      "file": "examples/local-dram-burst/rtl/dram_burst_controller.sv",
+      "top": "dram_burst_controller",
+      "parameters": {},
+      "sources": [
+        "examples/local-dram-burst/rtl/dram_burst_controller.sv"
+      ]
+    },
+    {
+      "id": "local-dram-burst/dram_burst_controller/CL=6/CWL=5",
+      "file": "examples/local-dram-burst/rtl/dram_burst_controller.sv",
+      "top": "dram_burst_controller",
+      "parameters": {
+        "CL": 6,
+        "CWL": 5,
+        "TCCD_L": 7,
+        "TCCD_S": 4,
+        "TFAW": 20,
+        "TMOD": 9,
+        "TMRD": 4,
+        "TPWR": 20,
+        "TRAS": 15,
+        "TRCD": 6,
+        "TREFI": 240,
+        "TRFC": 20,
+        "TRP": 6,
+        "TRRD_L": 5,
+        "TRRD_S": 3,
+        "TRTP": 4,
+        "TURN": 2,
+        "TWR": 7,
+        "TWTR_L": 6,
+        "TWTR_S": 3,
+        "TXPR": 10,
+        "TZQ": 12
+      },
+      "sources": [
+        "examples/local-dram-burst/rtl/dram_burst_controller.sv"
       ]
     },
     {
@@ -7645,6 +7687,14 @@
         "local-dram/dram_controller/CL=3/TRAS=5/TRCD=3/TREFI=36/TRFC=7/TRP=3/TWR=8"
       ],
       "reason": "自身のDUTと共有RTLを構成別に静的検査"
+    },
+    "local-dram-burst": {
+      "scope": "dut",
+      "targets": [
+        "local-dram-burst/dram_burst_controller/default",
+        "local-dram-burst/dram_burst_controller/CL=6/CWL=5"
+      ],
+      "reason": "自身のDUTを構成別に静的検査"
     },
     "local-dsp": {
       "scope": "dut",

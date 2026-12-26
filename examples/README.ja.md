@@ -92,7 +92,7 @@
 
 ## DMA・メモリ・順序制御
 
-RAM・ECC・MBIST・キャッシュ・DRAM・FIFOの観点は、[メモリの検証手順](../docs/method/memory-verification.ja.md)で、機能検証と製造故障の検査を分けて整理しています。
+RAM・ECC・MBIST・キャッシュ・DRAM・FIFOの観点は、[メモリの検証手順](../docs/method/memory-verification.ja.md)で、機能検証と製造故障の検査を分けて整理しています。DRAMのコントローラーと、PHY・起動ソフトウェアを含むメモリサブシステムは、[DRAMコントローラーの検証手順](../docs/method/dram-verification.ja.md)にあります。
 
 | 検証例 | 主な検証内容 | 主なツール |
 | --- | --- | --- |
@@ -107,6 +107,7 @@ RAM・ECC・MBIST・キャッシュ・DRAM・FIFOの観点は、[メモリの検
 | [DMAリングの所有権](local-dma-ownership/README.ja.md) | 公開・実行・完了返却・回収、処理中の追加、再利用 | Icarus |
 | [メモリ⇄Stream DMA](local-stream-dma/README.ja.md) | 有効バイト、パケット終端、待ち、エラー時の残存範囲 | Icarus |
 | [DRAMコマンド制御](local-dram/README.ja.md) | 行ヒット・行競合、コマンド間隔、書込み回復、リフレッシュと応答保持、実コマンドによるメモリ照合 | Icarus |
+| [DRAMの初期化・モードレジスタ・バースト](local-dram-burst/README.ja.md) | 起動の手順、バンクグループで変わる間隔、4件の先読み、書込みマスク、遅れをためないリフレッシュ。コマンドの列でなく規則・データ・進行で判定し、データでは見えない番地の割当の誤りも確かめる | Icarus |
 | [連結リストのバッファ管理](local-buffer-manager/README.ja.md) | 複数キューとフリーリスト。全バッファが空きかちょうど1つのキューに属する保存則を、毎クロックの検査と4バッファの非有界の証明で確かめる。リーク・二重解放・連結の切れ | Icarus＋フォーマル |
 | [小規模キャッシュとDMA](local-cache-dma/README.ja.md) | write-back、部分書込み、clean／invalidateとデータの可視性 | Icarus |
 | [ストアバッファとFENCE](local-store-buffer/README.ja.md) | ストアの受理と可視性、自分の最新ストアからの転送、リトマス試験の結果集合、FENCEで禁止する結果 | Icarus＋Python |
@@ -443,17 +444,17 @@ lint・等価性検証・ゲートレベルシミュレーション・STAの分�
 | [NVDLA](reference-nvdla/README.ja.md) | AIアクセラレーターのトレース、入力・重み・レジスター・割り込み、出力メモリー比較 | `nvdlav1`を読解し、I/O修正をC++単体8条件で確認。RTL・演算Cモデルは未実行 |
 | [Caliptra](reference-caliptra/README.ja.md) | 暗号・鍵管理IP、SHA-512の期待ベクトル・予測器・比較器、zeroizeと機能カバレッジ | 固定ソース・接続・商用VIPを含む依存を確認。RTL・UVM・セキュリティ評価は未実施 |
 
-13件は上流を読む参照例で、下記の229登録項目・195ルートジョブへ加算しません。手動演習では、OpenTitanの計画メタデータ、PicoRV32の限定したプログラムのRTL実行、LiteDRAMの6テストのMigenシミュレーションを扱います。NVDLAはI/O修正のC++単体8条件も確認しています。上流フルDVの成功やカバレッジ収束へ読み替えません。
+13件は上流を読む参照例で、下記の230登録項目・196ルートジョブへ加算しません。手動演習では、OpenTitanの計画メタデータ、PicoRV32の限定したプログラムのRTL実行、LiteDRAMの6テストのMigenシミュレーションを扱います。NVDLAはI/O修正のC++単体8条件も確認しています。上流フルDVの成功やカバレッジ収束へ読み替えません。
 
 ## 集計と実行記録
 
-実行数や過去の確認結果を調べる場合は、各例の実行記録と[PROVENANCE.md](../PROVENANCE.ja.md)を参照してください。共通シミュレーションランナーの計画は114例・242構成、各検証例が出力するJUnit件数の合計はsmoke 2151件／nightly 2685件です。フォーマル・UVMなどの別ランナー、親の集約判定、ランナー自身のセルフテストは別集計です。
+実行数や過去の確認結果を調べる場合は、各例の実行記録と[PROVENANCE.md](../PROVENANCE.ja.md)を参照してください。共通シミュレーションランナーの計画は115例・244構成、計画から数えたJUnit件数の合計はsmoke 2202件／nightly 2748件です。ΔΣ変調器とCICの例が実行の後に加える8件は、この合計に含みません。フォーマル・UVMなどの別ランナー、親の集約判定、ランナー自身のセルフテストは別集計です。
 
 [関連例の集約手順](../README.ja.md#まとめて実行する手順)は親の判定と子の個別結果を持ちます。同じ実行を重複して件数へ加えないようにします。
 
 [全例の統合ランナー](../tools/REGRESSION.ja.md)は、記載構成の行列と集約の親子関係を登録表から読み込みます。UVM移行例はpassive・activeの両モードを別々に起動し、選択した範囲と判定を記録します。
 
-現在の統合計画は、229登録項目・195ルートジョブです。nightly対応の個別例に加え、集約8本、フォーマル27例、固定計画の共通lint・STAを含みます。[登録表](../tools/regressions.json)の種別で数えると、`formal`は子タスク1行を含めて28行、`aggregate`は共通lintの2行を含めて10行です。従来のSBY証明例の計画は23構成・182タスクです。MCYが各候補に対して実行する等価性証明は別集計です。
+現在の統合計画は、230登録項目・196ルートジョブです。nightly対応の個別例に加え、集約8本、フォーマル27例、固定計画の共通lint・STAを含みます。[登録表](../tools/regressions.json)の種別で数えると、`formal`は子タスク1行を含めて28行、`aggregate`は共通lintの2行を含めて10行です。従来のSBY証明例の計画は23構成・182タスクです。MCYが各候補に対して実行する等価性証明は別集計です。
 
 共通シミュレーションランナーとは別に数える例と、共通ランナーの件数のうち最近加えた例の内訳を下表に示します。JUnit件数は各例が出力する件数です。
 
@@ -485,10 +486,11 @@ lint・等価性検証・ゲートレベルシミュレーション・STAの分�
 | [I2Cのオープンドレイン](local-i2c-open-drain/README.ja.md) | 72 | 84 | 独自（証跡は探索用の共通処理） |
 | [割り込み・メモリ順序・通信などの12例](local-domain-expansion/README.ja.md) | 168 | 216 | 子12例・各2構成の合計。親には別に12判定 |
 | [mtime・mtimecmp](local-clint/README.ja.md)・[LIN](local-lin/README.ja.md)の2例の合計 | 28 | 36 | 共通シミュレーションランナー（上の内数）。各例14／18 |
+| [DRAMの初期化・モードレジスタ・バースト](local-dram-burst/README.ja.md) | 26 | 30 | 共通シミュレーションランナー（上の内数） |
 | [ΔΣ変調器とCIC](local-sigma-delta/README.ja.md) | 38 | 42 | 共通シミュレーションランナー（上の内数）。実行の後のSNRの判定8件を含む |
 | [E2E通信保護](local-e2e-guard/README.ja.md) | 24 | 28 | 独自 |
 | [小規模ECU](local-automotive-ecu/README.ja.md) | 30 | 34 | 独自 |
-| [PLLのロック待ちと復帰](local-pll-recovery/README.ja.md)・[ADCの変換](local-adc-conversion/README.ja.md)・[PWMからのADC起動](local-pwm-adc/README.ja.md)の3例の合計 | 44 | 56 | [共通シミュレーションランナー](local-common/README.ja.md)（上の2151／2685件の内数） |
+| [PLLのロック待ちと復帰](local-pll-recovery/README.ja.md)・[ADCの変換](local-adc-conversion/README.ja.md)・[PWMからのADC起動](local-pwm-adc/README.ja.md)の3例の合計 | 44 | 56 | [共通シミュレーションランナー](local-common/README.ja.md)（上の2202／2748件の内数） |
 | [PLL出力の測定実習](local-pll-clock-quality/README.ja.md) | 16 | 20 | 共通シミュレーションランナー（同上） |
 | [複数電源領域](local-power-domains/README.ja.md)・[クロックゲーティング](local-clock-gating/README.ja.md)・[メモリの修復](local-memory-repair/README.ja.md)・[遷移故障](local-transition-fault/README.ja.md)の4例の合計 | 69 | 85 | 共通シミュレーションランナー（同上）。内訳は順に20／24、16／20、18／22、15／19 |
 | [CDC／RDCの構造解析](local-cdc-structural/README.ja.md) | 29 | 31 | 独自（証跡は探索用の共通処理） |
@@ -526,7 +528,7 @@ lint・等価性検証・ゲートレベルシミュレーション・STAの分�
 
 RAMを使う発展4例には、[まとめて回帰する入口](local-memory-common/README.ja.md)も用意しています。
 
-共通lintの対象は253 RTLファイル・254モジュール・603構成です。2026-11-29に加えた[mtime・mtimecmp](local-clint/README.ja.md)と[LIN](local-lin/README.ja.md)の4構成は警告0件です。2026-11-23に加えた12例の29構成も警告0件です。2026-11-21に加えた通信・信号処理の12例の41構成と、アナログ・ミックスドシグナルの2例の8構成、セキュリティ・機能安全の5例の11構成、SoC・再利用・試作の9例の32構成、F-5の2例の5構成は警告0件です。2026-11-21に加えたテストベンチの技法の9例の17構成は警告0件です。2026-11-21に加えたプロセッサ関連の20構成は、JTAG TAPを含む4構成に既存の既知の警告が1件ずつ出るほかは警告0件です。2026-11-20の[レビューで追加した教材](../PROVENANCE.ja.md#review-additions-20261120)のRTL 28構成、RAMの発展4例の22構成、PLL・ADC・PWMの6構成は警告0件です。RAMのポート比較の27構成、非同期画像パイプラインの21構成は警告0件です。従来の画像処理の17構成に続き、ネットワークIP・SoCの15構成も警告0件です。TMR・FDIRの14構成と、モーション制御の12構成も警告0件です。C++・SPICEの4構成と、車載向けの新4構成も警告0件です。既存の487件（未解決439件・限定した除外48件）の指摘は維持し、差分なしの成功と警告0件を区別します。
+共通lintの対象は254 RTLファイル・255モジュール・605構成です。2026-12-26に加えた[DRAMの初期化・モードレジスタ・バースト](local-dram-burst/README.ja.md)の2構成は警告0件です。2026-11-29に加えた[mtime・mtimecmp](local-clint/README.ja.md)と[LIN](local-lin/README.ja.md)の4構成は警告0件です。2026-11-23に加えた12例の29構成も警告0件です。2026-11-21に加えた通信・信号処理の12例の41構成と、アナログ・ミックスドシグナルの2例の8構成、セキュリティ・機能安全の5例の11構成、SoC・再利用・試作の9例の32構成、F-5の2例の5構成は警告0件です。2026-11-21に加えたテストベンチの技法の9例の17構成は警告0件です。2026-11-21に加えたプロセッサ関連の20構成は、JTAG TAPを含む4構成に既存の既知の警告が1件ずつ出るほかは警告0件です。2026-11-20の[レビューで追加した教材](../PROVENANCE.ja.md#review-additions-20261120)のRTL 28構成、RAMの発展4例の22構成、PLL・ADC・PWMの6構成は警告0件です。RAMのポート比較の27構成、非同期画像パイプラインの21構成は警告0件です。従来の画像処理の17構成に続き、ネットワークIP・SoCの15構成も警告0件です。TMR・FDIRの14構成と、モーション制御の12構成も警告0件です。C++・SPICEの4構成と、車載向けの新4構成も警告0件です。既存の487件（未解決439件・限定した除外48件）の指摘は維持し、差分なしの成功と警告0件を区別します。
 
 各例の既定計画には正常動作・変異・診断があり、予定した反例や未到達の識別も成功と判定します。証明は各例のモデルと仮定の範囲、BMCは設定された深さまでの確認です。個別結果・親判定・lint・セルフテストを分けた実行数、設定、残る制限は[最新のレビューと確認記録](../PROVENANCE.ja.md#verification-gaps-20261107)を参照してください。
 

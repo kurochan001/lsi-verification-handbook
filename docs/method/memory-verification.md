@@ -28,7 +28,7 @@ The MBIST circuit itself is a logic circuit and is therefore subject to function
 | Error correction | Encoding, single-bit correction, double-bit detection, and scrubbing | [ECC](../../examples/local-ecc/README.md), [ECC memory](../../examples/local-ecc-memory/README.md) |
 | Self-test | March test order, fault detection, result reporting | [MBIST](../../examples/local-mbist/README.md) |
 | Cache | Hits and misses, write-back, invalidation, consistency | [Cache and DMA](../../examples/local-cache-dma/README.md), [Cache coherence](../../examples/local-cache-coherence/README.md) |
-| DRAM control | Command spacing, row management, and refresh | [DRAM command control](../../examples/local-dram/README.md) |
+| DRAM control | Command spacing, row management, refresh, and start-up | [DRAM command control](../../examples/local-dram/README.md), [start-up, mode registers and bursts](../../examples/local-dram-burst/README.md). See [Verifying DRAM controllers](dram-verification.md) for the procedure |
 | FIFO | Full and empty states, simultaneous read/write, asynchronous, synchronous read RAM latency | [FIFO](../../examples/local-fifo/README.md), [Asynchronous FIFO](../../examples/local-async-fifo/README.md), [An asynchronous FIFO with synchronous RAM](../../examples/local-sync-ram-fifo/README.md) |
 | Multiple users | Order of access by multiple masters to the same address | [Contention at the same address](../../examples/local-memory-order/README.md) |
 
@@ -99,7 +99,7 @@ For the detection rate against the fault model, specify the set of target faults
 | MBIST | [MBIST](../../examples/local-mbist/README.md) | March C−. Injection of digital faults |
 | Memory repair | [Spare rows and columns and fuses](../../examples/local-memory-repair/README.md) | Allocation, determination of irreparability, fuse re-reading, and re-testing after repair |
 | Cache | [Cache and DMA](../../examples/local-cache-dma/README.md), [Cache coherence](../../examples/local-cache-coherence/README.md) | Visible values, consistency between two clients |
-| DRAM | [DRAM command control](../../examples/local-dram/README.md) | Cycle-level intervals for instructional material PHY is out of scope |
+| DRAM | [DRAM command control](../../examples/local-dram/README.md), [start-up, mode registers and bursts](../../examples/local-dram-burst/README.md) | Cycle-level intervals for instructional material. PHY is out of scope |
 | FIFO | [FIFO](../../examples/local-fifo/README.md), [Formal verification of FIFO](../../examples/local-fifo-formal/README.md), [FIFO equivalence](../../examples/local-equivalence/README.md) | Random, proof, and implementation comparison |
 | Asynchronous FIFO | [Asynchronous FIFO](../../examples/local-async-fifo/README.md), [An asynchronous FIFO with synchronous RAM](../../examples/local-sync-ram-fifo/README.md) | Clock ratio and phase, synchronous read RAM |
 | Image buffer | [Double buffer](../../examples/local-video-double-buffer/README.md), [Line buffer](../../examples/local-conv-window/README.md) | Drawing and display on a separate clock, edges and corners |
@@ -113,11 +113,11 @@ In open-source projects, [HPDcache reference example](../../examples/reference-h
 
 | Item | Description | State |
 | --- | --- | --- |
-| Formal proof of data integrity | Trace any single data item to prove unbounded absence of loss, duplication, order violations, and content corruption | Not started |
+| Formal proof of data integrity | Trace any single data item to prove unbounded absence of loss, duplication, order violations, and content corruption | [Runnable example available](../../examples/local-formal-data-integrity/README.md). Covers a synchronous FIFO, an AXI4-Stream FIFO, and a small width converter |
 | Buffer management | Invariants of multiple linked-list queues and free list | [Runnable example available](../../examples/local-buffer-manager/README.md). Unbounded proof covers only four buffers |
 | Memory writable only once | Lock after write, majority voting, power loss during write | [Runnable example available](../../examples/local-otp-fuse/README.md). Write pulses are all-or-nothing |
 | Dual-port with independent clocks | Window of access to the same address across two clocks | Not started |
-| DRAM initialization and burst | Constraints on initialization sequence, mode registers, burst, and additional intervals | Not started |
+| DRAM initialization and burst | Constraints on initialization sequence, mode registers, burst, and additional intervals | [Runnable example available](../../examples/local-dram-burst/README.md). [Verifying DRAM controllers](dram-verification.md#items-without-examples) lists what remains, such as the PHY boundary and multiple ports |
 
 ## 7. Additional checks for a production implementation
 
@@ -129,7 +129,7 @@ In open-source projects, [HPDcache reference example](../../examples/reference-h
 | Soft errors | Failure rate, scrubbing period, multi-bit upsets, and interleaving |
 | Timing and power supply | Macro setup/hold times, power-on sequence, and retention mode |
 | Performance | Bandwidth, latency, and cache hit rate (under actual load) |
-| DRAM interface | PHY, training, signal quality, and compliance with the standard (JEDEC) |
+| DRAM interface | PHY, training, signal quality, and compliance with the standard (JEDEC) ([Verifying DRAM controllers](dram-verification.md)) |
 
 ## 8. Primary sources
 

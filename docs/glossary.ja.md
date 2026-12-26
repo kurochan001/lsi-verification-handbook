@@ -56,6 +56,7 @@ flowchart TD
 - [通信の符号と信号処理](#24-通信の符号と信号処理)
 - [セキュリティと機能安全](#25-セキュリティと機能安全)
 - [再利用・試作・検証の管理](#26-再利用試作検証の管理)
+- [DRAMとメモリサブシステム](#27-dramとメモリサブシステム)
 - [表記の参考資料](#表記の参考資料)
 
 ## 1. 基本用語
@@ -603,6 +604,23 @@ flowchart TD
 | 収束の指標／合否の揺れ／流出 | 検証を終えてよいかを判断する推移／同じ計画で合格と不合格が入れ替わること／検証の後に見つかった不具合。[手順](method/verification-metrics-and-closure.ja.md) |
 
 参照：[ハードウェアとソフトウェアの結合の検証手順](method/hw-sw-integration-verification.ja.md)、[試作と実機での評価](method/prototyping-and-post-silicon.ja.md)、[検証の指標と収束](method/verification-metrics-and-closure.ja.md)。
+
+## 27. DRAMとメモリサブシステム
+
+DRAMコントローラーと、PHY・起動ソフトウェアを含むメモリサブシステムの用語です。間隔の名前はDDR SDRAMで広く使われるもので、値はデバイスの仕様で決まります。
+
+| 用語 | 意味・検証で確認すること |
+| --- | --- |
+| バンク／行（ロウ）／行ヒット・行競合 | DRAMの中の独立した区画／バンクごとに1つだけ開ける記憶の行／目的の行が開いている場合と、別の行が開いていて閉じ直す場合。バンクの状態をコマンドごとに照合する。[実行例](../examples/local-dram/README.ja.md) |
+| ACT／PRE／REF | 行を開く／閉じる／記憶を保つために定期的に読み直すコマンド。ACTは閉じたバンク、REFは全バンクを閉じてから。[実行例](../examples/local-dram/README.ja.md) |
+| バンクグループ（tCCD_S／tCCD_Lなど） | バンクをまとめた単位。続くコマンドの間隔が、別のグループなら短く（_S）、同じグループなら長い（_L）。両方の組合せで、制限ちょうどまで試す。[実行例](../examples/local-dram-burst/README.ja.md) |
+| tRCD・tRP・tRAS・tFAWなど | 2つのコマンドの間をあける最小の間隔。tFAWは、あるACTからその4つ後のACTまで。絶対時刻の差で判定し、1クロックだけ破った列で検査を確かめる。[実行例](../examples/local-dram-burst/README.ja.md) |
+| モードレジスタ／CL・CWL | 起動のときにデバイスへ書く設定／読出しと書込みのコマンドから最初のデータまでのクロック数。デバイスモデルが自分の値に従えば、コントローラーとの食い違いがデータの誤りになる。[実行例](../examples/local-dram-burst/README.ja.md) |
+| DFI／PHY／トレーニング | コントローラーとPHYの間のインターフェースの仕様／端子の信号を作る回路／データを取り込む時刻を合わせる手順。このリポジトリに実行例はない。[手順](method/dram-verification.ja.md#1-対象境界を決める) |
+| 番地の割当 | バスの番地を、バンク・行・列へ分ける規則。書込みと読出しが同じ誤った割当を使うとデータは正しく見えるので、コマンドの場所を仕様と照合する。[実行例](../examples/local-dram-burst/README.ja.md) |
+| 規則・データ・進行の判定 | 正しいコマンドの列が1つに決まらない回路を、間隔と状態の規則、読んだ値、期限内に進むことの3つに分けて判定する方法。[手順](method/dram-verification.ja.md#2-判定を規則データ進行に分ける) |
+
+参照：[DRAMコントローラーとメモリサブシステムの検証手順](method/dram-verification.ja.md)、[メモリの検証手順](method/memory-verification.ja.md)。
 
 ## 表記の参考資料
 

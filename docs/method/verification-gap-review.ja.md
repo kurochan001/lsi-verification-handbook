@@ -153,6 +153,7 @@ SoC・再利用・試作・検証の管理を補う次の例と文書も追加�
 | 領域ID | 追加例 | 確認する内容と範囲 |
 | --- | --- | --- |
 | SCOPE-PROTOCOL-DATA / PERFORMANCE | [DRAMコマンド制御](../../examples/local-dram/README.ja.md) | 行管理・コマンド間隔・書込み回復・応答待ち中のリフレッシュ。教材用のサイクル制約で、特定DDRデバイス・PHYへの準拠は対象外 |
+| SCOPE-PROTOCOL-DATA / PERFORMANCE | [DRAMの初期化・モードレジスタ・バースト](../../examples/local-dram-burst/README.ja.md) | 起動の手順、バンクグループで変わる間隔、先読み、マスク、期限からのずれがたまらないリフレッシュ。規則・データ・進行で判定する。PHY、トレーニング、複数ポートは対象外で、[DRAMコントローラーの検証手順](dram-verification.ja.md)に残りの項目がある |
 | SCOPE-PROTOCOL-DATA / SECURITY | [SHA-256](../../examples/local-sha256/README.ja.md) | 0〜119バイトのパディングとブロック連鎖、hashlibとのダイジェスト照合。HMAC・鍵管理・物理的な漏えい・暗号認証は対象外 |
 | SCOPE-PROTOCOL-DATA / PERFORMANCE | [パケットスイッチ](../../examples/local-packet-switch/README.ja.md) | ヘッダーによる経路保持、パケット単位の仲裁と占有、入力の空白・出力待ち。ネットワーク全体のデッドロック回避は対象外 |
 

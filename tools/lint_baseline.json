@@ -794,6 +794,18 @@
       "diagnostics": [
       ]
     },
+    "local-dram-burst/dram_burst_controller/default": {
+      "target_sha256": "bbc61736cb13aaab50d035c0067db7994d832fd074f0c271a6dbc68098289a4b",
+      "source_sha256": {"examples/local-dram-burst/rtl/dram_burst_controller.sv": "9b8e60c2717599bbe4827f33fe5f1717cefff403ed294f428fa6d1e7655a6440"},
+      "diagnostics": [
+      ]
+    },
+    "local-dram-burst/dram_burst_controller/CL=6/CWL=5": {
+      "target_sha256": "34244b63da31e0b48378eed24f4e6770ae9e7e0b3495815e6f2d01d889cd343d",
+      "source_sha256": {"examples/local-dram-burst/rtl/dram_burst_controller.sv": "9b8e60c2717599bbe4827f33fe5f1717cefff403ed294f428fa6d1e7655a6440"},
+      "diagnostics": [
+      ]
+    },
     "upstream/e2m1_decode/default": {
       "target_sha256": "c0c7276bb34572fc55664d692e65ff2d126e60b5917241b758c63df600d30da6",
       "source_sha256": {"examples/local-mxfp4/upstream/rtl/e2m1_decode.sv": "816eeb09415b87ed71e81736f5ff2eaa50851d00d182a599b665329beeecee0d", "examples/local-mxfp4/upstream/rtl/mxfp4_pkg.sv": "ba75713a2fee20329a3cd6bbcc91b4d344c5e971b0fed2778df8eb268b61ba90"},

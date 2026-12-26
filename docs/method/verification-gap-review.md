@@ -155,6 +155,7 @@ Additional examples cover interactions between datapaths, external memory, and c
 | Domain ID | Additional example | Checks and scope |
 | --- | --- | --- |
 | SCOPE-PROTOCOL-DATA / PERFORMANCE | [DRAM command control](../../examples/local-dram/README.md) | Checks row management, command spacing, write recovery, and refresh while waiting for a response. The cycle constraints are for teaching. Conformance to a particular DDR device or PHY is outside the scope. |
+| SCOPE-PROTOCOL-DATA / PERFORMANCE | [DRAM start-up, mode registers and bursts](../../examples/local-dram-burst/README.md) | Checks the start-up sequence, limits that depend on the bank group, lookahead, masks, and a refresh whose delay does not add up. Judges rules, data and progress. The PHY, training and multiple ports are outside the scope. The [DRAM controller verification guide](dram-verification.md) lists the remaining items. |
 | SCOPE-PROTOCOL-DATA / SECURITY | [SHA-256](../../examples/local-sha256/README.md) | Checks padding for messages of 0–119 bytes and block chaining, and compares the digest with hashlib. HMAC, key management, physical leakage, and cryptographic certification are outside the scope. |
 | SCOPE-PROTOCOL-DATA / PERFORMANCE | [Packet switch](../../examples/local-packet-switch/README.md) | Checks how headers establish the route, packet-level arbitration and ownership, gaps at the input, and output stalls. Network-wide deadlock avoidance is outside the scope. |
 

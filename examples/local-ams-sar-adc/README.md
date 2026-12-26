@@ -128,7 +128,7 @@ The output directory holds `manifest.json`, `summary.json` and `junit.xml`. Each
 
 ## Why kirimasim runs fewer cases
 
-In kirimasim 0.4.0 and in the latest `main` (0.5.0), each VPI call that takes a handle searches every handle created since the start of the run. On `main`, each value write also scans every callback registered so far ([kirimasim #198](https://github.com/kurochan001/kirimasim/issues/198)). The bridge registers callbacks at every analog step, so the run time grows with the square of its length. With the same results, `slow/fixed` took 2.3 s on Icarus, 1,418 s on kirimasim 0.4.0 and 728 s on `main` (`8053b96f41c1`). Until that is fixed, kirimasim runs the threshold cases and the fast clock, and Icarus runs the full matrix. The two hosts share every check, so extending kirimasim's cases needs only a change to the plan.
+In kirimasim 0.4.0 and in the latest `main` (0.5.0), each VPI call that takes a handle searches every handle created since the start of the run. On `main`, each value write also scans every callback registered so far ([kirimasim #198](https://github.com/kurochan001/kirimasim/issues/198)). The bridge registers callbacks at every analog step, so the run time grows with the square of its length. With the same results, `slow/fixed` took 2.3 s on Icarus, 1,418 s on kirimasim 0.4.0 and 728 s on `main` (`8053b96f41c1`). #198 was closed on 2026-12-15. This example has not been measured with a kirimasim that has the fix. For now, kirimasim runs the threshold cases and the fast clock, and Icarus runs the full matrix. The two hosts share every check, so extending kirimasim's cases needs only a change to the plan.
 
 ## Mutations
 
