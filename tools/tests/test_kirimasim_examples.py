@@ -532,6 +532,25 @@ class KirimasimUvmReportTests(unittest.TestCase):
         self.assertEqual(better, [])
         self.assertIn('結果のないジョブ', worse[0])
 
+    def test_a_failed_preflight_is_one_line_with_its_reason(self):
+        out = self.root / 'preflight'
+        self.write(out, passed_jobs=(), complete=False)
+        record = out / 'campaign/preflight.json'
+        record.write_text(json.dumps(dict(success=False, errors=['missing executable: z3'])))
+        page = self.root / 'preflight.md'
+        done = subprocess.run([sys.executable, str(REPORT_PATH), '--run', str(out), '--commit', self.COMMIT,
+                               '--out', str(page)], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.stdout.count('::warning'), 1)
+        for text in (done.stdout, page.read_text()):
+            self.assertIn('1つも実行していません（`missing executable: z3`）', text)
+        self.assertIn('**0／4 FAIL**', page.read_text())
+        self.assertNotIn('例ごとの結果', page.read_text())
+        # A passed or unreadable preflight leaves the comparison of the jobs as it is.
+        for content in (json.dumps(dict(success=True, errors=[])), '{', '[]'):
+            record.write_text(content)
+            self.assertIn('`local-uvm`：合格の記録がありましたが、不合格です', V.differences(V.load(out)[0], out)[1][0])
+
     def test_command_line_reports_every_outcome_with_exit_zero(self):
         self.write(self.root / 'same')
         self.write(self.root / 'worse', passed_jobs=())

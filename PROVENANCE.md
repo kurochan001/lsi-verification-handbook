@@ -3246,3 +3246,17 @@ The maintainer decided that the daily Kirimasim latest run also executes the UVM
 - The security settings of the sibling repositories in the [series table](README.md) were read again. Private vulnerability reporting, secret scanning, push protection and Dependabot alerts were already on in all of them, so nothing was changed.
 
 On macOS arm64, the script reported no difference for the recorded run. Document inspection, the race check and the tool self-tests passed. Not checked at the time of this entry: the new steps on GitHub Actions, and how long the suite takes with the `dev` preset. The first run after the push shows both.
+
+<a id="kirimasim-uvm-daily-z3-20261227"></a>
+
+## Install Z3 for the UVM examples in the daily kirimasim run (2026-12-27)
+
+The [first run with the new steps](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/52073027370) (`41ec924`, kirimasim `f71f85455296`) passed the 167 configurations but executed none of the 13 UVM jobs. `local-uvm-random` needs the `z3` program, which the workflow did not install, and the preflight of `run_regression.py` stops the whole suite if one program is missing. The Mac used for the earlier check had `z3` installed, so the check did not show this. As intended, the verdict of the workflow did not change.
+
+- The workflow now installs `z3-solver` with the version pinned in `tools/simulation-requirements.txt`, next to the SystemRDL compiler. A self-test compares the programs that the UVM examples need with those that the adapter, the runner image and this step provide.
+- If the preflight fails, `kirimasim_uvm_report.py` gives its reason in one line instead of a warning for each job. `preflight.json` is now among the preserved files.
+- The report no longer says that the coverage file has no names of bins. kirimasim writes them since `160be534c875`, but the adapter does not read them yet, so the same three jobs still fail.
+
+The suite was run again on macOS arm64 with only the system tools and a fresh Python environment with the two pinned packages on the `PATH`. Both kirimasim 0.7.4 and a local build of `44cc08a9472d` with one more commit gave the recorded result: 10 of 13 jobs, 29 lowering and 236 simulator invocations, no abnormal terminations.
+
+The same workflow run also reported that kirimasim `f71f85455296` crashes with a segmentation fault while lowering `local-uvm` on Linux (GCC 13.3, `dev` preset). The run of the day before, with `93bfea2721fe`, had passed this check, and four macOS builds that contain `f71f85455296` pass it too. The cause is not known. No bug has been filed yet, because the crash has not been reproduced on the latest `main` and there is no minimal example. Until it is fixed, the UVM report on Linux can show failures that come from this crash. Not checked: the changed step on GitHub Actions.

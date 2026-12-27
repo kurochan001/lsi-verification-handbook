@@ -155,11 +155,15 @@ jobs:
           cat artifacts/ci/kirimasim/results.md
       # The UVM examples with the pinned library. They report only and never decide this run:
       # they start after the verdict above, and every step here may fail or run out of time.
-      - name: Install the pinned SystemRDL compiler for the UVM examples
+      - name: Install the pinned SystemRDL compiler and Z3 for the UVM examples
         if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
         continue-on-error: true
         timeout-minutes: 5
-        run: python -m pip install "$(grep '^systemrdl-compiler==' tools/simulation-requirements.txt)"
+        # local-uvm-random needs the z3 program, and the preflight stops the whole suite without it.
+        run: |
+          python -m pip install \
+            "$(grep '^systemrdl-compiler==' tools/simulation-requirements.txt)" \
+            "$(grep '^z3-solver==' tools/simulation-requirements.txt)"
       - name: Run the UVM examples on kirimasim
         if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
         continue-on-error: true
@@ -199,6 +203,7 @@ jobs:
             artifacts/ci/kirimasim-uvm-suite/manifest.json
             artifacts/ci/kirimasim-uvm-suite/adapter.json
             artifacts/ci/kirimasim-uvm-suite/events/**
+            artifacts/ci/kirimasim-uvm-suite/campaign/preflight.json
             artifacts/ci/kirimasim-uvm-suite/campaign/**/manifest.json
             artifacts/ci/kirimasim-uvm-suite/campaign/**/summary.json
             artifacts/ci/kirimasim-uvm-suite/campaign/**/result.json

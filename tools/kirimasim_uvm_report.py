@@ -15,7 +15,7 @@ import sys
 
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
-from kirimasim_results import cell, render as render_campaign  # noqa: E402
+from kirimasim_results import cell, overview, render as render_campaign  # noqa: E402
 
 ISSUE = "[kirimasim #205](https://github.com/kurochan001/kirimasim/issues/205)"
 RECORD_URL = ("https://github.com/kurochan001/lsi-verification-handbook/blob/main/"
@@ -34,9 +34,22 @@ def passed_checks(out, job):
         return None
 
 
+def preflight_errors(out):
+    """Return why run_regression.py started no job, or [] if its preflight passed or left no record."""
+    try:
+        check = json.loads((out / "campaign/preflight.json").read_text())
+        return [] if check["success"] else [str(error) for error in check["errors"]] or ["unknown"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
 def differences(summary, out):
     """Return (better, worse): lines on what differs from the recorded run."""
     better, worse = [], []
+    stopped = preflight_errors(out)
+    if stopped:
+        # No job started, so a line for each job would only hide the reason.
+        return [], ["事前の確認で止まり、1つも実行していません（" + "、".join(f"`{cell(error)}`" for error in stopped) + "）"]
     rows = {row["id"]: row for row in summary["results"]}
     for job, row in sorted(rows.items()):
         abnormal, known = row["native"]["abnormal"], KNOWN_FAILURES.get(job)
@@ -65,7 +78,7 @@ def differences(summary, out):
     return better, worse
 
 
-def render(summary, reason, better, worse, commit, examples_base):
+def render(summary, reason, better, worse, commit, examples_base, started=True):
     lines = ["## UVMの例の実行（報告のみ）", "",
              "固定版のUVMライブラリで、UVMの例を実行した結果です。このワークフローの合否には影響しません。", ""]
     if summary is None:
@@ -76,7 +89,9 @@ def render(summary, reason, better, worse, commit, examples_base):
         lines += [f"- 改善：{line}" for line in better]
     else:
         lines += [f"[記録した結果]({RECORD_URL})と同じです。不合格の{len(KNOWN_FAILURES)}ジョブは、"
-                  f"網羅ファイルにcovergroupのbinの名前が無いためです（{ISSUE}）。"]
+                  f"covergroupのbinを名前で読めないためです（{ISSUE}）。"]
+    if not started:
+        return "\n".join(lines + ["", *overview(summary, commit, summary["results"]), ""])
     return "\n".join(lines + ["", render_campaign(summary, commit, examples_base)])
 
 
@@ -102,7 +117,8 @@ def main():
     args = parser.parse_args()
     summary, reason = load(args.run)
     better, worse = differences(summary, args.run) if summary else ([], [])
-    text = render(summary, reason, better, worse, args.commit, args.examples_base)
+    text = render(summary, reason, better, worse, args.commit, args.examples_base,
+                  started=not preflight_errors(args.run))
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(text)
     if reason:
