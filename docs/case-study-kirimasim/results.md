@@ -161,7 +161,7 @@ On 2026-12-27, the `uvm` suite ran with the pinned UVM 1800.2-2020.3.2 and the k
 | [local-uvm-reg-sequences](../../examples/local-uvm-reg-sequences/README.md) | FAIL (#205) | 15/26 | 1 | 23 | 0 |
 | Total | 10/13 | | 29 | 236 | 0 |
 
-The three failed jobs stop where the runner reads covergroup bins by name. kirimasim's coverage file identifies bins by ordinal only ([#205](https://github.com/kurochan001/kirimasim/issues/205)). The [case study](README.md#when-kirimasim-supports-uvm) explains the details, and [Running the UVM examples](README.md#running-the-uvm-examples) gives the command. The daily [Kirimasim latest](../../tools/CI.md#latest-kirimasim) run also executes this suite on Linux. It reports differences from this table and does not use them for its verdict.
+The three failed jobs stop where the runner reads covergroup bins by name. The coverage file of kirimasim 0.7.4 identifies bins by ordinal only ([#205](https://github.com/kurochan001/kirimasim/issues/205)). kirimasim commits since `160be534c875` name them, and the adapter reads the names. With a local build of such a commit, all 13 jobs passed on macOS ([record](../../PROVENANCE.md#kirimasim-uvm-bins-20261227)). The table keeps the released version. The [case study](README.md#when-kirimasim-supports-uvm) explains the details, and [Running the UVM examples](README.md#running-the-uvm-examples) gives the command. The daily [Kirimasim latest](../../tools/CI.md#latest-kirimasim) run also executes this suite on Linux. It reports differences from this table and does not use them for its verdict.
 
 ## Scope and limitations
 

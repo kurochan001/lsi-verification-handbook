@@ -295,7 +295,7 @@ Linuxのビルドは、最初は`uvm_apb_pkg.sv:69`で止まりました。こ�
 1. **開始の判断：** 表のとおり、Linuxでは条件を満たしました。Linuxのビルドで、上のUVMの確認コマンドが終了コード0になることを確かめます。[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)の各実行のSummaryの先頭に、UVMライブラリの解析と`local-uvm`のloweringの結果が出ます。選択した構成の合否には影響しません。macOSのビルドは[#110](https://github.com/kurochan001/kirimasim/issues/110)で止まっていましたが、2026-11-28に修正され、2026-12-06にはLinuxと同じ箇所まで進みました。
 2. **実行の準備：** 2026-12-06に済みました。[アダプター](../../tools/run_kirimasim_examples.py)の`uvm`スイートがVerilatorの代わりを務めます。[UVMの例を実行する](#uvmの例を実行する)を参照してください。
 3. **最初の例：** 2026-12-27に、固定版のライブラリで済みました。並行アサーション、`covergroup`、DPIを使っていない`local-uvm`は、すべての判定を通ります。
-4. **対象の拡大：** 同じ実行で12例すべてを対象にし、9例が合格しました。残りの3例は#205の対応を待ちます。2026-12-04に閉じた[#111](https://github.com/kurochan001/kirimasim/issues/111)で、クロック付きの`assert property`と`cover property`の最初の範囲が実装されました。
+4. **対象の拡大：** 同じ実行で12例すべてを対象にし、9例が合格しました。残りの3例には、covergroupのbinの名前が必要です（#205）。kirimasimは、0.7.4より後のコミットで名前を書くようになり、そのようなコミットの手元のビルドでは、この3例も合格しました。2026-12-04に閉じた[#111](https://github.com/kurochan001/kirimasim/issues/111)で、クロック付きの`assert property`と`cover property`の最初の範囲が実装されました。
 5. **判定：** 既存の計画と判定をそのまま使い、緩めません。
 
 最初の2列は、各例のディレクトリーのソースを検索した結果です。「試行」の2列は、固定版の代わりにUVM 2020.3.1を使ったもので、下で説明します。**合格の記録ではありません。** 最後の列は、固定版のライブラリでの実行です。
@@ -324,7 +324,7 @@ Linuxのビルドは、最初は`uvm_apb_pkg.sv:69`で止まりました。こ�
 - `local-uvm-migration`の`top.sv`は、`initial`ブロックの変数に、宣言の中で値を与えていました。この変数は静的なので、IEEE 1800-2023の6.21は`static`キーワードを求めています。kirimasim 0.7.3はエラーを出します。値は、宣言とは別の文で代入するようにしました。
 - `local-uvm-reg-sequences`の参照モデルは、読み出しデータに不定のビットがあるログを拒否していました。メモリのワードは、最初の書き込みまで全ビットが不定で、その書き込みの間、バスにもそれが見えます。モデルは、書き込みのときはこれを無視し、読み出しのときは今までどおり拒否するようにしました。セルフテストが両方を確かめます。
 
-2026-12-27の実行では、変更していない固定版のライブラリを`run_regression.py`経由で使ったので、合格を記録として扱えます。試行で通った9例は、ここでも合格しました。残りの3例で不合格になった判定は、covergroupのbinを読むものと、その理由で不合格になった実行に依存するものだけです。元のシミュレーションは`RESULT PASS`で終わり、UVMのエラーはなく、誤りの検出を期待するケースはすべて合格しています。それでもランナーは、この3ジョブを不合格にします。計画は名前の付いた各binに当たることを求めていて、kirimasimの網羅ファイルではまだそれを示せないからです。
+2026-12-27の実行では、変更していない固定版のライブラリを`run_regression.py`経由で使ったので、合格を記録として扱えます。試行で通った9例は、ここでも合格しました。残りの3例で不合格になった判定は、covergroupのbinを読むものと、その理由で不合格になった実行に依存するものだけです。元のシミュレーションは`RESULT PASS`で終わり、UVMのエラーはなく、誤りの検出を期待するケースはすべて合格しています。それでもランナーは、この3ジョブを不合格にします。計画は名前の付いた各binに当たることを求めていて、0.7.4の網羅ファイルではそれを示せないからです。その後のkirimasimのコミットは、binの名前も書きます。アダプターはその名前を読み、手元のビルドでは13ジョブすべてが[合格しました](../../PROVENANCE.ja.md#kirimasim-uvm-bins-20261227)。
 
 #### UVMの例を実行する
 
@@ -342,7 +342,7 @@ python3 tools/run_kirimasim_examples.py --suite uvm \
 | `--timing`、`--trace`、`--assert`、`--coverage-user`、`-Wno-fatal`、`-j` | 何も引き渡しません。kirimasimは、遅延、`$dumpvars`、アサーション、cover文を常に実行し、警告では止まりません。`--coverage-user`は、`coverage.dat`を書くかどうかだけを決めます |
 | `-I`、`+define+`、`--top-module`、`--timescale` | 引き渡します。`--timescale`が無いときは、Verilatorと同じく、`` `timescale ``の無いファイルを1ps/1psにします |
 | 実行の終わり | C++のmainは`local-uvm-random`と`local-generated-ral`のハーネスだけを受け付けます。これらと同じく、`$finish`の前に事象が尽きると`V<top>`は終了コード2を返します。ハーネスが無いときは、Verilatorの`--binary`のmainと同じく、どちらでも0を返します。kirimasimが0で終わっても、結果ファイルが`$finish`か事象切れで終わったと示していなければ、`V<top>`はエラーを記録して2を返します |
-| `local-uvm-random`のハーネスが`$finish`の後に書く`coverage.dat`と、`--coverage-user`を付けた`--binary`のビルドがどちらの終わり方でも書く`coverage.dat` | kirimasimの網羅ファイルから書きます。各`cover property`に、ラベル、ファイル、行、空でない成功の回数を書きます。covergroupのbinは書きません。網羅ファイルがbinを序数で表し、名前で表さないからです。空成功や`cover sequence`があると、エラーで実行を終えます |
+| `local-uvm-random`のハーネスが`$finish`の後に書く`coverage.dat`と、`--coverage-user`を付けた`--binary`のビルドがどちらの終わり方でも書く`coverage.dat` | kirimasimの網羅ファイルから書きます。各`cover property`に、ラベル、ファイル、行、空でない成功の回数を書きます。クラスの中のcovergroupの単独のbinと、そのようなbinの交差が自動で作るbinには、固定版のVerilatorが書く名前と、全インスタンスを合わせたヒット数を書きます。これには、網羅ファイルにbinの名前を書くkirimasimが必要です（`160be534c875`以降。0.7.4は書きません）。行は、coverpointかcrossの行です。配列の要素やdefaultのbinなど、ほかのbinは書かず、その数をコメント行に示します。空成功や`cover sequence`があると、エラーで実行を終えます |
 | `verilator --version` | 「kirimasim adapter (verilator interface; not Verilator)」とkirimasimの版を返します |
 | ほかのオプションとC++ファイル | 拒否します |
 

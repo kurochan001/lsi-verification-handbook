@@ -159,7 +159,7 @@ kirimasimの`main`の最新コミットを、[Kirimasim latest](https://github.c
 | [local-uvm-reg-sequences](../../examples/local-uvm-reg-sequences/README.ja.md) | FAIL（#205） | 15/26 | 1 | 23 | 0 |
 | 合計 | 10/13 | | 29 | 236 | 0 |
 
-不合格の3ジョブは、ランナーがcovergroupのbinを名前で読む所で止まります。kirimasimの網羅ファイルは、binを序数だけで表すからです（[#205](https://github.com/kurochan001/kirimasim/issues/205)）。詳しくは[事例](README.ja.md#kirimasimがuvmに対応したら)に、実行のコマンドは[UVMの例を実行する](README.ja.md#uvmの例を実行する)にあります。毎日の[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)も、Linuxでこのスイートを実行します。この表との違いを報告し、合否には使いません。
+不合格の3ジョブは、ランナーがcovergroupのbinを名前で読む所で止まります。kirimasim 0.7.4の網羅ファイルは、binを序数だけで表すからです（[#205](https://github.com/kurochan001/kirimasim/issues/205)）。kirimasimの`160be534c875`以降のコミットはbinの名前も書き、アダプターはそれを読みます。そのようなコミットの手元のビルドでは、macOSで13ジョブすべてが合格しました（[記録](../../PROVENANCE.ja.md#kirimasim-uvm-bins-20261227)）。表には、リリース版の結果を残しています。詳しくは[事例](README.ja.md#kirimasimがuvmに対応したら)に、実行のコマンドは[UVMの例を実行する](README.ja.md#uvmの例を実行する)にあります。毎日の[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)も、Linuxでこのスイートを実行します。この表との違いを報告し、合否には使いません。
 
 ## この結果から言えないこと
 

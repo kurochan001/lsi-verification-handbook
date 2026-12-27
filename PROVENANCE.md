@@ -3260,3 +3260,26 @@ The [first run with the new steps](https://github.com/kurochan001/lsi-verificati
 The suite was run again on macOS arm64 with only the system tools and a fresh Python environment with the two pinned packages on the `PATH`. Both kirimasim 0.7.4 and a local build of `44cc08a9472d` with one more commit gave the recorded result: 10 of 13 jobs, 29 lowering and 236 simulator invocations, no abnormal terminations.
 
 The same workflow run also reported that kirimasim `f71f85455296` crashes with a segmentation fault while lowering `local-uvm` on Linux (GCC 13.3, `dev` preset). The run of the day before, with `93bfea2721fe`, had passed this check, and four macOS builds that contain `f71f85455296` pass it too. The cause is not known. No bug has been filed yet, because the crash has not been reproduced on the latest `main` and there is no minimal example. Until it is fixed, the UVM report on Linux can show failures that come from this crash. Not checked: the changed step on GitHub Actions.
+
+<a id="kirimasim-uvm-bins-20261227"></a>
+
+## Read the names of covergroup bins from kirimasim's coverage file (2026-12-27)
+
+kirimasim names each covergroup bin in its coverage file since commit `160be534c875` ([#205](https://github.com/kurochan001/kirimasim/issues/205)). The adapter now turns these rows into records of `coverage.dat`, so the runners of `local-uvm-random`, `local-uvm-reg-sequences` and `local-uvm-coordination` can check the bins. No example, runner, plan or pass criterion was changed.
+
+- The runners read the form of the pinned Verilator 5.052, for example `__vlAnonCG_bus_cg.aw.cfg_x_read`. It was taken from the source of that version and from `coverage.dat` files that it wrote in CI (run 52062656633).
+- Only forms known to get the same name are written: single bins of a labelled coverpoint, and automatic bins of a cross of such bins, in a covergroup of a class. The hits of all instances are added, as Verilator does. Array elements, automatic bins of a coverpoint, default bins, declared cross bins and covergroups outside classes are left out and counted, as are bins without a name.
+- For the 12 executions of `local-uvm-reg-sequences` and `local-uvm-coordination` that wrote a `coverage.dat` in that CI run, the records made from kirimasim's files have the same fields and the same hit counts. Only the column differs, because kirimasim gives the position of the coverpoint and not that of the bin. `local-uvm-random` was not in that run and was not compared.
+
+The suite ran on macOS arm64 with the pinned UVM library, the smoke plan and seed 17. No input changed during the runs, and there were no abnormal terminations.
+
+| kirimasim | Jobs passed | Bin records written | Bin rows left out |
+| --- | ---: | ---: | ---: |
+| 0.7.4 (`52b90da9e71d`) | 10 of 13, as recorded | 0 | 322 |
+| Local build of `44cc08a9472d` with one more commit that is not public | 13 of 13 | 172 | 0 |
+
+The results page keeps the released version. `KNOWN_FAILURES` stays as it is too, so the daily report shows the three jobs as better than the record until a run with a public commit replaces it.
+
+Verilator 5.054 writes these records in another form, for example `p::c::cg.aw.<cfg,read>`. The three runners would refuse it, so an update of the pinned Verilator has to change them and the adapter together.
+
+Document inspection, the race check and the tool self-tests passed. Not checked: Linux, the nightly plan and other seeds.

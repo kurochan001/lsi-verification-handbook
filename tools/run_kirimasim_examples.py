@@ -46,6 +46,7 @@ HARNESSES = {"examples/local-uvm-random/sim_main.cpp": dict(coverage=True),
 # The tools a UVM example may use. make, the C++ compiler and z3 stay what they
 # are; iverilog and vvp, like verilator, are kirimasim through the shims.
 UVM_TOOLS = {"verilator", "make", "c++", "cc", "iverilog", "vvp", "z3"}
+IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
 SIR_HEAD = re.compile(rb"sir 1 design\{timePrecision=-?\d+;sources=\[")
 
 
@@ -375,36 +376,85 @@ def sir_sources(path):
                 raise ValueError("SIR ends inside its source table")
 
 
-def verilator_coverage(path, sir, cwd):
-    """Write the cover statements of a kirimasim coverage file as Verilator coverage records.
+def verilator_bin(row, types):
+    """Return (covergroup, bin, crossed bins) as Verilator 5.052 names them, or None if it may differ.
 
-    Only what kirimasim names is written: each cover property with its label,
-    file, line and nonvacuous successes. Covergroup bins are left out, because
-    the file identifies them by ordinal and not by name; a comment line says so.
+    The names were compared with coverage files that the pinned Verilator wrote:
+    single bins of a labelled coverpoint, and automatic bins of a cross of such
+    bins, in a covergroup that a class declares. Verilator numbers the elements
+    of arrays and the automatic bins of a coverpoint in its own way and marks
+    default bins, so these are not translated. kirimasim gives names since
+    160be534c875; without a name there is nothing to translate.
+    """
+    name, label = row.get("name"), row.get("label")
+    if name is None:
+        return None
+    scope, _, group = types[tuple(row["instance"])].rpartition("::")
+    if not scope or not IDENTIFIER.fullmatch(group) or not IDENTIFIER.fullmatch(label):
+        return None
+    if row["kind"] == "coverpoint-bin" and IDENTIFIER.fullmatch(name):
+        return "__vlAnonCG_" + group, name, None
+    if row["kind"] == "cross-bin" and name[:1] == "<" and name[-1:] == ">":
+        crossed = name[1:-1].split(",")
+        if len(crossed) > 1 and all(map(IDENTIFIER.fullmatch, crossed)):
+            return "__vlAnonCG_" + group, "_x_".join(crossed), ",".join(crossed)
+    return None
+
+
+def verilator_coverage(path, sir, cwd):
+    """Write a kirimasim coverage file as Verilator coverage records.
+
+    Each cover property gets its label, file, line and nonvacuous successes.
+    A covergroup bin gets its name if verilator_bin() can give the one Verilator
+    writes, and the hits of all instances together, as Verilator sums them. Its
+    line and column are those of the coverpoint or cross, because the file does
+    not give those of the bin. A comment line counts the bins left out.
     """
     data = json.loads(Path(path).read_text())
     if not isinstance(data, dict) or data.get("schema") != "kirimasim.coverage/1":
         raise ValueError("unexpected coverage schema")
     sources = sir_sources(sir)
-    lines = ["# SystemC::Coverage-3",
-             "# Written by the kirimasim adapter from " + Path(path).name + ": cover properties only; "
-             "covergroup bins are left out because that file identifies them by ordinal, not by name"]
+
+    def position(row, count):
+        """The file, line and column of a row whose count is valid."""
+        index, line, column = row["source"]
+        if any(type(v) is not int or v < 0 for v in (index, line, column, count)) or index >= len(sources):
+            raise ValueError("malformed coverage row")
+        return dict(f=str((Path(cwd) / sources[index]).resolve()), l=str(line), n=str(column))
+
+    def record(fields, count):
+        if any(c in value for value in fields.values() for c in "'\x01\x02\n"):
+            raise ValueError("a name cannot be written as a Verilator coverage record")
+        return "C '" + "".join("\x01" + k + "\x02" + v for k, v in fields.items()) + "' " + str(count)
+
+    lines, bins, left_out = [], {}, 0
     for row in data["directives"]:
         if row["kind"] != "cover-property":
             raise ValueError("a " + str(row["kind"]) + " row has no Verilator coverage record")
-        index, line, column = row["source"]
-        if (any(type(v) is not int or v < 0 for v in (index, line, column, row["successes"], row["vacuous"])) or
-                index >= len(sources) or not isinstance(row["name"], str)):
+        if type(row["vacuous"]) is not int or not isinstance(row["name"], str):
             raise ValueError("malformed coverage row")
         if row["vacuous"]:
             raise ValueError("vacuous successes of " + row["name"] + " have no Verilator coverage record")
-        fields = dict(t="user", f=str((Path(cwd) / sources[index]).resolve()), l=str(line), n=str(column),
-                      o=row["name"].rsplit(".", 1)[-1], h="TOP." + row["name"])
-        if any(c in value for value in fields.values() for c in "'\x01\x02\n"):
-            raise ValueError("a name cannot be written as a Verilator coverage record")
-        lines.append("C '" + "".join("\x01" + k + "\x02" + v for k, v in fields.items()) + "' " +
-                     str(row["successes"]))
-    return "\n".join(lines) + "\n", dict(cover_properties=len(data["directives"]), bins_left_out=len(data["points"]))
+        lines.append(record(dict(t="user", **position(row, row["successes"]), o=row["name"].rsplit(".", 1)[-1],
+                                 h="TOP." + row["name"]), row["successes"]))
+    types = {tuple(row["id"]): row["type"] for row in data.get("instances", [])}
+    for row in data["points"]:
+        names = verilator_bin(row, types)
+        if names is None:
+            left_out += 1
+            continue
+        group, name, crossed = names
+        cross = dict(cross="1", Cb=crossed) if crossed else {}
+        fields = dict(t="covergroup", page="v_covergroup/" + group, **position(row, row["hits"]), bin=name, **cross,
+                      h=".".join((group, row["label"], name)))
+        key = tuple(fields.items())
+        bins[key] = bins.get(key, 0) + row["hits"]
+    lines += [record(dict(key), hits) for key, hits in bins.items()]
+    head = ["# SystemC::Coverage-3",
+            "# Written by the kirimasim adapter from " + Path(path).name + ": cover properties and covergroup bins; "
+            f"{left_out} bins are left out because that file does not give the name Verilator would write"]
+    return "\n".join(head + lines) + "\n", dict(cover_properties=len(data["directives"]), bins=len(bins),
+                                                 bins_left_out=left_out)
 
 
 def verilated_code(harnessed, code, end_reason):

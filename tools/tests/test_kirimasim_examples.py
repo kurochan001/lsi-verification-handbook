@@ -247,7 +247,7 @@ class KirimasimVerilatorTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         K.sir_sources(sir)
 
-    def test_coverage_records_carry_only_named_cover_properties(self):
+    def test_coverage_records_carry_cover_properties_and_count_unnamed_bins(self):
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)
             sir, coverage = base / 'd.sir', base / 'c.json'
@@ -256,8 +256,8 @@ class KirimasimVerilatorTests(unittest.TestCase):
             document = dict(schema='kirimasim.coverage/1', points=[{}, {}], directives=[row])
             coverage.write_text(json.dumps(document))
             text, summary = K.verilator_coverage(coverage, sir, base / 'build')
-            self.assertEqual(summary, dict(cover_properties=1, bins_left_out=2))
-            self.assertIn('covergroup bins are left out', text)
+            self.assertEqual(summary, dict(cover_properties=1, bins=0, bins_left_out=2))
+            self.assertIn('2 bins are left out', text)
             [(meta, count)] = records(text)
             self.assertEqual((meta['t'], meta['o'], meta['h'], count), ('user', 'cp_a', 'TOP.top.cp_a', 4))
             self.assertEqual(Path(meta['f']), (base / 'build/tb/top.sv').resolve())
@@ -276,6 +276,43 @@ class KirimasimVerilatorTests(unittest.TestCase):
             coverage.write_text('[]')
             with self.assertRaises(ValueError):
                 K.verilator_coverage(coverage, sir, base)
+
+    def test_covergroup_bins_are_written_as_the_pinned_verilator_writes_them(self):
+        def bin_row(name, hits, label='a', kind='coverpoint-bin', instance=0, line=15):
+            return dict(instance=[1, 7, 0, 9, instance], kind=kind, label=label, name=name, source=[1, line, 4], hits=hits)
+        rows = [bin_row('cfg', 2), bin_row('idreg', 0), bin_row('<cfg,read>', 1, 'aw', 'cross-bin', line=18),
+                bin_row('cfg', 3, instance=1), bin_row('idreg', 0, instance=1)]
+        types = {0: 'p::c::bus_cg', 1: 'p::c::bus_cg', 2: 'top.mg'}
+        # What Verilator names in another way, or what has no name, is counted and not translated.
+        other = [bin_row('b[1]', 1), bin_row('auto[0:3]', 1), bin_row('1=>2', 1), bin_row('rest', 1, kind='coverpoint-default-bin'),
+                 bin_row('declared', 1, 'aw', 'cross-bin'), bin_row('<cfg>', 1, 'aw', 'cross-bin'),
+                 bin_row('<b[1],read>', 1, 'aw', 'cross-bin'), bin_row('<cfg,>', 1, 'aw', 'cross-bin'),
+                 bin_row('cfg', 1, label=''), bin_row('off', 1, 'm', instance=2), {}]
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            sir, coverage = base / 'd.sir', base / 'c.json'
+            sir.write_bytes(b'sir 1 design{timePrecision=-12;sources=["x.sv","tb/pkg.sv"];}\n')
+            document = dict(schema='kirimasim.coverage/1', directives=[], points=rows + other,
+                            instances=[dict(id=[1, 7, 0, 9, n], type=name) for n, name in types.items()])
+            coverage.write_text(json.dumps(document))
+            text, summary = K.verilator_coverage(coverage, sir, base)
+            self.assertEqual(summary, dict(cover_properties=0, bins=3, bins_left_out=len(other)))
+            self.assertIn(f'{len(other)} bins are left out', text)
+            source = str((base / 'tb/pkg.sv').resolve())
+            # The fields and their order are those in a coverage.dat of Verilator 5.052; hits of all instances are summed.
+            common = [('t', 'covergroup'), ('page', 'v_covergroup/__vlAnonCG_bus_cg'), ('f', source)]
+            expected = [
+                (common + [('l', '15'), ('n', '4'), ('bin', 'cfg'), ('h', '__vlAnonCG_bus_cg.a.cfg')], 5),
+                (common + [('l', '15'), ('n', '4'), ('bin', 'idreg'), ('h', '__vlAnonCG_bus_cg.a.idreg')], 0),
+                (common + [('l', '18'), ('n', '4'), ('bin', 'cfg_x_read'), ('cross', '1'), ('Cb', 'cfg,read'),
+                           ('h', '__vlAnonCG_bus_cg.aw.cfg_x_read')], 1)]
+            self.assertEqual([(list(meta.items()), count) for meta, count in records(text)], expected)
+            for changed in (dict(hits=-1), dict(hits='1'), dict(hits=True), dict(source=[2, 15, 4]),
+                            dict(source=[1, -1, 4]), dict(instance=[9, 9, 9, 9, 9]), dict(label=None), dict(name=7)):
+                with self.subTest(changed=changed):
+                    coverage.write_text(json.dumps(dict(document, points=[dict(rows[0], **changed)])))
+                    with self.assertRaises((ValueError, KeyError, TypeError)):
+                        K.verilator_coverage(coverage, sir, base)
 
     def test_a_known_harness_returns_2_when_the_events_run_out(self):
         self.assertEqual(K.verilated_code(True, 0, 'quiescent'), 2)

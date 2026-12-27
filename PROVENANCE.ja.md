@@ -3259,3 +3259,26 @@ macOS arm64で、記録した実行に対して、スクリプトは「違いな
 macOS arm64で、`PATH`をシステムの道具と、固定した2つのパッケージだけを入れた新しいPython環境に絞り、スイートを実行し直しました。kirimasim 0.7.4と、`44cc08a9472d`に1コミットを加えた手元のビルドは、どちらも記録と同じ結果でした。13ジョブ中10ジョブが合格し、loweringは29回、シミュレータの起動は236回、異常終了はありません。
 
 同じワークフローの実行は、kirimasim `f71f85455296`がLinux（GCC 13.3、`dev`プリセット）で`local-uvm`のlowering中にセグメンテーション違反で落ちることも示しました。前日の`93bfea2721fe`での実行は、この確認を通っていました。`f71f85455296`を含むmacOSの4つのビルドでも通ります。原因は分かっていません。最新の`main`での再現と最小の例がまだ無いので、バグは起票していません。直るまでは、LinuxでのUVMの報告に、このクラッシュによる不合格が出ることがあります。変更した手順のGitHub Actionsでの動作は、まだ確認していません。
+
+<a id="kirimasim-uvm-bins-20261227"></a>
+
+## kirimasimの網羅ファイルから、covergroupのbinの名前を読む（2026-12-27）
+
+kirimasimは、コミット`160be534c875`から、網羅ファイルにcovergroupの各binの名前を書きます（[#205](https://github.com/kurochan001/kirimasim/issues/205)）。アダプターがこれを`coverage.dat`の記録に変えるようにしたので、`local-uvm-random`、`local-uvm-reg-sequences`、`local-uvm-coordination`のランナーがbinを確かめられます。例、ランナー、計画、合格の条件は変えていません。
+
+- ランナーが読むのは、固定版のVerilator 5.052の形です（例：`__vlAnonCG_bus_cg.aw.cfg_x_read`）。この形は、その版のソースと、その版がCI（実行52062656633）で書いた`coverage.dat`から確かめました。
+- 同じ名前になると分かっている形だけを書きます。クラスの中のcovergroupで、ラベルのあるcoverpointの単独のbinと、そのようなbinの交差が自動で作るbinです。ヒット数は、Verilatorと同じく全インスタンスを合計します。配列の要素、coverpointが自動で作るbin、defaultのbin、交差で宣言したbin、クラスの外のcovergroup、名前の無いbinは書かず、その数を記録します。
+- `local-uvm-reg-sequences`と`local-uvm-coordination`のうち、そのCIの実行で`coverage.dat`が残った12回について、kirimasimの網羅ファイルから作った記録と比べました。項目とヒット数はすべて同じです。違うのは列番号だけで、kirimasimがbinではなくcoverpointの位置を書くためです。`local-uvm-random`はそのCIの対象に入っていなかったので、比べていません。
+
+macOS arm64で、固定版のUVMライブラリ、smoke計画、シード17でスイートを実行しました。実行中に変わった入力はなく、異常終了もありません。
+
+| kirimasim | 合格したジョブ | 書いたbinの記録 | 除いたbinの行 |
+| --- | ---: | ---: | ---: |
+| 0.7.4（`52b90da9e71d`） | 13中10（記録と同じ） | 0 | 322 |
+| `44cc08a9472d`に、公開していない1コミットを加えた手元のビルド | 13中13 | 172 | 0 |
+
+結果のページには、リリース版の結果を残しています。`KNOWN_FAILURES`も変えていないので、公開されたコミットでの実行に置き換えるまで、毎日の報告では、この3ジョブが「改善」と出ます。
+
+Verilator 5.054は、この記録を別の形で書きます（例：`p::c::cg.aw.<cfg,read>`）。3つのランナーはこれを受け付けないので、固定版のVerilatorを上げるときは、ランナーとアダプターを一緒に直す必要があります。
+
+文書検査、競合候補の検査、ツールのセルフテストは合格しました。確認していないこと：Linux、nightly計画、ほかのシード。
