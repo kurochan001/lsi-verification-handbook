@@ -3218,3 +3218,19 @@ Result: 10 of 13 jobs passed, which are 9 of the 12 examples. There were 29 lowe
 `local-uvm-random`, `local-uvm-reg-sequences` and `local-uvm-coordination` failed. Of their 21 failed checks, 16 are simulations that ended with `RESULT PASS`, without a UVM error or fatal, and were refused because the coverage file does not name covergroup bins ([kirimasim #205](https://github.com/kurochan001/kirimasim/issues/205)). The other five summarize those simulations. The examples stay marked as failed until bins can be read by name. No new kirimasim bug was suspected, so none was filed.
 
 The case study, the results page, the README and the handoff guide now record this run. Not checked: Linux with the pinned library, other seeds, the nightly plan, and kirimasim commits after 0.7.4.
+
+<a id="docs-mermaid13-20261227"></a>
+
+## Update mermaid of the document check to version 13 (2026-12-27)
+
+The [previous update](#docs-npm-update-20261227) left `katex` 0.16.47 with one low finding (GHSA-238p-pmpm-9mq7), because its fix needed a new major version of `mermaid`. `tools/docs` now pins `mermaid` 13.0.0 instead of 11.17.2. This version no longer depends on `katex`. The lock file went from 142 to 67 packages, all from the npm registry with an integrity hash and without install scripts, and `npm audit` reports nothing. `check_mermaid.mjs` and the range of Node.js versions did not change.
+
+`mermaid` 13 is a rewrite, so its verdicts were compared with those of 11.17.2:
+
+- Both accept all 562 diagrams of this repository (498 flowcharts, 40 sequence diagrams and 24 state diagrams).
+- 4,404 damaged copies of these diagrams, made with nine kinds of damage such as a missing bracket, quote or arrow, got the same verdict from both: 4,340 refused and 64 accepted. The 64 are changes that remain valid syntax in both versions.
+- Version 13 knows diagram types that 11.17.2 refuses, for example `usecase`. This repository does not use them. The [quality guide](tools/QUALITY.md) now warns that such a type can pass here and fail on GitHub.
+
+This package only parses the diagrams. GitHub draws them with its own version, so this update does not change how they look, and no drawing was compared.
+
+Checks run on macOS arm64 with Python 3.14.7 and Node.js 26.13.1: document inspection passed (1,257 checks), and `check_tb_races.py` found no candidates in 208 testbenches. In the self-tests, 186 of 221 groups passed, including the tools group (249 tests). The other 35 also failed before the update. `local-ecc`, which had run into a time limit then, passed. CI had passed all of these groups on Linux for the previous update (`0461961`), and its document check used Node.js 24.22.3. Not checked for this update: Linux, and Node.js 22 and 24.

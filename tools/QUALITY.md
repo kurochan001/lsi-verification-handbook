@@ -27,7 +27,7 @@ The scope includes tracked Markdown and newly added Markdown that Git does not i
 | Mermaid | Failure to parse diagrams with the pinned Mermaid version, inability to run the parser, or a mismatch between planned diagrams and results |
 | Input revisions | Changes during the run to documents, link targets, checker code, or the list of Markdown files |
 
-Mermaid syntax checks run locally under Node.js. Documents are not sent to an external rendering service. Parsing alone does not establish readability. When a figure changes, render it on GitHub or in a local preview and check the layout for overlapping text. These checks do not test external URL availability, execute code examples in the documents, or cover every GitHub-specific Markdown extension.
+Mermaid syntax checks run locally under Node.js. Documents are not sent to an external rendering service. Parsing alone does not establish readability. The pinned version can also be newer than the one GitHub uses, so a diagram type added to Mermaid recently can pass here and still fail on GitHub. When a figure changes, render it on GitHub or in a local preview and check the layout for overlapping text. These checks do not test external URL availability, execute code examples in the documents, or cover every GitHub-specific Markdown extension.
 
 `documentation-check.json` records the counts of documents, tables, diagrams, terms, and questions and any document issues. `mermaid.json` records per-diagram results, and `mermaid.log` holds the raw log. Use the common `manifest.json`, `summary.json`, and `junit.xml` files to check the planned inventory, input SHA-256 hashes, completion, and verdict. A missing parser or missing result causes a nonzero exit. The checker cannot pass by reporting zero diagrams.
 

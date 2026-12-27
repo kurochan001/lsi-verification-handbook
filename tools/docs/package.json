@@ -3,5 +3,5 @@
   "private": true,
   "version": "1.0.0",
   "engines": {"node": "^22.22.2 || ^24.15.0 || >=26.0.0"},
-  "dependencies": {"jsdom": "31.3.0", "mermaid": "11.17.2"}
+  "dependencies": {"jsdom": "31.3.0", "mermaid": "13.0.0"}
 }
