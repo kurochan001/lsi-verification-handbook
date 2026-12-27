@@ -346,7 +346,7 @@ python3 tools/run_kirimasim_examples.py --suite uvm \
 | `verilator --version` | 「kirimasim adapter (verilator interface; not Verilator)」とkirimasimの版を返します |
 | ほかのオプションとC++ファイル | 拒否します |
 
-2026-12-06に、固定版のライブラリとmacOSのkirimasim `88ce928ca991`でuvmスイートを実行したところ、13ジョブ中0ジョブが合格でした。13件のビルドはすべて、上のレジスター層のキューでloweringが止まりました。`local-register-spec`と`local-uvm-migration`のIcarusを使う部分は、icarusスイートのコマンドで実行されました。#203が閉じられた後の2026-12-27に、macOS arm64向けの0.7.4のリリース（[`52b90da9e71d`](https://github.com/kurochan001/kirimasim/commit/52b90da9e71d)）を使い、シード17で実行したところ、13ジョブ中10ジョブが合格しました。loweringの起動は29回、シミュレータの起動は236回で、異常終了はありません。`local-uvm-random`、`local-uvm-reg-sequences`、`local-uvm-coordination`のジョブは、[#205](https://github.com/kurochan001/kirimasim/issues/205)のため不合格です。ジョブごとの結果は[実行結果](results.ja.md#uvmの例)にあります。Linuxでは、固定版のライブラリでこのスイートをまだ実行していません。アダプター自身の確認は[ツールのセルフテスト](../../tools/tests/test_kirimasim_examples.py)にあります。
+2026-12-06に、固定版のライブラリとmacOSのkirimasim `88ce928ca991`でuvmスイートを実行したところ、13ジョブ中0ジョブが合格でした。13件のビルドはすべて、上のレジスター層のキューでloweringが止まりました。`local-register-spec`と`local-uvm-migration`のIcarusを使う部分は、icarusスイートのコマンドで実行されました。#203が閉じられた後の2026-12-27に、macOS arm64向けの0.7.4のリリース（[`52b90da9e71d`](https://github.com/kurochan001/kirimasim/commit/52b90da9e71d)）を使い、シード17で実行したところ、13ジョブ中10ジョブが合格しました。loweringの起動は29回、シミュレータの起動は236回で、異常終了はありません。`local-uvm-random`、`local-uvm-reg-sequences`、`local-uvm-coordination`のジョブは、[#205](https://github.com/kurochan001/kirimasim/issues/205)のため不合格です。ジョブごとの結果は[実行結果](results.ja.md#uvmの例)にあります。Linuxでは、毎日の[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)が、最新のkirimasimでこのスイートを実行し、結果を報告します（合否には使いません）。アダプター自身の確認は[ツールのセルフテスト](../../tools/tests/test_kirimasim_examples.py)にあります。
 
 ### この結果の読み方
 

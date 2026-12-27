@@ -3234,3 +3234,15 @@ The [previous update](#docs-npm-update-20261227) left `katex` 0.16.47 with one l
 This package only parses the diagrams. GitHub draws them with its own version, so this update does not change how they look, and no drawing was compared.
 
 Checks run on macOS arm64 with Python 3.14.7 and Node.js 26.13.1: document inspection passed (1,257 checks), and `check_tb_races.py` found no candidates in 208 testbenches. In the self-tests, 186 of 221 groups passed, including the tools group (249 tests). The other 35 also failed before the update. `local-ecc`, which had run into a time limit then, passed. CI had passed all of these groups on Linux for the previous update (`0461961`), and its document check used Node.js 24.22.3. Not checked for this update: Linux, and Node.js 22 and 24.
+
+<a id="kirimasim-uvm-daily-20261227"></a>
+
+## Report the UVM examples in the daily kirimasim run (2026-12-27)
+
+The maintainer decided that the daily Kirimasim latest run also executes the UVM examples, as a report only ([issue 5](https://github.com/kurochan001/lsi-verification-handbook/issues/5)). The new steps start after the verdict on the 167 configurations and may all fail or time out without changing it.
+
+- `kirimasim_uvm_report.py` compares each run with the [recorded result](docs/case-study-kirimasim/results.md#uvm-examples). Three jobs are known to fail. For them it also compares the number of passed checks, so that a new failure does not hide behind a known one.
+- New self-tests cover the comparison, each kind of difference, a missing or unreadable result, the agreement of `KNOWN_FAILURES` with both results pages, and the order and conditions of the workflow steps.
+- The security settings of the sibling repositories in the [series table](README.md) were read again. Private vulnerability reporting, secret scanning, push protection and Dependabot alerts were already on in all of them, so nothing was changed.
+
+On macOS arm64, the script reported no difference for the recorded run. Document inspection, the race check and the tool self-tests passed. Not checked at the time of this entry: the new steps on GitHub Actions, and how long the suite takes with the `dev` preset. The first run after the push shows both.

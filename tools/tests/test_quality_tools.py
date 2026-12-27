@@ -341,8 +341,8 @@ class WorkflowTests(unittest.TestCase):
                 self.assertIn('timeout-minutes',job)
                 uploads=[]
                 for step in job['steps']:
-                    # Only the UVM signpost may fail softly: it reports and never gates.
-                    if (name,step.get('name')) not in {('kirimasim','Download the pinned UVM archive'),('kirimasim','Save the checked UVM archive'),('kirimasim','Prepare the pinned UVM for the parse check'),('kirimasim','Check whether kirimasim can process UVM yet')}:
+                    # Only the UVM signpost and the UVM examples may fail softly: they report and never gate.
+                    if (name,step.get('name')) not in {('kirimasim','Download the pinned UVM archive'),('kirimasim','Save the checked UVM archive'),('kirimasim','Prepare the pinned UVM for the parse check'),('kirimasim','Check whether kirimasim can process UVM yet'),('kirimasim','Install the pinned SystemRDL compiler for the UVM examples'),('kirimasim','Run the UVM examples on kirimasim'),('kirimasim','Report the UVM examples')}:
                         self.assertNotIn('continue-on-error',step)
                     if 'uses' in step:self.assertRegex(step['uses'],r'^[^@]+@[a-f0-9]{40}$')
                     if step.get('uses','').startswith('actions/upload-artifact@'):uploads.append(step)
@@ -519,5 +519,31 @@ class WorkflowTests(unittest.TestCase):
             import shutil;shutil.rmtree(root/'artifacts/ci/kirimasim-uvm');page.write_text('')
             r=subprocess.run(['bash','-e','-c',check['run']],cwd=root,env=env,capture_output=True,text=True);self.assertEqual(r.returncode,0,r.stderr)
             self.assertIn('| UVMライブラリの解析 | 未対応 | 2 |',page.read_text());self.assertIn('`nope`が1件',r.stdout)
+    def test_kirimasim_uvm_suite_reports_after_the_verdict_and_never_decides_the_run(self):
+        import yaml
+        workflow=yaml.load((ROOT/'.github/workflows/kirimasim.yml').read_text(),Loader=yaml.BaseLoader)
+        self.assertIn('tools/kirimasim_uvm_report.py',workflow['on']['push']['paths'])
+        steps=self.kirimasim_steps();names=[s.get('name') for s in steps]
+        suite=[next(s for s in steps if s.get('name')==name) for name in ('Install the pinned SystemRDL compiler for the UVM examples','Run the UVM examples on kirimasim','Report the UVM examples')]
+        install,run,report=suite;order=[names.index(s['name']) for s in suite];self.assertEqual(order,sorted(order))
+        self.assertLess(names.index('Summarize the result'),order[0]);self.assertLess(order[-1],names.index('Preserve results, including failures'))
+        for step in suite:
+            # It also runs when the verdict above is a failure, but only with an identified binary.
+            self.assertEqual(step['continue-on-error'],'true');self.assertEqual(step['if'],"${{ !cancelled() && steps.identity.outcome == 'success' }}")
+        for flag in ('--suite uvm','--profile smoke','--seed 17','--uvm-home artifacts/kirimasim-uvm-source/1800.2-2020.3.2','--out artifacts/ci/kirimasim-uvm-suite '):self.assertIn(flag,run['run'])
+        self.assertLess(int(run['timeout-minutes']),int(workflow['jobs']['smoke']['timeout-minutes']))
+        paths=next(s for s in steps if s.get('name')=='Preserve results, including failures')['with']['path']
+        for path in ('kirimasim-uvm-suite-report.md','kirimasim-uvm-suite/summary.json','kirimasim-uvm-suite/campaign/**/*.log'):self.assertIn('artifacts/ci/'+path,paths)
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);(root/'tools').symlink_to(ROOT/'tools');(root/'bin').mkdir();calls=root/'calls'
+            (root/'bin/python').write_text(f'#!/bin/sh\necho "$@" >> "{calls}"\nexit 1\n');(root/'bin/python').chmod(0o755)
+            page=root/'step-summary.md'
+            env=dict(os.environ,KIRIMASIM_COMMIT='a'*40,GITHUB_STEP_SUMMARY=str(page),GITHUB_SERVER_URL='https://github.example',GITHUB_REPOSITORY='o/r',GITHUB_SHA='f'*40,PYTHONDONTWRITEBYTECODE='1',PATH=str(root/'bin')+os.pathsep+os.environ['PATH'])
+            shell=lambda step:subprocess.run(['bash','-e','-c',step['run']],cwd=root,env=env,capture_output=True,text=True)
+            self.assertEqual(shell(install).returncode,1);self.assertRegex(calls.read_text(),r'^-m pip install systemrdl-compiler==[\d.]+\n$')
+            r=shell(run);self.assertEqual(r.returncode,0,r.stderr);self.assertIn('ended with exit code 1',r.stdout)
+            # The suite left nothing, so the summary says so.
+            (root/'bin/python').unlink();(root/'bin/python').symlink_to(sys.executable)
+            r=shell(report);self.assertEqual(r.returncode,0,r.stderr);self.assertIn('結果がありません',page.read_text())
 
 if __name__=='__main__':unittest.main()

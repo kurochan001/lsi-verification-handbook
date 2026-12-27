@@ -9,7 +9,7 @@ GitHub Actionsに、変更時の[Quality](../.github/workflows/quality.yml)と�
 | Quality | push、pull request、手動 | 全文書・Mermaid、toolsのセルフテスト、FIFO・APB・stream・ネイティブSVAのsmoke構成行列 |
 | Affected verification | push、pull request、手動 | [差分選択](AFFECTED.ja.md#ciの比較基準)した例のsmokeと履歴監査。pushは同じブランチで最後に成功した実行からの差分を見る。不明な依存・共通入力変更は全例へ戻す。回路を1件以上選んだときは、全例のセルフテスト（skipなし）も実行する。文書のみは回路0件と記録 |
 | Nightly verification | 毎日UTC 18:23（日本時間翌03:23）、手動 | 全文書、skipなしの全セルフテスト、全例のnightly、全フォーマル・STA・lint、保存結果の履歴照合 |
-| Kirimasim latest | 毎日UTC 19:07（日本時間翌04:07）、mainへのpush（例と実行ツールの変更）、手動 | [kirimasim](https://github.com/kurochan001/kirimasim)の`main`の最新コミットで、[Icarus向け140例・167構成](../docs/case-study-kirimasim/README.ja.md)のsmokeを実行 |
+| Kirimasim latest | 毎日UTC 19:07（日本時間翌04:07）、mainへのpush（例と実行ツールの変更）、手動 | [kirimasim](https://github.com/kurochan001/kirimasim)の`main`の最新コミットで、[Icarus向け140例・167構成](../docs/case-study-kirimasim/README.ja.md)のsmokeを実行。UVMの例12個（13ジョブ）も実行して報告する（合否には使わない） |
 | FPGA verification | mainへのpush、PR、毎日UTC 18:43（日本時間翌03:43）、手動 | [iCEBreakerの専用回帰](../examples/manual-fpga-icebreaker/README.ja.md)。固定版OSS CAD Suite、2回路×2配置配線seed、26判定。実機書込みは行わない |
 
 スケジュールはmainのワークフローを使います。GitHub側の混雑等で開始が遅れる場合があり、時刻どおりの開始を保証する仕組みではありません。2026-11-01から11-06までのNightlyは、予定の約3時間50分から6時間40分後に作成されました。`--profile nightly`というランナー引数自体には、定期起動の機能はありません。
@@ -37,7 +37,9 @@ Nightlyの文書検査、全セルフテスト、全例の実行は、環境の�
 
 各実行のSummaryには、[`kirimasim_results.py`](kirimasim_results.py)で作った例ごとの表を出します。記録した結果は[実行結果の一覧](../docs/case-study-kirimasim/results.ja.md)にまとめています。
 
-Summaryの先頭には、kirimasimがUVMを処理できるかの確認も出します。[`kirimasim_uvm_check.py`](kirimasim_uvm_check.py)が、固定版のUVMライブラリの解析と`local-uvm`のloweringを試します。選択した構成の合否には影響せず、UVMの取得に失敗しても「未実行」と表示するだけです。`local-uvm`のloweringが通ると案内を出すので、[kirimasimがUVMに対応したら](../docs/case-study-kirimasim/README.ja.md#kirimasimがuvmに対応したら)に沿って進めます。UVMの例は、[UVMの例を実行する](../docs/case-study-kirimasim/README.ja.md#uvmの例を実行する)のとおり、アダプターの`uvm`スイートで手元で実行します。このワークフローでは実行しません。解析はLinuxのビルドで毎回通るので、案内の条件にしていません。通過してもメールなどの通知はなく、Summaryと実行の注釈に出るだけです。
+Summaryの先頭には、kirimasimがUVMを処理できるかの確認も出します。[`kirimasim_uvm_check.py`](kirimasim_uvm_check.py)が、固定版のUVMライブラリの解析と`local-uvm`のloweringを試します。選択した構成の合否には影響せず、UVMの取得に失敗しても「未実行」と表示するだけです。`local-uvm`のloweringが通ると案内を出すので、[kirimasimがUVMに対応したら](../docs/case-study-kirimasim/README.ja.md#kirimasimがuvmに対応したら)に沿って進めます。解析はLinuxのビルドで毎回通るので、案内の条件にしていません。通過してもメールなどの通知はなく、Summaryと実行の注釈に出るだけです。
+
+合否が決まった後に、同じ実行の中で、固定版のライブラリとアダプターの`uvm`スイートを使って[UVMの例](../docs/case-study-kirimasim/README.ja.md#uvmの例を実行する)も実行します。これは報告だけです。不合格、時間切れ、ライブラリの取得失敗があっても、ワークフローは不合格になりません。3ジョブは不合格になると分かっているので、[`kirimasim_uvm_report.py`](kirimasim_uvm_report.py)が、その3ジョブで通過した判定の数も含めて[記録した結果](../docs/case-study-kirimasim/results.ja.md#uvmの例)と比べ、違いをSummaryの末尾に出します。悪化は警告、新しく合格したジョブは通知として、実行の注釈にも出ます。記録した結果が変わったら、英日の結果のページと、スクリプトの`KNOWN_FAILURES`を直します。両者が一致することはセルフテストが確かめます。
 
 kirimasimへのコミットそのものでは起動しません。kirimasimのpushごとに動かすには、kirimasim側にワークフローとトークンを追加する必要があります。
 

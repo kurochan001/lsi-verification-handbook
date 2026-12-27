@@ -24,6 +24,10 @@ UVM_PATH = PATH.with_name('kirimasim_uvm_check.py')
 UVM_SPEC = importlib.util.spec_from_file_location('kirimasim_uvm_check', UVM_PATH)
 U = importlib.util.module_from_spec(UVM_SPEC)
 UVM_SPEC.loader.exec_module(U)
+REPORT_PATH = PATH.with_name('kirimasim_uvm_report.py')
+REPORT_SPEC = importlib.util.spec_from_file_location('kirimasim_uvm_report', REPORT_PATH)
+V = importlib.util.module_from_spec(REPORT_SPEC)
+REPORT_SPEC.loader.exec_module(V)
 
 
 class KirimasimExamplesTests(unittest.TestCase):
@@ -457,6 +461,105 @@ class KirimasimResultsTests(unittest.TestCase):
                               f"{record['native']['simulations']:,} | {codes['0']:,}{slash}{codes['1']:,} | "
                               f"{record['native']['abnormal']} |", row)
                 self.assertIn(f'(docs/case-study-kirimasim/results{suffix})', (root / ('README' + suffix)).read_text())
+
+
+class KirimasimUvmReportTests(unittest.TestCase):
+    COMMIT = 'a' * 40
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+
+    def write(self, out, passed_jobs=('local-uvm',), checks=None, abnormal=0, **changes):
+        """Write a suite result; without changes it is the recorded one, cut to four jobs."""
+        checks = {**V.KNOWN_FAILURES, **(checks or {})}
+        rows = [dict(id=job, example=job, success=job in passed_jobs, message='runner exit 1',
+                     native=native(1, 2, abnormal if job == 'local-uvm' else 0))
+                for job in ('local-uvm', *V.KNOWN_FAILURES)]
+        for job in V.KNOWN_FAILURES:
+            if checks[job] is None:
+                continue
+            passed, planned = checks[job]
+            run = out / 'campaign/runs' / job
+            run.mkdir(parents=True)
+            results = [dict(id=str(n), status='pass' if n < passed else 'fail') for n in range(planned)]
+            (run / 'summary.json').write_text(json.dumps(dict(planned=planned, results=results)))
+        out.mkdir(exist_ok=True)
+        (out / 'summary.json').write_text(json.dumps(campaign(**{**dict(
+            suite='uvm', success=False, planned=4, passed=len(passed_jobs), results=rows), **changes})))
+
+    def report(self, name, **options):
+        self.write(self.root / name, **options)
+        summary, reason = V.load(self.root / name)
+        self.assertIsNone(reason)
+        better, worse = V.differences(summary, self.root / name)
+        return better, worse, V.render(summary, reason, better, worse, self.COMMIT, 'base')
+
+    def test_the_recorded_result_has_no_difference(self):
+        better, worse, text = self.report('same')
+        self.assertEqual((better, worse), ([], []))
+        self.assertIn('と同じです', text)
+        self.assertIn('このワークフローの合否には影響しません', text)
+        self.assertIn('**1／4 FAIL**', text)
+
+    def test_every_difference_from_the_record_is_named(self):
+        job = 'local-uvm-random'
+        passed, planned = V.KNOWN_FAILURES[job]
+        for label, options, side, expected in (
+                ('new failure', dict(passed_jobs=()), 'worse', '`local-uvm`：合格の記録がありましたが、不合格です'),
+                ('fewer checks', dict(checks={job: (passed - 1, planned)}), 'worse', f'通過した判定が{passed - 1}／{planned}件'),
+                ('other plan', dict(checks={job: (passed + 1, planned + 1)}), 'worse', f'通過した判定が{passed + 1}／{planned + 1}件'),
+                ('no record', dict(checks={job: None}), 'worse', f'`{job}`：判定の記録がありません'),
+                ('abnormal', dict(abnormal=2), 'worse', '`local-uvm`：異常終了が2回'),
+                ('incomplete', dict(complete=False), 'worse', '実行が完了していません'),
+                ('inputs changed', dict(source_changes=['x']), 'worse', '実行中に入力が変わりました'),
+                ('more checks', dict(checks={job: (passed + 1, planned)}), 'better', f'通過した判定が{passed + 1}／{planned}件'),
+                ('fixed', dict(passed_jobs=('local-uvm', job)), 'better', f'`{job}`：不合格の記録がありましたが、合格しました')):
+            with self.subTest(label):
+                better, worse, text = self.report(label.replace(' ', '-'), **options)
+                found, other = (worse, better) if side == 'worse' else (better, worse)
+                self.assertEqual((len(found), other), (1, []))
+                self.assertIn(expected, found[0])
+                self.assertIn(expected, text)
+                self.assertIn('と違います', text)
+                self.assertNotIn('と同じです', text)
+
+    def test_missing_known_jobs_are_reported(self):
+        out = self.root / 'short'
+        self.write(out, results=[], passed=0)
+        better, worse = V.differences(V.load(out)[0], out)
+        self.assertEqual(better, [])
+        self.assertIn('結果のないジョブ', worse[0])
+
+    def test_command_line_reports_every_outcome_with_exit_zero(self):
+        self.write(self.root / 'same')
+        self.write(self.root / 'worse', passed_jobs=())
+        self.write(self.root / 'icarus', suite='icarus')
+        (self.root / 'broken').mkdir()
+        (self.root / 'broken/summary.json').write_text('{')
+        for name, annotation, expected in (
+                ('same', None, 'と同じです'), ('worse', '::warning', 'と違います'),
+                ('absent', '::warning', '途中で止まりました'), ('broken', '::warning', '読めません'),
+                ('icarus', '::warning', 'uvmスイートの結果ではありません')):
+            with self.subTest(name):
+                page = self.root / f'{name}.md'
+                done = subprocess.run([sys.executable, str(REPORT_PATH), '--run', str(self.root / name),
+                                       '--commit', self.COMMIT, '--out', str(page)], capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn(expected, page.read_text())
+                self.assertEqual('::' in done.stdout, annotation is not None)
+                if annotation:
+                    self.assertIn(annotation, done.stdout)
+
+    def test_known_failures_are_registered_uvm_jobs_and_match_the_results_page(self):
+        examples = {row['id'] for row in json.loads((PATH.parent / 'regressions.json').read_text())['examples']}
+        for name in ('results.md', 'results.ja.md'):
+            text = (PATH.parents[1] / 'docs/case-study-kirimasim' / name).read_text()
+            failed = {m[1]: (int(m[2]), int(m[3])) for m in re.finditer(
+                r'^\| \[(local-[^]]+)\]\([^)]*\) \| FAIL[^|]*\| (\d+)/(\d+) \|', text, re.M)}
+            self.assertEqual(failed, V.KNOWN_FAILURES)
+        self.assertLessEqual(set(V.KNOWN_FAILURES), examples)
 
 
 class KirimasimUvmCheckTests(unittest.TestCase):

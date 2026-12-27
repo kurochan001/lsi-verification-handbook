@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Check whether kirimasim can process the pinned UVM library yet.
 
-This is a signpost, not a gate. kirimasim does not support UVM today, so the
-expected outcome is a report that says so. A report is written for every
-outcome, and only a problem in this script itself exits non-zero. A pass here
-means parsing or lowering only: no UVM test has been run.
+This is a signpost, not a gate. A report is written for every outcome, and only
+a problem in this script itself exits non-zero. A pass here means parsing or
+lowering only: no UVM test has been run. kirimasim_uvm_report.py reports the
+run of the UVM examples.
 """
 import argparse
 from collections import Counter

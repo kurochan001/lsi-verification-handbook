@@ -20,6 +20,7 @@
 | [`run_kirimasim_examples.py`](run_kirimasim_examples.py) | [kirimasimでの実行と実測記録](../docs/case-study-kirimasim/README.ja.md)。Icarus向けの既存計画・判定を使い、Icarusだけで動く例を選択して実行する。`--list`は、選択する例と構成数を表示するだけで、何も実行しない。実コマンド・版・ハッシュ・異常終了を記録する。 |
 | [`kirimasim_results.py`](kirimasim_results.py) | [kirimasimの実行結果](../docs/case-study-kirimasim/results.ja.md)の表を作る。完了して全構成が合格した実行だけをPASSと表示する。 英語で表を生成するには `--language en` を指定します。既定は日本語です。 |
 | [`kirimasim_uvm_check.py`](kirimasim_uvm_check.py) | [kirimasimがUVMを処理できるか](../docs/case-study-kirimasim/README.ja.md#kirimasimがuvmに対応したら)を確かめて報告する。CIの合否には使わない。 |
+| [`kirimasim_uvm_report.py`](kirimasim_uvm_report.py) | [UVMの例](../docs/case-study-kirimasim/results.ja.md#uvmの例)の実行を、記録した結果と比べて違いを報告する。CIの合否には使わない。 |
 | [`regression_report.py`](regression_report.py) | [履歴と採用結果の照合](REPORTING.ja.md)。初回失敗を保持し、現在の計画に対する最後の試行を判定する。 |
 | [`regressions.json`](regressions.json) | 全体実行の入口・構成・依存・親子関係の登録表。未登録の例を自動的に省略しない。 |
 | [`run_lint.py`](run_lint.py) | [共通DUT lint](../docs/method/lint-and-waivers.ja.md)。[`lint_targets.json`](lint_targets.json)の構成を読み、[`lint_baseline.json`](lint_baseline.json)からの新規・解消・版変更を拒否する。既知の未解決指摘は警告0件と区別する。 |

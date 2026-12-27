@@ -10,6 +10,7 @@ on:
       - 'tools/run_kirimasim_examples.py'
       - 'tools/kirimasim_results.py'
       - 'tools/kirimasim_uvm_check.py'
+      - 'tools/kirimasim_uvm_report.py'
       - 'tools/run_regression.py'
       - 'tools/regressions.json'
       - '.github/workflows/kirimasim.yml'
@@ -152,6 +153,38 @@ jobs:
             --out artifacts/ci/kirimasim/results.md
           cat artifacts/ci/kirimasim/results.md >> "$GITHUB_STEP_SUMMARY"
           cat artifacts/ci/kirimasim/results.md
+      # The UVM examples with the pinned library. They report only and never decide this run:
+      # they start after the verdict above, and every step here may fail or run out of time.
+      - name: Install the pinned SystemRDL compiler for the UVM examples
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        run: python -m pip install "$(grep '^systemrdl-compiler==' tools/simulation-requirements.txt)"
+      - name: Run the UVM examples on kirimasim
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          # Known failures end the suite with 1. The report compares them with the record.
+          python tools/run_kirimasim_examples.py --suite uvm \
+            --kirimasim artifacts/kirimasim-tool/kirimasim \
+            --uvm-home artifacts/kirimasim-uvm-source/1800.2-2020.3.2 \
+            --profile smoke --seed 17 --jobs 2 \
+            --command-timeout 120 --job-timeout 1200 \
+            --out artifacts/ci/kirimasim-uvm-suite || echo "The uvm suite ended with exit code $?."
+      - name: Report the UVM examples
+        if: ${{ !cancelled() && steps.identity.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          KIRIMASIM_COMMIT: ${{ steps.kirimasim.outputs.commit }}
+        run: |
+          python tools/kirimasim_uvm_report.py \
+            --run artifacts/ci/kirimasim-uvm-suite \
+            --commit "$KIRIMASIM_COMMIT" \
+            --examples-base "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GITHUB_SHA/examples" \
+            --out artifacts/ci/kirimasim-uvm-suite-report.md
+          cat artifacts/ci/kirimasim-uvm-suite-report.md >> "$GITHUB_STEP_SUMMARY"
+          cat artifacts/ci/kirimasim-uvm-suite-report.md
       - name: Preserve results, including failures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -161,6 +194,16 @@ jobs:
           if-no-files-found: warn
           path: |
             artifacts/ci/kirimasim-uvm/**
+            artifacts/ci/kirimasim-uvm-suite-report.md
+            artifacts/ci/kirimasim-uvm-suite/summary.json
+            artifacts/ci/kirimasim-uvm-suite/manifest.json
+            artifacts/ci/kirimasim-uvm-suite/adapter.json
+            artifacts/ci/kirimasim-uvm-suite/events/**
+            artifacts/ci/kirimasim-uvm-suite/campaign/**/manifest.json
+            artifacts/ci/kirimasim-uvm-suite/campaign/**/summary.json
+            artifacts/ci/kirimasim-uvm-suite/campaign/**/result.json
+            artifacts/ci/kirimasim-uvm-suite/campaign/**/*.xml
+            artifacts/ci/kirimasim-uvm-suite/campaign/**/*.log
             artifacts/ci/kirimasim/results.md
             artifacts/ci/kirimasim/summary.json
             artifacts/ci/kirimasim/manifest.json
