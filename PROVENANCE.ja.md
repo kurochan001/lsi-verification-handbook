@@ -3201,3 +3201,19 @@ macOS arm64、Python 3.14.7、Node.js 26.13.1で確認しました。
 - セルフテストは、元のコミット`22fc3e7`とこの変更を並べて実行しました。どちらも221グループのうち185が成功し、合否が変わったグループはありません。ツールのグループは合格しました（249件）。失敗した36グループも同じです。多くは、この環境に無い固定版のツール（YoWASP、ngspice、OpenSTA、cocotb、PeakRDL）が必要です。`local-ecc`は、2つの実行を重ねた負荷で時間切れになり、単独では合格しました。`local-code-coverage`、`local-functional-coverage`、`local-latency-insensitive-compare`、`local-tlm-platform`の原因は調べていません。全環境での確認はCIに任せます。
 
 確認していないこと：Node.jsの22系と24系、Linux。
+
+<a id="kirimasim-uvm-20261227"></a>
+
+## 固定版のUVMライブラリで、UVMの例をkirimasimで実行（2026-12-27）
+
+[Issue 5](https://github.com/kurochan001/lsi-verification-handbook/issues/5)は、固定版のUVM 1800.2-2020.3.2でUVMの例12個を実行することを求めていました。それまでの試行はUVM 2020.3.1を使っていました。この実行のために、例、ランナー、計画、合否の基準は変えていません。
+
+- シミュレータ：macOS arm64向けのkirimasim 0.7.4のリリース（コミット`52b90da9e71d`、AppleClang 21.0.0でビルド）。アーカイブのSHA-256は公開値と一致しました。
+- ライブラリ：Accelleraのアーカイブ。SHA-256は`setup_uvm.py`が確かめます。ソースは`run_regression.py`が固定版の一覧と照合しました。
+- コマンド：`run_kirimasim_examples.py --suite uvm --jobs 4`、smoke計画、シード17、SystemRDLコンパイラー1.30.1。
+
+結果は、13ジョブ中10ジョブが合格で、例では12個中9個です。loweringの起動は29回、シミュレータの起動は236回で、異常終了と、実行中に変わった入力はありません。ジョブごとの値は[実行結果](docs/case-study-kirimasim/results.ja.md#uvmの例)にあります。
+
+`local-uvm-random`、`local-uvm-reg-sequences`、`local-uvm-coordination`は不合格でした。不合格の判定21件のうち16件は、`RESULT PASS`で終わり、UVMのERRORもFATALもないシミュレーションです。網羅ファイルにcovergroupのbinの名前が無いため、不合格になりました（[kirimasim #205](https://github.com/kurochan001/kirimasim/issues/205)）。残りの5件は、それらのシミュレーションをまとめる判定です。binを名前で読めるようになるまで、この3例は不合格のままにします。kirimasimの新しいバグと思われるものはなく、起票はしていません。
+
+事例、実行結果、README、引き継ぎの手引きに、この実行を記録しました。確認していないこと：Linuxでの固定版のライブラリの実行、ほかのシード、nightly計画、0.7.4より後のkirimasimのコミット。

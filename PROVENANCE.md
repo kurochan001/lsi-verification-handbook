@@ -3202,3 +3202,19 @@ Checks run on macOS arm64 with Python 3.14.7 and Node.js 26.13.1:
 - Self-tests of the base commit `22fc3e7` and of this change, side by side: 185 of 221 groups passed in both, and no group changed its verdict. The tools group passed (249 tests). The same 36 groups failed in both. Most of them need pinned tools that this environment lacked (YoWASP, ngspice, OpenSTA, cocotb, PeakRDL). `local-ecc` ran into a time limit under the load of the two runs and passed on its own. The causes for `local-code-coverage`, `local-functional-coverage`, `local-latency-insensitive-compare` and `local-tlm-platform` were not looked into. The full environment is left to CI.
 
 Not checked: Node.js 22 and 24, and Linux.
+
+<a id="kirimasim-uvm-20261227"></a>
+
+## Run the UVM examples with kirimasim and the pinned UVM library (2026-12-27)
+
+[Issue 5](https://github.com/kurochan001/lsi-verification-handbook/issues/5) asked for a run of the 12 UVM examples with the pinned UVM 1800.2-2020.3.2. Earlier trials had used UVM 2020.3.1. No example, runner, plan or pass criterion was changed for this run.
+
+- Simulator: the release archive of kirimasim 0.7.4 for macOS arm64 (commit `52b90da9e71d`, built with AppleClang 21.0.0). The SHA-256 of the archive matched the published one.
+- Library: the Accellera archive, whose SHA-256 `setup_uvm.py` checks. `run_regression.py` checked the sources against the pinned inventory.
+- Command: `run_kirimasim_examples.py --suite uvm --jobs 4`, smoke plan, seed 17, SystemRDL compiler 1.30.1.
+
+Result: 10 of 13 jobs passed, which are 9 of the 12 examples. There were 29 lowering invocations, 236 simulator invocations, no abnormal terminations and no input changed during the run. The [results page](docs/case-study-kirimasim/results.md#uvm-examples) lists the jobs.
+
+`local-uvm-random`, `local-uvm-reg-sequences` and `local-uvm-coordination` failed. Of their 21 failed checks, 16 are simulations that ended with `RESULT PASS`, without a UVM error or fatal, and were refused because the coverage file does not name covergroup bins ([kirimasim #205](https://github.com/kurochan001/kirimasim/issues/205)). The other five summarize those simulations. The examples stay marked as failed until bins can be read by name. No new kirimasim bug was suspected, so none was filed.
+
+The case study, the results page, the README and the handoff guide now record this run. Not checked: Linux with the pinned library, other seeds, the nightly plan, and kirimasim commits after 0.7.4.
