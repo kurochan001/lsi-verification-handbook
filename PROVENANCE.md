@@ -3177,3 +3177,28 @@ In a Linux x86-64 environment with Python 3.13:
 
 - The pinned Verilator 5.052 and the pinned UVM 2020.3.2 were not available in the environment of these changes. The two changed UVM examples were run with a development version of Verilator 5.053 and the scratch copy of UVM 2020.3.1. `local-uvm-migration` passed in both modes (25 and 27 tests). `local-uvm-reg-sequences` failed at the names of covergroup bins, the known difference of newer Verilator versions in [issue 1](https://github.com/kurochan001/lsi-verification-handbook/issues/1), and passed its other cases.
 - macOS, and a nightly run of the whole registry.
+
+<a id="docs-npm-update-20261227"></a>
+
+## Update the npm packages of the document check, and turn on the security settings (2026-12-27)
+
+The security settings of the GitHub repository were checked. Private vulnerability reporting, to which `SECURITY.md` sends reporters, secret scanning with push protection, and Dependabot alerts were off, and `main` had no protection. With the maintainer's approval all of them were turned on. A ruleset now refuses force pushes to `main` and its deletion; direct pushes work as before. [Issue 7](https://github.com/kurochan001/lsi-verification-handbook/issues/7) lists what is still open. A scan of all 208 commits with gitleaks reported 26 places, all of them hashes or ordinary code.
+
+`npm audit` named 13 packages in `tools/docs/package-lock.json` (12 high, 1 low). They are used only to parse the Mermaid diagrams of this repository.
+
+| Package | Before | Now |
+| --- | --- | --- |
+| `mermaid` | 11.12.2 | 11.17.2 |
+| `jsdom` | 26.1.0 | 31.3.0 |
+
+- Two low findings are left: `katex` 0.16.47, and `mermaid` because it depends on it. The fix that `npm audit` offers is `mermaid` 13, a new major version, so it was left for a separate change.
+- `jsdom` 31.3.0 asks for Node.js 22.22.2 or later in the 22 series, 24.15.0 or later in the 24 series, or 26 or later. `package.json`, the environment diagnosis, the environment guide and the handoff guide now say so. Until now they accepted any version from 22. The Nightly run of 2026-12-26 used Node.js 24.22.3, which is in the range.
+- A new self-test checks the limits of this range, and that `package.json` and the pinned `jsdom` declare the same one.
+
+Checks run on macOS arm64 with Python 3.14.7 and Node.js 26.13.1:
+
+- Document inspection passed before and after the update, with the same 562 diagrams.
+- `check_tb_races.py`: 208 testbenches, no race candidates.
+- Self-tests of the base commit `22fc3e7` and of this change, side by side: 185 of 221 groups passed in both, and no group changed its verdict. The tools group passed (249 tests). The same 36 groups failed in both. Most of them need pinned tools that this environment lacked (YoWASP, ngspice, OpenSTA, cocotb, PeakRDL). `local-ecc` ran into a time limit under the load of the two runs and passed on its own. The causes for `local-code-coverage`, `local-functional-coverage`, `local-latency-insensitive-compare` and `local-tlm-platform` were not looked into. The full environment is left to CI.
+
+Not checked: Node.js 22 and 24, and Linux.

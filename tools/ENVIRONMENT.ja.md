@@ -8,7 +8,7 @@
 
 | プロファイル | Python | 準備・診断する範囲 |
 | --- | --- | --- |
-| `docs` | 3.10以上 | Markdown・PyYAML、Git、Node.js 22以上・npm、固定版Mermaidの構文解析 |
+| `docs` | 3.10以上 | Markdown・PyYAML、Git、Node.js（22.22.2以上の22系、24.15.0以上の24系、または26以上）・npm、固定版Mermaidの構文解析 |
 | `smoke` | 3.10以上 | 標準ライブラリ用venv、Icarus 14系、Verilator 5.052、C++20・C11、make |
 | `full` | 3.13以上 | 上記全部、SystemRDL・cocotb・Z3、専用フォーマルvenv、公式UVM、固定版OSS CAD Suite、OpenSTA 3.1.0、LLVM、SystemC 2.3.4、ngspice 47共有ライブラリー |
 

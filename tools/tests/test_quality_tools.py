@@ -266,8 +266,15 @@ class EnvironmentTests(unittest.TestCase):
             source.write_text('library');extra=home/'src/extra.sv';extra.touch();self.assertFalse(E.uvm_snapshot(home,expected)[0])
             extra.unlink();license.unlink();self.assertFalse(E.uvm_snapshot(home,expected)[0])
     def test_wrong_versions_fail(self):
-        for name,good,bad in [('node','v24.1.0','v20.1.0'),('iverilog','Icarus Verilog version 14.0','Icarus Verilog version 12.0'),('vvp','Icarus Verilog runtime version 14.0','Icarus Verilog runtime version 13.0'),('verilator','Verilator 5.052 2026-09-05 rev x','Verilator 5.052-dev x'),('sta','3.1.0 abc','3.0.0'),('yowasp-yosys','Yosys 0.70 (git sha1 x)','Yosys 0.69'),('z3','Z3 version 4.15.3 - 64 bit','Z3 version 4.14.0')]:
+        for name,good,bad in [('node','v24.15.0','v20.1.0'),('iverilog','Icarus Verilog version 14.0','Icarus Verilog version 12.0'),('vvp','Icarus Verilog runtime version 14.0','Icarus Verilog runtime version 13.0'),('verilator','Verilator 5.052 2026-09-05 rev x','Verilator 5.052-dev x'),('sta','3.1.0 abc','3.0.0'),('yowasp-yosys','Yosys 0.70 (git sha1 x)','Yosys 0.69'),('z3','Z3 version 4.15.3 - 64 bit','Z3 version 4.14.0')]:
             with self.subTest(name=name):self.assertTrue(E.version_ok(name,good));self.assertFalse(E.version_ok(name,bad))
+    def test_node_range_is_the_one_that_the_docs_package_declares(self):
+        declared=json.loads((ROOT/'tools/docs/package.json').read_text())['engines']['node'];self.assertEqual(declared,'^22.22.2 || ^24.15.0 || >=26.0.0')
+        jsdom=json.loads((ROOT/'tools/docs/package-lock.json').read_text())['packages']['node_modules/jsdom']['engines']['node'];self.assertEqual(declared,jsdom)
+        for version in ('v22.22.2','v22.23.0','v24.15.0','v24.22.3','v26.0.0','v27.1.0\n'):
+            with self.subTest(version=version):self.assertTrue(E.version_ok('node',version))
+        for version in ('v22.22.1','v22.9.9','v23.11.0','v24.14.9','v25.9.0','v26.0.0-nightly','24.15.0',''):
+            with self.subTest(version=version):self.assertFalse(E.version_ok('node',version))
     def test_relative_oss_home_still_runs_from_the_report_directory(self):
         with tempfile.TemporaryDirectory(dir=ROOT/'artifacts') as directory,redirect_stdout(io.StringIO()):
             base=Path(directory);(base/'oss/bin').mkdir(parents=True);real=Q.P.execute

@@ -60,7 +60,7 @@ sudo apt-get install -y autoconf automake bison cmake flex g++ gcc gperf help2ma
   git curl tmux libbz2-dev
 ```
 
-All examples require Python 3.13 or later, and documentation checks require Node.js 22 or later. The defaults for Ubuntu 24.04 are Python 3.12 and Node.js 18, so install them separately. Python uses the uv distribution used for macOS execution. Shared libraries loaded by cocotb are also included.
+All examples require Python 3.13 or later, and documentation checks require Node.js 22.22.2 or later in the 22 series, 24.15.0 or later in the 24 series, or 26 or later. The defaults for Ubuntu 24.04 are Python 3.12 and Node.js 18, so install them separately. Python uses the uv distribution used for macOS execution. Shared libraries loaded by cocotb are also included.
 
 ```sh
 curl -LsSf https://astral.sh/uv/install.sh | sh

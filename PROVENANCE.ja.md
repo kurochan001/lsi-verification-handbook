@@ -3176,3 +3176,28 @@ Linux x86-64、Python 3.13の環境で確認しました。
 
 - 固定版のVerilator 5.052とUVM 2020.3.2は、この作業の環境では使えませんでした。変更したUVMの例2つは、Verilator 5.053の開発版と、UVM 2020.3.1の作業用コピーで実行しました。`local-uvm-migration`は、2つのモードとも合格しました（25件と27件）。`local-uvm-reg-sequences`は、covergroupのbinの名前の判定で不合格になりました。新しいVerilatorでの既知の違い（[Issue 1](https://github.com/kurochan001/lsi-verification-handbook/issues/1)）で、ほかのケースは合格しました。
 - macOSと、登録表全体のnightlyは実行していません。
+
+<a id="docs-npm-update-20261227"></a>
+
+## 文書検査のnpmパッケージの更新と、セキュリティー設定の有効化（2026-12-27）
+
+GitHubリポジトリのセキュリティー設定を調べました。`SECURITY.md`が案内する非公開の脆弱性報告、Secret scanningとpush protection、Dependabot alertsが無効で、`main`の保護もありませんでした。保守者の了承を得て、すべて有効にしました。`main`へのforce pushと`main`の削除は、ルールセットで拒否します。直接のpushは今までどおりです。残っている項目は[Issue 7](https://github.com/kurochan001/lsi-verification-handbook/issues/7)にあります。全208コミットをgitleaksで走査し、26か所が報告されましたが、すべてハッシュ値か通常のコードでした。
+
+`npm audit`は、`tools/docs/package-lock.json`の13パッケージを報告しました（high 12件、low 1件）。用途は、このリポジトリのMermaid図の構文解析だけです。
+
+| パッケージ | 更新前 | 更新後 |
+| --- | --- | --- |
+| `mermaid` | 11.12.2 | 11.17.2 |
+| `jsdom` | 26.1.0 | 31.3.0 |
+
+- lowが2件残っています。`katex` 0.16.47と、それに依存する`mermaid`です。`npm audit`が示す修正はメジャー更新の`mermaid` 13なので、別の変更に分けます。
+- `jsdom` 31.3.0には、Node.jsの22.22.2以上の22系、24.15.0以上の24系、または26以上が必要です。`package.json`、環境の診断、環境の手引き、引き継ぎの手引きをこれに合わせました。これまでは22以上をすべて受け付けていました。2026-12-26のNightlyが使ったNode.jsは24.22.3で、この範囲に入ります。
+- この範囲の境界と、`package.json`と固定版の`jsdom`が同じ範囲を宣言していることを確かめるセルフテストを加えました。
+
+macOS arm64、Python 3.14.7、Node.js 26.13.1で確認しました。
+
+- 文書検査は、更新の前後とも合格しました。図の数は同じ562件です。
+- `check_tb_races.py`は、208テストベンチで候補0件です。
+- セルフテストは、元のコミット`22fc3e7`とこの変更を並べて実行しました。どちらも221グループのうち185が成功し、合否が変わったグループはありません。ツールのグループは合格しました（249件）。失敗した36グループも同じです。多くは、この環境に無い固定版のツール（YoWASP、ngspice、OpenSTA、cocotb、PeakRDL）が必要です。`local-ecc`は、2つの実行を重ねた負荷で時間切れになり、単独では合格しました。`local-code-coverage`、`local-functional-coverage`、`local-latency-insensitive-compare`、`local-tlm-platform`の原因は調べていません。全環境での確認はCIに任せます。
+
+確認していないこと：Node.jsの22系と24系、Linux。

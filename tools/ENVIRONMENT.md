@@ -8,7 +8,7 @@
 
 | Profile | Python | Components prepared and checked |
 | --- | --- | --- |
-| `docs` | 3.10 or later | Markdown, PyYAML, Git, Node.js 22 or later, npm, and syntax parsing with pinned Mermaid |
+| `docs` | 3.10 or later | Markdown, PyYAML, Git, Node.js (22.22.2 or later in the 22 series, 24.15.0 or later in the 24 series, or 26 or later), npm, and syntax parsing with pinned Mermaid |
 | `smoke` | 3.10 or later | Standard-library venv, Icarus 14.x, Verilator 5.052, C++20 and C11, and make |
 | `full` | 3.13 or later | All of the above, plus SystemRDL, cocotb, Z3, a dedicated formal venv, official UVM, pinned OSS CAD Suite, OpenSTA 3.1.0, LLVM, SystemC 2.3.4, and the ngspice 47 shared library |
 
