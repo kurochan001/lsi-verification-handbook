@@ -3283,3 +3283,20 @@ The results page keeps the released version. `KNOWN_FAILURES` stays as it is too
 Verilator 5.054 writes these records in another form, for example `p::c::cg.aw.<cfg,read>`. The three runners would refuse it, so an update of the pinned Verilator has to change them and the adapter together.
 
 Document inspection, the race check and the tool self-tests passed. Not checked: Linux, the nightly plan and other seeds.
+
+<a id="kirimasim-uvm-linux-20261227"></a>
+
+## Record the UVM examples passing on Linux with a public kirimasim commit (2026-12-27)
+
+The daily workflow ran the `uvm` suite with kirimasim [`f00035ac2970`](https://github.com/kurochan001/kirimasim/commit/f00035ac29703ea40c67773a59f5b98418d974e1) on Linux x86-64 (GCC 13.3.0, `dev` preset, [Actions run](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/52090055658)) and this repository at `af21c21f3673`. It used the pinned UVM 1800.2-2020.3.2, the smoke plan and seed 17.
+
+- All 13 jobs of the 12 examples passed, with 29 lowering and 236 simulator invocations, no abnormal terminations and no changed input. The adapter wrote 172 bin records and left out no bin row, the same numbers as in the macOS run of the section above.
+- The results page, the case study, the README and the handoff guide now give this run as the recorded result, in place of the 10 of 13 jobs of the release 0.7.4. No example, runner, plan or pass criterion was changed.
+- `KNOWN_FAILURES` in `kirimasim_uvm_report.py` is now empty, so the daily report warns if any of the 13 jobs fails. The tests of the report use a record with failures of their own, and a new one covers a record without failures. The self-test that compares the script with the results pages now also checks that it read all 13 rows.
+
+This run also closes two open points of the sections above.
+
+- The step that installs Z3 works on GitHub Actions. The run before this one (52088483211, kirimasim `a6631cf26429`) passed the preflight, but every one of the 13 jobs stopped because kirimasim crashed during lowering.
+- That crash is the one seen with `f71f85455296`. It was reproduced with a build of `a6631cf26429` for Linux x86-64 with GCC 13.3. Two loops in `src/sir/verify.cpp` read a part of a temporary object that no longer existed, which GCC before 15 and Clang before 19 do not keep alive. `cdbb7a160bc7` introduced the loops and `f00035ac2970` corrected them. A build of the latter for the same target lowers `local-uvm`. No bug was filed, because it was already fixed when the cause was found.
+
+Document inspection, the race check and the tool self-tests passed. Not checked: the nightly plan, other seeds, and a release of kirimasim that names covergroup bins.

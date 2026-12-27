@@ -39,7 +39,7 @@ Nightlyの文書検査、全セルフテスト、全例の実行は、環境の�
 
 Summaryの先頭には、kirimasimがUVMを処理できるかの確認も出します。[`kirimasim_uvm_check.py`](kirimasim_uvm_check.py)が、固定版のUVMライブラリの解析と`local-uvm`のloweringを試します。選択した構成の合否には影響せず、UVMの取得に失敗しても「未実行」と表示するだけです。`local-uvm`のloweringが通ると案内を出すので、[kirimasimがUVMに対応したら](../docs/case-study-kirimasim/README.ja.md#kirimasimがuvmに対応したら)に沿って進めます。解析はLinuxのビルドで毎回通るので、案内の条件にしていません。通過してもメールなどの通知はなく、Summaryと実行の注釈に出るだけです。
 
-合否が決まった後に、同じ実行の中で、固定版のライブラリとアダプターの`uvm`スイートを使って[UVMの例](../docs/case-study-kirimasim/README.ja.md#uvmの例を実行する)も実行します。これは報告だけです。不合格、時間切れ、ライブラリの取得失敗があっても、ワークフローは不合格になりません。3ジョブは不合格になると分かっているので、[`kirimasim_uvm_report.py`](kirimasim_uvm_report.py)が、その3ジョブで通過した判定の数も含めて[記録した結果](../docs/case-study-kirimasim/results.ja.md#uvmの例)と比べ、違いをSummaryの末尾に出します。悪化は警告、新しく合格したジョブは通知として、実行の注釈にも出ます。記録した結果が変わったら、英日の結果のページと、スクリプトの`KNOWN_FAILURES`を直します。両者が一致することはセルフテストが確かめます。
+合否が決まった後に、同じ実行の中で、固定版のライブラリとアダプターの`uvm`スイートを使って[UVMの例](../docs/case-study-kirimasim/README.ja.md#uvmの例を実行する)も実行します。これは報告だけです。不合格、時間切れ、ライブラリの取得失敗があっても、ワークフローは不合格になりません。[`kirimasim_uvm_report.py`](kirimasim_uvm_report.py)が、13ジョブすべてが合格した[記録](../docs/case-study-kirimasim/results.ja.md#uvmの例)と比べ、違いをSummaryの末尾に出します。悪化は警告、新しく合格したジョブは通知として、実行の注釈にも出ます。記録した結果が変わったら、英日の結果のページと、スクリプトの`KNOWN_FAILURES`（記録で不合格のジョブと、通過した判定の数）を直します。両者が一致することはセルフテストが確かめます。
 
 kirimasimへのコミットそのものでは起動しません。kirimasimのpushごとに動かすには、kirimasim側にワークフローとトークンを追加する必要があります。
 

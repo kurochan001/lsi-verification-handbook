@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PATH = Path(__file__).resolve().parents[1] / 'run_kirimasim_examples.py'
 SPEC = importlib.util.spec_from_file_location('kirimasim_examples', PATH)
@@ -502,14 +503,20 @@ class KirimasimResultsTests(unittest.TestCase):
 
 class KirimasimUvmReportTests(unittest.TestCase):
     COMMIT = 'a' * 40
+    RECORD = dict(V.KNOWN_FAILURES)  # What the script compares with when it runs on its own.
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+        # A record with failures, whatever the real one holds now.
+        known = mock.patch.object(V, 'KNOWN_FAILURES', {
+            'local-uvm-coordination': (15, 19), 'local-uvm-random': (11, 17), 'local-uvm-reg-sequences': (15, 26)})
+        known.start()
+        self.addCleanup(known.stop)
 
     def write(self, out, passed_jobs=('local-uvm',), checks=None, abnormal=0, **changes):
-        """Write a suite result; without changes it is the recorded one, cut to four jobs."""
+        """Write a suite result; without changes it is the recorded one, cut to local-uvm and the known failures."""
         checks = {**V.KNOWN_FAILURES, **(checks or {})}
         rows = [dict(id=job, example=job, success=job in passed_jobs, message='runner exit 1',
                      native=native(1, 2, abnormal if job == 'local-uvm' else 0))
@@ -524,7 +531,8 @@ class KirimasimUvmReportTests(unittest.TestCase):
             (run / 'summary.json').write_text(json.dumps(dict(planned=planned, results=results)))
         out.mkdir(exist_ok=True)
         (out / 'summary.json').write_text(json.dumps(campaign(**{**dict(
-            suite='uvm', success=False, planned=4, passed=len(passed_jobs), results=rows), **changes})))
+            suite='uvm', success=len(passed_jobs) == len(rows), planned=len(rows), passed=len(passed_jobs),
+            results=rows), **changes})))
 
     def report(self, name, **options):
         self.write(self.root / name, **options)
@@ -536,9 +544,19 @@ class KirimasimUvmReportTests(unittest.TestCase):
     def test_the_recorded_result_has_no_difference(self):
         better, worse, text = self.report('same')
         self.assertEqual((better, worse), ([], []))
-        self.assertIn('と同じです', text)
+        self.assertIn('と同じです。不合格の3ジョブの理由も、そこにあります', text)
         self.assertIn('このワークフローの合否には影響しません', text)
         self.assertIn('**1／4 FAIL**', text)
+
+    def test_a_record_without_failures_names_a_new_one(self):
+        with mock.patch.object(V, 'KNOWN_FAILURES', {}):
+            better, worse, text = self.report('clean')
+            self.assertEqual((better, worse), ([], []))
+            self.assertIn('と同じです。すべてのジョブが合格しています', text)
+            self.assertIn('**1／1 PASS**', text)
+            better, worse, text = self.report('broken-job', passed_jobs=())
+            self.assertEqual((better, len(worse)), ([], 1))
+            self.assertIn('`local-uvm`：合格の記録がありましたが、不合格です', text)
 
     def test_every_difference_from_the_record_is_named(self):
         job = 'local-uvm-random'
@@ -589,6 +607,7 @@ class KirimasimUvmReportTests(unittest.TestCase):
             self.assertIn('`local-uvm`：合格の記録がありましたが、不合格です', V.differences(V.load(out)[0], out)[1][0])
 
     def test_command_line_reports_every_outcome_with_exit_zero(self):
+        V.KNOWN_FAILURES = self.RECORD  # The script runs in a process of its own; the patch is undone as usual.
         self.write(self.root / 'same')
         self.write(self.root / 'worse', passed_jobs=())
         self.write(self.root / 'icarus', suite='icarus')
@@ -610,12 +629,19 @@ class KirimasimUvmReportTests(unittest.TestCase):
 
     def test_known_failures_are_registered_uvm_jobs_and_match_the_results_page(self):
         examples = {row['id'] for row in json.loads((PATH.parent / 'regressions.json').read_text())['examples']}
+        pages = []
         for name in ('results.md', 'results.ja.md'):
             text = (PATH.parents[1] / 'docs/case-study-kirimasim' / name).read_text()
-            failed = {m[1]: (int(m[2]), int(m[3])) for m in re.finditer(
-                r'^\| \[(local-[^]]+)\]\([^)]*\) \| FAIL[^|]*\| (\d+)/(\d+) \|', text, re.M)}
-            self.assertEqual(failed, V.KNOWN_FAILURES)
-        self.assertLessEqual(set(V.KNOWN_FAILURES), examples)
+            pages.append([(m[1], m[2], int(m[3]), int(m[4])) for m in re.finditer(
+                r'^\| \[(local-[^]]+)\]\([^)]*\)[^|]*\| (PASS|FAIL)[^|]*\| (\d+)/(\d+) \|', text, re.M)])
+            self.assertEqual({job: (passed, planned) for job, result, passed, planned in pages[-1] if result == 'FAIL'},
+                             self.RECORD)
+            for job, result, passed, planned in pages[-1]:
+                self.assertEqual(result == 'PASS', passed == planned, job)
+        self.assertEqual(pages[0], pages[1])
+        # Without a failure in the record, only the number of rows shows that the pages were read.
+        self.assertEqual((len(pages[0]), len({row[0] for row in pages[0]})), (13, 12))
+        self.assertLessEqual({row[0] for row in pages[0]}, examples)
 
 
 class KirimasimUvmCheckTests(unittest.TestCase):

@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Report the uvm suite of run_kirimasim_examples.py without deciding a CI run.
 
-Three jobs are known to fail, because kirimasim's coverage file does not name
-covergroup bins. A plain FAIL would therefore look the same every day. This
-report compares the run with the recorded result, down to the number of passed
-checks in the jobs known to fail, and says what differs. Every outcome,
-including a missing run, is reported with exit code 0. Only wrong arguments or
-an output that cannot be written exit non-zero.
+A job can be known to fail, and a plain FAIL would then look the same every
+day. This report therefore compares the run with the recorded result, down to
+the number of passed checks in the jobs known to fail, and says what differs.
+Every outcome, including a missing run, is reported with exit code 0. Only
+wrong arguments or an output that cannot be written exit non-zero.
 """
 import argparse
 import json
@@ -17,12 +16,11 @@ TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 from kirimasim_results import cell, overview, render as render_campaign  # noqa: E402
 
-ISSUE = "[kirimasim #205](https://github.com/kurochan001/kirimasim/issues/205)"
 RECORD_URL = ("https://github.com/kurochan001/lsi-verification-handbook/blob/main/"
               "docs/case-study-kirimasim/results.ja.md#uvmの例")
-# Passed and planned checks of the jobs that fail in the recorded run (2026-12-27, kirimasim 0.7.4).
-KNOWN_FAILURES = {"local-uvm-coordination": (15, 19), "local-uvm-random": (11, 17),
-                  "local-uvm-reg-sequences": (15, 26)}
+# {job: (passed, planned) checks} of the jobs that fail in the recorded run. None fails in that of
+# 2026-12-27 with kirimasim f00035ac2970.
+KNOWN_FAILURES = {}
 
 
 def passed_checks(out, job):
@@ -88,8 +86,9 @@ def render(summary, reason, better, worse, commit, examples_base, started=True):
         lines += [f"- 悪化または要確認：{line}" for line in worse]
         lines += [f"- 改善：{line}" for line in better]
     else:
-        lines += [f"[記録した結果]({RECORD_URL})と同じです。不合格の{len(KNOWN_FAILURES)}ジョブは、"
-                  f"covergroupのbinを名前で読めないためです（{ISSUE}）。"]
+        lines += [f"[記録した結果]({RECORD_URL})と同じです。"
+                  + (f"不合格の{len(KNOWN_FAILURES)}ジョブの理由も、そこにあります。" if KNOWN_FAILURES
+                     else "すべてのジョブが合格しています。")]
     if not started:
         return "\n".join(lines + ["", *overview(summary, commit, summary["results"]), ""])
     return "\n".join(lines + ["", render_campaign(summary, commit, examples_base)])

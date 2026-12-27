@@ -140,30 +140,30 @@ kirimasimの`main`の最新コミットを、[Kirimasim latest](https://github.c
 
 ## UVMの例
 
-2026-12-27に、固定版のUVM 1800.2-2020.3.2と、macOS arm64向けのkirimasim 0.7.4のリリース（[`52b90da9e71d`](https://github.com/kurochan001/kirimasim/commit/52b90da9e71d)、AppleClang 21でビルド）で、`uvm`スイートを実行しました。計画はsmoke、シードは17です。**13ジョブ中10ジョブが合格しました。** 異常終了はなく、実行中に変わった入力もありません。
+2026-12-27に、Linux x86-64で、固定版のUVM 1800.2-2020.3.2と、kirimasimのコミット[`f00035ac2970`](https://github.com/kurochan001/kirimasim/commit/f00035ac29703ea40c67773a59f5b98418d974e1)（GCC 13.3.0、`dev`プリセットでビルド）を使い、`uvm`スイートを実行しました（[Actionsの実行](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/52090055658)）。計画はsmoke、シードは17です。**13ジョブすべてが合格しました。** 異常終了はなく、実行中に変わった入力もありません。
 
 | ジョブ | 結果 | 通過した判定 | loweringの起動 | シミュレータの起動 | 異常終了 |
 | --- | --- | ---: | ---: | ---: | ---: |
 | [local-generated-ral](../../examples/local-generated-ral/README.ja.md) | PASS | 15/15 | 1 | 10 | 0 |
 | [local-register-spec](../../examples/local-register-spec/README.ja.md) | PASS | 17/17 | 9 | 11 | 0 |
 | [local-uvm](../../examples/local-uvm/README.ja.md) | PASS | 13/13 | 1 | 10 | 0 |
-| [local-uvm-coordination](../../examples/local-uvm-coordination/README.ja.md) | FAIL（#205） | 15/19 | 1 | 16 | 0 |
+| [local-uvm-coordination](../../examples/local-uvm-coordination/README.ja.md) | PASS | 19/19 | 1 | 16 | 0 |
 | [local-uvm-hierarchy](../../examples/local-uvm-hierarchy/README.ja.md) | PASS | 16/16 | 1 | 14 | 0 |
 | [local-uvm-layering](../../examples/local-uvm-layering/README.ja.md) | PASS | 11/11 | 1 | 9 | 0 |
 | [local-uvm-migration](../../examples/local-uvm-migration/README.ja.md)（active） | PASS | 27/27 | 5 | 18 | 0 |
 | [local-uvm-migration](../../examples/local-uvm-migration/README.ja.md)（passive） | PASS | 25/25 | 5 | 16 | 0 |
 | [local-uvm-multiclock](../../examples/local-uvm-multiclock/README.ja.md) | PASS | 73/73 | 1 | 68 | 0 |
 | [local-uvm-outstanding](../../examples/local-uvm-outstanding/README.ja.md) | PASS | 14/14 | 1 | 11 | 0 |
-| [local-uvm-random](../../examples/local-uvm-random/README.ja.md) | FAIL（#205） | 11/17 | 1 | 14 | 0 |
+| [local-uvm-random](../../examples/local-uvm-random/README.ja.md) | PASS | 17/17 | 1 | 14 | 0 |
 | [local-uvm-reactive](../../examples/local-uvm-reactive/README.ja.md) | PASS | 20/20 | 1 | 16 | 0 |
-| [local-uvm-reg-sequences](../../examples/local-uvm-reg-sequences/README.ja.md) | FAIL（#205） | 15/26 | 1 | 23 | 0 |
-| 合計 | 10/13 | | 29 | 236 | 0 |
+| [local-uvm-reg-sequences](../../examples/local-uvm-reg-sequences/README.ja.md) | PASS | 26/26 | 1 | 23 | 0 |
+| 合計 | 13/13 | | 29 | 236 | 0 |
 
-不合格の3ジョブは、ランナーがcovergroupのbinを名前で読む所で止まります。kirimasim 0.7.4の網羅ファイルは、binを序数だけで表すからです（[#205](https://github.com/kurochan001/kirimasim/issues/205)）。kirimasimの`160be534c875`以降のコミットはbinの名前も書き、アダプターはそれを読みます。そのようなコミットの手元のビルドでは、macOSで13ジョブすべてが合格しました（[記録](../../PROVENANCE.ja.md#kirimasim-uvm-bins-20261227)）。表には、リリース版の結果を残しています。詳しくは[事例](README.ja.md#kirimasimがuvmに対応したら)に、実行のコマンドは[UVMの例を実行する](README.ja.md#uvmの例を実行する)にあります。毎日の[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)も、Linuxでこのスイートを実行します。この表との違いを報告し、合否には使いません。
+同じ日に、macOS arm64向けの0.7.4のリリース（[`52b90da9e71d`](https://github.com/kurochan001/kirimasim/commit/52b90da9e71d)）では、13ジョブ中10ジョブが合格しました。0.7.4の網羅ファイルはcovergroupのbinを序数だけで表すので（[#205](https://github.com/kurochan001/kirimasim/issues/205)）、binを名前で読むランナーが不合格になりました。通過した判定は、`local-uvm-coordination`が19件中15件、`local-uvm-random`が17件中11件、`local-uvm-reg-sequences`が26件中15件です。kirimasimの`160be534c875`以降のコミットはbinの名前も書き、アダプターはそれを読みます。詳しくは[事例](README.ja.md#kirimasimがuvmに対応したら)に、実行のコマンドは[UVMの例を実行する](README.ja.md#uvmの例を実行する)にあります。毎日の[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)は、Linuxで、最新のkirimasimを使ってこのスイートを実行します。この表との違いを報告し、合否には使いません。
 
 ## この結果から言えないこと
 
 - 教材側の回路とチェッカーでの互換性の確認で、SystemVerilog全体への適合性の評価ではありません。[確認範囲の外側](README.ja.md#6-確認範囲の外側)にも説明があります。
 - Icarusとの出力の照合は、2026-11-03と2026-11-07の2回です。2026-11-07は`416cca52d085`と比べ、生成ファイル4,030個が同一で、ログ2,367個の検査の出力の内容と回数が一致しました。17個は`COVER`の順序だけが違います。出力が一致しても、[実行順の競合](README.ja.md#dmaとディスクリプターdma残っていた同じ競合)がないとは言えません。
 - 全80例のnightlyは、上のmacOSのビルドでの2回だけです。Actionsでは実行しておらず、Icarusとの出力の照合もしていません。今後の版で同じ結果になることも示しません。
-- [UVMの例](#uvmの例)の記録は、macOSでの1回、1シードだけです。ほかの表の実行は、UVMの例を対象にしていません。
+- [UVMの例](#uvmの例)の表は、Linuxでの1回、1シードだけの記録です。ほかの表の実行は、UVMの例を対象にしていません。

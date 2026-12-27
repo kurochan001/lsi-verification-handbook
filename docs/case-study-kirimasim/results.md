@@ -142,30 +142,30 @@ A configuration is one job expanded by the integrated runner. The invocation cou
 
 ## UVM examples
 
-On 2026-12-27, the `uvm` suite ran with the pinned UVM 1800.2-2020.3.2 and the kirimasim 0.7.4 release for macOS arm64 ([`52b90da9e71d`](https://github.com/kurochan001/kirimasim/commit/52b90da9e71d), built with AppleClang 21). It used the smoke plan and seed 17. **10 of 13 jobs passed.** There were no abnormal terminations, and no input changed during the run.
+On 2026-12-27, the `uvm` suite ran on Linux x86-64 with the pinned UVM 1800.2-2020.3.2 and kirimasim commit [`f00035ac2970`](https://github.com/kurochan001/kirimasim/commit/f00035ac29703ea40c67773a59f5b98418d974e1), built with GCC 13.3.0 and the `dev` preset ([Actions run](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/52090055658)). It used the smoke plan and seed 17. **All 13 jobs passed.** There were no abnormal terminations, and no input changed during the run.
 
 | Job | Result | Checks passed | Lowering invocations | Simulator invocations | Abnormal terminations |
 | --- | --- | ---: | ---: | ---: | ---: |
 | [local-generated-ral](../../examples/local-generated-ral/README.md) | PASS | 15/15 | 1 | 10 | 0 |
 | [local-register-spec](../../examples/local-register-spec/README.md) | PASS | 17/17 | 9 | 11 | 0 |
 | [local-uvm](../../examples/local-uvm/README.md) | PASS | 13/13 | 1 | 10 | 0 |
-| [local-uvm-coordination](../../examples/local-uvm-coordination/README.md) | FAIL (#205) | 15/19 | 1 | 16 | 0 |
+| [local-uvm-coordination](../../examples/local-uvm-coordination/README.md) | PASS | 19/19 | 1 | 16 | 0 |
 | [local-uvm-hierarchy](../../examples/local-uvm-hierarchy/README.md) | PASS | 16/16 | 1 | 14 | 0 |
 | [local-uvm-layering](../../examples/local-uvm-layering/README.md) | PASS | 11/11 | 1 | 9 | 0 |
 | [local-uvm-migration](../../examples/local-uvm-migration/README.md) (active) | PASS | 27/27 | 5 | 18 | 0 |
 | [local-uvm-migration](../../examples/local-uvm-migration/README.md) (passive) | PASS | 25/25 | 5 | 16 | 0 |
 | [local-uvm-multiclock](../../examples/local-uvm-multiclock/README.md) | PASS | 73/73 | 1 | 68 | 0 |
 | [local-uvm-outstanding](../../examples/local-uvm-outstanding/README.md) | PASS | 14/14 | 1 | 11 | 0 |
-| [local-uvm-random](../../examples/local-uvm-random/README.md) | FAIL (#205) | 11/17 | 1 | 14 | 0 |
+| [local-uvm-random](../../examples/local-uvm-random/README.md) | PASS | 17/17 | 1 | 14 | 0 |
 | [local-uvm-reactive](../../examples/local-uvm-reactive/README.md) | PASS | 20/20 | 1 | 16 | 0 |
-| [local-uvm-reg-sequences](../../examples/local-uvm-reg-sequences/README.md) | FAIL (#205) | 15/26 | 1 | 23 | 0 |
-| Total | 10/13 | | 29 | 236 | 0 |
+| [local-uvm-reg-sequences](../../examples/local-uvm-reg-sequences/README.md) | PASS | 26/26 | 1 | 23 | 0 |
+| Total | 13/13 | | 29 | 236 | 0 |
 
-The three failed jobs stop where the runner reads covergroup bins by name. The coverage file of kirimasim 0.7.4 identifies bins by ordinal only ([#205](https://github.com/kurochan001/kirimasim/issues/205)). kirimasim commits since `160be534c875` name them, and the adapter reads the names. With a local build of such a commit, all 13 jobs passed on macOS ([record](../../PROVENANCE.md#kirimasim-uvm-bins-20261227)). The table keeps the released version. The [case study](README.md#when-kirimasim-supports-uvm) explains the details, and [Running the UVM examples](README.md#running-the-uvm-examples) gives the command. The daily [Kirimasim latest](../../tools/CI.md#latest-kirimasim) run also executes this suite on Linux. It reports differences from this table and does not use them for its verdict.
+On the same day, the release 0.7.4 for macOS arm64 ([`52b90da9e71d`](https://github.com/kurochan001/kirimasim/commit/52b90da9e71d)) passed 10 of the 13 jobs. Its coverage file identifies covergroup bins by ordinal only ([#205](https://github.com/kurochan001/kirimasim/issues/205)), so the runners that read bins by name failed: `local-uvm-coordination` passed 15 of 19 checks, `local-uvm-random` 11 of 17 and `local-uvm-reg-sequences` 15 of 26. kirimasim commits since `160be534c875` name the bins, and the adapter reads the names. The [case study](README.md#when-kirimasim-supports-uvm) explains the details, and [Running the UVM examples](README.md#running-the-uvm-examples) gives the command. The daily [Kirimasim latest](../../tools/CI.md#latest-kirimasim) run executes this suite on Linux with the newest kirimasim. It reports differences from this table and does not use them for its verdict.
 
 ## Scope and limitations
 
 - These runs check simulator compatibility with the circuits and checkers in this handbook. The [scope discussion](README.md#6-outside-the-verification-scope) explains which parts of SystemVerilog conformance they leave open.
 - We compared outputs with Icarus twice, on 2026-11-03 and 2026-11-07. In the latter comparison with `416cca52d085`, all 4,030 generated files matched. Across 2,367 logs, checker output matched in content and count. In 17 logs, only the order of `COVER` entries differed. Matching output alone cannot rule out [execution-order races](README.md#dma-and-descriptor-dma-the-remaining-same-race-condition).
 - The two macOS runs above are the only nightly runs covering all 80 examples. They have no corresponding Actions runs or Icarus output comparisons. The results apply to the recorded versions.
-- The [UVM examples](#uvm-examples) have one recorded run, on macOS with one seed. The runs in the other tables exclude them.
+- The table of the [UVM examples](#uvm-examples) shows one run on Linux with one seed. The runs in the other tables exclude them.
