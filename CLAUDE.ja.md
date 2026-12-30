@@ -30,3 +30,5 @@ python3 tools/run_selftests.py --out <新しいディレクトリ>
 ```
 
 準備の手順と、必要なツールの版は[実行環境](tools/ENVIRONMENT.ja.md)にあります。
+
+英語版は [AGENTS.md](AGENTS.ja.md) を取り込みます。[AI 開発方針](AI_POLICY.ja.md)も参照してください。

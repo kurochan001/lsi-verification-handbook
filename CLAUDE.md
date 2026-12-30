@@ -30,3 +30,5 @@ python3 tools/run_selftests.py --out <new-directory>
 ```
 
 See the [environment guide](tools/ENVIRONMENT.md) for setup instructions and tool versions.
+
+@AGENTS.md
