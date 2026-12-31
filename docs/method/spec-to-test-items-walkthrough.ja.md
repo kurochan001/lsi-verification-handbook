@@ -163,7 +163,7 @@ W1C（Write One to Clear）は、1を書いたビットをクリアする方式�
 
 ## 7. 既存の実行例で確かめる
 
-Python 3.10以上、Verilator、C++20対応コンパイラ、makeを用意し、リポジトリのルートから実行します。既存の実装と証跡形式は[local-svaのREADME](../../examples/local-sva/README.ja.md)を参照してください。
+Python 3.12以上、Verilator、C++20対応コンパイラ、makeを用意し、リポジトリのルートから実行します。既存の実装と証跡形式は[local-svaのREADME](../../examples/local-sva/README.ja.md)を参照してください。
 
 ```sh
 python3 examples/local-sva/run.py --seed 73

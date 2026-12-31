@@ -150,7 +150,7 @@ RTLの誤りは、たいてい応答やメモリの照合（`ATOM_SC`など）�
 
 ## 実行
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Python 3.12以上とIcarus Verilogを使い、リポジトリのルートで実行します。
 
 ```sh
 python3 examples/local-riscv-atomic/litmus.py

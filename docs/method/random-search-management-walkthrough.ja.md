@@ -4,7 +4,7 @@
 
 [探索管理の解説](random-search-management.ja.md)を、既存のFIFO生成器とAXI4-Streamの縮小例で試します。新しい探索サービスやCI登録を実装する演習ではありません。生成条件と実入力の分類、失敗の保存、固定入力からの新しいRTL実行を確認します。
 
-リポジトリのルートから同じシェルで順に実行します。Python 3.10以上を使い、演習2にはIcarusの`iverilog`と`vvp`をPATHへ用意します。Pythonの追加パッケージは不要です。掲載手順はPython 3.13.15・macOS arm64・Icarus Verilog 14系で確認しています。
+リポジトリのルートから同じシェルで順に実行します。Python 3.12以上を使い、演習2にはIcarusの`iverilog`と`vvp`をPATHへ用意します。Pythonの追加パッケージは不要です。掲載手順はPython 3.13.15・macOS arm64・Icarus Verilog 14系で確認しています。
 
 ```mermaid
 flowchart TD

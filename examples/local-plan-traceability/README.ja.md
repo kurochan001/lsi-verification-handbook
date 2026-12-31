@@ -40,7 +40,7 @@ flowchart LR
 
 ## 実行
 
-POSIX、Python 3.10以上、Verilator 5.052、C++20コンパイラーとmakeを用意します。UVMライブラリは不要です。
+POSIX、Python 3.12以上、Verilator 5.052、C++20コンパイラーとmakeを用意します。UVMライブラリは不要です。
 
 ```sh
 python3 examples/local-plan-traceability/run.py --out artifacts/plan-demo

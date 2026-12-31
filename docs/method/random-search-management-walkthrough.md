@@ -4,7 +4,7 @@
 
 Try [Explanation of exploration management](random-search-management.md) with an existing FIFO generator and a reduced AXI4-Stream example. This is not an exercise to implement a new search service or CI registration. Verify classification of generation conditions and actual inputs, saving of failures, and new RTL execution from fixed inputs.
 
-Execute sequentially in the same shell from the repository root. Use Python 3.10 or later, and prepare `iverilog` and `vvp` for Icarus in PATH for Exercise 2. No additional Python packages are required. The documented steps have been verified with Python 3.13.15, macOS arm64, and Icarus Verilog 14 series.
+Execute sequentially in the same shell from the repository root. Use Python 3.12 or later, and prepare `iverilog` and `vvp` for Icarus in PATH for Exercise 2. No additional Python packages are required. The documented steps have been verified with Python 3.13.15, macOS arm64, and Icarus Verilog 14 series.
 
 ```mermaid
 flowchart TD

@@ -42,7 +42,7 @@ On 2026-11-07, I changed the adapter `bus2reg` argument name from `item` to `bus
 
 ## Library preparation
 
-Use a build environment that supports POSIX environments, Python 3.10 or later, Verilator 5.052, and C++20. Do not incorporate the UVM library into Git; explicitly prepare it in an external directory. `run.py` is not automatically downloaded.
+Use a build environment that supports POSIX environments, Python 3.12 or later, Verilator 5.052, and C++20. Do not incorporate the UVM library into Git; explicitly prepare it in an external directory. `run.py` is not automatically downloaded.
 
 ```sh
 python3 examples/local-uvm/setup_uvm.py --out /tmp/lsi-uvm-library

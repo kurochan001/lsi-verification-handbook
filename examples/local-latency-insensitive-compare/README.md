@@ -83,7 +83,7 @@ Transactions canceled by reset are not counted toward the expected number. The n
 
 ## Run the example
 
-Uses Python 3.10 or later, Verilator 5.052, a C++17 compiler, and make.
+Uses Python 3.12 or later, Verilator 5.052, a C++17 compiler, and make.
 
 ```sh
 python3 examples/local-latency-insensitive-compare/run.py --profile smoke --out artifacts/li-compare-smoke

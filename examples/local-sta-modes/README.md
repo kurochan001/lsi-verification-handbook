@@ -131,7 +131,7 @@ The worst-case setup of `scan` is the output `aout` of `aux`, which has an uncha
 
 ## Run the example
 
-OpenSTA is required. Preparation is the same as [OpenSTA example](../local-sta/README.md#preparation-of-the-open-source-environment). Use Python 3.10 or later and run from the repository root.
+OpenSTA is required. Preparation is the same as [OpenSTA example](../local-sta/README.md#preparation-of-the-open-source-environment). Use Python 3.12 or later and run from the repository root.
 
 ```sh
 python3 examples/local-sta-modes/run.py --out artifacts/sta-modes

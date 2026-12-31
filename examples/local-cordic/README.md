@@ -168,7 +168,7 @@ Mutations 2 and 5 pass the bit-exact check if the same error is introduced into 
 
 ## Run the example
 
-Use Python 3.9 or later and Icarus Verilog.
+Use Python 3.12 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-cordic/run.py --out artifacts/local-cordic

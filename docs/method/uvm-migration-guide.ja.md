@@ -161,7 +161,7 @@ UVM monitorは、立上りで完了・読出し値・イベントを保存し、
 
 ### 5.3 起点となる環境を実行する
 
-旧側はPython 3.10以上とIcarus Verilog、新側は加えてVerilator 5.052、C++20対応のビルド環境、Accellera UVM 2020-3.2を用意します。リポジトリのルートから実行します。
+旧側はPython 3.12以上とIcarus Verilog、新側は加えてVerilator 5.052、C++20対応のビルド環境、Accellera UVM 2020-3.2を用意します。リポジトリのルートから実行します。
 
 ```sh
 python3 examples/local-apb/run.py --wait 0 --seed 73

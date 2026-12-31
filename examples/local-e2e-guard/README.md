@@ -54,7 +54,7 @@ python3 examples/local-e2e-guard/run.py --profile nightly --out artifacts/e2e-ni
 python3 -m unittest discover -s examples/local-e2e-guard/tests -v
 ```
 
-Use Python 3.10 or later and [Fixed version Icarus](../../tools/ENVIRONMENT.md). Smoke runs perform 24 checks and nightly runs perform 28. The default seed is 17; nightly is 17/18/19. Use a new output directory for each run.
+Use Python 3.12 or later and [Fixed version Icarus](../../tools/ENVIRONMENT.md). Smoke runs perform 24 checks and nightly runs perform 28. The default seed is 17; nightly is 17/18/19. Use a new output directory for each run.
 
 In addition to `manifest.json`, `summary.json`, JUnit, and reachability goals, save the hashes of generated inputs, expected values, and source, records of compilation and execution, and VCD and `trace.csv` for each test. The counts require `inputs=validated+rejected` and `validated=retired+cancelled`, and also verify that the output queue is empty at the end. `checks` is the number of cycles in which comparisons were completed.
 

@@ -14,7 +14,7 @@ Use the separate [`run_kirimasim_examples.py`](run_kirimasim_examples.py) entry 
 
 ## 1. Select which jobs to run
 
-Run from the repository root with Python 3.10 or later in a POSIX environment.
+Run from the repository root with Python 3.12 or later in a POSIX environment.
 
 ```sh
 # Display the plan. No tool checks or simulation

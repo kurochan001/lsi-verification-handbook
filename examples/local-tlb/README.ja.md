@@ -43,7 +43,7 @@ ISAは広い範囲の無効化も認めています。この教材では選択�
 
 ## 実行と誤実装の検出
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Python 3.12以上とIcarus Verilogを使い、リポジトリのルートで実行します。
 
 ```sh
 python3 examples/local-tlb/run.py

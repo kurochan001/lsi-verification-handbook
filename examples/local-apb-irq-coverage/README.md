@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md)
 
-This is a local tutorial applying [Proposal for functional cross coverage](../../docs/feature-interaction-coverage-proposal.md) to the existing [APB + interrupt circuit](../local-apb-irq/README.md). Using the original RTL, normal-case checks, and the 44/45 mandatory targets, it adds cross and temporal relationship measurements including preconditions. Executed with Python 3.10 or later and Icarus Verilog.
+This is a local tutorial applying [Proposal for functional cross coverage](../../docs/feature-interaction-coverage-proposal.md) to the existing [APB + interrupt circuit](../local-apb-irq/README.md). Using the original RTL, normal-case checks, and the 44/45 mandatory targets, it adds cross and temporal relationship measurements including preconditions. Executed with Python 3.12 or later and Icarus Verilog.
 
 ## 1. Select additional cases from existing test results
 

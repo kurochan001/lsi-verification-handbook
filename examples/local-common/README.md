@@ -32,7 +32,7 @@ The figure shows the dependency between execution and determination. Negative te
 
 ## Setup and execution
 
-Use a POSIX environment (macOS/Linux), Python 3.10 or later, and Icarus Verilog on the PATH (`iverilog` and `vvp`). No additional Python packages are required. Run from the repository root.
+Use a POSIX environment (macOS/Linux), Python 3.12 or later, and Icarus Verilog on the PATH (`iverilog` and `vvp`). No additional Python packages are required. Run from the repository root.
 
 ```sh
 python3 examples/local-ecc/run.py

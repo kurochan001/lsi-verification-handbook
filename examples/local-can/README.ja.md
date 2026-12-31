@@ -160,7 +160,7 @@ JUnitは、smokeが28件、nightlyが32件です。1構成あたり、固定2、
 
 ## 実行
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Python 3.12以上とIcarus Verilogを使い、リポジトリのルートで実行します。
 
 ```sh
 python3 examples/local-can/run.py --out artifacts/local-can

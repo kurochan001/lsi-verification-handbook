@@ -75,7 +75,7 @@ The testbench emits coverage observations during execution. Count them only for 
 
 Fixed cases cover the mandatory crosses and conflicts. Random sequences vary the preceding history. In the fixed case, read the STATUS register and check the error flags after receiving framing errors (and parity errors when parity is enabled). After a low stop bit, hold the line low for two more bit times and check that the receiver does not mistake it for another start bit. Randomize transmit/receive data, interrupt mask and W1C data, normal/parity error/framing error conditions, simultaneous transmit/receive and additional writes during transmission, register operations during reception, reset, and wait states.
 
-Python 3.10 or later and Icarus Verilog `iverilog`/`vvp` are required. Run from the repository root.
+Python 3.12 or later and Icarus Verilog `iverilog`/`vvp` are required. Run from the repository root.
 
 ```sh
 python3 examples/local-apb-uart/run.py --wait 1 --parity 1

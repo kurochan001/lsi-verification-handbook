@@ -42,7 +42,7 @@ Reset cancels pending transmissions, completion notifications, receive buffers, 
 
 ## Running the example and detecting implementation faults
 
-Run the commands from the repository root with Python 3.10 or later and Icarus Verilog.
+Run the commands from the repository root with Python 3.12 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-retry-link/run.py

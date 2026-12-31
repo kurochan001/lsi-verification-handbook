@@ -165,7 +165,7 @@ The 12 relative-timing targets in [Interaction verification procedure](feature-i
 
 ## 7. Check the existing runnable example
 
-Install Python 3.10 or later, Verilator, a C++20-capable compiler, and make. Run from the repository root. See [local-sva README](../../examples/local-sva/README.md) for the implementation and evidence format.
+Install Python 3.12 or later, Verilator, a C++20-capable compiler, and make. Run from the repository root. See [local-sva README](../../examples/local-sva/README.md) for the implementation and evidence format.
 
 ```sh
 python3 examples/local-sva/run.py --seed 73

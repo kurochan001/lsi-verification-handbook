@@ -86,7 +86,7 @@ To test hardware gating, three incorrect ROMs were also prepared.
 
 ## Running the example and interpreting results
 
-Run the commands from the repository root with Python 3.10 or later and Icarus Verilog.
+Run the commands from the repository root with Python 3.12 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-secure-boot/run.py

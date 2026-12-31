@@ -9,7 +9,7 @@ python3 examples/local-failure-triage/run.py --out artifacts/failure-triage
 python3 examples/local-failure-triage/run.py --profile nightly --out artifacts/failure-triage-nightly
 ```
 
-Python 3.10 or later, POSIX, Verilator 5.052, a C++20 compiler, and make are required. The UVM library is not used. Nightly increases the number of additional random inputs from 32 lines to 256 lines. The parent JUnit report contains 14 checks in each profile.
+Python 3.12 or later, POSIX, Verilator 5.052, a C++20 compiler, and make are required. The UVM library is not used. Nightly increases the number of additional random inputs from 32 lines to 256 lines. The parent JUnit report contains 14 checks in each profile.
 
 | Injected issues | Actual evidence and triage |
 | --- | --- |

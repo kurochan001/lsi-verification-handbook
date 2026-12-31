@@ -206,7 +206,7 @@ kirimasimとIcarusのどちらでも合格し、両者の出力も一致して�
 
 ## 5. 再実行する
 
-POSIX環境、Python 3.10以上、実行可能なkirimasimを別途用意します。全例用の[環境準備](../../tools/ENVIRONMENT.ja.md)はkirimasimのインストール・ビルドを行いません。この実測で使ったビルドが必要な場合は、上記コミットと[kirimasim側のビルド手順](https://github.com/kurochan001/kirimasim/blob/d73d8922dfa20e19ccb9411adbe42a6d258bb49d/README.md)を確認してください。
+POSIX環境、Python 3.12以上、実行可能なkirimasimを別途用意します。全例用の[環境準備](../../tools/ENVIRONMENT.ja.md)はkirimasimのインストール・ビルドを行いません。この実測で使ったビルドが必要な場合は、上記コミットと[kirimasim側のビルド手順](https://github.com/kurochan001/kirimasim/blob/d73d8922dfa20e19ccb9411adbe42a6d258bb49d/README.md)を確認してください。
 
 リポジトリのルートから、新しい出力先を指定します。
 

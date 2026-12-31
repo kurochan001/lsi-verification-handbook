@@ -86,7 +86,7 @@ ROMがCTRLへ1を書くと、検証ブロックが自分でフラッシュを読
 
 ## 実行と判定
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Python 3.12以上とIcarus Verilogを使い、リポジトリのルートで実行します。
 
 ```sh
 python3 examples/local-secure-boot/run.py

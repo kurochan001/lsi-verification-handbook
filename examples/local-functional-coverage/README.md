@@ -35,7 +35,7 @@ For the switch, fixed stimuli that delay the main body and tail of both outputs 
 
 ## Run the example
 
-Uses Python 3.10 or later, Verilator 5.052, a C++20 compiler, and make. This example does not require UVM, commercial simulators, or solvers. Follow [Official Verilator documentation](https://verilator.org/guide/latest/simulating.html#covergroup-coverage) and [Scope](https://verilator.org/guide/latest/languages.html#coverage), and measure with `--coverage-user`.
+Uses Python 3.12 or later, Verilator 5.052, a C++20 compiler, and make. This example does not require UVM, commercial simulators, or solvers. Follow [Official Verilator documentation](https://verilator.org/guide/latest/simulating.html#covergroup-coverage) and [Scope](https://verilator.org/guide/latest/languages.html#coverage), and measure with `--coverage-user`.
 
 ```sh
 python3 examples/local-functional-coverage/run.py

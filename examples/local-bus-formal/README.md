@@ -27,7 +27,7 @@ Distinguish between completion of prove and data comparison up to finite depth. 
 
 ## 1. Setup and execution
 
-Use a POSIX environment and Python 3.10 or later. Install the verified package from [requirements](tools-requirements.txt) into a temporary virtual environment. Use the fixed versions of YoWASP and Z3 from the existing FIFO example; do not install them system-wide.
+Use a POSIX environment and Python 3.12 or later. Install the verified package from [requirements](tools-requirements.txt) into a temporary virtual environment. Use the fixed versions of YoWASP and Z3 from the existing FIFO example; do not install them system-wide.
 
 ```sh
 python3 -m venv /tmp/lsi-bus-formal-venv

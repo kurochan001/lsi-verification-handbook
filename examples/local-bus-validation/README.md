@@ -32,7 +32,7 @@ Functional cross and code coverage by configuration are separate metrics. Report
 
 ## Setup and execution
 
-Use POSIX, Python 3.10 or later, Icarus Verilog, Verilator, C++ compiler, and make. No additional Python packages are required. Run from the repository root.
+Use POSIX, Python 3.12 or later, Icarus Verilog, Verilator, C++ compiler, and make. No additional Python packages are required. Run from the repository root.
 
 ```sh
 python3 examples/local-bus-validation/run.py --out artifacts/bus-validation-smoke

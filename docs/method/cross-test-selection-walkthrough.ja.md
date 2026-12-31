@@ -232,7 +232,7 @@ I=0／1 × M=0／1 × イベント位置3通り＝12目標を、1要因・1wait�
 
 実行例では4つの割り込み要因を混ぜず、wait=0／1／3も独立に判定します。各wait構成の目標は、通常2因子が4要因×24＝96、P=1重点が4×8＝32、時間関係が4×12＝48です。既存の44／45目標も保持します。異なる群の分母を足した一つの達成率へまとめません。
 
-Python 3.10以上とIcarus Verilogの`iverilog`・`vvp`を用意し、リポジトリのルートから実行します。
+Python 3.12以上とIcarus Verilogの`iverilog`・`vvp`を用意し、リポジトリのルートから実行します。
 
 ```sh
 python3 examples/local-apb-irq-coverage/run.py --seed 73

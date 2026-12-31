@@ -68,7 +68,7 @@ PENDINGはハードウェア更新可能なのでvolatileのまま使います�
 
 ## 実行
 
-Python 3.10以上、Verilator 5.052、C++20環境、[外部UVM 2020-3.2](../local-uvm/README.ja.md)、[SystemRDL用Python環境](../local-register-spec/README.ja.md)を用意します。
+Python 3.12以上、Verilator 5.052、C++20環境、[外部UVM 2020-3.2](../local-uvm/README.ja.md)、[SystemRDL用Python環境](../local-register-spec/README.ja.md)を用意します。
 
 ```sh
 python3 examples/local-generated-ral/run.py \

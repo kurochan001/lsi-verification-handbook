@@ -39,7 +39,7 @@ The figure shows selection ranges and dependencies. This does not mean reusing p
 
 ## Run the example
 
-The five simulation examples can be run with POSIX, Python 3.10 or later, and Icarus Verilog.
+The five simulation examples can be run with POSIX, Python 3.12 or later, and Icarus Verilog.
 
 ```sh
 python3 examples/local-system-regression/run.py --stage simulation --out artifacts/system-smoke

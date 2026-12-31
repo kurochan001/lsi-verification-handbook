@@ -55,7 +55,7 @@ flowchart TD
 
 ## 3. ローカルで実行する
 
-POSIX環境のPython 3.10以上、`iverilog`、`vvp`を使います。Pythonの追加パッケージは不要です。リポジトリのルートで実行します。
+POSIX環境のPython 3.12以上、`iverilog`、`vvp`を使います。Pythonの追加パッケージは不要です。リポジトリのルートで実行します。
 
 ```sh
 python3 -m unittest discover -s examples/local-fifo/tests -v

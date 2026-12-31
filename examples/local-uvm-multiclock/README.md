@@ -67,7 +67,7 @@ The Python side also reconstructs the same contract independently from the raw `
 
 ## 3. Run the example
 
-Obtain Accellera UVM 2020.3.2 using [Preparation of the basic UVM example](../local-uvm/README.md#library-preparation) before running. Python 3.10 or later, POSIX, Verilator 5.052, a C++20 compiler, and make are required.
+Obtain Accellera UVM 2020.3.2 using [Preparation of the basic UVM example](../local-uvm/README.md#library-preparation) before running. Python 3.12 or later, POSIX, Verilator 5.052, a C++20 compiler, and make are required.
 
 ```sh
 python3 examples/local-uvm/setup_uvm.py --out artifacts/toolchains/uvm-library

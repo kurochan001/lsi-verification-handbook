@@ -32,7 +32,7 @@ flowchart TD
 
 ## 準備と実行
 
-POSIX環境（macOS／Linux）、Python 3.10以上、PATH上のIcarus Verilog（`iverilog`と`vvp`）を使います。追加のPythonパッケージは不要です。リポジトリのルートから実行してください。
+POSIX環境（macOS／Linux）、Python 3.12以上、PATH上のIcarus Verilog（`iverilog`と`vvp`）を使います。追加のPythonパッケージは不要です。リポジトリのルートから実行してください。
 
 ```sh
 python3 examples/local-ecc/run.py

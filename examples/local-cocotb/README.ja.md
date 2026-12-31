@@ -28,7 +28,7 @@ cocotbが出力するJUnitとランナーのJUnitは、同じ試験の別階層�
 
 ## 準備
 
-POSIX、Python 3.10以上、Icarus Verilogを用意します。初回だけ専用の一時仮想環境へ[固定版パッケージ](tools-requirements.txt)を入れます。既に作成した環境を再利用する場合はactivateから始めます。
+POSIX、Python 3.12以上、Icarus Verilogを用意します。初回だけ専用の一時仮想環境へ[固定版パッケージ](tools-requirements.txt)を入れます。既に作成した環境を再利用する場合はactivateから始めます。
 
 ```sh
 python3 -m venv /tmp/lsi-cocotb-venv

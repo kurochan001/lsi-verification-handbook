@@ -36,7 +36,7 @@ Pythonの期待値は、クロック状態を持たず、辞書に置いたペ�
 
 ## 実行と誤実装の検出
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Python 3.12以上とIcarus Verilogを使い、リポジトリのルートで実行します。
 
 ```sh
 python3 examples/local-sv32/run.py

@@ -40,7 +40,7 @@ DUTへのリセット駆動とRALの`reset()`は別々に行います。各フ�
 
 ## ライブラリの準備
 
-POSIX環境、Python 3.10以上、Verilator 5.052、C++20に対応するビルド環境を使います。UVMライブラリはGitへ取り込まず、外部ディレクトリへ明示的に準備します。`run.py`は自動ダウンロードしません。
+POSIX環境、Python 3.12以上、Verilator 5.052、C++20に対応するビルド環境を使います。UVMライブラリはGitへ取り込まず、外部ディレクトリへ明示的に準備します。`run.py`は自動ダウンロードしません。
 
 ```sh
 python3 examples/local-uvm/setup_uvm.py --out /tmp/lsi-uvm-library

@@ -54,7 +54,7 @@ python3 examples/local-e2e-guard/run.py --profile nightly --out artifacts/e2e-ni
 python3 -m unittest discover -s examples/local-e2e-guard/tests -v
 ```
 
-Python 3.10以上と[固定版Icarus](../../tools/ENVIRONMENT.ja.md)を使います。smokeは24、nightlyは28判定です。seedの既定値は17、nightlyは17／18／19です。出力先は毎回新しくします。
+Python 3.12以上と[固定版Icarus](../../tools/ENVIRONMENT.ja.md)を使います。smokeは24、nightlyは28判定です。seedの既定値は17、nightlyは17／18／19です。出力先は毎回新しくします。
 
 `manifest.json`・`summary.json`・JUnit・到達目標に加え、生成入力・期待値・ソースのハッシュ、コンパイルと実行の記録、各試験のVCD・`trace.csv`を保存します。件数は`inputs=validated+rejected`、`validated=retired+cancelled`を要求し、最後に出力キューが空であることも確認します。`checks`は比較を完了したサイクル数です。
 

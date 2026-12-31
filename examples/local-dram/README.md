@@ -42,7 +42,7 @@ Reset is synchronous and active-low, canceling pending requests and responses. A
 
 ## Running the example and interpreting results
 
-Use Python 3.10 or later and Icarus Verilog, and run from the repository root.
+Use Python 3.12 or later and Icarus Verilog, and run from the repository root.
 
 ```sh
 python3 examples/local-dram/run.py

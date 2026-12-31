@@ -29,7 +29,7 @@
 
 ## 2. 実行と計測
 
-POSIX、Python 3.10以上、Icarus Verilog、Verilator 5.052、C++20とmakeを用意します。UVMライブラリは不要です。
+POSIX、Python 3.12以上、Icarus Verilog、Verilator 5.052、C++20とmakeを用意します。UVMライブラリは不要です。
 
 ```sh
 python3 examples/local-spec-change/run.py --out artifacts/spec-change

@@ -168,7 +168,7 @@ flowchart LR
 
 ## 実行
 
-Python 3.9以上とIcarus Verilogを使います。
+Python 3.12以上とIcarus Verilogを使います。
 
 ```sh
 python3 examples/local-cordic/run.py --out artifacts/local-cordic

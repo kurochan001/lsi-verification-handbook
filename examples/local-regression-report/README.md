@@ -4,7 +4,7 @@
 
 Use the official [Unified runner](../../tools/REGRESSION.md) to run six synchronous FIFO configurations combining depths of 1, 3, and 8 with widths of 8 and 16. First, set the job-wide limit extremely short to actually cause a timeout, then execute the same input with the normal limit. Cross-check history and final results using [Report tool](../../tools/REPORTING.md).
 
-Prepare Python 3.10 or later, POSIX, and Icarus Verilog.
+Prepare Python 3.12 or later, POSIX, and Icarus Verilog.
 
 ```sh
 python3 examples/local-regression-report/run.py --out artifacts/report-demo

@@ -4,7 +4,7 @@
 [![Kirimasim latest](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/kirimasim.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/kirimasim.yml)
 [![FPGA verification](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/fpga.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/fpga.yml)
 [![RTL: SystemVerilog](https://img.shields.io/badge/RTL-SystemVerilog-8A2BE2)](examples/README.md)
-[![Python: 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue)](#setup-and-execution)
+[![Python: 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue)](#setup-and-execution)
 [![Verification: SVA / UVM / Formal](https://img.shields.io/badge/Verification-SVA%20%2F%20UVM%20%2F%20Formal-2e7d32)](#the-verification-workflow)
 
 # LSI Verification Handbook — From Specification to Sign-off
@@ -401,7 +401,7 @@ In [Environment setup and diagnostics](tools/ENVIRONMENT.md), choose `docs` to e
 
 ### Run your first simulation
 
-Use a POSIX environment (macOS or Linux), Python 3.10 or later, and Icarus Verilog (`iverilog` and `vvp`). The tested Icarus versions are in the 14 series. See [Execution environment](tools/ENVIRONMENT.md). In version 12.0, a check failed incorrectly when a concatenation was passed to `$isunknown`. The testbenches avoid this construct, but all examples have not been validated with 12.0. Start with the synchronous FIFO to practice comparing expected results and applying random inputs.
+Use a POSIX environment (macOS or Linux), Python 3.12 or later, and Icarus Verilog (`iverilog` and `vvp`). The tested Icarus versions are in the 14 series. See [Execution environment](tools/ENVIRONMENT.md). In version 12.0, a check failed incorrectly when a concatenation was passed to `$isunknown`. The testbenches avoid this construct, but all examples have not been validated with 12.0. Start with the synchronous FIFO to practice comparing expected results and applying random inputs.
 
 ```sh
 python3 examples/local-fifo/run.py

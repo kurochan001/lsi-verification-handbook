@@ -9,7 +9,7 @@ python3 examples/local-ai-review/run.py --out artifacts/ai-review
 python3 examples/local-ai-review/run.py --profile nightly --out artifacts/ai-review-nightly
 ```
 
-Python 3.10以上、POSIX、Verilator 5.052、C++20コンパイラー、makeを使います。UVMは不要です。[失敗解析例](../local-failure-triage/README.ja.md)のテストベンチと独立したPython仕様モデル、IRQ例のRTLを再利用します。ビルド1件、悪い提案4件の却下確認、修正版の通常実行1件、変異3件の検出、SVA単独の検出1件で、JUnitは10判定です。
+Python 3.12以上、POSIX、Verilator 5.052、C++20コンパイラー、makeを使います。UVMは不要です。[失敗解析例](../local-failure-triage/README.ja.md)のテストベンチと独立したPython仕様モデル、IRQ例のRTLを再利用します。ビルド1件、悪い提案4件の却下確認、修正版の通常実行1件、変異3件の検出、SVA単独の検出1件で、JUnitは10判定です。
 
 | 提案 | 実行とレビューで示す問題 |
 | --- | --- |

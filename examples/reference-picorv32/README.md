@@ -33,7 +33,7 @@ This exercise adds a monitor and a timeout check to a copy of the testbench whil
 
 The Python script below also confirms that negative cases failed for the expected reasons. Do not treat build failures or unrelated abnormal terminations as successful control checks.
 
-Prepare Python 3.10 or later, Git, make, and Icarus `iverilog`・`vvp` in PATH, and execute from the root of this repository in the same shell. Do not use additional Python packages or the RISC-V compiler. The procedures described were verified with Python 3.13.15, macOS arm64, and Icarus Verilog 14 series.
+Prepare Python 3.12 or later, Git, make, and Icarus `iverilog`・`vvp` in PATH, and execute from the root of this repository in the same shell. Do not use additional Python packages or the RISC-V compiler. The procedures described were verified with Python 3.13.15, macOS arm64, and Icarus Verilog 14 series.
 
 ### 1. Fetch the pinned revision into a fresh directory
 

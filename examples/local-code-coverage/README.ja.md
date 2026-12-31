@@ -12,7 +12,7 @@ Pythonは受理時の要求から期待結果と応答期間を求め、C++ハ�
 
 ## 実行
 
-Python 3.10以上、Verilator 5.052、C++20コンパイラーとmakeを用意し、リポジトリのルートで実行します。`verilator_coverage`も同じVerilatorの配布物を使います。
+Python 3.12以上、Verilator 5.052、C++20コンパイラーとmakeを用意し、リポジトリのルートで実行します。`verilator_coverage`も同じVerilatorの配布物を使います。
 
 ```sh
 python3 examples/local-code-coverage/run.py --out artifacts/code-coverage-demo

@@ -68,7 +68,7 @@ PENDING is hardware-updateable, so it remains volatile. Only allow 3 warnings of
 
 ## Run the example
 
-Prepare Python 3.10 or later, Verilator 5.052, a C++20 environment, [External UVM 2020-3.2](../local-uvm/README.md), and [Python environment for SystemRDL](../local-register-spec/README.md).
+Prepare Python 3.12 or later, Verilator 5.052, a C++20 environment, [External UVM 2020-3.2](../local-uvm/README.md), and [Python environment for SystemRDL](../local-register-spec/README.md).
 
 ```sh
 python3 examples/local-generated-ral/run.py \

@@ -38,7 +38,7 @@ The fixed version of [pyproject.toml](https://github.com/lowRISC/opentitan/blob/
 
 Use the actual upstream [Plan operation CLI](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/util/testplantool/README.md). Perform CSV output and condition queries for the three testpoints, and automatically cross-check the output contents. **We did not run RTL, UVM, or the ISS. The testpoint count contributes neither to the number of passing tests nor to coverage.**
 
-Verified with Python 3.13.15 on macOS arm64. The following are executed sequentially in the same shell from the root of this repository. `DV_TOUR_PYTHON` can specify the Python executable, and `DV_TOUR_DIR` can specify a new output destination. Because the final cross-check uses the standard library `tomllib`, Python 3.11 through 3.13 is required for this procedure.
+Verified with Python 3.13.15 on macOS arm64. The following are executed sequentially in the same shell from the root of this repository. `DV_TOUR_PYTHON` can specify the Python executable, and `DV_TOUR_DIR` can specify a new output destination. Python 3.12 through 3.13 is required for this procedure.
 
 ### 1. Prepare a fixed version and a dedicated Python environment
 
@@ -48,7 +48,7 @@ dv_tour_dir="${DV_TOUR_DIR:-$PWD/artifacts/opentitan-testplan-tour}"
 dv_tour_python="${DV_TOUR_PYTHON:-python3.13}"
 test ! -e "$dv_tour_dir"
 mkdir -p "$dv_tour_dir"
-"$dv_tour_python" -c 'import sys; sys.exit(0 if (3, 11) <= sys.version_info[:2] < (3, 14) else "Python 3.11-3.13 required")'
+"$dv_tour_python" -c 'import sys; sys.exit(0 if (3, 12) <= sys.version_info[:2] < (3, 14) else "Python 3.12-3.13 required")'
 git clone --depth 1 --filter=blob:none --sparse https://github.com/lowRISC/opentitan.git "$dv_tour_dir/opentitan"
 git -C "$dv_tour_dir/opentitan" fetch --depth 1 origin 0f8469f729ce8e84993c9987f90af3589172c79d
 git -C "$dv_tour_dir/opentitan" checkout --detach 0f8469f729ce8e84993c9987f90af3589172c79d

@@ -42,7 +42,7 @@ ACKは受信バッファへ受理した時点で返すため、送信成功後�
 
 ## 実行と誤実装の検出
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Python 3.12以上とIcarus Verilogを使い、リポジトリのルートで実行します。
 
 ```sh
 python3 examples/local-retry-link/run.py

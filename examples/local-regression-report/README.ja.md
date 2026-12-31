@@ -4,7 +4,7 @@
 
 同期FIFOの深さ1／3／8×幅8／16の6構成を、正式な[統合ランナー](../../tools/REGRESSION.ja.md)から実行します。最初はジョブ全体の上限を極端に短くして実際に時間切れを起こし、次は通常の上限で同じ入力を実行します。[レポートツール](../../tools/REPORTING.ja.md)で履歴と最終結果を照合します。
 
-Python 3.10以上、POSIX、Icarus Verilogを用意します。
+Python 3.12以上、POSIX、Icarus Verilogを用意します。
 
 ```sh
 python3 examples/local-regression-report/run.py --out artifacts/report-demo

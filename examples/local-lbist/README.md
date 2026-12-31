@@ -53,7 +53,7 @@ These two inversions constitute a limited response error model, distinct from th
 
 ## 4. Confirmation of execution and detection capability
 
-Use Python 3.10 or later, `iverilog` and `vvp` of Icarus Verilog, and run at the repository root. Use a new output directory for each run.
+Use Python 3.12 or later, `iverilog` and `vvp` of Icarus Verilog, and run at the repository root. Use a new output directory for each run.
 
 ```sh
 python3 examples/local-lbist/run.py --out artifacts/lbist-smoke

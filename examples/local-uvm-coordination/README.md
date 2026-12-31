@@ -83,7 +83,7 @@ Require the expected label and non-zero exit code; do not treat timeouts or buil
 
 ## 5. Run the example
 
-Prepare POSIX, Python 3.10 or later, Verilator 5.052, a C++20 compiler, make, and Accellera UVM 2020-3.2. Perform [UVM setup](../local-uvm/README.md#library-preparation) and execute at the repository root.
+Prepare POSIX, Python 3.12 or later, Verilator 5.052, a C++20 compiler, make, and Accellera UVM 2020-3.2. Perform [UVM setup](../local-uvm/README.md#library-preparation) and execute at the repository root.
 
 ```sh
 python3 examples/local-uvm-coordination/run.py \

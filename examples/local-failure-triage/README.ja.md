@@ -9,7 +9,7 @@ python3 examples/local-failure-triage/run.py --out artifacts/failure-triage
 python3 examples/local-failure-triage/run.py --profile nightly --out artifacts/failure-triage-nightly
 ```
 
-Python 3.10以上、POSIX、Verilator 5.052、C++20コンパイラー、makeが必要です。UVMライブラリは使いません。nightlyは追加のランダム入力を32行から256行へ増やします。両プロファイルとも親のJUnitは14判定です。
+Python 3.12以上、POSIX、Verilator 5.052、C++20コンパイラー、makeが必要です。UVMライブラリは使いません。nightlyは追加のランダム入力を32行から256行へ増やします。両プロファイルとも親のJUnitは14判定です。
 
 | 注入する問題 | 実際の証跡と切分け |
 | --- | --- |

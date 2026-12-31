@@ -51,7 +51,7 @@ OpenSTA uses the open-source version under GPL v3 or later. External tool source
 
 ## Execution and intentional errors
 
-Use Python 3.10 or later and run from the repository root.
+Use Python 3.12 or later and run from the repository root.
 
 ```sh
 python3 examples/local-sta/run.py

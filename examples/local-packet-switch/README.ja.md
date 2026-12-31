@@ -27,7 +27,7 @@ flowchart TD
 
 ## 実行と判定
 
-Python 3.10以上とIcarus Verilogを用い、リポジトリのルートで実行します。
+Python 3.12以上とIcarus Verilogを用い、リポジトリのルートで実行します。
 
 ```sh
 python3 examples/local-packet-switch/run.py

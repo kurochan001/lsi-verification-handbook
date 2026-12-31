@@ -39,7 +39,7 @@ flowchart LR
 
 ## 環境と実行
 
-Verilator 5.052、C++17、Python 3.10以上、makeに加え、[固定版ngspiceの導入](../../tools/ENVIRONMENT.ja.md#ngspiceとspice協調例)を行います。LinuxとmacOSを対象にします。
+Verilator 5.052、C++17、Python 3.12以上、makeに加え、[固定版ngspiceの導入](../../tools/ENVIRONMENT.ja.md#ngspiceとspice協調例)を行います。LinuxとmacOSを対象にします。
 
 ```sh
 # 初回のみ。ソース版・互換パッチ・各ビルド段階を記録する

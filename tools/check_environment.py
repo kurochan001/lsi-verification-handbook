@@ -21,7 +21,7 @@ def version_ok(name,output):
     if name=='node':
         # The same range as "engines" in tools/docs/package.json, which the pinned jsdom asks for.
         if not (m:=re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)\s*',output)):return False
-        version=tuple(map(int,m.groups()));return version>=(26,0,0) or version[0]==22 and version>=(22,22,2) or version[0]==24 and version>=(24,15,0)
+        version=tuple(map(int,m.groups()));return version>=(26,15,0) or version[0]==22 and version>=(22,24,0) or version[0]==24 and version>=(24,24,0)
     if name in ('iverilog','vvp'):return bool(re.search(r'Icarus Verilog(?: runtime)? version 14\.',output))
     if name in ('verilator','verilator_coverage'):return bool(re.fullmatch(r'Verilator 5\.052 [^\n]+\s*',output))
     if name=='sta':return bool(re.match(r'3\.1\.0\b',output.strip()))
@@ -36,7 +36,7 @@ def package_command(python,requirements):
 def guidance(name):
     if name=='lsi-systemc-config':return 'tools/build_native.py --profile fullでSystemC 2.3.4を準備し、install/binを--tool-binに指定。'
     if name=='lsi-ngspice-config':return 'tools/setup_ngspice.pyで固定版共有ライブラリーを準備し、install/binを--tool-binへ指定。'
-    if name in DOC_TOOLS:return 'Node.js（22.22.2以上の22系、24.15.0以上の24系、または26以上）・npm・Gitを準備し、npm ci --prefix tools/docs --ignore-scriptsを実行。'
+    if name in DOC_TOOLS:return 'Node.js（22.24.0以上の22系、24.24.0以上の24系、または26.15.0以上）・npm・Gitを準備し、npm ci --prefix tools/docs --ignore-scriptsを実行。'
     if name in SIM_TOOLS:return 'tools/ENVIRONMENT.mdのOS別ネイティブ依存と固定版Icarus/Verilatorを準備。'
     return '固定版のformal環境とOpenSTAを準備し、--formal-pythonと--tool-binの指定を確認。'
 def uvm_snapshot(home,expected):

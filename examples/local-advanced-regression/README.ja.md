@@ -40,7 +40,7 @@ flowchart TD
 
 ## 準備と実行
 
-POSIX、Python 3.10以上、Icarus、Verilator、C／C++コンパイラー、makeを使います。cocotbは[専用仮想環境](../local-cocotb/README.ja.md)、フォーマルは[既存の仮想環境](../local-formal-common/README.ja.md)を用意します。既存環境を上書きせず再利用できます。
+POSIX、Python 3.12以上、Icarus、Verilator、C／C++コンパイラー、makeを使います。cocotbは[専用仮想環境](../local-cocotb/README.ja.md)、フォーマルは[既存の仮想環境](../local-formal-common/README.ja.md)を用意します。既存環境を上書きせず再利用できます。
 
 ```sh
 python3 examples/local-advanced-regression/run.py \

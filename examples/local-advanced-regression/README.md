@@ -40,7 +40,7 @@ Count the aggregate verdict separately from the child results. When some steps a
 
 ## Setup and execution
 
-Uses POSIX, Python 3.10 or later, Icarus, Verilator, C/C++ compiler, and make. cocotb uses [Dedicated virtual environment](../local-cocotb/README.md), and formal uses [Existing virtual environment](../local-formal-common/README.md). Can be reused without overwriting the existing environment.
+Uses POSIX, Python 3.12 or later, Icarus, Verilator, C/C++ compiler, and make. cocotb uses [Dedicated virtual environment](../local-cocotb/README.md), and formal uses [Existing virtual environment](../local-formal-common/README.md). Can be reused without overwriting the existing environment.
 
 ```sh
 python3 examples/local-advanced-regression/run.py \

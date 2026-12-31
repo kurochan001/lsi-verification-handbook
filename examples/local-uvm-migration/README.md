@@ -71,7 +71,7 @@ The last four are diagnostics of the verification environment and do not add to 
 
 ## 5. Run the example
 
-Prepare a POSIX environment, Python 3.10 or later, Icarus Verilog, Verilator 5.052, a C++20-compliant compiler and make, and Accellera UVM 2020-3.2. Perform [Library preparation](../local-uvm/README.md#library-preparation) and execute from the repository root. To reuse the code and C++ harness among the examples, obtain the entire repository.
+Prepare a POSIX environment, Python 3.12 or later, Icarus Verilog, Verilator 5.052, a C++20-compliant compiler and make, and Accellera UVM 2020-3.2. Perform [Library preparation](../local-uvm/README.md#library-preparation) and execute from the repository root. To reuse the code and C++ harness among the examples, obtain the entire repository.
 
 ```sh
 python3 examples/local-uvm-migration/run.py \

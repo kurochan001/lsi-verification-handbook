@@ -32,7 +32,7 @@ flowchart TD
 
 ## 準備と実行
 
-POSIX、Python 3.10以上、Icarus Verilog、Verilator、C++コンパイラ、makeを使います。追加Pythonパッケージは不要です。リポジトリのルートから実行します。
+POSIX、Python 3.12以上、Icarus Verilog、Verilator、C++コンパイラ、makeを使います。追加Pythonパッケージは不要です。リポジトリのルートから実行します。
 
 ```sh
 python3 examples/local-bus-validation/run.py --out artifacts/bus-validation-smoke

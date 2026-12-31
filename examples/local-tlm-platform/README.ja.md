@@ -131,7 +131,7 @@ JUnitは、smokeが28件、nightlyが36件です。内訳は、道具の確認1�
 
 ## 実行
 
-POSIX、Python 3.10以上、C／C++のコンパイラー、make、Verilator、固定版のSystemC 2.3.4（`lsi-systemc-config`。準備は[実行環境](../../tools/ENVIRONMENT.ja.md#systemcとsoclibの例)）を使います。Pythonの追加パッケージは要りません。
+POSIX、Python 3.12以上、C／C++のコンパイラー、make、Verilator、固定版のSystemC 2.3.4（`lsi-systemc-config`。準備は[実行環境](../../tools/ENVIRONMENT.ja.md#systemcとsoclibの例)）を使います。Pythonの追加パッケージは要りません。
 
 ```sh
 python3 examples/local-tlm-platform/run.py

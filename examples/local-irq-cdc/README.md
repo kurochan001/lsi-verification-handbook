@@ -43,7 +43,7 @@ The X check is a limited example where X injected into PEND propagates to IRQ an
 
 ## 2. First, run locally
 
-In a POSIX environment such as Linux or macOS, Python 3.10 or later, `iverilog`, and `vvp` are required in PATH. On Debian-based Linux, prepare `apt-get update` and `apt-get install python3 iverilog`, among others, in an environment with administrative privileges. No additional Python packages are required.
+In a POSIX environment such as Linux or macOS, Python 3.12 or later, `iverilog`, and `vvp` are required in PATH. On Debian-based Linux, prepare `apt-get update` and `apt-get install python3 iverilog`, among others, in an environment with administrative privileges. No additional Python packages are required.
 
 Run from the repository root.
 

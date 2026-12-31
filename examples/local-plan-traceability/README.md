@@ -40,7 +40,7 @@ The adapter checks the child's fixed plan, build, and source hash, and re-reads 
 
 ## Run the example
 
-Prepare POSIX, Python 3.10 or later, Verilator 5.052, a C++20 compiler, and make. The UVM library is not required.
+Prepare POSIX, Python 3.12 or later, Verilator 5.052, a C++20 compiler, and make. The UVM library is not required.
 
 ```sh
 python3 examples/local-plan-traceability/run.py --out artifacts/plan-demo

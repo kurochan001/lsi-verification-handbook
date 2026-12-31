@@ -180,7 +180,7 @@ Mutations 1, 2, and 10 pass the bit-for-bit comparison if the integer model cont
 
 ## Run the example
 
-Use Python 3.9 or later and Icarus Verilog.
+Use Python 3.12 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-fft/run.py --out artifacts/local-fft

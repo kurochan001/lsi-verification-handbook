@@ -81,7 +81,7 @@ Smoke is a random test with 1 seed and 4 frames each; nightly is a random test w
 
 ## Run instructions and evidence
 
-Use Python 3.10 or later, Icarus Verilog, and vvp. No additional Python packages or RISC-V compilers are required.
+Use Python 3.12 or later, Icarus Verilog, and vvp. No additional Python packages or RISC-V compilers are required.
 
 ```sh
 python3 examples/local-image-sobel/run.py --out artifacts/image-sobel-smoke

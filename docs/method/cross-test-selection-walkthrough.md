@@ -232,7 +232,7 @@ Long histories or reproductions of known issues may be retained even if the new 
 
 Evaluate each of the four interrupt sources separately, also keeping wait=0/1/3 configurations independent. Each wait configuration has 96 ordinary two-factor targets (4 sources × 24), 32 priority targets for P=1 (4 × 8), and 48 timing targets (4 × 12). Existing targets 44/45 are also retained. Report coverage separately for groups with different denominators.
 
-Prepare Python 3.10 or later and Icarus Verilog's `iverilog` and `vvp`, and execute from the repository root.
+Prepare Python 3.12 or later and Icarus Verilog's `iverilog` and `vvp`, and execute from the repository root.
 
 ```sh
 python3 examples/local-apb-irq-coverage/run.py --seed 73

@@ -76,7 +76,7 @@ python3 examples/local-automotive-ecu/run.py --profile nightly --out artifacts/a
 python3 -m unittest discover -s examples/local-automotive-ecu/tests -v
 ```
 
-Use Python 3.10 or later and [Fixed version Icarus](../../tools/ENVIRONMENT.md). Smoke has 30 judgments; nightly has 34 judgments. The default seed is 17; nightly uses 17/18/19.
+Use Python 3.12 or later and [Fixed version Icarus](../../tools/ENVIRONMENT.md). Smoke has 30 judgments; nightly has 34 judgments. The default seed is 17; nightly uses 17/18/19.
 
 The completion count requires `inputs=validated+rejected` and `validated=applied+cancelled+reset_cancels`. Distinguish cancellation by reset from normal cancellation. Also verify that the queue is empty, enable=0, and command=0 at the end.
 

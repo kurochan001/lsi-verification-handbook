@@ -59,7 +59,7 @@ python3 -m venv /tmp/lsi-rdl-venv
 /tmp/lsi-rdl-venv/bin/python -m unittest discover -s examples/local-register-spec/tests -v
 ```
 
-Python 3.10 or later, systemrdl-compiler 1.30.1, Icarus, C compiler, Verilator 5.052, and [External UVM library](../local-uvm/README.md) are used. Python dependencies are pinned in requirements. `--profile nightly` increases the random RTL workload from 24 operations with one seed to 150 operations per seed for three seeds. Fixed 10 operations are included in each execution.
+Python 3.12 or later, systemrdl-compiler 1.30.1, Icarus, C compiler, Verilator 5.052, and [External UVM library](../local-uvm/README.md) are used. Python dependencies are pinned in requirements. `--profile nightly` increases the random RTL workload from 24 operations with one seed to 150 operations per seed for three seeds. Fixed 10 operations are included in each execution.
 
 It also detects three RTL mutations: reset error, field mask error, and W1C priority order, C header address corruption, and constructed RAL reset corruption and missing volatile attribute. These C/RAL-side diagnostics and original error diagnostics are not added to the RTL mutation detection rate. It requires planned labels and non-zero exit.
 

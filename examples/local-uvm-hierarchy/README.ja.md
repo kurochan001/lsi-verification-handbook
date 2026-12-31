@@ -40,7 +40,7 @@ CONFIGの期待値は書込み前に独立して保持します。ハードウ�
 
 ## 3. 実行と診断
 
-Python 3.10以上、POSIX、Verilator 5.052、C++20、makeと、[固定版UVM](../local-uvm/README.ja.md#ライブラリの準備)を用意します。
+Python 3.12以上、POSIX、Verilator 5.052、C++20、makeと、[固定版UVM](../local-uvm/README.ja.md#ライブラリの準備)を用意します。
 
 ```sh
 python3 examples/local-uvm-hierarchy/run.py \

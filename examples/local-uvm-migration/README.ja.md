@@ -69,7 +69,7 @@ SVAの有効化は実行ごとに固定します。実行途中のオン・オ�
 
 ## 5. 実行
 
-POSIX環境、Python 3.10以上、Icarus Verilog、Verilator 5.052、C++20対応コンパイラとmake、Accellera UVM 2020-3.2を用意します。[ライブラリの準備](../local-uvm/README.ja.md#ライブラリの準備)を行い、リポジトリのルートから実行します。例同士のコードとC++ハーネスを再利用するため、リポジトリ全体を取得してください。
+POSIX環境、Python 3.12以上、Icarus Verilog、Verilator 5.052、C++20対応コンパイラとmake、Accellera UVM 2020-3.2を用意します。[ライブラリの準備](../local-uvm/README.ja.md#ライブラリの準備)を行い、リポジトリのルートから実行します。例同士のコードとC++ハーネスを再利用するため、リポジトリ全体を取得してください。
 
 ```sh
 python3 examples/local-uvm-migration/run.py \

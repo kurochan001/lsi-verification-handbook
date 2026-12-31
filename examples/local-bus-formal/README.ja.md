@@ -27,7 +27,7 @@ proveの完了と、有限深さまでのデータ比較を区別します。常
 
 ## 1. 準備と実行
 
-POSIX環境とPython 3.10以上を使います。確認済みパッケージを[requirements](tools-requirements.txt)から一時仮想環境へ導入します。既存FIFO例と同じ固定版のYoWASP・Z3を利用し、システム全体へインストールしません。
+POSIX環境とPython 3.12以上を使います。確認済みパッケージを[requirements](tools-requirements.txt)から一時仮想環境へ導入します。既存FIFO例と同じ固定版のYoWASP・Z3を利用し、システム全体へインストールしません。
 
 ```sh
 python3 -m venv /tmp/lsi-bus-formal-venv

@@ -49,7 +49,7 @@ OpenSTAはGPL v3以降のオープンソース版を使います。外部ツー�
 
 ## 実行と意図的な誤り
 
-Python 3.10以上を使い、リポジトリのルートで実行します。
+Python 3.12以上を使い、リポジトリのルートで実行します。
 
 ```sh
 python3 examples/local-sta/run.py

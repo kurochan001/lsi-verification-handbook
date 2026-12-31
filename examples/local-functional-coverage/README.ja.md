@@ -35,7 +35,7 @@ SHA-256の長さ区分は0、1〜54、55、56、57〜63、64、65〜118、119、
 
 ## 実行
 
-Python 3.10以上、Verilator 5.052、C++20コンパイラーとmakeを使います。この例にはUVM・商用シミュレーター・ソルバーは不要です。[Verilatorの公式説明](https://verilator.org/guide/latest/simulating.html#covergroup-coverage)と[対応範囲](https://verilator.org/guide/latest/languages.html#coverage)に従い、`--coverage-user`で計測します。
+Python 3.12以上、Verilator 5.052、C++20コンパイラーとmakeを使います。この例にはUVM・商用シミュレーター・ソルバーは不要です。[Verilatorの公式説明](https://verilator.org/guide/latest/simulating.html#covergroup-coverage)と[対応範囲](https://verilator.org/guide/latest/languages.html#coverage)に従い、`--coverage-user`で計測します。
 
 ```sh
 python3 examples/local-functional-coverage/run.py

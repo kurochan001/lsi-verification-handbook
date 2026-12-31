@@ -48,7 +48,7 @@ python3 examples/local-coverage-feedback/run.py --profile nightly --seed 42
 python3 -m unittest discover -s examples/local-coverage-feedback/tests -v
 ```
 
-Use Python 3.10 or later and Icarus. No additional packages are required. Save pre-batch unmet coverage, selection method, actual observations, budget, and time to `coverage.json`; save all executions to `executions.json`. Logs, vectors, VCDs, and build source versions are also retained. JUnit has 8 smoke and 16 nightly tests.
+Use Python 3.12 or later and Icarus. No additional packages are required. Save pre-batch unmet coverage, selection method, actual observations, budget, and time to `coverage.json`; save all executions to `executions.json`. Logs, vectors, VCDs, and build source versions are also retained. JUnit has 8 smoke and 16 nightly tests.
 
 Coverage here refers to the aggregation of procedural functional targets. This is not guided exploration using a SystemVerilog covergroup DB or simulator-internal code coverage. Adjusting the distribution does not change the independent expected-value comparison or completion criteria.
 

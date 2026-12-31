@@ -50,7 +50,7 @@ Separately, also execute a normal case where only the invalid input's data and c
 
 ## Run the example
 
-Use POSIX, Python 3.10 or later, Icarus, Verilator, a C++ compiler, and make.
+Use POSIX, Python 3.12 or later, Icarus, Verilator, a C++ compiler, and make.
 
 ```sh
 python3 examples/local-differential/run.py

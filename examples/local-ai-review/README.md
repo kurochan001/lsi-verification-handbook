@@ -9,7 +9,7 @@ python3 examples/local-ai-review/run.py --out artifacts/ai-review
 python3 examples/local-ai-review/run.py --profile nightly --out artifacts/ai-review-nightly
 ```
 
-Uses Python 3.10 or later, POSIX, Verilator 5.052, a C++20 compiler, and make. UVM is not required. Reuse the testbench and independent Python specification model from [Failure analysis example](../local-failure-triage/README.md), together with the interrupt example’s RTL. With one build, rejection of four bad proposals, one normal run of the corrected version, detection of three mutations, and one detection by SVA alone, JUnit has 10 verdicts.
+Uses Python 3.12 or later, POSIX, Verilator 5.052, a C++20 compiler, and make. UVM is not required. Reuse the testbench and independent Python specification model from [Failure analysis example](../local-failure-triage/README.md), together with the interrupt example’s RTL. With one build, rejection of four bad proposals, one normal run of the corrected version, detection of three mutations, and one detection by SVA alone, JUnit has 10 verdicts.
 
 | Proposal | Issues demonstrated by execution and review |
 | --- | --- |

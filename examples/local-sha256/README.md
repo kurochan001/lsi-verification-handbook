@@ -27,7 +27,7 @@ For a length of 0, it does not wait for byte input; for lengths 120 to 127, it d
 
 ## Running the example and interpreting results
 
-Use Python 3.10 or later and Icarus Verilog, and run from the repository root.
+Use Python 3.12 or later and Icarus Verilog, and run from the repository root.
 
 ```sh
 python3 examples/local-sha256/run.py

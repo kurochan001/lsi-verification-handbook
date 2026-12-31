@@ -180,7 +180,7 @@ E_0 = 0
 
 ## 実行
 
-Python 3.9以上とIcarus Verilogを使います。
+Python 3.12以上とIcarus Verilogを使います。
 
 ```sh
 python3 examples/local-fft/run.py --out artifacts/local-fft

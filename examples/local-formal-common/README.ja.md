@@ -26,7 +26,7 @@ flowchart TD
 
 ## ツールの準備
 
-POSIXとPython 3.10以上を使います。リポジトリのルートで、初回だけ専用の仮想環境へ固定版ツールを入れます。`artifacts/`はGitの管理対象外ですが、`/tmp`とは違いOSの一時ファイル削除では消えません。既に用意した環境は、そのままactivateできます。
+POSIXとPython 3.12以上を使います。リポジトリのルートで、初回だけ専用の仮想環境へ固定版ツールを入れます。`artifacts/`はGitの管理対象外ですが、`/tmp`とは違いOSの一時ファイル削除では消えません。既に用意した環境は、そのままactivateできます。
 
 ```sh
 python3 -m venv artifacts/toolchains/formal-venv

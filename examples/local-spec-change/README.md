@@ -29,7 +29,7 @@ If the original source has changed from the assumed form, do not silently apply 
 
 ## 2. Execution and Measurement
 
-Prepare POSIX, Python 3.10 or later, Icarus Verilog, Verilator 5.052, C++20, and make. The UVM library is not required.
+Prepare POSIX, Python 3.12 or later, Icarus Verilog, Verilator 5.052, C++20, and make. The UVM library is not required.
 
 ```sh
 python3 examples/local-spec-change/run.py --out artifacts/spec-change

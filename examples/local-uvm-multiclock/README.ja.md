@@ -65,7 +65,7 @@ Python側も生の`MC_OBS`記録と`MC_ISSUED`から独立に同じ契約を再�
 
 ## 3. 実行
 
-[基本UVM例の準備](../local-uvm/README.ja.md#ライブラリの準備)でAccellera UVM 2020.3.2を取得してから実行します。Python 3.10以上、POSIX、Verilator 5.052、C++20コンパイラー、makeが必要です。
+[基本UVM例の準備](../local-uvm/README.ja.md#ライブラリの準備)でAccellera UVM 2020.3.2を取得してから実行します。Python 3.12以上、POSIX、Verilator 5.052、C++20コンパイラー、makeが必要です。
 
 ```sh
 python3 examples/local-uvm/setup_uvm.py --out artifacts/toolchains/uvm-library

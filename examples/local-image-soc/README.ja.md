@@ -110,7 +110,7 @@ CPUとAHBアダプターの間では、一度出したアクセスを応答ま�
 
 ## 実行・構成・証跡
 
-Python 3.10以上、Icarus Verilog、vvpを使います。追加パッケージは不要です。
+Python 3.12以上、Icarus Verilog、vvpを使います。追加パッケージは不要です。
 
 ```sh
 python3 examples/local-image-soc/run.py --out artifacts/image-soc-smoke

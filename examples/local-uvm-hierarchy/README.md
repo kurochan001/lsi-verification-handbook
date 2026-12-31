@@ -40,7 +40,7 @@ The functional goals are six goals for each IP’s read-back, PENDING, and reset
 
 ## 3. Execution and Diagnosis
 
-Prepare Python 3.10 or later, POSIX, Verilator 5.052, C++20, make, and [Fixed-version UVM](../local-uvm/README.md#library-preparation).
+Prepare Python 3.12 or later, POSIX, Verilator 5.052, C++20, make, and [Fixed-version UVM](../local-uvm/README.md#library-preparation).
 
 ```sh
 python3 examples/local-uvm-hierarchy/run.py \

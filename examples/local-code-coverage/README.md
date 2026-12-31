@@ -12,7 +12,7 @@ Python derives expected results and response periods from accepted requests, and
 
 ## Run the example
 
-Prepare Python 3.10 or later, Verilator 5.052, a C++20 compiler, and make, then run from the repository root. `verilator_coverage` also uses the same Verilator distribution.
+Prepare Python 3.12 or later, Verilator 5.052, a C++20 compiler, and make, then run from the repository root. `verilator_coverage` also uses the same Verilator distribution.
 
 ```sh
 python3 examples/local-code-coverage/run.py --out artifacts/code-coverage-demo

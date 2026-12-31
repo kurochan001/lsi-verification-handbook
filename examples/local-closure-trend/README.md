@@ -11,7 +11,7 @@ python3 examples/local-closure-trend/run.py --out artifacts/closure-trend
 python3 examples/local-closure-trend/run.py --profile nightly --out artifacts/closure-trend-nightly
 ```
 
-It runs only on Python 3.10 or later. Simulators are not used.
+It runs only on Python 3.12 or later. Simulators are not used.
 
 ## Input
 

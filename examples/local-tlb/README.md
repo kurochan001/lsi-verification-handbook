@@ -43,7 +43,7 @@ The ISA also permits invalidation over a wide range. This material fixes the imp
 
 ## Running the example and detecting implementation faults
 
-Run the commands from the repository root with Python 3.10 or later and Icarus Verilog.
+Run the commands from the repository root with Python 3.12 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-tlb/run.py

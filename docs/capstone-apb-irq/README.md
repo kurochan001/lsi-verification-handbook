@@ -26,7 +26,7 @@ These decisions define the teaching example. In an actual project, record the re
 
 ## 2. Run a fixed verification plan
 
-Set up Python 3.10 or later, a POSIX environment, Icarus Verilog, Verilator 5.052, a C++20 compiler, and make. The exercise requires neither UVM nor a commercial license.
+Set up Python 3.12 or later, a POSIX environment, Icarus Verilog, Verilator 5.052, a C++20 compiler, and make. The exercise requires neither UVM nor a commercial license.
 
 ```sh
 mkdir -p artifacts

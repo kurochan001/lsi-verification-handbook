@@ -39,7 +39,7 @@ flowchart TD
 
 ## 実行
 
-シミュレーションの5例はPOSIX、Python 3.10以上、Icarus Verilogで実行できます。
+シミュレーションの5例はPOSIX、Python 3.12以上、Icarus Verilogで実行できます。
 
 ```sh
 python3 examples/local-system-regression/run.py --stage simulation --out artifacts/system-smoke

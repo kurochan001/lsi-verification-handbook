@@ -67,7 +67,7 @@ In `--stage core`, include only 6 children; in `tools`, include only 1 child; in
 
 ## Setup and execution
 
-The core uses Python 3.10 or later and Icarus. Prepare Verilator 5.052, C++20, [External UVM library](../local-uvm/README.md), and [Python for SystemRDL](../local-register-spec/README.md) in tools.
+The core uses Python 3.12 or later and Icarus. Prepare Verilator 5.052, C++20, [External UVM library](../local-uvm/README.md), and [Python for SystemRDL](../local-register-spec/README.md) in tools.
 
 ```sh
 python3 examples/local-extension-regression/run.py --stage core --out artifacts/extension-core

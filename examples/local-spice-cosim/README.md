@@ -39,7 +39,7 @@ Even during digital reset, SPICE analysis and capacitor states continue. Do not 
 
 ## Environment and execution
 
-Install Verilator 5.052, a C++17 compiler, Python 3.10 or later, and make. Follow [Installation of the fixed ngspice version](../../tools/ENVIRONMENT.md#ngspice-and-the-spice-co-simulation-example) to install ngspice. Target Linux and macOS.
+Install Verilator 5.052, a C++17 compiler, Python 3.12 or later, and make. Follow [Installation of the fixed ngspice version](../../tools/ENVIRONMENT.md#ngspice-and-the-spice-co-simulation-example) to install ngspice. Target Linux and macOS.
 
 ```sh
 # Only on the first run. Record the source version, compatible patches, and each build stage.

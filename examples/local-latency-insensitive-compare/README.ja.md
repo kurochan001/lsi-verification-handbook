@@ -83,7 +83,7 @@ flowchart LR
 
 ## 実行
 
-Python 3.10以上、Verilator 5.052、C++17コンパイラー、makeを使います。
+Python 3.12以上、Verilator 5.052、C++17コンパイラー、makeを使います。
 
 ```sh
 python3 examples/local-latency-insensitive-compare/run.py --profile smoke --out artifacts/li-compare-smoke

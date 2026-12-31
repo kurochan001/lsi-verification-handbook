@@ -36,7 +36,7 @@ dvsim hw/ip/uart/dv/uart_sim_cfg.hjson -i uart_smoke --fixed-seed=1
 
 実際の上流[計画操作CLI](https://github.com/lowRISC/opentitan/blob/0f8469f729ce8e84993c9987f90af3589172c79d/util/testplantool/README.md)を使います。独自の3 testpointのCSV出力・条件照会と、出力内容の自動照合を行います。**RTL・UVM・ISSは実行せず、testpoint数を試験合格数やカバレッジへ数えません。**
 
-Python 3.13.15・macOS arm64で確認しました。以下は本リポジトリのルートから、同じシェルで順に実行します。`DV_TOUR_PYTHON`でPythonの実行ファイル、`DV_TOUR_DIR`で新しい出力先を指定できます。末尾の照合に標準ライブラリーの`tomllib`を使うため、この手順にはPython 3.11〜3.13が必要です。
+Python 3.13.15・macOS arm64で確認しました。以下は本リポジトリのルートから、同じシェルで順に実行します。`DV_TOUR_PYTHON`でPythonの実行ファイル、`DV_TOUR_DIR`で新しい出力先を指定できます。この手順にはPython 3.12〜3.13が必要です。
 
 ### 1. 固定版と専用のPython環境を用意する
 
@@ -46,7 +46,7 @@ dv_tour_dir="${DV_TOUR_DIR:-$PWD/artifacts/opentitan-testplan-tour}"
 dv_tour_python="${DV_TOUR_PYTHON:-python3.13}"
 test ! -e "$dv_tour_dir"
 mkdir -p "$dv_tour_dir"
-"$dv_tour_python" -c 'import sys; sys.exit(0 if (3, 11) <= sys.version_info[:2] < (3, 14) else "Python 3.11-3.13 required")'
+"$dv_tour_python" -c 'import sys; sys.exit(0 if (3, 12) <= sys.version_info[:2] < (3, 14) else "Python 3.12-3.13 required")'
 git clone --depth 1 --filter=blob:none --sparse https://github.com/lowRISC/opentitan.git "$dv_tour_dir/opentitan"
 git -C "$dv_tour_dir/opentitan" fetch --depth 1 origin 0f8469f729ce8e84993c9987f90af3589172c79d
 git -C "$dv_tour_dir/opentitan" checkout --detach 0f8469f729ce8e84993c9987f90af3589172c79d

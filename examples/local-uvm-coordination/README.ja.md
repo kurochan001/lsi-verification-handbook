@@ -83,7 +83,7 @@ SVAのassertは出力待ち中のvalid・データ保持を確認します。リ
 
 ## 5. 実行
 
-POSIX、Python 3.10以上、Verilator 5.052、C++20コンパイラー、make、Accellera UVM 2020-3.2を用意します。[UVMの準備](../local-uvm/README.ja.md#ライブラリの準備)を行い、リポジトリのルートで実行します。
+POSIX、Python 3.12以上、Verilator 5.052、C++20コンパイラー、make、Accellera UVM 2020-3.2を用意します。[UVMの準備](../local-uvm/README.ja.md#ライブラリの準備)を行い、リポジトリのルートで実行します。
 
 ```sh
 python3 examples/local-uvm-coordination/run.py \

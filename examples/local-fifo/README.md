@@ -59,7 +59,7 @@ Since depth 1 has no intermediate states, the corresponding 1 requirement and 4 
 
 ## 3. Run locally
 
-Python 3.10 or later in a POSIX environment, `iverilog`, and `vvp` are used. No additional Python packages are required. Run from the repository root.
+Python 3.12 or later in a POSIX environment, `iverilog`, and `vvp` are used. No additional Python packages are required. Run from the repository root.
 
 ```sh
 python3 -m unittest discover -s examples/local-fifo/tests -v

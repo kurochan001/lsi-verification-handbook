@@ -42,7 +42,7 @@ Remove operation clusters in `ddmin`, simplify data values, and then remove oper
 
 ## Run instructions and evidence
 
-Uses Python 3.10 or later, and `iverilog` and `vvp` of Icarus. Run from the root.
+Uses Python 3.12 or later, and `iverilog` and `vvp` of Icarus. Run from the root.
 
 ```sh
 python3 examples/local-failure-reduction/run.py --out artifacts/failure-reduction

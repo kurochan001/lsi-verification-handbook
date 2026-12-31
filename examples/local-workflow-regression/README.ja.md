@@ -40,7 +40,7 @@ flowchart TD
 
 ## 実行
 
-共通にPython 3.10以上とIcarusを使います。UVMにはVerilator 5.052、C++20ビルド環境、別途準備したUVM 2020-3.2が必要です。
+共通にPython 3.12以上とIcarusを使います。UVMにはVerilator 5.052、C++20ビルド環境、別途準備したUVM 2020-3.2が必要です。
 
 ```sh
 python3 examples/local-uvm/setup_uvm.py --out /tmp/lsi-uvm-library

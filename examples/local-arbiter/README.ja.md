@@ -73,7 +73,7 @@ RTLは優先位置を持つ巡回探索、参照モデルは要求元の並び�
 
 ## 4. ローカルで実行する
 
-Python 3.10以上とIcarus Verilogの`iverilog`・`vvp`を用意し、リポジトリのルートから実行します。
+Python 3.12以上とIcarus Verilogの`iverilog`・`vvp`を用意し、リポジトリのルートから実行します。
 
 ```sh
 python3 examples/local-arbiter/run.py --ports 3

@@ -76,7 +76,7 @@ python3 examples/local-automotive-ecu/run.py --profile nightly --out artifacts/a
 python3 -m unittest discover -s examples/local-automotive-ecu/tests -v
 ```
 
-Python 3.10以上と[固定版Icarus](../../tools/ENVIRONMENT.ja.md)を使います。smokeは30、nightlyは34判定です。既定seedは17、nightlyは17／18／19です。
+Python 3.12以上と[固定版Icarus](../../tools/ENVIRONMENT.ja.md)を使います。smokeは30、nightlyは34判定です。既定seedは17、nightlyは17／18／19です。
 
 完了件数は`inputs=validated+rejected`と、`validated=applied+cancelled+reset_cancels`を要求します。リセットによる取消は通常の取消と分けます。最後にキューが空、enable=0、指令=0であることも確認します。
 

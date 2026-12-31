@@ -81,7 +81,7 @@ smokeは1 seed・各4フレーム、nightlyは3 seed・各12フレームのラ�
 
 ## 実行と証跡
 
-Python 3.10以上、Icarus Verilog、vvpを使います。追加PythonパッケージやRISC-Vコンパイラーは不要です。
+Python 3.12以上、Icarus Verilog、vvpを使います。追加PythonパッケージやRISC-Vコンパイラーは不要です。
 
 ```sh
 python3 examples/local-image-sobel/run.py --out artifacts/image-sobel-smoke

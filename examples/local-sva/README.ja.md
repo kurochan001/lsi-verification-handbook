@@ -84,7 +84,7 @@ sequenceDiagram
 
 ## 5. ローカルで実行する
 
-Python 3.10以上、Verilator、C++20に対応するコンパイラ、makeを用意し、リポジトリのルートから実行します。ランナーのセルフテスト12件は、EDAツールを使わずに実行できます。
+Python 3.12以上、Verilator、C++20に対応するコンパイラ、makeを用意し、リポジトリのルートから実行します。ランナーのセルフテスト12件は、EDAツールを使わずに実行できます。
 
 ```sh
 python3 examples/local-sva/run.py

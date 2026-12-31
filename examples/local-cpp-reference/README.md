@@ -38,7 +38,7 @@ The model itself cross-checks using rational number calculations with `Fraction`
 
 ## Run the example
 
-Uses Python 3.10 or later, Verilator 5.052, a C++17 compiler, and make. You can use the [Common environment](../../tools/ENVIRONMENT.md) Verilator build procedure.
+Uses Python 3.12 or later, Verilator 5.052, a C++17 compiler, and make. You can use the [Common environment](../../tools/ENVIRONMENT.md) Verilator build procedure.
 
 ```sh
 python3 examples/local-cpp-reference/run.py --profile smoke --out artifacts/cpp-reference-smoke

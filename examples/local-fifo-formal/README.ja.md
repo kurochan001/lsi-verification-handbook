@@ -81,7 +81,7 @@ SBYのFAILだけでは検出成功にしません。想定したアサーショ�
 
 ## 5. 実行する
 
-ツールは、Linux・macOSなどのPOSIX環境とPython 3.10以上で、一時ディレクトリの仮想環境へ用意できます。リポジトリのルートで実行します。
+ツールは、Linux・macOSなどのPOSIX環境とPython 3.12以上で、一時ディレクトリの仮想環境へ用意できます。リポジトリのルートで実行します。
 
 ```sh
 python3 -m venv /tmp/lsi-formal-venv

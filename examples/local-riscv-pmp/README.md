@@ -28,7 +28,7 @@ A configuration write takes effect at the clock edge. An access on that edge use
 
 ## Running the example and the faults it detects
 
-At the repository root, use Python 3.10 or later and Icarus Verilog.
+At the repository root, use Python 3.12 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-riscv-pmp/run.py

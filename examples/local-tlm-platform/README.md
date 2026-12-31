@@ -131,7 +131,7 @@ JUnit reports 28 smoke cases and 36 nightly cases. Breakdown: 1 tool check, 1 bu
 
 ## Run the example
 
-POSIX, Python 3.10 or later, C/C++ compilers, make, Verilator, and a fixed version of SystemC 2.3.4 (`lsi-systemc-config`. Preparation uses [Execution environment](../../tools/ENVIRONMENT.md#systemc-and-soclib-example)). No additional Python packages are required.
+POSIX, Python 3.12 or later, C/C++ compilers, make, Verilator, and a fixed version of SystemC 2.3.4 (`lsi-systemc-config`. Preparation uses [Execution environment](../../tools/ENVIRONMENT.md#systemc-and-soclib-example)). No additional Python packages are required.
 
 ```sh
 python3 examples/local-tlm-platform/run.py

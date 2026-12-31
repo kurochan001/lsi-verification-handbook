@@ -36,7 +36,7 @@ The Python expected values have no clock state and derive the PTE read sequence 
 
 ## Running the example and detecting implementation faults
 
-Run the commands from the repository root with Python 3.10 or later and Icarus Verilog.
+Run the commands from the repository root with Python 3.12 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-sv32/run.py

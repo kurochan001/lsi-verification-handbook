@@ -40,7 +40,7 @@ The number of RTL executions during exploration is a separate record. Do not dou
 
 ## Run the example
 
-Commonly use Python 3.10 or later and Icarus. UVM requires Verilator 5.052, a C++20 build environment, and separately prepared UVM 2020-3.2.
+Commonly use Python 3.12 or later and Icarus. UVM requires Verilator 5.052, a C++20 build environment, and separately prepared UVM 2020-3.2.
 
 ```sh
 python3 examples/local-uvm/setup_uvm.py --out /tmp/lsi-uvm-library

@@ -42,7 +42,7 @@ The random test varies copy length, address, initial value, and requester-side w
 
 ## Run the example
 
-Use POSIX, Python 3.10 or later, a C/C++ compiler, make, and Verilator. No additional Python packages are required.
+Use POSIX, Python 3.12 or later, a C/C++ compiler, make, and Verilator. No additional Python packages are required.
 
 ```sh
 python3 examples/local-c-driver/run.py

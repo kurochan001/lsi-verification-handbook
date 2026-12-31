@@ -41,7 +41,7 @@ GEMMの`done`は`1 + KBLK + LAT`のタイミングで立ちますが、`c_o`は�
 
 ## 準備と実行
 
-POSIX環境、Python 3.10以上、Verilator、C++コンパイラを使います。制約付きランダム化にはPATH上のZ3も必要です。本リポジトリでの確認版はVerilator 5.052です。Pythonの追加パッケージは不要です。拡張は同じツールで実行します。
+POSIX環境、Python 3.12以上、Verilator、C++コンパイラを使います。制約付きランダム化にはPATH上のZ3も必要です。本リポジトリでの確認版はVerilator 5.052です。Pythonの追加パッケージは不要です。拡張は同じツールで実行します。
 
 ```sh
 python3 examples/local-mxfp4/run.py

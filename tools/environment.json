@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "python_minimum": {"docs": [3, 10], "smoke": [3, 10], "full": [3, 13]},
+  "python_minimum": {"docs": [3, 12], "smoke": [3, 12], "full": [3, 13]},
   "packages": {
     "docs": {"Markdown": {"version": "3.11.2", "import": "markdown"}, "PyYAML": {"version": "6.0.3", "import": "yaml"}},
     "simulation": {

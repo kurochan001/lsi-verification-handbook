@@ -50,7 +50,7 @@ DSPの最初の構成で、次も別ケースとして実行します。
 
 ## 実行
 
-POSIX、Python 3.10以上、Icarus、Verilator、C++コンパイラー、makeを使います。
+POSIX、Python 3.12以上、Icarus、Verilator、C++コンパイラー、makeを使います。
 
 ```sh
 python3 examples/local-differential/run.py

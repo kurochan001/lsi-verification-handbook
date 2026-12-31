@@ -60,7 +60,7 @@ sudo apt-get install -y autoconf automake bison cmake flex g++ gcc gperf help2ma
   git curl tmux libbz2-dev
 ```
 
-全例にはPython 3.13以上、文書検査にはNode.jsの22.22.2以上の22系、24.15.0以上の24系、または26以上が必要です。Ubuntu 24.04の標準はPython 3.12とNode.js 18なので、別に入れます。Pythonは、macOSの実行でも使ったuvの配布物です。cocotbが読み込む共有ライブラリーも含まれています。
+全例にはPython 3.13以上、文書検査にはNode.jsの22.24.0以上の22系、24.24.0以上の24系、または26.15.0以上が必要です。Ubuntu 24.04の標準はPython 3.12とNode.js 18なので、別に入れます。Pythonは、macOSの実行でも使ったuvの配布物です。cocotbが読み込む共有ライブラリーも含まれています。
 
 ```sh
 curl -LsSf https://astral.sh/uv/install.sh | sh

@@ -171,7 +171,7 @@ DPI方式のテストベンチは、6種類（正常と変異1〜5）のDUTを�
 
 ## 実行
 
-Python 3.10以上、Verilator 5.052、C++コンパイラーとmake、Cコンパイラー（`cc`）、Icarus Verilog 14.0を用意し、リポジトリのルートで実行します。準備は[実行環境](../../tools/ENVIRONMENT.ja.md)にあります。
+Python 3.12以上、Verilator 5.052、C++コンパイラーとmake、Cコンパイラー（`cc`）、Icarus Verilog 14.0を用意し、リポジトリのルートで実行します。準備は[実行環境](../../tools/ENVIRONMENT.ja.md)にあります。
 
 ```sh
 python3 examples/local-dpi-model/run.py --out artifacts/dpi-model-demo

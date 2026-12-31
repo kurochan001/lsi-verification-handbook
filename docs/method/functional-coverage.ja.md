@@ -14,7 +14,7 @@
 2. [DRAM・SHA-256・スイッチの実行例](../../examples/local-functional-coverage/README.ja.md)で、実際の端子からcoverpoint・crossを計測し、DBのbin集合とヒット数を照合します。[UVMの実行例](../../examples/local-uvm-random/README.ja.md)ではmonitorとsubscriberを接続します。
 3. [7節](#7-集計mergeと完了条件)で未達・構成別の集計を確認し、[検証計画](../templates/verification-scope.ja.md)と[サインオフ記録](../templates/signoff-record.ja.md)へ残します。
 
-ネイティブ計測例は、Verilator 5.052・Python 3.10以上・C++20コンパイラー・makeで実行できます。準備とコマンド、必須bin、収集無効化と刺激不足の診断は、リンク先に記載しています。6節の割り込みコレクターと9節の一時ハーネスによる確認は、これらの実RTLのリグレッションとは区別します。
+ネイティブ計測例は、Verilator 5.052・Python 3.12以上・C++20コンパイラー・makeで実行できます。準備とコマンド、必須bin、収集無効化と刺激不足の診断は、リンク先に記載しています。6節の割り込みコレクターと9節の一時ハーネスによる確認は、これらの実RTLのリグレッションとは区別します。
 
 ## 1. 機能一覧からカバレッジモデルを作る
 

@@ -42,7 +42,7 @@ TREFIに達すると新規要求を止め、既に受理した1件を終えて�
 
 ## 実行と判定
 
-Python 3.10以上とIcarus Verilogを用い、リポジトリのルートで実行します。
+Python 3.12以上とIcarus Verilogを用い、リポジトリのルートで実行します。
 
 ```sh
 python3 examples/local-dram/run.py

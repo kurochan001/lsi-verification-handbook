@@ -77,7 +77,7 @@ SystemVerilogのチェッカーは、独立した線形キューで受理デー�
 
 ## 4. ローカルで実行する
 
-Python 3.10以上とIcarus Verilogの`iverilog`・`vvp`を用意し、リポジトリのルートから実行します。
+Python 3.12以上とIcarus Verilogの`iverilog`・`vvp`を用意し、リポジトリのルートから実行します。
 
 ```sh
 python3 examples/local-stream/run.py --depth 3 --width 8

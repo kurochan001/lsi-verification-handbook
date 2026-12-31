@@ -42,7 +42,7 @@ C++はMMIOを実際のAPBサイクルへ変換し、AXI要求を受ける8KiBの
 
 ## 実行
 
-POSIX、Python 3.10以上、C／C++コンパイラー、make、Verilatorを使います。Pythonの追加パッケージは不要です。
+POSIX、Python 3.12以上、C／C++コンパイラー、make、Verilatorを使います。Pythonの追加パッケージは不要です。
 
 ```sh
 python3 examples/local-c-driver/run.py

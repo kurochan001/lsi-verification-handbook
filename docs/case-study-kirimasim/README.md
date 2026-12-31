@@ -216,7 +216,7 @@ The [CORDIC example](../../examples/local-cordic/README.md) added on 2026-11-21 
 
 ## 5. Re-run
 
-Prepare a POSIX environment, Python 3.10 or later, and an executable kirimasim separately. The common [Environment setup](../../tools/ENVIRONMENT.md) for all examples does not install or build kirimasim. If a build used in this measurement is required, please check the above commit and [Build Procedure for kirimasim](https://github.com/kurochan001/kirimasim/blob/d73d8922dfa20e19ccb9411adbe42a6d258bb49d/README.md).
+Prepare a POSIX environment, Python 3.12 or later, and an executable kirimasim separately. The common [Environment setup](../../tools/ENVIRONMENT.md) for all examples does not install or build kirimasim. If a build used in this measurement is required, please check the above commit and [Build Procedure for kirimasim](https://github.com/kurochan001/kirimasim/blob/d73d8922dfa20e19ccb9411adbe42a6d258bb49d/README.md).
 
 Specify a new output destination from the repository root.
 

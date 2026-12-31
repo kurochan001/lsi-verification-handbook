@@ -67,7 +67,7 @@ flowchart TD
 
 ## 準備と実行
 
-coreはPython 3.10以上・Icarusを使います。toolsにはVerilator 5.052・C++20、[外部UVMライブラリ](../local-uvm/README.ja.md)と[SystemRDL用Python](../local-register-spec/README.ja.md)を準備します。
+coreはPython 3.12以上・Icarusを使います。toolsにはVerilator 5.052・C++20、[外部UVMライブラリ](../local-uvm/README.ja.md)と[SystemRDL用Python](../local-register-spec/README.ja.md)を準備します。
 
 ```sh
 python3 examples/local-extension-regression/run.py --stage core --out artifacts/extension-core

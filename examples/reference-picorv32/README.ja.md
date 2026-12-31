@@ -31,7 +31,7 @@
 
 下のPythonは、負例が予定した理由で失敗したことも確認します。ビルド失敗や無関係な異常終了を、対照確認の成功として採用しません。
 
-Python 3.10以上、Git、make、Icarusの`iverilog`・`vvp`をPATHへ準備し、本リポジトリのルートから同じシェルで実行します。追加PythonパッケージとRISC-Vコンパイラーは使いません。掲載手順はPython 3.13.15・macOS arm64・Icarus Verilog 14系で確認しました。
+Python 3.12以上、Git、make、Icarusの`iverilog`・`vvp`をPATHへ準備し、本リポジトリのルートから同じシェルで実行します。追加PythonパッケージとRISC-Vコンパイラーは使いません。掲載手順はPython 3.13.15・macOS arm64・Icarus Verilog 14系で確認しました。
 
 ### 1. 固定版を新しい出力先へ取得する
 

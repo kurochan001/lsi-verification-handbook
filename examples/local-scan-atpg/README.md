@@ -25,7 +25,7 @@ The testbench performs load-capture-unload in RTL and compares both the internal
 
 ## Running the example and the faults it detects
 
-Run the commands from the repository root with Python 3.10 or later and Icarus Verilog.
+Run the commands from the repository root with Python 3.12 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-scan-atpg/atpg.py

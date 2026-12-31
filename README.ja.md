@@ -4,7 +4,7 @@
 [![Kirimasim latest](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/kirimasim.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/kirimasim.yml)
 [![FPGA verification](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/fpga.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/fpga.yml)
 [![RTL: SystemVerilog](https://img.shields.io/badge/RTL-SystemVerilog-8A2BE2)](examples/README.ja.md)
-[![Python: 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue)](#準備と実行)
+[![Python: 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue)](#準備と実行)
 [![Verification: SVA / UVM / Formal](https://img.shields.io/badge/Verification-SVA%20%2F%20UVM%20%2F%20Formal-2e7d32)](#検証の進め方)
 
 # LSI検証ハンドブック ― 仕様から検証完了まで
@@ -387,7 +387,7 @@ AIは、要求の整理、テスト・アサーション案の作成、未達や
 
 ### 最初のシミュレーション
 
-POSIX環境（macOS／Linux）、Python 3.10以上、Icarus Verilog（`iverilog`・`vvp`）を用意します。確認に使っているIcarusは14系です（[実行環境](tools/ENVIRONMENT.ja.md)）。12.0では`$isunknown`へ連接を渡す検査が誤って失敗したため、テストベンチはこの書き方を避けていますが、12.0での全例の合格は確認していません。最初は、期待値比較とランダム入力を扱う同期FIFOの例から試せます。
+POSIX環境（macOS／Linux）、Python 3.12以上、Icarus Verilog（`iverilog`・`vvp`）を用意します。確認に使っているIcarusは14系です（[実行環境](tools/ENVIRONMENT.ja.md)）。12.0では`$isunknown`へ連接を渡す検査が誤って失敗したため、テストベンチはこの書き方を避けていますが、12.0での全例の合格は確認していません。最初は、期待値比較とランダム入力を扱う同期FIFOの例から試せます。
 
 ```sh
 python3 examples/local-fifo/run.py

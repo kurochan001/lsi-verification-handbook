@@ -55,7 +55,7 @@ This is an exhaustive coverage of the selected explanatory targets. Aggregate ob
 
 ## 3. Run locally
 
-Prepare Python 3.10 or later and Icarus Verilog's `iverilog` and `vvp`, and execute from the repository root.
+Prepare Python 3.12 or later and Icarus Verilog's `iverilog` and `vvp`, and execute from the repository root.
 
 ```sh
 python3 examples/local-apb-irq/run.py --wait 1

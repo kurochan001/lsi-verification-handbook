@@ -34,7 +34,7 @@ Pythonの期待値にはキャッシュもMSIの状態遷移もありません�
 
 ## 実行と検出する誤り
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Python 3.12以上とIcarus Verilogを使い、リポジトリのルートで実行します。
 
 ```sh
 python3 examples/local-cache-coherence/run.py

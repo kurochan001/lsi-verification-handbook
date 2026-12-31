@@ -41,7 +41,7 @@ The total is 114/138 items among the children. The child totals exclude the eigh
 
 ## Setup and execution
 
-Running the 4 circuits requires Python 3.10 or later and Icarus. UVM/generation RAL requires Verilator 5.052 and a C++20 environment, register generation requires a dedicated SystemRDL environment, and counterexample generation requires fixed versions of SBY, YoWASP, and Z3 environments. Prepare [UVM](../local-uvm/README.md), [SystemRDL](../local-register-spec/README.md), and [Formal verification](../local-formal-common/README.md). The existing environment can be used as is.
+Running the 4 circuits requires Python 3.12 or later and Icarus. UVM/generation RAL requires Verilator 5.052 and a C++20 environment, register generation requires a dedicated SystemRDL environment, and counterexample generation requires fixed versions of SBY, YoWASP, and Z3 environments. Prepare [UVM](../local-uvm/README.md), [SystemRDL](../local-register-spec/README.md), and [Formal verification](../local-formal-common/README.md). The existing environment can be used as is.
 
 ```sh
 python3 examples/local-soc-regression/run.py \

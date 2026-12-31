@@ -41,7 +41,7 @@ flowchart TD
 
 ## 準備と実行
 
-4回路の実行にはPython 3.10以上とIcarusを使います。UVM・生成RALにはVerilator 5.052とC++20環境、レジスタ生成には専用のSystemRDL環境、反例の生成には固定版SBY・YoWASP・Z3環境が必要です。[UVM](../local-uvm/README.ja.md)、[SystemRDL](../local-register-spec/README.ja.md)、[フォーマル](../local-formal-common/README.ja.md)の準備を行います。既存の環境はそのまま使えます。
+4回路の実行にはPython 3.12以上とIcarusを使います。UVM・生成RALにはVerilator 5.052とC++20環境、レジスタ生成には専用のSystemRDL環境、反例の生成には固定版SBY・YoWASP・Z3環境が必要です。[UVM](../local-uvm/README.ja.md)、[SystemRDL](../local-register-spec/README.ja.md)、[フォーマル](../local-formal-common/README.ja.md)の準備を行います。既存の環境はそのまま使えます。
 
 ```sh
 python3 examples/local-soc-regression/run.py \

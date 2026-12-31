@@ -42,7 +42,7 @@ flowchart TD
 
 ## 実行と証跡
 
-Python 3.10以上、Icarusの`iverilog`・`vvp`を使います。ルートから実行します。
+Python 3.12以上、Icarusの`iverilog`・`vvp`を使います。ルートから実行します。
 
 ```sh
 python3 examples/local-failure-reduction/run.py --out artifacts/failure-reduction

@@ -14,7 +14,7 @@ Functional coverage measures whether selected conditions derived from the requir
 2. Use the [DRAM, SHA-256, and switch examples](../../examples/local-functional-coverage/README.md) to collect coverpoints and crosses at actual interface pins and reconcile the bin set and hit counts in the database. The [UVM example](../../examples/local-uvm-random/README.md) connects a monitor to a subscriber.
 3. Use [Section 7](#7-aggregation-merging-and-closure-criteria) to examine gaps and per-configuration totals, then record them in the [Verification plan](../templates/verification-scope.md) and [Sign-off record](../templates/signoff-record.md).
 
-The native measurement examples require Verilator 5.052, Python 3.10 or later, a C++20 compiler, and make. The linked examples provide prerequisites, commands, mandatory bins, and diagnostics for disabled collection or insufficient stimulus. The interrupt collector in Section 6 and the temporary harness check in Section 9 are separate from these RTL regressions.
+The native measurement examples require Verilator 5.052, Python 3.12 or later, a C++20 compiler, and make. The linked examples provide prerequisites, commands, mandatory bins, and diagnostics for disabled collection or insufficient stimulus. The interrupt collector in Section 6 and the temporary harness check in Section 9 are separate from these RTL regressions.
 
 ## 1. Build a coverage model from the feature inventory
 

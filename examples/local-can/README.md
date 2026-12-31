@@ -160,7 +160,7 @@ JUnit reports 28 smoke cases and 32 nightly cases. Per configuration: 2 fixed, 1
 
 ## Run the example
 
-Run the commands from the repository root with Python 3.10 or later and Icarus Verilog.
+Run the commands from the repository root with Python 3.12 or later and Icarus Verilog.
 
 ```sh
 python3 examples/local-can/run.py --out artifacts/local-can

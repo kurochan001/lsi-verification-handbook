@@ -28,7 +28,7 @@ flowchart LR
 
 ## 実行と検出する誤り
 
-リポジトリのルートで、Python 3.10以上とIcarus Verilogを使います。
+リポジトリのルートで、Python 3.12以上とIcarus Verilogを使います。
 
 ```sh
 python3 examples/local-riscv-pmp/run.py

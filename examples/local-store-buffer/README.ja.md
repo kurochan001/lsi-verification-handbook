@@ -45,7 +45,7 @@ Pythonの期待値は、hartごとの書込み列と共有メモリを持ち、�
 
 ## 実行と誤実装の検出
 
-Python 3.10以上とIcarus Verilogを使い、リポジトリのルートで実行します。
+Python 3.12以上とIcarus Verilogを使い、リポジトリのルートで実行します。
 
 ```sh
 python3 examples/local-store-buffer/litmus.py

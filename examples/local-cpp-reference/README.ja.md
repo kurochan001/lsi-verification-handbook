@@ -38,7 +38,7 @@ flowchart LR
 
 ## 実行
 
-Python 3.10以上、Verilator 5.052、C++17コンパイラー、makeを使います。[共通環境](../../tools/ENVIRONMENT.ja.md)のVerilator構築手順を利用できます。
+Python 3.12以上、Verilator 5.052、C++17コンパイラー、makeを使います。[共通環境](../../tools/ENVIRONMENT.ja.md)のVerilator構築手順を利用できます。
 
 ```sh
 python3 examples/local-cpp-reference/run.py --profile smoke --out artifacts/cpp-reference-smoke

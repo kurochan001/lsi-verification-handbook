@@ -84,7 +84,7 @@ Missing counters are treated as measurement anomalies; if a counter exists but i
 
 ## 5. Run locally
 
-Prepare Python 3.10 or later, Verilator, a compiler supporting C++20, and make, and execute from the repository root. The runner's 12 self-tests can be executed without using an EDA tool.
+Prepare Python 3.12 or later, Verilator, a compiler supporting C++20, and make, and execute from the repository root. The runner's 12 self-tests can be executed without using an EDA tool.
 
 ```sh
 python3 examples/local-sva/run.py

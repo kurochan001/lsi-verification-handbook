@@ -41,7 +41,7 @@ Xの確認は、PENDへ注入したXがIRQへ伝わり、`IRQ_OUTPUT_UNKNOWN`で
 
 ## 2. まずローカルで実行する
 
-LinuxまたはmacOSなどのPOSIX環境で、Python 3.10以上、`iverilog`と`vvp`がPATHに必要です。Debian系Linuxなら、管理権限のある環境で`apt-get update`と`apt-get install python3 iverilog`などにより用意します。Pythonの追加パッケージは不要です。
+LinuxまたはmacOSなどのPOSIX環境で、Python 3.12以上、`iverilog`と`vvp`がPATHに必要です。Debian系Linuxなら、管理権限のある環境で`apt-get update`と`apt-get install python3 iverilog`などにより用意します。Pythonの追加パッケージは不要です。
 
 リポジトリのルートで実行します。
 

@@ -63,7 +63,7 @@ CONFIG・PENDINGの出力は、説明用回路の機能出力兼観測点です�
 
 ## 3. ローカルで実行する
 
-Python 3.10以上とIcarus Verilogの`iverilog`・`vvp`を用意し、リポジトリのルートから実行します。
+Python 3.12以上とIcarus Verilogの`iverilog`・`vvp`を用意し、リポジトリのルートから実行します。
 
 ```sh
 python3 examples/local-apb/run.py --wait 1

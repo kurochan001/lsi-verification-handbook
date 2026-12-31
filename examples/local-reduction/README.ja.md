@@ -53,7 +53,7 @@ M1〜M3は既存RTLの変異を使います。M4は評価用ラッパーへ追�
 
 ## 4. ローカルで実行する
 
-Python 3.10以上とIcarus Verilogの`iverilog`・`vvp`を用意し、リポジトリのルートから実行します。
+Python 3.12以上とIcarus Verilogの`iverilog`・`vvp`を用意し、リポジトリのルートから実行します。
 
 ```sh
 python3 examples/local-reduction/run.py

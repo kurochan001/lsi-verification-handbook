@@ -51,7 +51,7 @@ flowchart LR
 
 ## 4. 実行と検出力の確認
 
-Python 3.10以上、Icarus Verilogの`iverilog`・`vvp`を使い、リポジトリのルートで実行します。出力先は毎回新しくします。
+Python 3.12以上、Icarus Verilogの`iverilog`・`vvp`を使い、リポジトリのルートで実行します。出力先は毎回新しくします。
 
 ```sh
 python3 examples/local-lbist/run.py --out artifacts/lbist-smoke

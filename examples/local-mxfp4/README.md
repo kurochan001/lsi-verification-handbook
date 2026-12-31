@@ -41,7 +41,7 @@ GEMM `done` rises at the timing of `1 + KBLK + LAT`, but `c_o` is latched at the
 
 ## Setup and execution
 
-Use a POSIX environment, Python 3.10 or later, Verilator, and a C++ compiler. PATH's Z3 is also required for constrained randomization. The confirmed version in this repository is Verilator 5.052. No additional Python packages are required. Extensions are executed with the same tool.
+Use a POSIX environment, Python 3.12 or later, Verilator, and a C++ compiler. PATH's Z3 is also required for constrained randomization. The confirmed version in this repository is Verilator 5.052. No additional Python packages are required. Extensions are executed with the same tool.
 
 ```sh
 python3 examples/local-mxfp4/run.py

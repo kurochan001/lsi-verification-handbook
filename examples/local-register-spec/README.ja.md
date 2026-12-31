@@ -57,7 +57,7 @@ python3 -m venv /tmp/lsi-rdl-venv
 /tmp/lsi-rdl-venv/bin/python -m unittest discover -s examples/local-register-spec/tests -v
 ```
 
-Python 3.10以上、systemrdl-compiler 1.30.1、Icarus、Cコンパイラー、Verilator 5.052、[外部のUVMライブラリ](../local-uvm/README.ja.md)を使います。Python依存はrequirementsへ固定しています。`--profile nightly`はRTLランダム操作を24×1 seedから150×3 seedへ増やします。固定10操作は各実行に含みます。
+Python 3.12以上、systemrdl-compiler 1.30.1、Icarus、Cコンパイラー、Verilator 5.052、[外部のUVMライブラリ](../local-uvm/README.ja.md)を使います。Python依存はrequirementsへ固定しています。`--profile nightly`はRTLランダム操作を24×1 seedから150×3 seedへ増やします。固定10操作は各実行に含みます。
 
 reset誤り・フィールドマスク誤り・W1C優先順位のRTL変異3件、Cヘッダーの番地破損、構築したRALのreset破損・volatile属性の欠落も検出します。これらのC／RAL側の診断と原本の誤りの診断はRTL変異の検出率へ加えません。予定ラベルと非ゼロ終了を要求します。
 

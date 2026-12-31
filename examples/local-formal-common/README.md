@@ -26,7 +26,7 @@ flowchart TD
 
 ## Tool preparation
 
-Use POSIX and Python 3.10 or later. At the repository root, install pinned tools into a dedicated virtual environment only on the first run. `artifacts/` is not tracked by Git, but unlike `/tmp`, it is not deleted by OS temporary file cleanup. The already prepared environment can be activated as is.
+Use POSIX and Python 3.12 or later. At the repository root, install pinned tools into a dedicated virtual environment only on the first run. `artifacts/` is not tracked by Git, but unlike `/tmp`, it is not deleted by OS temporary file cleanup. The already prepared environment can be activated as is.
 
 ```sh
 python3 -m venv artifacts/toolchains/formal-venv

@@ -131,7 +131,7 @@ flowchart LR
 
 ## 実行
 
-OpenSTAが要ります。準備は[OpenSTAの実行例](../local-sta/README.ja.md#オープンソース環境の準備)と同じです。Python 3.10以上を使い、リポジトリのルートで実行します。
+OpenSTAが要ります。準備は[OpenSTAの実行例](../local-sta/README.ja.md#オープンソース環境の準備)と同じです。Python 3.12以上を使い、リポジトリのルートで実行します。
 
 ```sh
 python3 examples/local-sta-modes/run.py --out artifacts/sta-modes

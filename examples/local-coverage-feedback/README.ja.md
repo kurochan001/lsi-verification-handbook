@@ -48,7 +48,7 @@ python3 examples/local-coverage-feedback/run.py --profile nightly --seed 42
 python3 -m unittest discover -s examples/local-coverage-feedback/tests -v
 ```
 
-Python 3.10以上とIcarusを使います。追加パッケージは不要です。`coverage.json`にバッチ前の未達、選択方式、実観測、予算と時間、`executions.json`に全実行を保存します。ログ、ベクトル、VCD、ビルド・ソースの版も残ります。JUnitはsmoke 8件、nightly 16件です。
+Python 3.12以上とIcarusを使います。追加パッケージは不要です。`coverage.json`にバッチ前の未達、選択方式、実観測、予算と時間、`executions.json`に全実行を保存します。ログ、ベクトル、VCD、ビルド・ソースの版も残ります。JUnitはsmoke 8件、nightly 16件です。
 
 ここでいうカバレッジは手続き的な機能目標の集計です。SystemVerilogのcovergroup DBや、シミュレータ内部のコードカバレッジを使う誘導探索ではありません。分布を調整しても、独立した期待値の比較と完了条件は変更しません。
 

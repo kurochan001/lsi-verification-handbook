@@ -22,7 +22,7 @@
 
 ## 2. 固定計画で実行する
 
-Python 3.10以上、POSIX、Icarus Verilog、Verilator 5.052、C++20とmakeを準備します。UVMや商用ライセンスは不要です。
+Python 3.12以上、POSIX、Icarus Verilog、Verilator 5.052、C++20とmakeを準備します。UVMや商用ライセンスは不要です。
 
 ```sh
 mkdir -p artifacts

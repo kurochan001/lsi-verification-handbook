@@ -11,7 +11,7 @@ python3 examples/local-closure-trend/run.py --out artifacts/closure-trend
 python3 examples/local-closure-trend/run.py --profile nightly --out artifacts/closure-trend-nightly
 ```
 
-Python 3.10以上だけで動きます。シミュレーターは使いません。
+Python 3.12以上だけで動きます。シミュレーターは使いません。
 
 ## 入力
 

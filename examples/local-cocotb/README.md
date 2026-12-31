@@ -28,7 +28,7 @@ JUnit output by cocotb and JUnit from the runner are saved as separate layers of
 
 ## Preparation
 
-Prepare POSIX, Python 3.10 or later, and Icarus Verilog. For the first time only, install [Fixed version package](tools-requirements.txt) into a dedicated temporary virtual environment. If reusing an already created environment, start from activate.
+Prepare POSIX, Python 3.12 or later, and Icarus Verilog. For the first time only, install [Fixed version package](tools-requirements.txt) into a dedicated temporary virtual environment. If reusing an already created environment, start from activate.
 
 ```sh
 python3 -m venv /tmp/lsi-cocotb-venv

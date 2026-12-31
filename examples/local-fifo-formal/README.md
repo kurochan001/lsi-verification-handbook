@@ -81,7 +81,7 @@ With this set, it becomes clear that a passing proof alone does not confirm the 
 
 ## 5. Run the tests
 
-The tool can be prepared in a virtual environment for a temporary directory using POSIX environments such as Linux and macOS with Python 3.10 or later. Run from the repository root.
+The tool can be prepared in a virtual environment for a temporary directory using POSIX environments such as Linux and macOS with Python 3.12 or later. Run from the repository root.
 
 ```sh
 python3 -m venv /tmp/lsi-formal-venv

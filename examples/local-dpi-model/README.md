@@ -171,7 +171,7 @@ The DPI-style testbench instantiates all six DUTs (normal and mutations 1–5) a
 
 ## Run the example
 
-Prepare Python 3.10 or later, Verilator 5.052, a C++ compiler and make, a C compiler (`cc`), and Icarus Verilog 14.0, then run from the repository root Preparation is in [Execution environment](../../tools/ENVIRONMENT.md)
+Prepare Python 3.12 or later, Verilator 5.052, a C++ compiler and make, a C compiler (`cc`), and Icarus Verilog 14.0, then run from the repository root Preparation is in [Execution environment](../../tools/ENVIRONMENT.md)
 
 ```sh
 python3 examples/local-dpi-model/run.py --out artifacts/dpi-model-demo

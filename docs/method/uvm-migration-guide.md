@@ -161,7 +161,7 @@ Current UVM examples perform two-value verification with Verilator. The 9 target
 
 ### 5.3 Run the starting environment
 
-The legacy side requires Python 3.10 or later and Icarus Verilog; the new side additionally requires a build environment with Verilator 5.052, C++20 support, and Accellera UVM 2020-3.2. Run from the repository root.
+The legacy side requires Python 3.12 or later and Icarus Verilog; the new side additionally requires a build environment with Verilator 5.052, C++20 support, and Accellera UVM 2020-3.2. Run from the repository root.
 
 ```sh
 python3 examples/local-apb/run.py --wait 0 --seed 73

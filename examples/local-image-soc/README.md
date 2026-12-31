@@ -112,7 +112,7 @@ Between the CPU and the AHB adapter, verify every cycle that an issued access is
 
 ## Execution, configuration, and evidence
 
-Use Python 3.10 or later, Icarus Verilog, and vvp. No additional packages are required.
+Use Python 3.12 or later, Icarus Verilog, and vvp. No additional packages are required.
 
 ```sh
 python3 examples/local-image-soc/run.py --out artifacts/image-soc-smoke
