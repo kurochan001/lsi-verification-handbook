@@ -1,3 +1,11 @@
+# LSI Verification Handbook — From Specification to Sign-off
+
+We use AI to assist development. People decide specifications and acceptance. [AI policy](AI_POLICY.md) · [Contributing](CONTRIBUTING.md) · [Agent guidelines](AGENTS.md)
+
+[日本語](README.ja.md)
+
+[Glossary](docs/glossary.md)  /  [Frequently asked questions](docs/faq.md)
+
 [![License: Apache-2.0 WITH LLVM-exception](https://img.shields.io/badge/License-Apache--2.0%20WITH%20LLVM--exception-blue)](LICENSE)
 [![Quality](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/quality.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/quality.yml)
 [![Nightly](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/nightly.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/nightly.yml)
@@ -6,10 +14,6 @@
 [![RTL: SystemVerilog](https://img.shields.io/badge/RTL-SystemVerilog-8A2BE2)](examples/README.md)
 [![Python: 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue)](#setup-and-execution)
 [![Verification: SVA / UVM / Formal](https://img.shields.io/badge/Verification-SVA%20%2F%20UVM%20%2F%20Formal-2e7d32)](#the-verification-workflow)
-
-# LSI Verification Handbook — From Specification to Sign-off
-
-We use AI to assist development. People decide specifications and acceptance. [AI policy](AI_POLICY.md) · [Contributing](CONTRIBUTING.md) · [Agent guidelines](AGENTS.md)
 
 ### Use of commercial simulators and other commercial EDA tools
 
@@ -27,9 +31,7 @@ This prohibition also covers third-party results, anonymized excerpts and summar
 
 Base implementation and verification on published standards and specifications, minimal examples you create to reproduce the behavior, analytical solutions, independent reference models and open-source tools approved by the project.
 
-[日本語](README.ja.md)
-
-[Glossary](docs/glossary.md)  /  [Frequently asked questions](docs/faq.md)
+## Project overview
 
 This handbook shows how to turn an LSI specification into a verification plan and decide when verification is complete. It connects each requirement to stimulus, observations, expected results, coverage, and evidence for sign-off. It includes step-by-step guides, runnable RTL and testbenches, record templates, case studies, and walkthroughs of public design verification (DV) environments.
 

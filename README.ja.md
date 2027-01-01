@@ -1,3 +1,11 @@
+# LSI検証ハンドブック ― 仕様から検証完了まで
+
+本プロジェクトの開発に AI を利用しています。人が仕様と変更の採否を判断します。[AI 開発方針](AI_POLICY.ja.md) · [寄稿手順](CONTRIBUTING.ja.md) · [エージェント向け手順](AGENTS.ja.md)
+
+[English](README.md)
+
+[用語集](docs/glossary.ja.md) ／ [FAQ・よくある質問](docs/faq.ja.md)
+
 [![License: Apache-2.0 WITH LLVM-exception](https://img.shields.io/badge/License-Apache--2.0%20WITH%20LLVM--exception-blue)](LICENSE)
 [![Quality](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/quality.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/quality.yml)
 [![Nightly](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/nightly.yml/badge.svg)](https://github.com/kurochan001/lsi-verification-handbook/actions/workflows/nightly.yml)
@@ -6,10 +14,6 @@
 [![RTL: SystemVerilog](https://img.shields.io/badge/RTL-SystemVerilog-8A2BE2)](examples/README.ja.md)
 [![Python: 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue)](#準備と実行)
 [![Verification: SVA / UVM / Formal](https://img.shields.io/badge/Verification-SVA%20%2F%20UVM%20%2F%20Formal-2e7d32)](#検証の進め方)
-
-# LSI検証ハンドブック ― 仕様から検証完了まで
-
-本プロジェクトの開発に AI を利用しています。人が仕様と変更の採否を判断します。[AI 開発方針](AI_POLICY.ja.md) · [寄稿手順](CONTRIBUTING.ja.md) · [エージェント向け手順](AGENTS.ja.md)
 
 ### 商用シミュレータおよびその他の商用EDAツールの取り扱い
 
@@ -27,9 +31,7 @@
 
 実装や検証の根拠には、公開された規格・仕様、自作の最小再現例、解析解、独立した参照モデル、プロジェクトが認めたオープンソースツールを使用してください。
 
-[English](README.md)
-
-[用語集](docs/glossary.ja.md) ／ [FAQ・よくある質問](docs/faq.ja.md)
+## プロジェクトの概要
 
 LSIの仕様から検証を計画し、刺激・観測・期待値の比較・カバレッジ・証跡を対応付けて、検証の完了を判断するためのリポジトリです。検証手順書、ローカルで動くRTLと検証環境、記録の雛形、手法の適用事例、実プロジェクトのDV環境を読む参照例を収録しています。
 
