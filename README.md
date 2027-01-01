@@ -29,7 +29,7 @@ To avoid license violations, keep development independent and make verification 
 
 This prohibition also covers third-party results, anonymized excerpts and summaries. Sharing this material through file attachments or external links is also prohibited.
 
-Base implementation and verification on published standards and specifications, minimal examples you create to reproduce the behavior, analytical solutions, independent reference models and open-source tools approved by the project.
+Base implementation and verification on published standards and specifications, minimal examples you create to reproduce the behavior, analytical solutions, independent reference models and [open-source tools approved by the project](docs/OPEN_SOURCE_TOOLS.md).
 
 ## Project overview
 
@@ -44,6 +44,8 @@ What happens when a FIFO receives simultaneous read and write requests while emp
 <a id="目的から資料を選ぶ"></a>
 
 ## Find a guide for your task
+
+[Open-source tools and approved uses](docs/OPEN_SOURCE_TOOLS.md)
 
 Start with the workflow overview, then move through specification, planning, testbench design, regression, and sign-off. The later sections cover circuit types, individual techniques, applications, and project operations. Circuit topics start with checks that apply to a broad range of IP.
 

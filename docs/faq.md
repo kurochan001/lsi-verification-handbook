@@ -2,6 +2,8 @@
 
 [日本語](faq.ja.md)
 
+Before using a result as evidence, check the conditions in [open-source tools and approved uses](OPEN_SOURCE_TOOLS.md).
+
 This FAQ covers common questions about adopting the workflow, interpreting coverage, choosing verification methods, and running the examples. See [Glossary](glossary.md) for terminology and [README](../README.md) for the workflow overview and document index.
 
 The closure criteria and record-keeping procedures are this handbook's proposed practices. Distinguish findings from the case study, checks performed on teaching models, and verification needed for a product.
