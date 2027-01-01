@@ -159,11 +159,13 @@ kirimasimの`main`の最新コミットを、[Kirimasim latest](https://github.c
 | [local-uvm-reg-sequences](../../examples/local-uvm-reg-sequences/README.ja.md) | PASS | 26/26 | 1 | 23 | 0 |
 | 合計 | 13/13 | | 29 | 236 | 0 |
 
-同じ日に、macOS arm64向けの0.7.4のリリース（[`52b90da9e71d`](https://github.com/kurochan001/kirimasim/commit/52b90da9e71d)）では、13ジョブ中10ジョブが合格しました。0.7.4の網羅ファイルはcovergroupのbinを序数だけで表すので（[#205](https://github.com/kurochan001/kirimasim/issues/205)）、binを名前で読むランナーが不合格になりました。通過した判定は、`local-uvm-coordination`が19件中15件、`local-uvm-random`が17件中11件、`local-uvm-reg-sequences`が26件中15件です。kirimasimの`160be534c875`以降のコミットはbinの名前も書き、アダプターはそれを読みます。詳しくは[事例](README.ja.md#kirimasimがuvmに対応したら)に、実行のコマンドは[UVMの例を実行する](README.ja.md#uvmの例を実行する)にあります。毎日の[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)は、Linuxで、最新のkirimasimを使ってこのスイートを実行します。この表との違いを報告し、合否には使いません。
+2027-01-01に、macOS arm64向けの0.7.5のリリース（[`632a8c0b9fe9`](https://github.com/kurochan001/kirimasim/commit/632a8c0b9fe960bc36048a108d19cf69697161c0)）で、同じ計画とシードを実行しました。13ジョブすべてが合格し、ジョブごとの判定の数と起動の回数は、上の表と同じです。異常終了と、実行中に変わった入力もありません（[由来](../../PROVENANCE.ja.md#kirimasim-uvm-075-20270101)）。
+
+0.7.4のリリース（[`52b90da9e71d`](https://github.com/kurochan001/kirimasim/commit/52b90da9e71d)、macOS arm64、2026-12-27）では、13ジョブ中10ジョブが合格しました。0.7.4の網羅ファイルはcovergroupのbinを序数だけで表すので（[#205](https://github.com/kurochan001/kirimasim/issues/205)）、binを名前で読むランナーが不合格になりました。通過した判定は、`local-uvm-coordination`が19件中15件、`local-uvm-random`が17件中11件、`local-uvm-reg-sequences`が26件中15件です。kirimasimの`160be534c875`以降のコミットと、0.7.5以降のリリースは、binの名前も書き、アダプターはそれを読みます。詳しくは[事例](README.ja.md#kirimasimがuvmに対応したら)に、実行のコマンドは[UVMの例を実行する](README.ja.md#uvmの例を実行する)にあります。毎日の[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)は、Linuxで、最新のkirimasimを使ってこのスイートを実行します。この表との違いを報告し、合否には使いません。
 
 ## この結果から言えないこと
 
 - 教材側の回路とチェッカーでの互換性の確認で、SystemVerilog全体への適合性の評価ではありません。[確認範囲の外側](README.ja.md#6-確認範囲の外側)にも説明があります。
 - Icarusとの出力の照合は、2026-11-03と2026-11-07の2回です。2026-11-07は`416cca52d085`と比べ、生成ファイル4,030個が同一で、ログ2,367個の検査の出力の内容と回数が一致しました。17個は`COVER`の順序だけが違います。出力が一致しても、[実行順の競合](README.ja.md#dmaとディスクリプターdma残っていた同じ競合)がないとは言えません。
 - 全80例のnightlyは、上のmacOSのビルドでの2回だけです。Actionsでは実行しておらず、Icarusとの出力の照合もしていません。今後の版で同じ結果になることも示しません。
-- [UVMの例](#uvmの例)の表は、Linuxでの1回、1シードだけの記録です。ほかの表の実行は、UVMの例を対象にしていません。
+- [UVMの例](#uvmの例)の記録は、Linuxでの1回と、macOSの0.7.5と0.7.4での1回ずつで、どれも同じ1シードです。ほかの表の実行は、UVMの例を対象にしていません。

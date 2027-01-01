@@ -3300,3 +3300,19 @@ This run also closes two open points of the sections above.
 - That crash is the one seen with `f71f85455296`. It was reproduced with a build of `a6631cf26429` for Linux x86-64 with GCC 13.3. Two loops in `src/sir/verify.cpp` read a part of a temporary object that no longer existed, which GCC before 15 and Clang before 19 do not keep alive. `cdbb7a160bc7` introduced the loops and `f00035ac2970` corrected them. A build of the latter for the same target lowers `local-uvm`. No bug was filed, because it was already fixed when the cause was found.
 
 Document inspection, the race check and the tool self-tests passed. Not checked: the nightly plan, other seeds, and a release of kirimasim that names covergroup bins.
+
+<a id="kirimasim-uvm-075-20270101"></a>
+
+## Record all UVM examples passing with the kirimasim release 0.7.5 (2027-01-01)
+
+This is the check that was left in [Issue 5](https://github.com/kurochan001/lsi-verification-handbook/issues/5): a run with a kirimasim release that names covergroup bins. 0.7.5 contains the commit that does so, `160be534c875`, and `f00035ac2970`, which corrects the crash on Linux.
+
+- Simulator: the release archive of kirimasim 0.7.5 for macOS arm64 (commit [`632a8c0b9fe9`](https://github.com/kurochan001/kirimasim/commit/632a8c0b9fe960bc36048a108d19cf69697161c0), built with AppleClang 21.0.0). The SHA-256 of the archive matches the published value.
+- Library: the pinned UVM 1800.2-2020.3.2. `setup_uvm.py` checked the SHA-256 of the archive, and `run_regression.py` checked the sources.
+- Conditions: this repository at `8f199df`, `run_kirimasim_examples.py --suite uvm`, the smoke plan, seed 17 and `--jobs 4`. The time limits were those of the daily workflow, 120 seconds for a command and 1200 seconds for a job. `PATH` held only the system tools and a Python 3.14.7 environment with the two pinned packages (SystemRDL compiler 1.30.1 and `z3-solver` 4.15.3.0).
+
+All 13 jobs of the 12 examples passed, with 29 lowering and 236 simulator invocations, no abnormal terminations and no changed input. The adapter wrote 172 bin records and left out no bin row. `kirimasim_uvm_report.py` reported the same result as the record.
+
+The results page, the case study, the README and the handoff guide now include this run. The table that the daily report uses for its comparison is still that of the run on Linux. The values of each job are the same, so `KNOWN_FAILURES` stays as it is. No example, runner, plan or pass criterion was changed.
+
+On macOS arm64 with Python 3.14.7 and Node.js 26.15.1, document inspection, the race check (208 testbenches, no candidates) and the tool self-tests passed. Of all 221 self-test groups, 186 passed, and the other 35 are the ones that failed at the time of the [mermaid update](#docs-mermaid13-20261227). Not checked: the release 0.7.5 for Linux, the nightly plan and other seeds.

@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-2026-12-27時点の登録表は230項目で、自動選択する計画は140例・167構成です。`uvm`スイートは、これとは別にUVMの例12個（13ジョブ）を選びます。固定版のUVMライブラリを使うと、kirimasimのコミット`f00035ac2970`では13ジョブすべて、リリース版の0.7.4では10ジョブが合格します（[状況](#kirimasimがuvmに対応したら)）。`python3 tools/run_kirimasim_examples.py --list`が、選択する例と構成数を表示します。以下の80例・107ジョブは2026-11-03の実測記録であり、その後に加えた例（LBIST、RAM、PLL・ADC・PWMなど）のkirimasimでの実行結果を含みません。追加した例の結果は、毎日の[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)で確かめます。Icarusでの確認は、各例のREADMEと[由来](../../PROVENANCE.ja.md)を参照してください。
+2026-12-27時点の登録表は230項目で、自動選択する計画は140例・167構成です。`uvm`スイートは、これとは別にUVMの例12個（13ジョブ）を選びます。固定版のUVMライブラリを使うと、リリース版の0.7.5では13ジョブすべて、0.7.4では10ジョブが合格します（[状況](#kirimasimがuvmに対応したら)）。`python3 tools/run_kirimasim_examples.py --list`が、選択する例と構成数を表示します。以下の80例・107ジョブは2026-11-03の実測記録であり、その後に加えた例（LBIST、RAM、PLL・ADC・PWMなど）のkirimasimでの実行結果を含みません。追加した例の結果は、毎日の[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)で確かめます。Icarusでの確認は、各例のREADMEと[由来](../../PROVENANCE.ja.md)を参照してください。
 
 2026-11-03に、このリポジトリのIcarus向け検証例を[kirimasim](https://github.com/kurochan001/kirimasim)で実行し、テストベンチ2件の修正後、80例・107構成のsmokeがすべてPASSしました。対象、実行方法、移植時に見つけた問題、確認できない範囲を記録します。これは教材側の回路とチェッカーを使った互換性確認であり、SystemVerilog全体への適合性評価ではありません。その後の版を含む[実行結果の一覧](results.ja.md)は、別のページにまとめています。
 
@@ -278,15 +278,16 @@ UVM_HOME=/path/to/1800.2-2020.3.2
 
 ### kirimasimがUVMに対応したら
 
-kirimasimがUVMを実行できるようになったので、このリポジトリのUVM例も実行しています。2026-12-27時点の状況は次のとおりです。結果はビルド環境で変わることがあります。
+kirimasimがUVMを実行できるようになったので、このリポジトリのUVM例も実行しています。2027-01-01時点の状況は次のとおりです。結果はビルド環境で変わることがあります。
 
 | ビルド | kirimasim | UVMライブラリの解析 | `local-uvm`のlowering |
 | --- | --- | --- | --- |
 | Linux、GCC 13.3.0、`dev`プリセット（[2026-12-27のKirimasim latest](https://github.com/kurochan001/lsi-verification-handbook/actions/runs/52090055658)） | [`f00035ac2970`](https://github.com/kurochan001/kirimasim/commit/f00035ac29703ea40c67773a59f5b98418d974e1)（0.7.4より後） | 通過 | 通過。例の実行もできる |
+| macOS arm64、0.7.5のリリース（2027-01-01） | [`632a8c0b9fe9`](https://github.com/kurochan001/kirimasim/commit/632a8c0b9fe960bc36048a108d19cf69697161c0)（0.7.5） | 通過 | 通過。例の実行もできる |
 | macOS arm64、0.7.4のリリース（2026-12-27） | [`52b90da9e71d`](https://github.com/kurochan001/kirimasim/commit/52b90da9e71d)（0.7.4） | 通過 | 通過。例の実行もできる |
 | macOS、AppleClang 21、`release`プリセット（2026-12-06） | [`88ce928ca991`](https://github.com/kurochan001/kirimasim/commit/88ce928ca991c9c0e82a066a012fa4c34df3cf8c)（0.5.0） | 通過 | UVMの`src/reg/uvm_reg_map.svh:2058`で停止（メンバーに既定値を持つ構造体のキューが未対応） |
 
-kirimasim自身のUVMの結果はAccellera UVM 2020.3.1で確かめたものですが、このリポジトリは1800.2-2020.3.2に固定しています。2020.3.2では、レジスター層の構造体`uvm_reg_bus_op`が`data`メンバーに既定値を与えていて（`src/reg/uvm_reg_item.svh`の`data=0`）、`uvm_reg_map`はこの構造体のキュー（`uvm_reg_bus_op accesses[$];`）を持ちます。2020.3.1にはこの既定値がありません。kirimasim 0.5.0は、メンバーに既定値を持つ構造体のコンテナに対応していなかったので、2020.3.2の`uvm_pkg`をimportする設計は、`import uvm_pkg::*;`と`run_test()`だけのトップも含めて、すべてこの行で止まりました。この構文への対応は[#203](https://github.com/kurochan001/kirimasim/issues/203)で依頼し、2026-12-12に閉じられました。今は、固定版のライブラリのloweringが最後まで通ります。その後、2026-12-27に、このライブラリで初めて例を実行しました（[結果](#uvmの例を実行する)）。残りの作業は[Issue 5](https://github.com/kurochan001/lsi-verification-handbook/issues/5)で追います。
+kirimasim自身のUVMの結果はAccellera UVM 2020.3.1で確かめたものですが、このリポジトリは1800.2-2020.3.2に固定しています。2020.3.2では、レジスター層の構造体`uvm_reg_bus_op`が`data`メンバーに既定値を与えていて（`src/reg/uvm_reg_item.svh`の`data=0`）、`uvm_reg_map`はこの構造体のキュー（`uvm_reg_bus_op accesses[$];`）を持ちます。2020.3.1にはこの既定値がありません。kirimasim 0.5.0は、メンバーに既定値を持つ構造体のコンテナに対応していなかったので、2020.3.2の`uvm_pkg`をimportする設計は、`import uvm_pkg::*;`と`run_test()`だけのトップも含めて、すべてこの行で止まりました。この構文への対応は[#203](https://github.com/kurochan001/kirimasim/issues/203)で依頼し、2026-12-12に閉じられました。今は、固定版のライブラリのloweringが最後まで通ります。その後、2026-12-27に、このライブラリで初めて例を実行しました（[結果](#uvmの例を実行する)）。経緯は[Issue 5](https://github.com/kurochan001/lsi-verification-handbook/issues/5)にあります。
 
 Linuxのビルドは、最初は`uvm_apb_pkg.sv:69`で止まりました。これはこのリポジトリのテストベンチの問題でした。`bus2reg`の引数名が`item`で、UVMの元の宣言の`bus_item`と違っていました。仮想メソッドを上書きするときは引数名も同じにする必要があり（IEEE 1800の8.20）、kirimasimのバグではありません。Verilatorはこの違いを拒否しないので、それまで気づきませんでした。2026-11-07に引数名を直しました。
 
@@ -295,24 +296,24 @@ Linuxのビルドは、最初は`uvm_apb_pkg.sv:69`で止まりました。こ�
 1. **開始の判断：** 表のとおり、Linuxでは条件を満たしました。Linuxのビルドで、上のUVMの確認コマンドが終了コード0になることを確かめます。[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)の各実行のSummaryの先頭に、UVMライブラリの解析と`local-uvm`のloweringの結果が出ます。選択した構成の合否には影響しません。macOSのビルドは[#110](https://github.com/kurochan001/kirimasim/issues/110)で止まっていましたが、2026-11-28に修正され、2026-12-06にはLinuxと同じ箇所まで進みました。
 2. **実行の準備：** 2026-12-06に済みました。[アダプター](../../tools/run_kirimasim_examples.py)の`uvm`スイートがVerilatorの代わりを務めます。[UVMの例を実行する](#uvmの例を実行する)を参照してください。
 3. **最初の例：** 2026-12-27に、固定版のライブラリで済みました。並行アサーション、`covergroup`、DPIを使っていない`local-uvm`は、すべての判定を通ります。
-4. **対象の拡大：** 同じ実行で12例すべてを対象にし、0.7.4では9例が合格しました。残りの3例には、covergroupのbinの名前が必要です（#205）。kirimasimは、0.7.4より後のコミットで名前を書くようになり、`f00035ac2970`では、Linuxで12例すべてが合格しました。2026-12-04に閉じた[#111](https://github.com/kurochan001/kirimasim/issues/111)で、クロック付きの`assert property`と`cover property`の最初の範囲が実装されました。
+4. **対象の拡大：** 同じ実行で12例すべてを対象にし、0.7.4では9例が合格しました。残りの3例には、covergroupのbinの名前が必要です（#205）。kirimasimは、0.7.4より後のコミットで名前を書くようになり、Linuxの`f00035ac2970`と、macOSのリリース版0.7.5では、12例すべてが合格しました。2026-12-04に閉じた[#111](https://github.com/kurochan001/kirimasim/issues/111)で、クロック付きの`assert property`と`cover property`の最初の範囲が実装されました。
 5. **判定：** 既存の計画と判定をそのまま使い、緩めません。
 
-最初の2列は、各例のディレクトリーのソースを検索した結果です。「試行」の2列は、固定版の代わりにUVM 2020.3.1を使ったもので、下で説明します。**合格の記録ではありません。** 最後の列は、固定版のライブラリでの実行です（macOSの0.7.4と、Linuxの`f00035ac2970`）。断りがなければ、結果はどちらも同じです。
+最初の2列は、各例のディレクトリーのソースを検索した結果です。「試行」の2列は、固定版の代わりにUVM 2020.3.1を使ったもので、下で説明します。**合格の記録ではありません。** 最後の列は、固定版のライブラリでの実行です（2026-12-27のmacOSの0.7.4とLinuxの`f00035ac2970`、2027-01-01のmacOSの0.7.5）。断りがなければ、結果はどれも同じです。
 
-| 例 | 並行アサーション | `covergroup`またはDPI | 0.5.0での試行（2026-12-06） | 0.7.3での試行（2026-12-26） | 固定版のライブラリと0.7.4、`f00035ac2970`（2026-12-27） |
+| 例 | 並行アサーション | `covergroup`またはDPI | 0.5.0での試行（2026-12-06） | 0.7.3での試行（2026-12-26） | 固定版のライブラリと0.7.4、`f00035ac2970`、0.7.5 |
 | --- | --- | --- | --- | --- | --- |
 | [`local-uvm`](../../examples/local-uvm/README.ja.md) | なし | なし | 13件の判定がすべて通過 | 13件の判定がすべて通過 | **13件の判定がすべて通過** |
 | [`local-generated-ral`](../../examples/local-generated-ral/README.ja.md) | なし | なし | 15件の判定がすべて通過 | 15件の判定がすべて通過 | **15件の判定がすべて通過** |
 | [`local-register-spec`](../../examples/local-register-spec/README.ja.md) | なし | なし | 17件の判定がすべて通過 | 17件の判定がすべて通過 | **17件の判定がすべて通過** |
 | [`local-uvm-layering`](../../examples/local-uvm-layering/README.ja.md) | なし | なし | loweringで停止：`container receiver in an array class property`が未対応 | 11件の判定がすべて通過 | **11件の判定がすべて通過** |
-| [`local-uvm-random`](../../examples/local-uvm-random/README.ja.md) | なし | あり | covergroupのbinの判定で停止。網羅ファイルにbinの名前が無い（[#205](https://github.com/kurochan001/kirimasim/issues/205)） | 同じ（#205は対応待ち） | `f00035ac2970`では**17件の判定がすべて通過**。0.7.4では11件が通過し、残りはcovergroupのbinの名前が必要（#205） |
-| [`local-uvm-reg-sequences`](../../examples/local-uvm-reg-sequences/README.ja.md) | なし | あり | loweringで停止：`dependency observation or pattern formatting with class objects`が未対応 | `local-uvm-random`と同じく、covergroupのbinの判定で停止 | `f00035ac2970`では**26件の判定がすべて通過**。0.7.4では15件が通過し、残りはcovergroupのbinの名前が必要（#205） |
+| [`local-uvm-random`](../../examples/local-uvm-random/README.ja.md) | なし | あり | covergroupのbinの判定で停止。網羅ファイルにbinの名前が無い（[#205](https://github.com/kurochan001/kirimasim/issues/205)） | 同じ（#205） | `f00035ac2970`と0.7.5では**17件の判定がすべて通過**。0.7.4では11件が通過し、残りはcovergroupのbinの名前が必要（#205） |
+| [`local-uvm-reg-sequences`](../../examples/local-uvm-reg-sequences/README.ja.md) | なし | あり | loweringで停止：`dependency observation or pattern formatting with class objects`が未対応 | `local-uvm-random`と同じく、covergroupのbinの判定で停止 | `f00035ac2970`と0.7.5では**26件の判定がすべて通過**。0.7.4では15件が通過し、残りはcovergroupのbinの名前が必要（#205） |
 | [`local-uvm-hierarchy`](../../examples/local-uvm-hierarchy/README.ja.md) | あり | なし | 16件の判定がすべて通過 | 16件の判定がすべて通過 | **16件の判定がすべて通過** |
 | [`local-uvm-multiclock`](../../examples/local-uvm-multiclock/README.ja.md) | あり | なし | loweringが内部エラーで終了（[#202](https://github.com/kurochan001/kirimasim/issues/202)） | 73件の判定がすべて通過（#202は2026-12-15に閉じられた） | **73件の判定がすべて通過** |
 | [`local-uvm-outstanding`](../../examples/local-uvm-outstanding/README.ja.md) | あり | なし | loweringで停止：`runtime selection in a sampled operand`が未対応 | 14件の判定がすべて通過 | **14件の判定がすべて通過** |
 | [`local-uvm-reactive`](../../examples/local-uvm-reactive/README.ja.md) | あり | なし | 20件の判定がすべて通過 | 20件の判定がすべて通過 | **20件の判定がすべて通過** |
-| [`local-uvm-coordination`](../../examples/local-uvm-coordination/README.ja.md) | あり | あり | `local-uvm-random`と同じく、covergroupのbinの判定で停止 | 同じ | `f00035ac2970`では**19件の判定がすべて通過**。0.7.4では15件が通過し、残りはcovergroupのbinの名前が必要（#205） |
+| [`local-uvm-coordination`](../../examples/local-uvm-coordination/README.ja.md) | あり | あり | `local-uvm-random`と同じく、covergroupのbinの判定で停止 | 同じ | `f00035ac2970`と0.7.5では**19件の判定がすべて通過**。0.7.4では15件が通過し、残りはcovergroupのbinの名前が必要（#205） |
 | [`local-uvm-migration`](../../examples/local-uvm-migration/README.ja.md) | あり | あり | 25件の判定がすべて通過 | 25件の判定がすべて通過（下の`top.sv`の修正後） | **active 27件、passive 25件の判定がすべて通過** |
 
 2026-12-06まで、この表には[`local-mxfp4`](../../examples/local-mxfp4/README.ja.md)が載っていて、`local-uvm-layering`、`local-uvm-reactive`、`local-uvm-reg-sequences`が抜けていました。`local-mxfp4`は、取り込み元のUVM環境を取り込んでいないので、UVMライブラリを使いません。今の表は、UVMライブラリを受け取る登録例の一覧です。
@@ -324,7 +325,7 @@ Linuxのビルドは、最初は`uvm_apb_pkg.sv:69`で止まりました。こ�
 - `local-uvm-migration`の`top.sv`は、`initial`ブロックの変数に、宣言の中で値を与えていました。この変数は静的なので、IEEE 1800-2023の6.21は`static`キーワードを求めています。kirimasim 0.7.3はエラーを出します。値は、宣言とは別の文で代入するようにしました。
 - `local-uvm-reg-sequences`の参照モデルは、読み出しデータに不定のビットがあるログを拒否していました。メモリのワードは、最初の書き込みまで全ビットが不定で、その書き込みの間、バスにもそれが見えます。モデルは、書き込みのときはこれを無視し、読み出しのときは今までどおり拒否するようにしました。セルフテストが両方を確かめます。
 
-2026-12-27の実行では、変更していない固定版のライブラリを`run_regression.py`経由で使ったので、合格を記録として扱えます。0.7.4では、試行で通った9例が、ここでも合格しました。残りの3例で不合格になった判定は、covergroupのbinを読むものと、その理由で不合格になった実行に依存するものだけです。元のシミュレーションは`RESULT PASS`で終わり、UVMのエラーはなく、誤りの検出を期待するケースはすべて合格しています。それでもランナーは、この3ジョブを不合格にします。計画は名前の付いた各binに当たることを求めていて、0.7.4の網羅ファイルではそれを示せないからです。その後のkirimasimのコミットは、binの名前も書きます。アダプターはその名前を読み、`f00035ac2970`では13ジョブすべてが[合格しました](results.ja.md#uvmの例)。
+2026-12-27の実行では、変更していない固定版のライブラリを`run_regression.py`経由で使ったので、合格を記録として扱えます。0.7.4では、試行で通った9例が、ここでも合格しました。残りの3例で不合格になった判定は、covergroupのbinを読むものと、その理由で不合格になった実行に依存するものだけです。元のシミュレーションは`RESULT PASS`で終わり、UVMのエラーはなく、誤りの検出を期待するケースはすべて合格しています。それでもランナーは、この3ジョブを不合格にします。計画は名前の付いた各binに当たることを求めていて、0.7.4の網羅ファイルではそれを示せないからです。その後のkirimasimのコミットは、binの名前も書きます。アダプターはその名前を読み、`f00035ac2970`では13ジョブすべてが[合格しました](results.ja.md#uvmの例)。2027-01-01には、名前を書く最初のリリースの0.7.5でも、同じ結果になりました。
 
 #### UVMの例を実行する
 
@@ -342,11 +343,11 @@ python3 tools/run_kirimasim_examples.py --suite uvm \
 | `--timing`、`--trace`、`--assert`、`--coverage-user`、`-Wno-fatal`、`-j` | 何も引き渡しません。kirimasimは、遅延、`$dumpvars`、アサーション、cover文を常に実行し、警告では止まりません。`--coverage-user`は、`coverage.dat`を書くかどうかだけを決めます |
 | `-I`、`+define+`、`--top-module`、`--timescale` | 引き渡します。`--timescale`が無いときは、Verilatorと同じく、`` `timescale ``の無いファイルを1ps/1psにします |
 | 実行の終わり | C++のmainは`local-uvm-random`と`local-generated-ral`のハーネスだけを受け付けます。これらと同じく、`$finish`の前に事象が尽きると`V<top>`は終了コード2を返します。ハーネスが無いときは、Verilatorの`--binary`のmainと同じく、どちらでも0を返します。kirimasimが0で終わっても、結果ファイルが`$finish`か事象切れで終わったと示していなければ、`V<top>`はエラーを記録して2を返します |
-| `local-uvm-random`のハーネスが`$finish`の後に書く`coverage.dat`と、`--coverage-user`を付けた`--binary`のビルドがどちらの終わり方でも書く`coverage.dat` | kirimasimの網羅ファイルから書きます。各`cover property`に、ラベル、ファイル、行、空でない成功の回数を書きます。クラスの中のcovergroupの単独のbinと、そのようなbinの交差が自動で作るbinには、固定版のVerilatorが書く名前と、全インスタンスを合わせたヒット数を書きます。これには、網羅ファイルにbinの名前を書くkirimasimが必要です（`160be534c875`以降。0.7.4は書きません）。行は、coverpointかcrossの行です。配列の要素やdefaultのbinなど、ほかのbinは書かず、その数をコメント行に示します。空成功や`cover sequence`があると、エラーで実行を終えます |
+| `local-uvm-random`のハーネスが`$finish`の後に書く`coverage.dat`と、`--coverage-user`を付けた`--binary`のビルドがどちらの終わり方でも書く`coverage.dat` | kirimasimの網羅ファイルから書きます。各`cover property`に、ラベル、ファイル、行、空でない成功の回数を書きます。クラスの中のcovergroupの単独のbinと、そのようなbinの交差が自動で作るbinには、固定版のVerilatorが書く名前と、全インスタンスを合わせたヒット数を書きます。これには、網羅ファイルにbinの名前を書くkirimasimが必要です（`160be534c875`以降。リリースでは0.7.5以降）。行は、coverpointかcrossの行です。配列の要素やdefaultのbinなど、ほかのbinは書かず、その数をコメント行に示します。空成功や`cover sequence`があると、エラーで実行を終えます |
 | `verilator --version` | 「kirimasim adapter (verilator interface; not Verilator)」とkirimasimの版を返します |
 | ほかのオプションとC++ファイル | 拒否します |
 
-2026-12-06に、固定版のライブラリとmacOSのkirimasim `88ce928ca991`でuvmスイートを実行したところ、13ジョブ中0ジョブが合格でした。13件のビルドはすべて、上のレジスター層のキューでloweringが止まりました。`local-register-spec`と`local-uvm-migration`のIcarusを使う部分は、icarusスイートのコマンドで実行されました。#203が閉じられた後の2026-12-27に、macOS arm64向けの0.7.4のリリース（[`52b90da9e71d`](https://github.com/kurochan001/kirimasim/commit/52b90da9e71d)）を使い、シード17で実行したところ、13ジョブ中10ジョブが合格しました。loweringの起動は29回、シミュレータの起動は236回で、異常終了はありません。`local-uvm-random`、`local-uvm-reg-sequences`、`local-uvm-coordination`のジョブは、[#205](https://github.com/kurochan001/kirimasim/issues/205)のため不合格でした。同じ日に、binの名前を書くコミット[`f00035ac2970`](https://github.com/kurochan001/kirimasim/commit/f00035ac29703ea40c67773a59f5b98418d974e1)では、Linuxで13ジョブすべてが合格しました。起動の回数は同じで、異常終了はありません。ジョブごとの結果は[実行結果](results.ja.md#uvmの例)にあります。`cdbb7a160bc7`から`f00035ac2970`の直前までのコミットは、CIの実行環境と同じGCC 13.3でビルドすると、UVMライブラリのlowering中に落ちることがあります（[記録](../../PROVENANCE.ja.md#kirimasim-uvm-linux-20261227)）。Linuxでは、毎日の[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)が、最新のkirimasimでこのスイートを実行し、結果を報告します（合否には使いません）。アダプター自身の確認は[ツールのセルフテスト](../../tools/tests/test_kirimasim_examples.py)にあります。
+2026-12-06に、固定版のライブラリとmacOSのkirimasim `88ce928ca991`でuvmスイートを実行したところ、13ジョブ中0ジョブが合格でした。13件のビルドはすべて、上のレジスター層のキューでloweringが止まりました。`local-register-spec`と`local-uvm-migration`のIcarusを使う部分は、icarusスイートのコマンドで実行されました。#203が閉じられた後の2026-12-27に、macOS arm64向けの0.7.4のリリース（[`52b90da9e71d`](https://github.com/kurochan001/kirimasim/commit/52b90da9e71d)）を使い、シード17で実行したところ、13ジョブ中10ジョブが合格しました。loweringの起動は29回、シミュレータの起動は236回で、異常終了はありません。`local-uvm-random`、`local-uvm-reg-sequences`、`local-uvm-coordination`のジョブは、[#205](https://github.com/kurochan001/kirimasim/issues/205)のため不合格でした。同じ日に、binの名前を書くコミット[`f00035ac2970`](https://github.com/kurochan001/kirimasim/commit/f00035ac29703ea40c67773a59f5b98418d974e1)では、Linuxで13ジョブすべてが合格しました。起動の回数は同じで、異常終了はありません。2027-01-01には、macOS arm64向けの0.7.5のリリース（[`632a8c0b9fe9`](https://github.com/kurochan001/kirimasim/commit/632a8c0b9fe960bc36048a108d19cf69697161c0)）でも、13ジョブすべてが同じ起動の回数で合格しました。ジョブごとの結果は[実行結果](results.ja.md#uvmの例)にあります。`cdbb7a160bc7`から`f00035ac2970`の直前までのコミットは、CIの実行環境と同じGCC 13.3でビルドすると、UVMライブラリのlowering中に落ちることがあります（[記録](../../PROVENANCE.ja.md#kirimasim-uvm-linux-20261227)）。0.7.5はこの修正を含みます。Linuxでは、毎日の[Kirimasim latest](../../tools/CI.ja.md#kirimasimの最新版)が、最新のkirimasimでこのスイートを実行し、結果を報告します（合否には使いません）。アダプター自身の確認は[ツールのセルフテスト](../../tools/tests/test_kirimasim_examples.py)にあります。
 
 ### この結果の読み方
 
